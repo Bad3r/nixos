@@ -312,6 +312,7 @@ let
       mold.extended.enable = lib.mkOverride 1100 false;
       "monitor-query".extended.enable = lib.mkOverride 1100 false;
       mono.extended.enable = lib.mkOverride 1100 false;
+      "moonlight-qt".extended.enable = lib.mkOverride 1100 false;
       moreutils.extended.enable = lib.mkOverride 1100 true;
       mosh.extended.enable = lib.mkOverride 1100 true;
       mpv.extended.enable = lib.mkOverride 1100 true;
@@ -622,6 +623,7 @@ let
       paperless.extended.enable = lib.mkOverride 1100 false;
       pcscd.extended.enable = lib.mkOverride 1100 true;
       "protonmail-bridge".extended.enable = lib.mkOverride 1100 false;
+      sunshine.extended.enable = lib.mkOverride 1100 false;
       thinkfan.extended.enable = lib.mkOverride 1100 false;
       usbmuxd.extended.enable = lib.mkOverride 1100 true;
     };

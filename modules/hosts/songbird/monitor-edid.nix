@@ -21,7 +21,7 @@ in
             mode = "0400";
           };
 
-          # Keeps a screen for RustDesk while the panel sleeps off the bus.
+          # Keeps a screen for RustDesk and Sunshine while the panel sleeps off the bus.
           gpu.nvidia.alwaysConnected = {
             device = "DFP-5";
             edid = config.sops.secrets."songbird/monitor-edid".path;
