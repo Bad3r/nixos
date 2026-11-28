@@ -1064,11 +1064,18 @@ in
               set -euo pipefail
               fail() { echo "FAIL: $*" >&2; exit 1; }
 
-              # 1. Bundled templates exist and include guidelines, identity, and the four static prompt templates.
-              for name in guidelines identity browser_safety chrome_default_profile work_efficiently non_interactive_mode; do
+              # 1. Bundled templates match upstream count (20 .tmpl + 20 expanded .md) and guidelines pin.
+              for name in guidelines identity artifacts communication_style planning_mode_artifacts; do
                 [ -s "${proxy.defaultTemplatesDir}/system_prompts/$name.tmpl" ] || fail "missing $name.tmpl"
               done
-              [ "$(find ${proxy.defaultTemplatesDir} -name '*.tmpl' | wc -l)" -eq 23 ] || fail "expected 23 templates"
+              [ "$(find ${proxy.defaultTemplatesDir} -name '*.tmpl' | wc -l)" -eq 20 ] || fail "expected 20 templates"
+              [ "$(find ${proxy.defaultTemplatesDir} -name '*.md' | wc -l)" -eq 20 ] || fail "expected 20 expanded .md files"
+              while IFS= read -r tmpl; do
+                [ -s "''${tmpl%.tmpl}.md" ] || fail "missing expanded .md for $tmpl"
+              done < <(find ${proxy.defaultTemplatesDir} -name '*.tmpl')
+              expected_pin=$(awk '{print $1}' ${proxy.defaultGuidelinesPin})
+              actual_pin=$(sha256sum "${proxy.defaultTemplatesDir}/system_prompts/guidelines.tmpl" | awk '{print $1}')
+              [ "$actual_pin" = "$expected_pin" ] || fail "guidelines.tmpl sha256 $actual_pin != $expected_pin"
 
               # 2. Offline unit tests of _proxy_overrides.py (pin parsing, flags, guidelines drift & rewrite, allow_hosts regex)
               # and DevModeOverrides.response() blocking on fake flows.
