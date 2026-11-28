@@ -8,8 +8,7 @@ User-facing documentation for specific modules and features.
 | [i3 Window Rules](i3-window-rules.md)         | Identify popups and manage floating rules              |
 | [Pentesting Devshell](pentesting-devshell.md) | Security tools devshell usage and customization        |
 | [Untrusted Containers](podman-untrusted.md)   | gVisor containers with no network through Podman       |
-| [RustDesk](rustdesk.md)                       | Remote desktop between devices over Cloudflare Mesh    |
-| [RustDesk on Windows](rustdesk-windows.md)    | PowerShell install and server setup for Windows        |
+| [NixOS RDP Host](../apps/rdp/nixos-host.md)   | Live X11 console RDP access from Windows 11 over Mesh  |
 
 The duplicati-r2 maintainer reference is [apps/duplicati](../apps/duplicati/README.md).
 

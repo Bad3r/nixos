@@ -450,7 +450,6 @@ let
       "rust-analyzer".extended.enable = lib.mkOverride 1100 false;
       "rust-clippy".extended.enable = lib.mkOverride 1100 false;
       rustc.extended.enable = lib.mkOverride 1100 false;
-      rustdesk.extended.enable = lib.mkOverride 1100 true;
       rustfmt.extended.enable = lib.mkOverride 1100 false;
       rustup.extended.enable = lib.mkOverride 1100 false;
       "s-tui".extended.enable = lib.mkOverride 1100 true;
@@ -624,6 +623,7 @@ let
       "protonmail-bridge".extended.enable = lib.mkOverride 1100 false;
       thinkfan.extended.enable = lib.mkOverride 1100 false;
       usbmuxd.extended.enable = lib.mkOverride 1100 true;
+      xrdp.extended.enable = lib.mkOverride 1100 true;
     };
   };
 in

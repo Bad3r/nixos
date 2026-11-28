@@ -291,10 +291,6 @@
   - Pentesting tools devshell usage including desktop launchers and adding new tools.
 - [usage/podman-untrusted.md](usage/podman-untrusted.md)
   - Running untrusted images under gVisor with no network through `podman --module untrusted`.
-- [usage/rustdesk.md](usage/rustdesk.md)
-  - Self-hosted RustDesk over Cloudflare Mesh: privacy model, logins, non-NixOS device setup, troubleshooting.
-- [usage/rustdesk-windows.md](usage/rustdesk-windows.md)
-  - Installing RustDesk on a Windows device from PowerShell and pointing it at the fleet's ID server.
 
 ## Hosts
 
@@ -561,7 +557,9 @@
 ### RDP
 
 - [apps/rdp/README.md](apps/rdp/README.md)
-  - Index for Remote Desktop (RDP) operator docs covering One Identity Safeguard RemoteApp access.
+  - Index for Remote Desktop (RDP) operator docs covering NixOS console access, Windows hosts, and One Identity Safeguard RemoteApp access.
+- [apps/rdp/nixos-host.md](apps/rdp/nixos-host.md)
+  - Live X11 console sharing via `xrdp` over Cloudflare Mesh for Windows 11 `mstsc.exe` and Linux clients.
 - [apps/rdp/windows-host-setup.md](apps/rdp/windows-host-setup.md)
   - Configure a Windows host and the Remmina profile for AVC444 RDP with SSH and WinRM over the WARP Mesh.
 - [apps/rdp/windows-host-troubleshooting.md](apps/rdp/windows-host-troubleshooting.md)

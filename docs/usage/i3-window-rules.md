@@ -66,16 +66,6 @@ Process rules run asynchronously in `i3-process-window-rules.service`, separatel
 File-manager windows open on the current workspace; no assignment follows `host.defaults.fileManager`.
 File-manager windows advertising dialog, utility, popup, or toolbox types and roles use the generic floating rules.
 
-## RustDesk connection manager
-
-The incoming connection manager and main RustDesk window share their class, instance, and normal window type.
-The connecting device's name in the title varies, and outgoing session titles can also match a broad RustDesk suffix pattern.
-The connection manager's process runs with `--cm`, which distinguishes it without matching a particular device name.
-The `rustdesk-connection-manager` rule requires that argument and leaves the main window outside its match.
-
-The shared rule is enabled only when the host enables i3, the RustDesk app, and its systemd service.
-The process-rule service is generated only when i3 and an enabled process rule are present.
-
 ## Check the running session
 
 Evaluation and build commands do not activate window rules.
@@ -89,7 +79,6 @@ journalctl --user -u i3-process-window-rules.service -b
 ```
 
 Open the popup and main application separately and confirm that only the intended window floats.
-Repeat with another connecting device for RustDesk so the check exercises a different peer title.
 A syntax check alone does not establish which window a rule matches.
 
 i3 command criteria: <https://i3wm.org/docs/userguide.html#command_criteria>

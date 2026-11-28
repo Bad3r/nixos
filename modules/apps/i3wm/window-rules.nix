@@ -20,9 +20,6 @@ in
         "extended"
         "enable"
       ] false osConfig;
-      rustdeskEnabled =
-        lib.attrByPath [ "programs" "rustdesk" "extended" "enable" ] false osConfig
-        && lib.attrByPath [ "systemd" "services" "rustdesk" "enable" ] false osConfig;
       # Quarter-screen geometry calculations (all derived from config options)
       # Width:  screenWidth/2 - borderWidth*2  (gap on both sides of center split)
       # Height: screenHeight/2 - fontSize*2 - 1  (account for bar area)
@@ -142,15 +139,6 @@ in
               protonvpn = {
                 criteria.class = "(?i)^protonvpn-app$";
                 command = "floating enable, move position ${protonvpnX} px ${yPos} px";
-              };
-              rustdesk-connection-manager = {
-                condition = rustdeskEnabled;
-                criteria = {
-                  class = "(?i)^rustdesk$";
-                  instance = "(?i)^rustdesk$";
-                };
-                # Titles overlap other RustDesk windows; only the incoming manager runs --cm.
-                processArgs = [ "--cm" ];
               };
               settings-dialog = {
                 criteria.class = "(?i)^(?:qt5ct|pinentry)$";

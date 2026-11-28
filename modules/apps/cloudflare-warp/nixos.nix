@@ -19,12 +19,12 @@ let
   meshHostNames = builtins.filter (
     name: hostsRegistry.${name}.cloudflareWarpMeshAddressReady or false
   ) (builtins.attrNames hostsRegistry);
-  # Shared with modules/apps/rustdesk/nixos.nix and modules/networking/ssh-hosts.nix
-  # so they consume the same "cloudflare-warp/<key>" naming and mesh-ready host
-  # list this module already computes, instead of retyping either.
+  # Shared with modules/networking/ssh-hosts.nix so it consumes the same
+  # "cloudflare-warp/<key>" naming and mesh-ready host list this module already
+  # computes, instead of retyping either.
   secretName = key: "cloudflare-warp/${key}";
   # The part of 100.64.0.0/10 that the two CGNAT excludes below leave in the
-  # tunnel; Samba and RustDesk admit Mesh peers by it.
+  # tunnel; Samba and xrdp admit Mesh peers by it.
   meshRange = "100.96.0.0/12";
   # Cloudflare's stock split-tunnel exclude list, with 100.64.0.0/10 split
   # around the Mesh allocation so Mesh traffic stays in the tunnel

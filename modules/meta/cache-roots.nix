@@ -57,7 +57,6 @@ let
     "planify"
     "podman-desktop"
     "proton-vpn"
-    "rustdesk"
     "searchfox-cli"
     "source-map-explorer"
     "tweakcc"
