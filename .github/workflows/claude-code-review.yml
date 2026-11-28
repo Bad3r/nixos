@@ -43,7 +43,7 @@ jobs:
       - name: Install Lix
         uses: ./.github/actions/install-lix
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.IDA_NIX_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Install flake-eval
         id: flake-eval
