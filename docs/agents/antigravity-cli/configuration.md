@@ -6,7 +6,7 @@ Activation merges declared keys into `~/.gemini/config/` and `~/.gemini/antigrav
 ## Choose the owning file
 
 - [CLI module](../../../modules/agents/antigravity-cli/nixos.nix): patches the `agy` binary at build time (`binaryPatches`), exports `TEMPLATE_DATA_DIR`, routes API calls through the local proxy, wraps the controlled shell, and registers `antigravity-cli` plugin options.
-- [Binary patches](../../../modules/agents/antigravity-cli/_binary-patches.nix): lists the patch sets that [the patcher](../../../modules/agents/antigravity-cli/_patch_agy.py) applies to the `agy` ELF.
+- [Binary patches](../../../modules/agents/antigravity-cli/_binary-patches.nix): lists the patch sets that `patch-gravity` (`https://github.com/Bad3r/patch_gravity`) applies to the `agy` ELF.
 - [Local proxy](../../../modules/agents/antigravity-cli/_proxy.nix): configures the `antigravity-proxy` user service, [the mitmproxy addon](../../../modules/agents/antigravity-cli/_proxy_overrides.py), [the server guidelines pin](../../../modules/agents/antigravity-cli/_server-guidelines.sha256), and wrapper environment pinning.
 - [Prompt templates](../../../modules/agents/antigravity-cli/templates): stores the local `.tmpl` overrides exported as `TEMPLATE_DATA_DIR` for CLI and Hub.
 - [Hub module](../../../modules/apps/antigravity-hub/nixos.nix): passes `--dev_mode` to the Hub Language Server, pins proxy and template variables across login-shell merging, wraps `antigravity` with the controlled shell, sets the Hub server port, and draws the window and tray icons from [the Stylix template](../../../modules/stylix/icons/antigravity.svg.mustache).

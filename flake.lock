@@ -1171,6 +1171,26 @@
         "type": "github"
       }
     },
+    "patch-gravity": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795897528,
+        "narHash": "sha256-pbJU85ltyuqcnmrHd6N3wST5xdR7+rbTCYoMuXoyPAk=",
+        "owner": "Bad3r",
+        "repo": "patch_gravity",
+        "rev": "c57c93047aa66f226b399d88403a9719494cca40",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Bad3r",
+        "repo": "patch_gravity",
+        "type": "github"
+      }
+    },
     "r2-flake": {
       "inputs": {
         "flake-compat": "flake-compat_4",
@@ -1237,6 +1257,7 @@
         "nixpkgs": "nixpkgs",
         "nixvim": "nixvim",
         "node-cloudflare": "node-cloudflare",
+        "patch-gravity": "patch-gravity",
         "r2-flake": "r2-flake",
         "refjump-nvim": "refjump-nvim",
         "sink-rotate": "sink-rotate",

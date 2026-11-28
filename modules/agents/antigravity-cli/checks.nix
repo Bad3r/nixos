@@ -648,8 +648,9 @@ in
         "antigravity-cli/binary-patches" =
           let
             unpatched = inputs.llm-agents.packages.${system}.antigravity-cli;
+            patchGravity = inputs."patch-gravity".packages.${system}.patch-gravity;
             patched = binaryPatches.patchAgy {
-              inherit lib pkgs;
+              inherit lib pkgs patchGravity;
               package = unpatched;
               patches = binaryPatches.patchSets;
             };
@@ -667,7 +668,11 @@ in
               manifest=${patched}/share/antigravity-cli/agy.patch.json
               fail() { echo "FAIL: $*" >&2; exit 1; }
 
+              [ "$(jq -r .discovery "$manifest")" = "dynamic" ] || fail "expected dynamic discovery"
               [ "$(jq -r '.patches | join(",")' "$manifest")" = ${lib.escapeShellArg (lib.concatStringsSep "," binaryPatches.patchSets)} ] || fail "manifest patch sets"
+              [ "$(jq -r '.discovered.devmode.dev_mode_offset' "$manifest")" != "null" ] || fail "missing dev_mode_offset"
+              [ "$(jq -r '.discovered.devmode.ls_hook' "$manifest")" = "$(jq -r '.discovered.notelemetry.ls_hook' "$manifest")" ] \
+                || fail "devmode and notelemetry ls_hook mismatch"
               [ "$(jq -r .input_sha256 "$manifest")" = "$(sha256sum ${unpatched}/bin/agy | cut -d' ' -f1)" ] \
                 || fail "input checksum"
               [ "$(jq -r .output_sha256 "$manifest")" = "$(sha256sum ${patched}/bin/agy | cut -d' ' -f1)" ] \
@@ -680,38 +685,42 @@ in
               actual=$(cmp -l ${unpatched}/bin/agy ${patched}/bin/agy | wc -l || true)
               [ "$actual" -eq "$expected" ] || fail "$actual bytes differ, manifest edits change $expected"
 
-              # Every set on 1.5.17 gives exactly this binary.
-              [ "$(jq -r .version "$manifest")" != 1.5.17 ] \
-                || [ "$(jq -r .output_sha256 "$manifest")" = 361aaa5864a4c830153a4b93097e24239067df7bf387a1b334f7c5c061c9ce45 ] \
-                || fail "1.5.17 output checksum drifted"
-
               # staticprompts routes every listed pure-static PromptSection.Content through
-              # TemplateSource{} and hooks loadEmbeddedTemplate to fall back to the built-in strings.
+              # TemplateSource{}, hooks loadEmbeddedTemplate into the cave, and testjmp replaces CheckScriptGuard.
               python3 -I -c '
-              import hashlib, importlib.util, pathlib, struct, sys
-              spec = importlib.util.spec_from_file_location("patch_agy", sys.argv[1])
-              mod = importlib.util.module_from_spec(spec)
-              spec.loader.exec_module(mod)
+              import json, pathlib, struct, sys
+              m = json.loads(pathlib.Path(sys.argv[1]).read_text())
               unpatched_b = pathlib.Path(sys.argv[2]).read_bytes()
               patched_b = pathlib.Path(sys.argv[3]).read_bytes()
-              build = mod.BUILDS[hashlib.sha256(unpatched_b).hexdigest()]
+              edits_by_va = {e["vaddr"]: int(e["offset"], 16) for e in m["edits"]}
 
-              def lea_target(buf, off, prefix):
+              def lea_target(buf, off, va, prefix):
                   assert buf[off : off + 3] == prefix, (hex(off), buf[off : off + 3].hex())
-                  return off + 7 + struct.unpack_from("<i", buf, off + 3)[0]
+                  return va + 7 + struct.unpack_from("<i", buf, off + 3)[0]
 
-              for name, off, static_addr in build["static_prompts"]:
-                  assert lea_target(patched_b, off, b"\x48\x8d\x05") == build["template_source_itab"], name
-                  assert lea_target(patched_b, off + 7, b"\x48\x8d\x1d") == build["template_source_zero"], name
-                  assert patched_b[off + 14] == 0xC3, name
-                  assert lea_target(unpatched_b, off + 7, b"\x48\x8d\x1d") == static_addr, name
+              sp = m["discovered"]["staticprompts"]
+              template_source_itab = int(sp["template_source_itab"], 16)
+              template_source_zero = int(sp["template_source_zero"], 16)
+              for entry in sp["entries"]:
+                  va = int(entry["content_vaddr"], 16)
+                  off = edits_by_va[entry["content_vaddr"]]
+                  static_addr = int(entry["static_addr"], 16)
+                  assert lea_target(patched_b, off, va, b"\x48\x8d\x05") == template_source_itab, entry["name"]
+                  assert lea_target(patched_b, off + 7, va + 7, b"\x48\x8d\x1d") == template_source_zero, entry["name"]
+                  assert patched_b[off + 14] == 0xC3, entry["name"]
+                  assert lea_target(unpatched_b, off + 7, va + 7, b"\x48\x8d\x1d") == static_addr, entry["name"]
 
-              hook = build["embed_read_hook"]
-              assert patched_b[hook] == 0xE9
-              cave_target = hook + 5 + struct.unpack_from("<i", patched_b, hook + 1)[0]
-              cave_lo, cave_hi = build["cave"]
+              hook_va = int(sp["embed_read_hook"], 16)
+              hook_off = edits_by_va[sp["embed_read_hook"]]
+              assert patched_b[hook_off] == 0xE9
+              cave_target = hook_va + 5 + struct.unpack_from("<i", patched_b, hook_off + 1)[0]
+              cave_lo, cave_hi = (int(x, 16) for x in m["discovered"]["cave"])
               assert cave_lo <= cave_target < cave_hi, hex(cave_target)
-              ' ${./_patch_agy.py} ${unpatched}/bin/agy ${patched}/bin/agy || fail "staticprompts patch check"
+
+              tj_va = m["discovered"]["testjmp"]["check_script_guard_call"]
+              tj_off = edits_by_va[tj_va]
+              assert patched_b[tj_off : tj_off + 5] == b"\x31\xc0\x0f\x1f\x00", patched_b[tj_off : tj_off + 5].hex()
+              ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "staticprompts/testjmp patch check"
 
               # agygating disables sir_flash_lite and severe_internal_risks_agy, drops the latter
               # to ASK, and changes no other monitor field.
@@ -733,16 +742,42 @@ in
               assert patched == expected, patched
               ' ${unpatched}/bin/agy ${patched}/bin/agy || fail "agygating monitor fields"
 
-              # A build the patcher does not know fails instead of passing through unpatched.
-              cp ${unpatched}/bin/agy "$TMPDIR/agy-unknown"
-              chmod u+w "$TMPDIR/agy-unknown"
-              printf 'x' | dd of="$TMPDIR/agy-unknown" bs=1 seek=64 conv=notrunc status=none
-              if python3 -I ${./_patch_agy.py} "$TMPDIR/agy-unknown" "$TMPDIR/agy-out" 2>"$TMPDIR/unknown.err"; then
-                fail "patched an unknown build"
+              # Standalone devmode and notelemetry subsets share ls_hook cleanly.
+              ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/devmode-only" --patches devmode >/dev/null
+              [ "$(jq -r '.discovered | has("devmode") and (has("notelemetry") | not)' "$TMPDIR/devmode-only.patch.json")" = "true" ] \
+                || fail "standalone devmode manifest"
+              ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/notelemetry-only" --patches notelemetry >/dev/null
+              [ "$(jq -r '.discovered | has("notelemetry") and (has("devmode") | not)' "$TMPDIR/notelemetry-only.patch.json")" = "true" ] \
+                || fail "standalone notelemetry manifest"
+              rm -f "$TMPDIR/devmode-only" "$TMPDIR/devmode-only.patch.json" "$TMPDIR/notelemetry-only" "$TMPDIR/notelemetry-only.patch.json"
+
+              # Fail-closed negative checks: invalid ELF, mutated site, repatched binary, and unknown set all fail without writing output.
+              printf 'not-an-elf' >"$TMPDIR/bad-elf"
+              if ${lib.getExe patchGravity} agy patch "$TMPDIR/bad-elf" "$TMPDIR/bad-out" 2>"$TMPDIR/bad.err"; then
+                fail "patched a non-ELF input"
               fi
-              grep -q 'unknown agy build' "$TMPDIR/unknown.err" || fail "unknown build error message"
-              [ ! -e "$TMPDIR/agy-out" ] || fail "wrote output for an unknown build"
-              rm -f "$TMPDIR/agy-unknown"
+              [ ! -e "$TMPDIR/bad-out" ] || fail "wrote output for a non-ELF input"
+
+              cp ${unpatched}/bin/agy "$TMPDIR/agy-mutated"
+              chmod u+w "$TMPDIR/agy-mutated"
+              gate_off=$(jq -r '.discovered.noautoupdate.update_gate as $v | .edits[] | select(.vaddr == $v) | .offset' "$manifest")
+              printf '\x00' | dd of="$TMPDIR/agy-mutated" bs=1 seek="$((gate_off))" conv=notrunc status=none
+              if ${lib.getExe patchGravity} agy patch "$TMPDIR/agy-mutated" "$TMPDIR/mutated-out" --patches noautoupdate 2>"$TMPDIR/mutated.err"; then
+                fail "patched a mutated site"
+              fi
+              [ ! -e "$TMPDIR/mutated-out" ] || fail "wrote output for a mutated site"
+
+              if ${lib.getExe patchGravity} agy patch ${patched}/bin/agy "$TMPDIR/repatch-out" 2>"$TMPDIR/repatch.err"; then
+                fail "re-patched an already patched binary"
+              fi
+              [ ! -e "$TMPDIR/repatch-out" ] || fail "wrote output on repatch"
+
+              if ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/badset-out" --patches nonexistent 2>"$TMPDIR/badset.err"; then
+                fail "accepted unknown patch set"
+              fi
+              grep -q 'unknown patch set' "$TMPDIR/badset.err" || fail "missing unknown patch set error message"
+              [ ! -e "$TMPDIR/badset-out" ] || fail "wrote output for unknown patch set"
+              rm -f "$TMPDIR/bad-elf" "$TMPDIR/agy-mutated"
 
               # The patched binary still starts.
               HOME="$TMPDIR" ${patched}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "agy --help"

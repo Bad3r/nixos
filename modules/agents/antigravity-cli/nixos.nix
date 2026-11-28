@@ -106,6 +106,7 @@ let
             else
               binaryPatches.patchAgy {
                 inherit lib pkgs;
+                patchGravity = inputs."patch-gravity".packages.${pkgs.stdenv.hostPlatform.system}.patch-gravity;
                 inherit (cfg) package;
                 patches = cfg.binaryPatches;
               };
