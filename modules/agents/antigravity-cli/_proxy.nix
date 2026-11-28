@@ -1,7 +1,6 @@
 # Shared local mitmproxy configuration and wrapper snippets for Antigravity CLI and Hub.
 let
   defaultPort = 18092;
-  defaultTemplatesDir = ./templates;
   defaultGuidelinesPin = ./_server-guidelines.sha256;
   addonScript = ./_proxy_overrides.py;
 
@@ -259,7 +258,6 @@ in
     allowHostsRegex
     defaultGuidelinesPin
     defaultPort
-    defaultTemplatesDir
     hubPinVars
     mkProxyOptions
     mkProxyStartScript

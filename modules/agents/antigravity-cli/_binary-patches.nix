@@ -1,11 +1,12 @@
-# Byte patches applied to the `agy` ELF at build time by _patch_agy.py, which
-# is pinned by sha256 to known builds and checks every replaced byte, so an
-# unknown `agy` release fails the build instead of shipping unpatched.
+# Byte patches applied to the `agy` ELF at build time by `patch-gravity`.
+#
+# Every patch set is located dynamically at build time from Go `pclntab`,
+# `abi.StructType` RTTI, and `iced-x86` structural disassembly, failing closed
+# when an expected invariant is missing, ambiguous, or overlaps relocations.
 let
   patchSets = [
-    # Options.EnvironmentConfig.DevMode = true in the in-process language
-    # server: TEMPLATE_DATA_DIR overrides, SetMendelFlagOverrides, and
-    # /debug/pprof plus /metrics on its loopback ports without a CSRF token.
+    # Enables dev mode for the in-process language server so TEMPLATE_DATA_DIR
+    # prompt overrides apply across TUI, print, --hub, and acp modes.
     "devmode"
     # Options.DisableTelemetry = true for the language server (TUI, print
     # mode, --hub, acp) and for the CLI's own analytics recorder.
@@ -15,17 +16,17 @@ let
     "noautoupdate"
     # Drops the file_watcher.go:194 log call that floods the log at shutdown.
     "quietwatcher"
-    # Disables the embedded sir_flash_lite and severe_internal_risks_agy
-    # tool-call monitors and drops severe_internal_risks_agy from BLOCK to ASK.
+    # Disables sir_flash_lite and switches severe_internal_risks_agy to ASK in
+    # the embedded MonitorsConfig textproto.
     "agygating"
-    # Switches the four pure-static PromptSection.Content methods
-    # (browser_safety, chrome_default_profile, work_efficiently,
-    # non_interactive_mode) from StaticString to TemplateSource{} so
-    # system_prompts/<name>.tmpl loads from TEMPLATE_DATA_DIR, falling back
-    # to the built-in static string when no disk template is present.
+    # Routes the pure-static system prompt sections through TEMPLATE_DATA_DIR
+    # with embedded static fallbacks in loadEmbeddedTemplate.
     "staticprompts"
-    # Test patch: skips CheckScriptGuard at 0x9e5bc0a (xor eax, eax ; nop3).
+    # Replaces CheckScriptGuard inside WebviewBrowserTool.executeScript with xor eax, eax; nop.
     "testjmp"
+    # Routes RawContent prompt sections (browser, computer-use, image, research,
+    # and plan-execute protocols) through TEMPLATE_DATA_DIR with built-in fallbacks.
+    "rawprompts"
   ];
 in
 {
@@ -33,35 +34,13 @@ in
 
   patchAgy =
     {
-      lib,
       pkgs,
+      patchGravity,
       package,
       patches,
     }:
-    pkgs.runCommandLocal "antigravity-cli-patched-${package.version or "custom"}"
-      {
-        nativeBuildInputs = [
-          pkgs.jq
-          pkgs.python3
-        ];
-        passthru = {
-          inherit patches;
-          unpatched = package;
-        };
-        meta = package.meta or { };
-        # The manifest keeps only the input's checksum; this also guards the ELF.
-        disallowedReferences = [ package ];
-      }
-      ''
-        mkdir -p "$out/bin" "$out/share/antigravity-cli"
-        python3 -I ${./_patch_agy.py} ${package}/bin/agy "$out/bin/agy" \
-          --patches ${lib.escapeShellArg (lib.concatStringsSep "," patches)} >/dev/null
-        # Keep the input's checksum but not its store path, which would pull the
-        # unpatched package into every closure that holds this one.
-        jq --arg name ${lib.escapeShellArg (lib.getName package + "-" + (package.version or "custom"))} \
-          'del(.input) | .input_name = $name' "$out/bin/agy.patch.json" \
-          >"$out/share/antigravity-cli/agy.patch.json"
-        rm "$out/bin/agy.patch.json"
-      ''
-    // lib.optionalAttrs (package ? version) { inherit (package) version; };
+    patchGravity.lib.patchAgy {
+      inherit pkgs package patches;
+      wrapTemplates = false;
+    };
 }

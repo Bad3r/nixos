@@ -14,6 +14,7 @@ in
     { pkgs, system, ... }:
     let
       scratchDir = config.flake.lib.agents.scratchDir;
+      defaultTemplatesDir = inputs."patch-gravity".packages.${system}.templates;
       json = name: value: pkgs.writeText name (builtins.toJSON value);
 
       activation = import ./_activation.nix {
@@ -648,10 +649,28 @@ in
         "antigravity-cli/binary-patches" =
           let
             unpatched = inputs.llm-agents.packages.${system}.antigravity-cli;
+            patchGravityFlake = inputs."patch-gravity";
+            patchGravity = patchGravityFlake.packages.${system}.patch-gravity;
             patched = binaryPatches.patchAgy {
-              inherit lib pkgs;
+              inherit pkgs;
+              patchGravity = patchGravityFlake;
               package = unpatched;
               patches = binaryPatches.patchSets;
+            };
+            customTemplates = pkgs.runCommandLocal "custom-agy-templates" { } ''
+              mkdir -p "$out/system_prompts"
+              printf 'custom\n' >"$out/system_prompts/identity.tmpl"
+            '';
+            wrappedDefault = patchGravityFlake.lib.patchAgy {
+              inherit pkgs;
+              package = unpatched;
+              patches = [ "rawprompts" ];
+            };
+            wrappedCustom = patchGravityFlake.lib.patchAgy {
+              inherit pkgs;
+              package = unpatched;
+              patches = [ "rawprompts" ];
+              templatesDir = customTemplates;
             };
           in
           pkgs.runCommandLocal "antigravity-cli-binary-patches"
@@ -667,7 +686,11 @@ in
               manifest=${patched}/share/antigravity-cli/agy.patch.json
               fail() { echo "FAIL: $*" >&2; exit 1; }
 
+              [ "$(jq -r .discovery "$manifest")" = "dynamic" ] || fail "expected dynamic discovery"
               [ "$(jq -r '.patches | join(",")' "$manifest")" = ${lib.escapeShellArg (lib.concatStringsSep "," binaryPatches.patchSets)} ] || fail "manifest patch sets"
+              [ "$(jq -r '.discovered.devmode.dev_mode_offset' "$manifest")" != "null" ] || fail "missing dev_mode_offset"
+              [ "$(jq -r '.discovered.devmode.ls_hook' "$manifest")" = "$(jq -r '.discovered.notelemetry.ls_hook' "$manifest")" ] \
+                || fail "devmode and notelemetry ls_hook mismatch"
               [ "$(jq -r .input_sha256 "$manifest")" = "$(sha256sum ${unpatched}/bin/agy | cut -d' ' -f1)" ] \
                 || fail "input checksum"
               [ "$(jq -r .output_sha256 "$manifest")" = "$(sha256sum ${patched}/bin/agy | cut -d' ' -f1)" ] \
@@ -680,38 +703,69 @@ in
               actual=$(cmp -l ${unpatched}/bin/agy ${patched}/bin/agy | wc -l || true)
               [ "$actual" -eq "$expected" ] || fail "$actual bytes differ, manifest edits change $expected"
 
-              # Every set on 1.5.17 gives exactly this binary.
-              [ "$(jq -r .version "$manifest")" != 1.5.17 ] \
-                || [ "$(jq -r .output_sha256 "$manifest")" = 361aaa5864a4c830153a4b93097e24239067df7bf387a1b334f7c5c061c9ce45 ] \
-                || fail "1.5.17 output checksum drifted"
-
               # staticprompts routes every listed pure-static PromptSection.Content through
-              # TemplateSource{} and hooks loadEmbeddedTemplate to fall back to the built-in strings.
+              # TemplateSource{}, hooks loadEmbeddedTemplate into the cave, and testjmp replaces CheckScriptGuard.
               python3 -I -c '
-              import hashlib, importlib.util, pathlib, struct, sys
-              spec = importlib.util.spec_from_file_location("patch_agy", sys.argv[1])
-              mod = importlib.util.module_from_spec(spec)
-              spec.loader.exec_module(mod)
+              import json, pathlib, struct, sys
+              m = json.loads(pathlib.Path(sys.argv[1]).read_text())
               unpatched_b = pathlib.Path(sys.argv[2]).read_bytes()
               patched_b = pathlib.Path(sys.argv[3]).read_bytes()
-              build = mod.BUILDS[hashlib.sha256(unpatched_b).hexdigest()]
+              edits_by_va = {e["vaddr"]: int(e["offset"], 16) for e in m["edits"]}
 
-              def lea_target(buf, off, prefix):
+              def lea_target(buf, off, va, prefix):
                   assert buf[off : off + 3] == prefix, (hex(off), buf[off : off + 3].hex())
-                  return off + 7 + struct.unpack_from("<i", buf, off + 3)[0]
+                  return va + 7 + struct.unpack_from("<i", buf, off + 3)[0]
 
-              for name, off, static_addr in build["static_prompts"]:
-                  assert lea_target(patched_b, off, b"\x48\x8d\x05") == build["template_source_itab"], name
-                  assert lea_target(patched_b, off + 7, b"\x48\x8d\x1d") == build["template_source_zero"], name
-                  assert patched_b[off + 14] == 0xC3, name
-                  assert lea_target(unpatched_b, off + 7, b"\x48\x8d\x1d") == static_addr, name
+              sp = m["discovered"]["staticprompts"]
+              template_source_itab = int(sp["template_source_itab"], 16)
+              template_source_zero = int(sp["template_source_zero"], 16)
+              for entry in sp["entries"]:
+                  va = int(entry["content_vaddr"], 16)
+                  off = edits_by_va[entry["content_vaddr"]]
+                  static_addr = int(entry["static_addr"], 16)
+                  assert lea_target(patched_b, off, va, b"\x48\x8d\x05") == template_source_itab, entry["name"]
+                  assert lea_target(patched_b, off + 7, va + 7, b"\x48\x8d\x1d") == template_source_zero, entry["name"]
+                  assert patched_b[off + 14] == 0xC3, entry["name"]
+                  assert lea_target(unpatched_b, off + 7, va + 7, b"\x48\x8d\x1d") == static_addr, entry["name"]
 
-              hook = build["embed_read_hook"]
-              assert patched_b[hook] == 0xE9
-              cave_target = hook + 5 + struct.unpack_from("<i", patched_b, hook + 1)[0]
-              cave_lo, cave_hi = build["cave"]
+              hook_va = int(sp["embed_read_hook"], 16)
+              hook_off = edits_by_va[sp["embed_read_hook"]]
+              assert patched_b[hook_off] == 0xE9
+              cave_target = hook_va + 5 + struct.unpack_from("<i", patched_b, hook_off + 1)[0]
+              cave_lo, cave_hi = (int(x, 16) for x in m["discovered"]["cave"])
               assert cave_lo <= cave_target < cave_hi, hex(cave_target)
-              ' ${./_patch_agy.py} ${unpatched}/bin/agy ${patched}/bin/agy || fail "staticprompts patch check"
+
+              tj_va = m["discovered"]["testjmp"]["check_script_guard_call"]
+              tj_off = edits_by_va[tj_va]
+              assert patched_b[tj_off : tj_off + 5] == b"\x31\xc0\x0f\x1f\x00", patched_b[tj_off : tj_off + 5].hex()
+
+              # rawprompts bypasses detectTemplateDir skip and hooks ResolveContent twice into the cave.
+              rp = m["discovered"]["rawprompts"]
+              gate_off = edits_by_va[rp["new_template_provider_gate"]]
+              assert unpatched_b[gate_off : gate_off + 3] == b"\x80\x38\x00", unpatched_b[gate_off : gate_off + 3].hex()
+              assert patched_b[gate_off : gate_off + 3] == b"\xc6\x00\x01", patched_b[gate_off : gate_off + 3].hex()
+              for hook_key in ("resolve_raw_hook", "resolve_post_load_hook"):
+                  h_va = int(rp[hook_key], 16)
+                  h_off = edits_by_va[rp[hook_key]]
+                  assert patched_b[h_off] == 0xE9, hook_key
+                  target = h_va + 5 + struct.unpack_from("<i", patched_b, h_off + 1)[0]
+                  assert cave_lo <= target < cave_hi, (hook_key, hex(target))
+              ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "staticprompts/testjmp/rawprompts patch check"
+
+              # extract-templates exports embed.FS, static_section, proto_section, and protocol_section prompts.
+              ${lib.getExe patchGravity} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" --with-md >"$TMPDIR/extract.json"
+              [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 38 ] || fail "extract-templates count too low"
+              [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
+              [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
+              [ -s "$TMPDIR/extracted/extracted/browser_webview_identity.tmpl" ] || fail "missing browser_webview_identity.tmpl"
+              [ -s "$TMPDIR/extracted/extracted/plan_execute_protocol.plan.tmpl" ] || fail "missing plan_execute_protocol.plan.tmpl"
+
+              # patch-gravity.lib.patchAgy defaults TEMPLATE_DATA_DIR to shipped templates and allows overrides.
+              grep -Fq ${lib.escapeShellArg "TEMPLATE_DATA_DIR=\"\${TEMPLATE_DATA_DIR:-${defaultTemplatesDir}}\""} ${wrappedDefault}/bin/agy \
+                || fail "wrappedDefault missing shipped default templates"
+              grep -Fq ${lib.escapeShellArg "TEMPLATE_DATA_DIR=\"\${TEMPLATE_DATA_DIR:-${customTemplates}}\""} ${wrappedCustom}/bin/agy \
+                || fail "wrappedCustom missing customTemplates override"
+              HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "wrappedDefault --help"
 
               # agygating disables sir_flash_lite and severe_internal_risks_agy, drops the latter
               # to ASK, and changes no other monitor field.
@@ -733,16 +787,42 @@ in
               assert patched == expected, patched
               ' ${unpatched}/bin/agy ${patched}/bin/agy || fail "agygating monitor fields"
 
-              # A build the patcher does not know fails instead of passing through unpatched.
-              cp ${unpatched}/bin/agy "$TMPDIR/agy-unknown"
-              chmod u+w "$TMPDIR/agy-unknown"
-              printf 'x' | dd of="$TMPDIR/agy-unknown" bs=1 seek=64 conv=notrunc status=none
-              if python3 -I ${./_patch_agy.py} "$TMPDIR/agy-unknown" "$TMPDIR/agy-out" 2>"$TMPDIR/unknown.err"; then
-                fail "patched an unknown build"
+              # Standalone devmode and notelemetry subsets share ls_hook cleanly.
+              ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/devmode-only" --patches devmode >/dev/null
+              [ "$(jq -r '.discovered | has("devmode") and (has("notelemetry") | not)' "$TMPDIR/devmode-only.patch.json")" = "true" ] \
+                || fail "standalone devmode manifest"
+              ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/notelemetry-only" --patches notelemetry >/dev/null
+              [ "$(jq -r '.discovered | has("notelemetry") and (has("devmode") | not)' "$TMPDIR/notelemetry-only.patch.json")" = "true" ] \
+                || fail "standalone notelemetry manifest"
+              rm -f "$TMPDIR/devmode-only" "$TMPDIR/devmode-only.patch.json" "$TMPDIR/notelemetry-only" "$TMPDIR/notelemetry-only.patch.json"
+
+              # Fail-closed negative checks: invalid ELF, mutated site, repatched binary, and unknown set all fail without writing output.
+              printf 'not-an-elf' >"$TMPDIR/bad-elf"
+              if ${lib.getExe patchGravity} agy patch "$TMPDIR/bad-elf" "$TMPDIR/bad-out" 2>"$TMPDIR/bad.err"; then
+                fail "patched a non-ELF input"
               fi
-              grep -q 'unknown agy build' "$TMPDIR/unknown.err" || fail "unknown build error message"
-              [ ! -e "$TMPDIR/agy-out" ] || fail "wrote output for an unknown build"
-              rm -f "$TMPDIR/agy-unknown"
+              [ ! -e "$TMPDIR/bad-out" ] || fail "wrote output for a non-ELF input"
+
+              cp ${unpatched}/bin/agy "$TMPDIR/agy-mutated"
+              chmod u+w "$TMPDIR/agy-mutated"
+              gate_off=$(jq -r '.discovered.noautoupdate.update_gate as $v | .edits[] | select(.vaddr == $v) | .offset' "$manifest")
+              printf '\x00' | dd of="$TMPDIR/agy-mutated" bs=1 seek="$((gate_off))" conv=notrunc status=none
+              if ${lib.getExe patchGravity} agy patch "$TMPDIR/agy-mutated" "$TMPDIR/mutated-out" --patches noautoupdate 2>"$TMPDIR/mutated.err"; then
+                fail "patched a mutated site"
+              fi
+              [ ! -e "$TMPDIR/mutated-out" ] || fail "wrote output for a mutated site"
+
+              if ${lib.getExe patchGravity} agy patch ${patched}/bin/agy "$TMPDIR/repatch-out" 2>"$TMPDIR/repatch.err"; then
+                fail "re-patched an already patched binary"
+              fi
+              [ ! -e "$TMPDIR/repatch-out" ] || fail "wrote output on repatch"
+
+              if ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/badset-out" --patches nonexistent 2>"$TMPDIR/badset.err"; then
+                fail "accepted unknown patch set"
+              fi
+              grep -q 'unknown patch set' "$TMPDIR/badset.err" || fail "missing unknown patch set error message"
+              [ ! -e "$TMPDIR/badset-out" ] || fail "wrote output for unknown patch set"
+              rm -f "$TMPDIR/bad-elf" "$TMPDIR/agy-mutated"
 
               # The patched binary still starts.
               HOME="$TMPDIR" ${patched}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "agy --help"
@@ -1022,14 +1102,14 @@ in
               inherit lib pkgs shell;
               package = dummyAgy;
               scratchDir = "/nonexistent/agy-proxy-check-missing";
-              templatesDir = proxy.defaultTemplatesDir;
+              templatesDir = defaultTemplatesDir;
               proxy = testProxyCfg;
             };
             hubWrapperScript = pkgs.writeShellScript "antigravity-hub-test-wrapper" ''
               set -euo pipefail
               ${proxy.mkWrapperEnvSnippet {
                 inherit lib;
-                templatesDir = proxy.defaultTemplatesDir;
+                templatesDir = defaultTemplatesDir;
                 proxy = testProxyCfg;
                 isHub = true;
               }}
@@ -1064,11 +1144,34 @@ in
               set -euo pipefail
               fail() { echo "FAIL: $*" >&2; exit 1; }
 
-              # 1. Bundled templates exist and include guidelines, identity, and the four static prompt templates.
-              for name in guidelines identity browser_safety chrome_default_profile work_efficiently non_interactive_mode; do
-                [ -s "${proxy.defaultTemplatesDir}/system_prompts/$name.tmpl" ] || fail "missing $name.tmpl"
-              done
-              [ "$(find ${proxy.defaultTemplatesDir} -name '*.tmpl' | wc -l)" -eq 23 ] || fail "expected 23 templates"
+              # 1. Shipped patch-gravity templates include 39 .tmpl + 39 expanded .md files and match the guidelines pin.
+              while IFS= read -r rel; do
+                [ -s "${defaultTemplatesDir}/$rel" ] || fail "missing $rel"
+              done <<'EOF'
+              system_prompts/guidelines.tmpl
+              system_prompts/identity.tmpl
+              system_prompts/artifacts.tmpl
+              system_prompts/communication_style.tmpl
+              system_prompts/planning_mode_artifacts.tmpl
+              system_prompts/browser_safety.tmpl
+              system_prompts/chrome_default_profile.tmpl
+              system_prompts/work_efficiently.tmpl
+              system_prompts/non_interactive_mode.tmpl
+              system_prompts/Computer Use Instructions.tmpl
+              system_prompts/MCP Connection Troubleshooting.tmpl
+              system_prompts/Collaboration Contract.tmpl
+              extracted/Webview Browser Instructions.default.tmpl
+              extracted/browser_webview_identity.tmpl
+              extracted/plan_execute_protocol.plan.tmpl
+              EOF
+              [ "$(find ${defaultTemplatesDir} -name '*.tmpl' | wc -l)" -eq 39 ] || fail "expected 39 templates"
+              [ "$(find ${defaultTemplatesDir} -name '*.md' | wc -l)" -eq 39 ] || fail "expected 39 expanded .md files"
+              while IFS= read -r tmpl; do
+                [ -s "''${tmpl%.tmpl}.md" ] || fail "missing expanded .md for $tmpl"
+              done < <(find ${defaultTemplatesDir} -name '*.tmpl')
+              expected_pin=$(awk '{print $1}' ${proxy.defaultGuidelinesPin})
+              actual_pin=$(sha256sum "${defaultTemplatesDir}/system_prompts/guidelines.tmpl" | awk '{print $1}')
+              [ "$actual_pin" = "$expected_pin" ] || fail "guidelines.tmpl sha256 $actual_pin != $expected_pin"
 
               # 2. Offline unit tests of _proxy_overrides.py (pin parsing, flags, guidelines drift & rewrite, allow_hosts regex)
               # and DevModeOverrides.response() blocking on fake flows.
@@ -1424,7 +1527,7 @@ in
                 export RUN_NESTED_BASH=1
                 ${wrappedDummyAgy}/bin/agy -p hi
               )
-              printf '%s\n' "$cli_out" | grep -Fq "TEMPLATE_DATA_DIR=${proxy.defaultTemplatesDir}" || fail "missing TEMPLATE_DATA_DIR: $cli_out"
+              printf '%s\n' "$cli_out" | grep -Fq "TEMPLATE_DATA_DIR=${defaultTemplatesDir}" || fail "missing TEMPLATE_DATA_DIR: $cli_out"
               printf '%s\n' "$cli_out" | grep -Fq "HTTPS_PROXY=http://127.0.0.1:18099" || fail "missing HTTPS_PROXY: $cli_out"
               printf '%s\n' "$cli_out" | grep -Fq "SSL_CERT_FILE=$state_dir/bundle.pem" || fail "missing SSL_CERT_FILE: $cli_out"
               printf '%s\n' "$cli_out" | grep -Fq "NODE_EXTRA_CA_CERTS=$state_dir/ca/mitmproxy-ca-cert.pem" || fail "missing NODE_EXTRA_CA_CERTS: $cli_out"
@@ -1442,7 +1545,7 @@ in
               )
               printf '%s\n' "$hub_out" | grep -Fq "HUB_ARGS:--proxy-server=http://127.0.0.1:18099 --ignore-certificate-errors-spki-list=$expected_spki --foo" \
                 || fail "hub args mismatch: $hub_out"
-              printf '%s\n' "$hub_out" | grep -Fq "LS_RESTORED_TPL=${proxy.defaultTemplatesDir}" || fail "LS did not restore TEMPLATE_DATA_DIR: $hub_out"
+              printf '%s\n' "$hub_out" | grep -Fq "LS_RESTORED_TPL=${defaultTemplatesDir}" || fail "LS did not restore TEMPLATE_DATA_DIR: $hub_out"
               printf '%s\n' "$hub_out" | grep -Fq "LS_RESTORED_SSL=$state_dir/bundle.pem" || fail "LS did not restore SSL_CERT_FILE: $hub_out"
               printf '%s\n' "$hub_out" | grep -Fq "LS_RESTORED_PIN=UNSET" || fail "LS leaked ANTIGRAVITY_PIN_SSL_CERT_FILE: $hub_out"
 

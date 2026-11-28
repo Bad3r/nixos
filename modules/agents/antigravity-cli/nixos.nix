@@ -6,7 +6,7 @@
   Repository: nil
 
   Summary:
-    * Provides the `agy` CLI byte-patched at build time (dev mode on, telemetry and the background updater off in every mode, quiet file watcher, embedded sir_flash_lite and severe_internal_risks_agy monitors off, pure-static prompt sections routed through TEMPLATE_DATA_DIR; see _binary-patches.nix), wrapped with `--disable_telemetry` on `acp`, disabled auto-updates across all invocations, the controlled agent shell, rm -> trash shim, and per-session TMPDIR.
+    * Provides the `agy` CLI byte-patched at build time (dev mode on, telemetry and the background updater off in every mode, quiet file watcher, embedded sir_flash_lite and severe_internal_risks_agy monitors off, static and RawContent prompt sections routed through TEMPLATE_DATA_DIR; see _binary-patches.nix), wrapped with `--disable_telemetry` on `acp`, disabled auto-updates across all invocations, the controlled agent shell, rm -> trash shim, and per-session TMPDIR.
     * Supports interactive sessions, non-interactive prompts, workspace directory additions, sandboxed execution, and plugin management.
 
   Options:
@@ -40,6 +40,7 @@ let
       telemetry = import ./_telemetry.nix;
       binaryPatches = import ./_binary-patches.nix;
       proxy = import ./_proxy.nix;
+      defaultTemplatesDir = inputs."patch-gravity".packages.${pkgs.stdenv.hostPlatform.system}.templates;
     in
     {
       imports = [ (import ../_plugin-options.nix "antigravity-cli") ];
@@ -73,11 +74,12 @@ let
         };
 
         templatesDir = lib.mkOption {
-          type = lib.types.nullOr lib.types.path;
-          default = proxy.defaultTemplatesDir;
+          type = lib.types.nullOr (lib.types.either lib.types.path lib.types.package);
+          default = defaultTemplatesDir;
           description = ''
             Prompt template directory exported as `TEMPLATE_DATA_DIR` for
-            Antigravity CLI and Hub when dev mode is active. Set to `null` to
+            Antigravity CLI and Hub when dev mode is active. Defaults to the
+            upstream prompt set shipped by `patch-gravity`. Set to `null` to
             use embedded templates.
           '';
         };
@@ -105,7 +107,8 @@ let
               cfg.package
             else
               binaryPatches.patchAgy {
-                inherit lib pkgs;
+                inherit pkgs;
+                patchGravity = inputs."patch-gravity";
                 inherit (cfg) package;
                 patches = cfg.binaryPatches;
               };
