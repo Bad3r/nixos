@@ -77,6 +77,22 @@ let
       # root's passphrase alone, so lock before hibernating; a busy volume
       # aborts the sleep.
       systemd.services = {
+        # Keeps the empty mount point immutable so writes while locked cannot land on root.
+        # Skipped while mounted so activation never sets +i on the XFS root directory.
+        vault76-mountpoint = {
+          description = "Keep the vault76 mount point empty and immutable";
+          wantedBy = [
+            "multi-user.target"
+            "srv-vault76.mount"
+          ];
+          before = [ "srv-vault76.mount" ];
+          unitConfig.ConditionPathIsMountPoint = "!${mountPoint}";
+          serviceConfig.Type = "oneshot";
+          script = ''
+            [[ -d ${mountPoint} ]] || ${pkgs.coreutils}/bin/install -d -m 0755 ${mountPoint}
+            ${pkgs.e2fsprogs}/bin/chattr +i ${mountPoint}
+          '';
+        };
         vault76-autolock = {
           description = "Lock vault76 when its drive sees no reads or writes";
           wantedBy = [ "srv-vault76.mount" ];
@@ -202,6 +218,17 @@ in
                   machine.fail(f"vault76 {bad}")
               rc, out = machine.execute("setpriv --reuid=1000 --regid=100 --clear-groups vault76 unlock 2>&1")
               assert rc != 0 and "run it as root" in out, out
+
+          with subtest("mount point stays immutable when locked and writable when mounted"):
+              assert "i" in machine.succeed("lsattr -d /srv/vault76").split()[0]
+              machine.fail("touch /srv/vault76/stray")
+              machine.succeed("vault76 unlock")
+              machine.fail("systemctl is-failed vault76-mountpoint.service")
+              machine.succeed("systemctl start vault76-mountpoint.service")
+              assert "i" not in machine.succeed("lsattr -d /srv/vault76").split()[0]
+              machine.succeed("touch /srv/vault76/probe && rm /srv/vault76/probe")
+              machine.succeed("vault76 lock")
+              assert "i" in machine.succeed("lsattr -d /srv/vault76").split()[0]
 
           with subtest("an idle volume locks a minute after the warning"):
               reset_notes()
