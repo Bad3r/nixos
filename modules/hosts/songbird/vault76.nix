@@ -6,6 +6,11 @@ let
   mountPoint = "/srv/vault76";
   # The auto-lock default; `vault76 unlock --timeout` overrides it until the next lock.
   autolockMinutes = 90;
+  hibernateUnits = [
+    "systemd-hibernate"
+    "systemd-hybrid-sleep"
+    "systemd-suspend-then-hibernate"
+  ];
   vaultFileSystem = {
     device = "/dev/mapper/vault76";
     fsType = "xfs";
@@ -68,18 +73,26 @@ let
       # Every mount brings the auto-lock along, whatever started it. It counts
       # reads and writes on /dev/mapper/vault76, warns the owner's desktop a
       # minute ahead, and closes the volume once it is unmounted.
-      systemd.services.vault76-autolock = {
-        description = "Lock vault76 when its drive sees no reads or writes";
-        wantedBy = [ "srv-vault76.mount" ];
-        after = [ "srv-vault76.mount" ];
-        path = [ pkgs.libnotify ];
-        serviceConfig = {
-          ExecStart = "${lib.getExe cli} autolock-daemon";
-          # A dead loop would leave the volume open with nothing watching it.
-          Restart = "on-failure";
-          RestartSec = "10s";
+      # A hibernation image of an open vault76 holds its volume key behind
+      # root's passphrase alone, so lock before hibernating; a busy volume
+      # aborts the sleep.
+      systemd.services = {
+        vault76-autolock = {
+          description = "Lock vault76 when its drive sees no reads or writes";
+          wantedBy = [ "srv-vault76.mount" ];
+          after = [ "srv-vault76.mount" ];
+          path = [ pkgs.libnotify ];
+          serviceConfig = {
+            ExecStart = "${lib.getExe cli} autolock-daemon";
+            # A dead loop would leave the volume open with nothing watching it.
+            Restart = "on-failure";
+            RestartSec = "10s";
+          };
         };
-      };
+      }
+      // lib.genAttrs hibernateUnits (_: {
+        serviceConfig.ExecStartPre = [ "${lib.getExe cli} lock" ];
+      });
 
       # The nightly updatedb would write every file name on the volume to the
       # locate database on root.
@@ -131,13 +144,22 @@ in
             # A user manager, and so the session bus, without a login.
             linger = true;
           };
-          systemd.services.vault76-autolock.path = lib.mkBefore [ notifyStub ];
-          # Holds each lock's stop job open after the mapping is gone, the window
-          # in which a mount start gets canceled.
-          systemd.services."systemd-cryptsetup@vault76" = {
-            overrideStrategy = "asDropin";
-            serviceConfig.ExecStopPost = "${pkgs.coreutils}/bin/sleep 5";
-          };
+          systemd.services = {
+            vault76-autolock.path = lib.mkBefore [ notifyStub ];
+            # Holds each lock's stop job open after the mapping is gone, the window
+            # in which a mount start gets canceled.
+            "systemd-cryptsetup@vault76" = {
+              overrideStrategy = "asDropin";
+              serviceConfig.ExecStopPost = "${pkgs.coreutils}/bin/sleep 5";
+            };
+          }
+          // lib.genAttrs hibernateUnits (_: {
+            # Replace systemd-sleep so the VM test exercises ExecStartPre without hibernating QEMU.
+            serviceConfig.ExecStart = [
+              ""
+              "${pkgs.coreutils}/bin/touch /run/slept"
+            ];
+          });
         };
 
         testScript = ''
@@ -298,6 +320,23 @@ in
               machine.wait_for_unit("vault76-autolock.service")
               machine.succeed("vault76 lock")
               assert locked()
+
+          with subtest("hibernation locks vault76 and aborts when busy"):
+              machine.succeed("rm -f /run/slept")
+              machine.succeed("vault76 unlock")
+              machine.succeed("systemd-run --unit=holder-hib --property=WorkingDirectory=/srv/vault76 sleep infinity")
+              machine.wait_until_succeeds("tr '\\0' ' ' < /proc/$(systemctl show -P MainPID holder-hib)/cmdline | grep -q '/sleep infinity'", timeout=10)
+              machine.fail("systemctl start systemd-hibernate.service")
+              machine.succeed("test ! -e /run/slept")
+              assert not locked()
+              machine.succeed("systemctl stop holder-hib")
+              machine.succeed("systemctl start systemd-hibernate.service")
+              machine.succeed("test -e /run/slept")
+              assert locked()
+              machine.wait_until_fails("systemctl is-active vault76-autolock.service")
+              machine.succeed("rm -f /run/slept")
+              machine.succeed("systemctl start systemd-hibernate.service")
+              machine.succeed("test -e /run/slept")
 
           with subtest("wipe asks on a terminal and erases nothing unconfirmed"):
               rc, out = machine.execute("vault76 wipe < /dev/null 2>&1")

@@ -39,6 +39,7 @@ sudo vault76 lock
 ```
 
 The lock refuses while a process holds a file or its working directory on `/srv/vault76`, and it names those processes.
+Hibernation, hybrid sleep, and suspend-then-hibernate run `vault76 lock` first and abort while a process holds it.
 
 Verification: `vault76 status` reports vault76 locked, and `/dev/mapper/vault76` is absent.
 
