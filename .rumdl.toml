@@ -6,9 +6,8 @@ disable = [
 # Enforces the style guide's "no em or en dashes" and ASCII quotes; other non-ASCII passes.
 extend-enable = ["MD088"]
 exclude = [
-  "docs/drafts/**",                              # working drafts, exempt from docs-style
-  "tests/**",                                    # fixtures are test input, not pages
-  "modules/agents/antigravity-cli/templates/**", # verbatim upstream agy templates and expanded outputs
+  "docs/drafts/**", # working drafts, exempt from docs-style
+  "tests/**",       # fixtures are test input, not pages
 ]
 # The pre-commit hook runs on every commit; a cache only leaves .rumdl_cache in the tree.
 cache = false

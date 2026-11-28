@@ -22,7 +22,6 @@ let
     (map (directory: "${directory}/**") [
       "inputs"
       "secrets"
-      "modules/agents/antigravity-cli/templates"
     ])
     ++ [
       "*.lock"

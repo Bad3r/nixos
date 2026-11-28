@@ -24,6 +24,9 @@ let
     "staticprompts"
     # Replaces CheckScriptGuard inside WebviewBrowserTool.executeScript with xor eax, eax; nop.
     "testjmp"
+    # Routes RawContent prompt sections (browser, computer-use, image, research,
+    # and plan-execute protocols) through TEMPLATE_DATA_DIR with built-in fallbacks.
+    "rawprompts"
   ];
 in
 {
@@ -31,36 +34,13 @@ in
 
   patchAgy =
     {
-      lib,
       pkgs,
       patchGravity,
       package,
       patches,
     }:
-    pkgs.runCommandLocal "antigravity-cli-patched-${package.version or "custom"}"
-      {
-        nativeBuildInputs = [
-          pkgs.jq
-        ];
-        passthru = {
-          inherit patches;
-          unpatched = package;
-        };
-        meta = package.meta or { };
-        # The manifest keeps only the input's checksum; this also guards the ELF.
-        disallowedReferences = [ package ];
-      }
-      ''
-        mkdir -p "$out/bin" "$out/share/antigravity-cli"
-        ${lib.getExe patchGravity} agy patch ${package}/bin/agy "$out/bin/agy" \
-          --version ${lib.escapeShellArg (package.version or "unknown")} \
-          --patches ${lib.escapeShellArg (lib.concatStringsSep "," patches)} >/dev/null
-        # Keep the input's checksum but not its store path, which would pull the
-        # unpatched package into every closure that holds this one.
-        jq --arg name ${lib.escapeShellArg (lib.getName package + "-" + (package.version or "custom"))} \
-          'del(.input) | .input_name = $name' "$out/bin/agy.patch.json" \
-          >"$out/share/antigravity-cli/agy.patch.json"
-        rm "$out/bin/agy.patch.json"
-      ''
-    // lib.optionalAttrs (package ? version) { inherit (package) version; };
+    patchGravity.lib.patchAgy {
+      inherit pkgs package patches;
+      wrapTemplates = false;
+    };
 }

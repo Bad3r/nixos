@@ -1178,11 +1178,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795897528,
-        "narHash": "sha256-pbJU85ltyuqcnmrHd6N3wST5xdR7+rbTCYoMuXoyPAk=",
+        "lastModified": 1795900376,
+        "narHash": "sha256-BFJ8M74gltDCg+8/rrGkOMTBw8EKJaE8Kwtm9j7rrlE=",
         "owner": "Bad3r",
         "repo": "patch_gravity",
-        "rev": "c57c93047aa66f226b399d88403a9719494cca40",
+        "rev": "bcb3bcd97183e2654a946e7303cd16d88e29979f",
         "type": "github"
       },
       "original": {

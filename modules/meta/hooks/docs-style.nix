@@ -414,7 +414,7 @@ _: {
             # are pages) and so a hand run skips the same paths.
             is_exempt() {
               case "$1" in
-              README.md | docs/drafts/* | tests/* | modules/agents/antigravity-cli/templates/* | CLAUDE.md | AGENTS.md | */CLAUDE.md | */AGENTS.md) return 0 ;;
+              README.md | docs/drafts/* | tests/* | CLAUDE.md | AGENTS.md | */CLAUDE.md | */AGENTS.md) return 0 ;;
               esac
               return 1
             }

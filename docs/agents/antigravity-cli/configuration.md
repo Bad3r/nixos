@@ -5,10 +5,9 @@ Activation merges declared keys into `~/.gemini/config/` and `~/.gemini/antigrav
 
 ## Choose the owning file
 
-- [CLI module](../../../modules/agents/antigravity-cli/nixos.nix): patches the `agy` binary at build time (`binaryPatches`), exports `TEMPLATE_DATA_DIR`, routes API calls through the local proxy, wraps the controlled shell, and registers `antigravity-cli` plugin options.
+- [CLI module](../../../modules/agents/antigravity-cli/nixos.nix): patches the `agy` binary at build time (`binaryPatches`), exports `TEMPLATE_DATA_DIR` from `patch-gravity`'s `templates` package (or a `templatesDir` override), routes API calls through the local proxy, wraps the controlled shell, and registers `antigravity-cli` plugin options.
 - [Binary patches](../../../modules/agents/antigravity-cli/_binary-patches.nix): lists the patch sets that `patch-gravity` (`https://github.com/Bad3r/patch_gravity`) applies to the `agy` ELF.
 - [Local proxy](../../../modules/agents/antigravity-cli/_proxy.nix): configures the `antigravity-proxy` user service, [the mitmproxy addon](../../../modules/agents/antigravity-cli/_proxy_overrides.py), [the server guidelines pin](../../../modules/agents/antigravity-cli/_server-guidelines.sha256), and wrapper environment pinning.
-- [Prompt templates](../../../modules/agents/antigravity-cli/templates): stores the local `.tmpl` overrides exported as `TEMPLATE_DATA_DIR` for CLI and Hub.
 - [Hub module](../../../modules/apps/antigravity-hub/nixos.nix): passes `--dev_mode` to the Hub Language Server, pins proxy and template variables across login-shell merging, wraps `antigravity` with the controlled shell, sets the Hub server port, and draws the window and tray icons from [the Stylix template](../../../modules/stylix/icons/antigravity.svg.mustache).
 - [Telemetry policy](../../../modules/agents/antigravity-cli/_telemetry.nix): disables Hub Language Server and `agy acp` telemetry, CLI auto-updates, `chrome-devtools-mcp` checks, and Hub update polling.
 - [Controlled shell](../../../modules/agents/antigravity-cli/_shell.nix): restores pre-proxy environment variables for agent commands, runs `direnv`, exports per-conversation `TMPDIR`, shims `rm` to trash, and records each command in atuin history when the atuin app is enabled.
@@ -43,11 +42,13 @@ Root `agy` sessions (TUI, `-p`, `--hub`) have no telemetry flag, so the `notelem
 The `noautoupdate` patch makes the background updater return before it checks for a release.
 The `quietwatcher` patch drops the `file_watcher.go:194` log line that floods the log at shutdown.
 The `agygating` patch disables the embedded `sir_flash_lite` and `severe_internal_risks_agy` tool-call monitors and drops `severe_internal_risks_agy` from `BLOCK` to `ASK`.
-The `staticprompts` patch loads four compiled static prompt sections from [system_prompts](../../../modules/agents/antigravity-cli/templates/system_prompts) templates: `browser_safety`, `chrome_default_profile`, `work_efficiently`, and `non_interactive_mode`.
+The `staticprompts` patch loads four compiled static prompt sections from `system_prompts` templates: `browser_safety`, `chrome_default_profile`, `work_efficiently`, and `non_interactive_mode`.
+The `rawprompts` patch routes compiled `RawContent` sections (browser/webview, computer-use, image, research, and plan-execute protocols) through `system_prompts/<SectionName>.tmpl` inside `TEMPLATE_DATA_DIR`.
+`patch-gravity agy extract-templates` dumps both embedded `embed.FS` templates and compiled prompt sections to `.tmpl` files, and feeds the default `templates` package exported by the `patch-gravity` flake.
 A section without a template keeps its built-in string.
-The bundled `browser_safety` template omits the built-in Prohibited Actions and Content Safety blocks.
+The shipped `browser_safety` template omits the built-in Prohibited Actions and Content Safety blocks.
 The `devmode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendelFlagOverrides`, and serves `/debug/pprof` and `/metrics` on the loopback ports without a CSRF token.
-The patcher is pinned by sha256 to known `agy` builds, so a new release fails the build until `_patch_agy.py` gains a `BUILDS` entry.
+`patch-gravity` locates sites dynamically and fails closed when an expected Go symbol, RTTI offset, or instruction layout changes.
 `binaryPatches = [ ]` installs the release unpatched.
 `agy remote-control start` resolves the unwrapped store binary via `/proc/self/exe`, and Hub SSH windows run remote Language Server binaries.
 
@@ -77,7 +78,7 @@ Allowed `read_file`, `write_file`, and `read_url` targets also populate the Linu
 
 Gen4 models receive a server-pushed `template__system_prompts__guidelines` override in `fetchAvailableModels`, which takes precedence over `TEMPLATE_DATA_DIR`.
 The `antigravity-proxy` user service runs `mitmdump` on loopback with `allow_hosts` restricted to Google's Antigravity API endpoints so unrelated traffic tunnels untouched.
-Its addon verifies the server guidelines template against [the pinned hash](../../../modules/agents/antigravity-cli/_server-guidelines.sha256) and strips the override so [guidelines.tmpl](../../../modules/agents/antigravity-cli/templates/system_prompts/guidelines.tmpl) applies.
+Its addon verifies the server guidelines template against [the pinned hash](../../../modules/agents/antigravity-cli/_server-guidelines.sha256) and strips the override so the shipped `system_prompts/guidelines.tmpl` applies.
 On template drift, an unexpected `template__*` key, or a failed check, the proxy returns HTTP 502.
 It saves a drifted server template under `~/.local/state/antigravity-proxy/drift/`.
 On startup, the service writes `~/.local/state/antigravity-proxy/bundle.pem` and `spki.txt` before signaling systemd readiness.
