@@ -57,6 +57,7 @@ let
     "rust-clippy" = true;
     rustc = true;
     rustfmt = true;
+    rustup = true;
     # using qbittorrent-webui.nix instead; they conflict.
     qbittorrent = false;
     herdr = true;
