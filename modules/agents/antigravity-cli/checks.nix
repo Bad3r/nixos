@@ -1064,12 +1064,12 @@ in
               set -euo pipefail
               fail() { echo "FAIL: $*" >&2; exit 1; }
 
-              # 1. Bundled templates match upstream count (20 .tmpl + 20 expanded .md) and guidelines pin.
-              for name in guidelines identity artifacts communication_style planning_mode_artifacts; do
+              # 1. Bundled templates match upstream count (24 .tmpl + 24 expanded .md) and guidelines pin.
+              for name in guidelines identity artifacts communication_style planning_mode_artifacts browser_safety chrome_default_profile work_efficiently non_interactive_mode; do
                 [ -s "${proxy.defaultTemplatesDir}/system_prompts/$name.tmpl" ] || fail "missing $name.tmpl"
               done
-              [ "$(find ${proxy.defaultTemplatesDir} -name '*.tmpl' | wc -l)" -eq 20 ] || fail "expected 20 templates"
-              [ "$(find ${proxy.defaultTemplatesDir} -name '*.md' | wc -l)" -eq 20 ] || fail "expected 20 expanded .md files"
+              [ "$(find ${proxy.defaultTemplatesDir} -name '*.tmpl' | wc -l)" -eq 24 ] || fail "expected 24 templates"
+              [ "$(find ${proxy.defaultTemplatesDir} -name '*.md' | wc -l)" -eq 24 ] || fail "expected 24 expanded .md files"
               while IFS= read -r tmpl; do
                 [ -s "''${tmpl%.tmpl}.md" ] || fail "missing expanded .md for $tmpl"
               done < <(find ${proxy.defaultTemplatesDir} -name '*.tmpl')
