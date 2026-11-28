@@ -309,6 +309,7 @@ let
       mitmproxy.extended.enable = lib.mkOverride 1100 false;
       mkcert.extended.enable = lib.mkOverride 1100 true;
       mlr.extended.enable = lib.mkOverride 1100 true;
+      mold.extended.enable = lib.mkOverride 1100 false;
       "monitor-query".extended.enable = lib.mkOverride 1100 false;
       mono.extended.enable = lib.mkOverride 1100 false;
       moreutils.extended.enable = lib.mkOverride 1100 true;
@@ -458,6 +459,7 @@ let
       samba.extended.enable = lib.mkOverride 1100 true;
       sbx.extended.enable = lib.mkOverride 1100 false;
       "sc-controller".extended.enable = lib.mkOverride 1100 false;
+      sccache.extended.enable = lib.mkOverride 1100 false;
       screenkey.extended.enable = lib.mkOverride 1100 false;
       "searchfox-cli".extended.enable = lib.mkOverride 1100 true;
       seclists.extended.enable = lib.mkOverride 1100 true;

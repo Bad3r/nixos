@@ -92,6 +92,8 @@ let
     "podman-desktop" = true;
     keybase = true;
     sbx = true;
+    mold = true;
+    sccache = true;
   };
 
   # Nested toggles cannot go through appEnable, which routes every entry to a
