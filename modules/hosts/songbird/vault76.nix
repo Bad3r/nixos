@@ -365,6 +365,15 @@ in
               machine.succeed("systemctl start systemd-hibernate.service")
               machine.succeed("test -e /run/slept")
 
+          with subtest("locking during the warning replaces the critical notification"):
+              reset_notes()
+              machine.succeed("vault76 unlock --timeout=2m")
+              machine.wait_until_succeeds("grep -qs 'locks in 1 minute' /tmp/notify.log", timeout=150)
+              machine.succeed("vault76 lock")
+              machine.wait_until_fails("systemctl is-active vault76-autolock.service")
+              lines = notes().strip().splitlines()
+              assert lines and "vault76 locked" in lines[-1], lines
+
           with subtest("wipe asks on a terminal and erases nothing unconfirmed"):
               rc, out = machine.execute("vault76 wipe < /dev/null 2>&1")
               assert rc != 0 and "--force" in out, out

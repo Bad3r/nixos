@@ -286,15 +286,36 @@ autolock() {
 	install -d -m 0755 "$state"
 	# Drop any action file left behind by a killed daemon before the poll loop reads it.
 	rm -f "$state/action"
-	local last_io=$EPOCHSECONDS prev="" cur timeout idle warned_at=0 warn_pid=0 busy_noted=0 failed_noted=0 out rc action
-	stop_warning() {
+	local last_io=$EPOCHSECONDS prev="" cur timeout idle warned_at=0 warn_pid=0 wait_pid=0 busy_noted=0 failed_noted=0 out rc action
+	kill_warning() {
 		if ((warn_pid > 0)); then
 			kill "$warn_pid" 2>/dev/null || true
 			wait "$warn_pid" 2>/dev/null || true
 		fi
 		warn_pid=0
-		warned_at=0
 		rm -f "$state/action"
+	}
+	stop_warning() {
+		kill_warning
+		warned_at=0
+	}
+	# notify-send's exit leaves a critical warning on screen; replace it.
+	retract_warning() {
+		if ((wait_pid > 0)); then
+			kill "$wait_pid" 2>/dev/null || true
+			wait "$wait_pid" 2>/dev/null || true
+			wait_pid=0
+		fi
+		((warned_at > 0)) || {
+			stop_warning
+			return 0
+		}
+		stop_warning
+		if [[ -e $mapper ]]; then
+			notify normal "vault76 stays unlocked" "Its auto-lock stopped."
+		else
+			notify normal "vault76 locked" "It was locked while the warning was out."
+		fi
 	}
 	# A read or write, the Keep unlocked action, or vault76 unlock restarts the clock.
 	restart_clock() {
@@ -306,7 +327,7 @@ autolock() {
 			notify normal "vault76 stays unlocked" "$1"
 		fi
 	}
-	trap 'stop_warning; exit 0' TERM INT
+	trap 'retract_warning; exit 0' TERM INT
 	while mountpoint -q "$mnt"; do
 		timeout=$(current_timeout)
 		if cur=$(io_counters) && [[ $cur != "$prev" ]]; then
@@ -379,13 +400,14 @@ autolock() {
 		sleep "$poll_s" &
 		wait $! || true
 	done
-	stop_warning
+	kill_warning
 	# Unmounted but still open, as after a failed mount or a stop of the mount
-	# alone. Exit 3: a vault76 command holds the lock, or nothing is left open.
+	# alone. Exit 3: nothing is left open (or remounted). Exit 4: a vault76
+	# command holds the lock.
 	rc=0
 	(
 		exec 9>"$state/lock"
-		flock -n 9 || exit 3
+		flock -n 9 || exit 4
 		mountpoint -q "$mnt" && exit 3
 		clear_session_state
 		[[ -e $mapper ]] || exit 3
@@ -393,9 +415,28 @@ autolock() {
 		[[ ! -e $mapper ]]
 	) || rc=$?
 	case $rc in
-	0) notify normal "vault76 locked" "It was unmounted." ;;
-	3) ;;
-	*) notify critical "vault76 failed to lock" "It is unmounted, but $mapper is still open. See: systemctl status $crypt_unit" ;;
+	0)
+		warned_at=0
+		notify normal "vault76 locked" "It was unmounted."
+		;;
+	3) retract_warning ;;
+	4)
+		if ((warned_at > 0)); then
+			# Wait interruptibly so SIGTERM or lock release settles $mapper before retracting.
+			(
+				exec 9>"$state/lock"
+				flock -w 120 9
+			) &
+			wait_pid=$!
+			wait "$wait_pid" || true
+			wait_pid=0
+			retract_warning
+		fi
+		;;
+	*)
+		warned_at=0
+		notify critical "vault76 failed to lock" "It is unmounted, but $mapper is still open. See: systemctl status $crypt_unit"
+		;;
 	esac
 }
 
