@@ -15,6 +15,7 @@
 */
 { config, ... }:
 let
+  inherit (config.flake.lib) octicons;
   localNetworkCidrs = config.flake.lib.nixos._firewallLocalNetworkCidrs;
   meshInterface = config.flake.lib.nixos._firewallMeshInterface;
 
@@ -42,12 +43,40 @@ let
         (cfg.port + 13)
         (cfg.port + 21)
       ];
+      # Pad the 24x24 Octicon to the 11/16 tray-glyph scale used by stylix.nix.
+      trayIcon =
+        slot:
+        config.lib.stylix.colors {
+          template =
+            builtins.replaceStrings [ ''viewBox="0 0 24 24"'' ] [ ''viewBox="-5.45 -5.45 34.91 34.91"'' ]
+              (octicons.template "sun" 24 slot);
+          extension = ".svg";
+        };
+      configuredPackage = cfg.package.overrideAttrs (old: {
+        postInstall = (old.postInstall or "") + ''
+          imagesDir="$out/assets/web/images"
+          for icon in logo-sunshine.svg sunshine-playing.svg sunshine-pausing.svg sunshine-locked.svg; do
+            if [ ! -f "$imagesDir/$icon" ]; then
+              echo "Expected Sunshine tray icon $imagesDir/$icon not found" >&2
+              exit 1
+            fi
+          done
+          install -m 444 ${trayIcon "base04"} "$imagesDir/logo-sunshine.svg"
+          install -m 444 ${trayIcon "base0B"} "$imagesDir/sunshine-playing.svg"
+          install -m 444 ${trayIcon "base0C"} "$imagesDir/sunshine-pausing.svg"
+          install -m 444 ${trayIcon "base0A"} "$imagesDir/sunshine-locked.svg"
+        '';
+      });
       sunshineBin =
-        if cfg.capSysAdmin then "${config.security.wrapperDir}/sunshine" else lib.getExe cfg.package;
+        if cfg.capSysAdmin then "${config.security.wrapperDir}/sunshine" else lib.getExe configuredPackage;
       configFile = (pkgs.formats.keyValue { }).generate "sunshine.conf" config.services.sunshine.settings;
       # Derive the Mesh CSRF origin from the live interface address so the secret
       # Mesh IP stays out of the Nix store while direct Mesh Web UI requests pass CSRF.
       sunshineLauncher = pkgs.writeShellScript "sunshine-launcher" ''
+        # Expose /run/opengl-driver/lib (e.g. libnvidia-encode.so.1 for NVENC) to the user service.
+        if [ -d /run/opengl-driver/lib ]; then
+          export LD_LIBRARY_PATH="/run/opengl-driver/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        fi
         mesh_ip=$(${pkgs.iproute2}/bin/ip -4 -o addr show dev ${lib.escapeShellArg meshInterface} 2>/dev/null \
           | ${pkgs.gawk}/bin/awk '{ split($4, a, "/"); print a[1]; exit }')
         origins=${lib.escapeShellArg (config.services.sunshine.settings.csrf_allowed_origins or "")}
@@ -126,12 +155,21 @@ let
           default = clientUdpPorts;
           description = "UDP ports Moonlight clients stream video, control, audio, mic, and RTSP over.";
         };
+
+        finalPackage = lib.mkOption {
+          type = lib.types.package;
+          readOnly = true;
+          description = "Resolved Sunshine package with Stylix-themed tray icons applied.";
+        };
       };
 
       config = lib.mkIf cfg.enable {
+        services.sunshine.extended.finalPackage = configuredPackage;
+
         services.sunshine = {
           enable = true;
-          inherit (cfg) package autoStart capSysAdmin;
+          inherit (cfg) autoStart capSysAdmin;
+          package = configuredPackage;
           # Never open ports globally across Wi-Fi; the Web UI is exposed only on the Mesh interface.
           openFirewall = false;
           settings = lib.mkMerge [
