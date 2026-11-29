@@ -7,7 +7,7 @@ Sunshine streams the active X11 desktop and PipeWire audio to Moonlight clients 
 
 - Sunshine runs as a systemd user service bound to the active graphical session, after PipeWire PulseAudio starts.
 - Stream encryption is mandatory for every LAN and WAN client, and UPnP stays disabled.
-- The Web UI stays closed on every firewall interface and accepts loopback origins only.
+- The Web UI opens on the Cloudflare Mesh interface with LAN-scoped origins, and stays closed on external interfaces.
 - Firewall rules admit client TCP and UDP ports only from the LAN ranges, the Cloudflare Mesh interface, and declared workload links.
 - Packet sizing avoids fragmentation across the WARP tunnel and workload bridge MTUs.
 - When a host sets `intelEncodeDevice`, Sunshine captures X11 and encodes on the Intel iGPU through VA-API, keeping NVENC off the discrete GPU.

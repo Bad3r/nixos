@@ -10,8 +10,8 @@
     * Supports H.265 (HEVC), AV1, and H.264 streams with mandatory stream encryption.
 
   Notes:
-    * Keeps the Web UI (port + 1, default 47990) closed on the firewall and restricted to loopback origin.
-    * Opens Moonlight client TCP/UDP ports only on the local network CIDRs and the Cloudflare Mesh interface.
+    * Opens the Web UI (port + 1, default 47990) on the Cloudflare Mesh interface with LAN-origin access.
+    * Opens Moonlight client TCP/UDP ports on the local network CIDRs and the Cloudflare Mesh interface.
 */
 { config, ... }:
 let
@@ -28,6 +28,7 @@ let
     }:
     let
       cfg = config.services.sunshine.extended;
+      webUiPort = cfg.port + 1;
       # Port offsets follow nixpkgs' services.sunshine module, excluding port + 1 (Web UI).
       clientTcpPorts = [
         (cfg.port - 5)
@@ -41,6 +42,29 @@ let
         (cfg.port + 13)
         (cfg.port + 21)
       ];
+      sunshineBin =
+        if cfg.capSysAdmin then "${config.security.wrapperDir}/sunshine" else lib.getExe cfg.package;
+      configFile = (pkgs.formats.keyValue { }).generate "sunshine.conf" config.services.sunshine.settings;
+      # Derive the Mesh CSRF origin from the live interface address so the secret
+      # Mesh IP stays out of the Nix store while direct Mesh Web UI requests pass CSRF.
+      sunshineLauncher = pkgs.writeShellScript "sunshine-launcher" ''
+        mesh_ip=$(${pkgs.iproute2}/bin/ip -4 -o addr show dev ${lib.escapeShellArg meshInterface} 2>/dev/null \
+          | ${pkgs.gawk}/bin/awk '{ split($4, a, "/"); print a[1]; exit }')
+        origins=${lib.escapeShellArg (config.services.sunshine.settings.csrf_allowed_origins or "")}
+        if [ -n "$mesh_ip" ]; then
+          mesh_origin="https://$mesh_ip:${toString webUiPort}"
+          if [ -n "$origins" ]; then
+            origins="$origins,$mesh_origin"
+          else
+            origins="$mesh_origin"
+          fi
+        fi
+        if [ -n "$origins" ]; then
+          exec ${lib.escapeShellArg sunshineBin} ${lib.escapeShellArg "${configFile}"} "csrf_allowed_origins=$origins"
+        else
+          exec ${lib.escapeShellArg sunshineBin} ${lib.escapeShellArg "${configFile}"}
+        fi
+      '';
     in
     {
       options.services.sunshine.extended = {
@@ -108,7 +132,7 @@ let
         services.sunshine = {
           enable = true;
           inherit (cfg) package autoStart capSysAdmin;
-          # Never expose the Web UI port (47990) or open ports globally across Wi-Fi.
+          # Never open ports globally across Wi-Fi; the Web UI is exposed only on the Mesh interface.
           openFirewall = false;
           settings = lib.mkMerge [
             {
@@ -116,7 +140,8 @@ let
               sunshine_name = lib.mkDefault hostName;
               address_family = lib.mkDefault "ipv4";
               upnp = lib.mkDefault "off";
-              origin_web_ui_allowed = lib.mkDefault "pc";
+              origin_web_ui_allowed = lib.mkDefault "lan";
+              csrf_allowed_origins = lib.mkDefault "https://${hostName}:${toString webUiPort}";
               lan_encryption_mode = lib.mkDefault 2;
               wan_encryption_mode = lib.mkDefault 2;
               # Avoid IPv4 fragmentation across CloudflareWARP (MTU 1300) and vn-desktop (MTU 1240).
@@ -138,11 +163,12 @@ let
             LIBVA_DRIVER_NAME = "iHD";
             LIBVA_DRIVERS_PATH = "${pkgs.intel-media-driver}/lib/dri";
           };
+          serviceConfig.ExecStart = lib.mkForce "${sunshineLauncher}";
         };
 
         networking.firewall = {
           interfaces.${meshInterface} = {
-            allowedTCPPorts = cfg.clientTcpPorts;
+            allowedTCPPorts = cfg.clientTcpPorts ++ [ webUiPort ];
             allowedUDPPorts = cfg.clientUdpPorts;
           };
           extraInputRules = ''
