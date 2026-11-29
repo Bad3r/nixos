@@ -112,7 +112,7 @@ let
           openFirewall = false;
           settings = lib.mkMerge [
             {
-              inherit (cfg) port;
+              port = lib.mkDefault cfg.port;
               sunshine_name = lib.mkDefault hostName;
               address_family = lib.mkDefault "ipv4";
               upnp = lib.mkDefault "off";
