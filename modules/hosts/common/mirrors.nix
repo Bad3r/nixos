@@ -98,9 +98,6 @@ let
             "openai/codex"
             "rclone/rclone"
             "restic/restic"
-            "rustdesk/rustdesk"
-            "rustdesk/hbb_common"
-            "rustdesk-org/hwcodec"
             "s0md3v/wappalyzer-next"
             "tridactyl/tridactyl"
 

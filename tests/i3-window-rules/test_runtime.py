@@ -99,8 +99,8 @@ class RuntimeRules(unittest.TestCase):
         self.addCleanup(self.ipc._cmd_socket.close)  # noqa: SLF001
         self.rules = [
             {
-                "name": "rustdesk-connection-manager",
-                "criteria": 'class="(?i)^rustdesk$" instance="(?i)^rustdesk$"',
+                "name": "connection-manager",
+                "criteria": 'class="(?i)^exampleapp$" instance="(?i)^exampleapp$"',
                 "command": "floating enable",
                 "processArgs": ["--cm"],
             }
@@ -149,10 +149,10 @@ class RuntimeRules(unittest.TestCase):
 
     def window(
         self,
-        title: str = "RustDesk",
+        title: str = "ExampleApp",
         args: tuple[str, ...] = (),
-        wm_class: str = "Rustdesk",
-        instance: str = "rustdesk",
+        wm_class: str = "ExampleApp",
+        instance: str = "exampleapp",
     ) -> tuple[int, subprocess.Popen]:
         """Map a client whose command-line identity cannot be inherited from the test."""
         spec = {"title": title, "class": wm_class, "instance": instance}
@@ -200,7 +200,7 @@ class RuntimeRules(unittest.TestCase):
 
     def test_existing_and_new_connection_managers(self) -> None:
         """Connection-manager identity survives device and initial-title changes."""
-        existing, _ = self.window("first-device - RustDesk", ("--cm",))
+        existing, _ = self.window("first-device - ExampleApp", ("--cm",))
         self.assert_tiled(existing)
         self.ipc.command(f"[id={existing}] mark --add user-owned")
         self.start_rules()
@@ -208,19 +208,19 @@ class RuntimeRules(unittest.TestCase):
         self.wait_for(
             lambda: self.ipc.get_marks() == ["user-owned"], "existing user mark preservation"
         )
-        for title in ("second-device - RustDesk", "third device - RustDesk", "RustDesk"):
+        for title in ("second-device - ExampleApp", "third device - ExampleApp", "ExampleApp"):
             new, _ = self.window(title, ("--cm",))
             self.wait_for(
                 lambda window_id=new: self.floating(window_id), "new connection-manager floating"
             )
 
     def test_main_outgoing_and_argument_prefix_stay_tiled(self) -> None:
-        """Identical titles cannot make other RustDesk processes match."""
+        """Identical titles cannot make other ExampleApp processes match."""
         self.start_rules()
         main, _ = self.window()
-        same_title, _ = self.window("first-device - RustDesk")
-        outgoing, _ = self.window("first-device - RustDesk", ("--connect",))
-        prefix, _ = self.window("first-device - RustDesk", ("--cm-suffix",))
+        same_title, _ = self.window("first-device - ExampleApp")
+        outgoing, _ = self.window("first-device - ExampleApp", ("--connect",))
+        prefix, _ = self.window("first-device - ExampleApp", ("--cm-suffix",))
         self.assert_tiled(main, same_title, outgoing, prefix)
 
     def test_class_and_instance_must_both_match(self) -> None:
@@ -229,7 +229,7 @@ class RuntimeRules(unittest.TestCase):
         wrong_class, _ = self.window(args=("--cm",), wm_class="Other")
         wrong_instance, _ = self.window(args=("--cm",), instance="Other")
         self.assert_tiled(wrong_class, wrong_instance)
-        accepted, _ = self.window(args=("--cm",), wm_class="RUSTDESK", instance="RUSTDESK")
+        accepted, _ = self.window(args=("--cm",), wm_class="EXAMPLEAPP", instance="EXAMPLEAPP")
         self.wait_for(lambda: self.floating(accepted), "case-insensitive criteria")
 
     def test_late_title_and_once_only_application(self) -> None:

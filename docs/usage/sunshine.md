@@ -53,7 +53,7 @@ Verification: the paired client appears under PIN Pairing in the Web UI and open
 ### Moonlight cannot connect after reboot
 
 Cause: Sunshine starts with the user's X11 session, so the service is inactive while the host sits at LightDM.
-Log in locally or unlock the session over [RustDesk](rustdesk.md) first:
+Log in locally first:
 
 ```sh
 systemctl --user status sunshine.service
