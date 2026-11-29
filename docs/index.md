@@ -295,6 +295,10 @@
   - Self-hosted RustDesk over Cloudflare Mesh: privacy model, logins, non-NixOS device setup, troubleshooting.
 - [usage/rustdesk-windows.md](usage/rustdesk-windows.md)
   - Installing RustDesk on a Windows device from PowerShell and pointing it at the fleet's ID server.
+- [usage/sunshine.md](usage/sunshine.md)
+  - Self-hosted Sunshine desktop streaming for Moonlight over LAN, Cloudflare Mesh, and the `win11` guest link.
+- [usage/moonlight-windows.md](usage/moonlight-windows.md)
+  - Installing and pairing Moonlight on Windows and `win11` over Cloudflare Mesh or the workload bridge.
 
 ## Hosts
 

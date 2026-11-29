@@ -94,6 +94,7 @@ let
     sbx = true;
     mold = true;
     sccache = true;
+    sunshine = true;
   };
 
   # Nested toggles cannot go through appEnable, which routes every entry to a

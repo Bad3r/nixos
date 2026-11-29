@@ -34,6 +34,7 @@ in
       win11Installing = config.workloads.guests.win11.install.media != [ ];
       openshell = config.programs.openshell.extended;
       openshellTarget = lib.optional openshell.enable "host:openshell";
+      sunshine = config.services.sunshine.extended;
     in
     {
       imports =
@@ -81,6 +82,7 @@ in
                   network = "desktop";
                   hostOffset = 11;
                 };
+                links = lib.optional sunshine.enable "host:sunshine";
                 install = {
                   media = [ "win11-iso" ];
                   images = [ "virtio-win" ];
@@ -105,26 +107,39 @@ in
         ];
 
       workloads = {
-        host.services.dev = {
-          # 8989 is the qBittorrent Web UI (qbittorrent.nix), which trusts every caller.
-          ports = [
-            {
-              from = 8000;
-              to = 8988;
-            }
-            {
-              from = 8990;
-              to = 8999;
-            }
-          ];
-          bind = "any";
-          grantable = true;
-        };
+        host.services = {
+          dev = {
+            # 8989 is the qBittorrent Web UI (qbittorrent.nix), which trusts every caller.
+            ports = [
+              {
+                from = 8000;
+                to = 8988;
+              }
+              {
+                from = 8990;
+                to = 8999;
+              }
+            ];
+            bind = "any";
+            grantable = true;
+          };
 
-        host.services.openshell = lib.mkIf openshell.enable {
-          ports = [ openshell.gatewayPort ];
-          bind = "any";
-          grantable = true;
+          openshell = lib.mkIf openshell.enable {
+            ports = [ openshell.gatewayPort ];
+            bind = "any";
+            grantable = true;
+          };
+
+          sunshine = lib.mkIf sunshine.enable {
+            ports =
+              sunshine.clientTcpPorts
+              ++ map (port: {
+                inherit port;
+                proto = "udp";
+              }) sunshine.clientUdpPorts;
+            bind = "any";
+            grantable = true;
+          };
         };
 
         grants.allow = [
