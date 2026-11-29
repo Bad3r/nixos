@@ -15,7 +15,6 @@
 */
 { config, ... }:
 let
-  inherit (config.flake.lib) octicons;
   localNetworkCidrs = config.flake.lib.nixos._firewallLocalNetworkCidrs;
   meshInterface = config.flake.lib.nixos._firewallMeshInterface;
 
@@ -43,13 +42,16 @@ let
         (cfg.port + 13)
         (cfg.port + 21)
       ];
-      # Pad the 24x24 Octicon to the 11/16 tray-glyph scale used by stylix.nix.
       trayIcon =
-        slot:
+        {
+          file,
+          slot,
+          fullOpacity ? false,
+        }:
         config.lib.stylix.colors {
-          template =
-            builtins.replaceStrings [ ''viewBox="0 0 24 24"'' ] [ ''viewBox="-5.45 -5.45 34.91 34.91"'' ]
-              (octicons.template "sun" 24 slot);
+          template = builtins.replaceStrings ([ "base04-hex" ] ++ lib.optional fullOpacity ''opacity=".7"'') (
+            [ "${slot}-hex" ] ++ lib.optional fullOpacity ""
+          ) (builtins.readFile ../stylix/icons/${file}.svg.mustache);
           extension = ".svg";
         };
       configuredPackage = cfg.package.overrideAttrs (old: {
@@ -61,10 +63,31 @@ let
               exit 1
             fi
           done
-          install -m 444 ${trayIcon "base04"} "$imagesDir/logo-sunshine.svg"
-          install -m 444 ${trayIcon "base0B"} "$imagesDir/sunshine-playing.svg"
-          install -m 444 ${trayIcon "base0C"} "$imagesDir/sunshine-pausing.svg"
-          install -m 444 ${trayIcon "base0A"} "$imagesDir/sunshine-locked.svg"
+          install -m 444 ${
+            trayIcon {
+              file = "sunshine-tray";
+              slot = "base04";
+            }
+          } "$imagesDir/logo-sunshine.svg"
+          install -m 444 ${
+            trayIcon {
+              file = "sunshine-tray";
+              slot = "base09";
+              fullOpacity = true;
+            }
+          } "$imagesDir/sunshine-playing.svg"
+          install -m 444 ${
+            trayIcon {
+              file = "sunshine-tray-pausing";
+              slot = "base04";
+            }
+          } "$imagesDir/sunshine-pausing.svg"
+          install -m 444 ${
+            trayIcon {
+              file = "sunshine-tray-locked";
+              slot = "base04";
+            }
+          } "$imagesDir/sunshine-locked.svg"
         '';
       });
       sunshineBin =
