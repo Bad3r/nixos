@@ -1,1 +1,1 @@
-<TEMPLATE_ERROR:<error description>>
+\<TEMPLATE_ERROR:<error description>>
