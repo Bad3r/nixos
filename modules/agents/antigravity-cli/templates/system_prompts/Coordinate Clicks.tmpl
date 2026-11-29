@@ -1,0 +1,1 @@
+click_at clicks at a point of the page as seen in a screenshot. Image coordinates are in a fixed coordinate system (x, y), where (0, 0) is the top-left corner of the screen and (1000, 1000) is the bottom-right corner of the screen.
