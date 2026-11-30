@@ -14,7 +14,10 @@ Sunshine streams the active X11 desktop and PipeWire audio to Moonlight clients 
 - Sunshine probes and advertises H.265 (HEVC), AV1, and H.264 so each Moonlight client negotiates its best supported codec.
 - [sunshine-client-last-seen.patch](../../modules/apps/sunshine-client-last-seen.patch) makes Sunshine record each client's last pairing, launch, resume, or stream end as `last_seen`, reported with the certificate's `cert_sha256` in `/api/clients/list`.
 - With `idleUnpair` enabled, Sunshine unpairs a client after `guestTimeout` without a stream, or after `trustedTimeout` when `trustedClientsFile` lists its certificate fingerprint.
-- Sunshine checks each client as it connects and sweeps once a minute; a client with a running stream stays paired, and time while Sunshine or the host is down counts as idle.
+- Sunshine checks each client as it connects and sweeps once a minute.
+  Active streams stay paired.
+- Offline time counts toward expiry for idle clients.
+  If a crash leaves a stream open on disk, its idle interval starts at recovery because the disconnect time is unknown.
 - Trust follows the certificate of a Moonlight install, so a re-paired client stays trusted, while a reinstalled Moonlight needs its new fingerprint listed.
 
 ## Initial host setup
@@ -54,7 +57,7 @@ Verification: the paired client appears under PIN Pairing in the Web UI and open
 
 ## Configure idle unpairing
 
-Precondition: the host has its SOPS keys.
+Precondition: the host has its SOPS keys and runs the patched Sunshine with idle unpairing disabled.
 Idle unpairing starts on the first switch after the `sunshine.yaml` secret exists, so list every client to keep before that switch.
 
 1. Print the certificate fingerprint of each paired client:
@@ -67,7 +70,10 @@ Idle unpairing starts on the first switch after the `sunshine.yaml` secret exist
      done
    ```
 
-2. From the repository root, create the secret with the step 1 line of each client to trust, one per line:
+2. From the repository root, create the secret with one fingerprint per trusted client.
+   Copy only the digest or the portion starting with `sha256 Fingerprint=`.
+   If names repeat, stream only from the intended device and run the verification command twice, several seconds apart.
+   Use the fingerprint from the entry whose `last_seen` advances.
 
    ```sh
    sops secrets/sunshine.yaml
@@ -78,9 +84,20 @@ Idle unpairing starts on the first switch after the `sunshine.yaml` secret exist
      <fingerprint>
    ```
 
-3. Commit the file inside `secrets/`, update the submodule pointer, and switch the host.
+3. Read back the fingerprints and compare each digest with the intended client's certificate from step 1:
 
-Verification: `journalctl --user -u sunshine.service -b | grep 'Idle unpairing paused'` prints nothing, and a guest that stays away past its timeout needs a new PIN.
+   ```sh
+   sops decrypt --extract '["trusted_clients"]' secrets/sunshine.yaml
+   ```
+
+4. Correct any mismatch before committing the secret, updating the submodule pointer, and switching the host.
+
+Verification: sign in with the Web UI administrator's username and check that every intended client reports `true` beside its fingerprint.
+
+```sh
+curl -fsk --user '<admin-username>' https://localhost:47990/api/clients/list |
+  jq -r '.named_certs[] | [.name, .cert_sha256, .last_seen, .trusted] | @tsv'
+```
 
 ## Troubleshooting
 
