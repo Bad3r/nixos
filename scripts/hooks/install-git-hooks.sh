@@ -30,7 +30,7 @@ main() {
 		name="$(basename "${src}")"
 		case "${name}" in
 		pre-commit | pre-push)
-			error_msg "refusing to overwrite pre-commit-managed hook: ${name} (owned by scripts/hooks/sync-pre-commit-hooks.sh)"
+			error_msg "refusing to overwrite prek-managed hook: ${name} (owned by scripts/hooks/sync-pre-commit-hooks.sh)"
 			exit 1
 			;;
 		esac

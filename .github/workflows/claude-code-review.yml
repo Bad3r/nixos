@@ -1,64 +1,50 @@
----
 # Mirror of anthropics/claude-code-action examples/pr-review-comprehensive.yml.
 # Diff against upstream when bumping the action version.
 name: PR Review with Progress Tracking
-
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
-
 concurrency:
   group: claude-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
-
 jobs:
   review-with-tracking:
     runs-on: ubuntu-latest
     # Local addition: the Lix install and the input fetch precede the review.
     timeout-minutes: 30
-    # yamllint disable rule:line-length
     # Local policy (not from the upstream mirror): trusted authors and dependabot.
     if: >-
-      github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      (
+      github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository && (
+
         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) ||
         github.event.pull_request.user.login == 'dependabot[bot]'
       )
-    # yamllint enable rule:line-length
     permissions:
       contents: read
       pull-requests: write
       id-token: write
     steps:
-      # yamllint disable rule:line-length
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-
       # Local addition (not from the upstream mirror): the agent evaluates the
       # flake through flake-eval and gets no other Nix command.
       - name: Install Lix
         uses: ./.github/actions/install-lix
         with:
-          github-token: ${{ secrets.IDA_NIX_TOKEN || secrets.GITHUB_TOKEN }}
-
+          github-token: ${{ secrets.IDA_NIX_TOKEN || secrets.GITHUB_TOKEN || secrets.PATCH_GRAVITY_TOKEN }}
       - name: Install flake-eval
         id: flake-eval
         uses: ./.github/actions/flake-eval
-
       - name: PR Review with Progress Tracking
         uses: anthropics/claude-code-action@v1
-        # yamllint enable rule:line-length
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           track_progress: true
           use_sticky_comment: true
           allowed_bots: "dependabot[bot]"
-
-          # yamllint disable rule:line-length
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
@@ -83,9 +69,7 @@ jobs:
             - Post inline comments for line-specific findings. Prefix with the bracketed tag.
             - Top-level comments only for cross-cutting findings that span multiple files or hunks.
             - Be terse.
-
           claude_args: |
             --model opus
             --effort high
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments --paginate),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git diff:*),Bash(flake-eval:*),mcp__github__get_file_contents,Read,Grep,Glob"
-          # yamllint enable rule:line-length

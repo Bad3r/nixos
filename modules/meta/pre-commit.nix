@@ -70,6 +70,8 @@ _: {
 
             yamllint = {
               enable = true;
+              # GitHub Actions workflows are checked by actionlint instead.
+              excludes = [ "^\\.github/workflows/" ];
               settings.preset = "relaxed";
             };
 

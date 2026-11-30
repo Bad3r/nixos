@@ -1,6 +1,4 @@
----
 name: Ingest to AI Search
-
 "on":
   workflow_dispatch:
     inputs:
@@ -12,13 +10,11 @@ name: Ingest to AI Search
         options:
           - staging
           - production
-
 jobs:
   ingest:
     name: Ingest Modules to AI Search
     runs-on: ubuntu-latest
     environment: ${{ github.event.inputs.environment || 'staging' }}
-
     steps:
       - name: Determine Worker URL
         id: worker-url
@@ -30,7 +26,6 @@ jobs:
           else
             echo "url=https://$BASE-staging.$DOMAIN" >> "$GITHUB_OUTPUT"
           fi
-
       - name: Trigger AI Search Ingestion
         env:
           WORKER_URL: ${{ steps.worker-url.outputs.url }}
@@ -58,7 +53,6 @@ jobs:
             echo "❌ Ingestion failed with status $HTTP_CODE"
             exit 1
           fi
-
       - name: Verify AI Search
         env:
           WORKER_URL: ${{ steps.worker-url.outputs.url }}
@@ -80,7 +74,6 @@ jobs:
           else
             echo "⚠️  AI Search may still be processing (got version: $VERSION)"
           fi
-
       - name: Summary
         if: always()
         run: |
