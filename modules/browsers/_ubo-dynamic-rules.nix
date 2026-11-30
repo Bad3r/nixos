@@ -73,6 +73,9 @@ let
 
     # Raindrop.io
     "app.raindrop.io"
+
+    # Reddit
+    "reddit.com"
   ];
 in
 {
