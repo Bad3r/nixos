@@ -1,11 +1,7 @@
----
-# yamllint disable rule:line-length
 name: Gemini PR Review
-
 on:
   issue_comment:
     types: [created]
-
 concurrency:
   # issue_comment fires this workflow for every comment on every PR, and the
   # workflow-level group is evaluated before the job `if:` drops those runs, so
@@ -24,20 +20,14 @@ concurrency:
   # comment.body reaches only startsWith: the group is always pr-<number> or
   # inert-<run_id>, so no untrusted text lands in it.
   group: >-
-    gemini-pr-review-${{
-    (github.event_name == 'issue_comment' &&
-    github.event.issue.pull_request &&
-    startsWith(github.event.comment.body, '@gemini-cli /review') &&
-    contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
-    && format('pr-{0}', github.event.pull_request.number || github.event.issue.number)
-    || format('inert-{0}', github.run_id) }}
+    gemini-pr-review-${{ (github.event_name == 'issue_comment' && github.event.issue.pull_request && startsWith(github.event.comment.body, '@gemini-cli /review') && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)) && format('pr-{0}', github.event.pull_request.number || github.event.issue.number) || format('inert-{0}', github.run_id) }}
   cancel-in-progress: true
-
 jobs:
   gemini-pr-review:
     # Let a trusted maintainer request a review with "@gemini-cli /review" on any PR.
     if: >-
       (
+
         github.event_name == 'issue_comment' &&
         github.event.issue.pull_request &&
         startsWith(github.event.comment.body, '@gemini-cli /review') &&
@@ -74,10 +64,9 @@ jobs:
             echo
             echo "${delimiter}"
           } >> "${GITHUB_ENV}"
-
       - name: Gemini review
         id: gemini
-        uses: google-github-actions/run-gemini-cli@f77273f4c914e4bf38440cf36a0369cb64a37489  # v0.1.22
+        uses: google-github-actions/run-gemini-cli@f77273f4c914e4bf38440cf36a0369cb64a37489 # v0.1.22
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           gemini_model: gemini-3-flash-preview
@@ -146,9 +135,8 @@ jobs:
               No blocking issues found.
 
             Output only the review body as Markdown. Do not approve or block the PR.
-
       - name: Submit review
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           SUMMARY: ${{ steps.gemini.outputs.summary }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}

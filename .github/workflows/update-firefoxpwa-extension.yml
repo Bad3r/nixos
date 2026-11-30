@@ -1,32 +1,25 @@
----
 name: Update FirefoxPWA Extension Pin
 "on":
   schedule:
     - cron: "30 0 * * 2"
   workflow_dispatch:
-
 permissions:
   contents: write
   pull-requests: write
-
 jobs:
   update-firefoxpwa-extension:
     runs-on: ubuntu-latest
     env:
       PIN_FILE: modules/browsers/_firefoxpwa-extension-pin.json
     steps:
-      # yamllint disable rule:line-length
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # yamllint enable rule:line-length
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - name: Install Lix
         uses: ./.github/actions/install-lix
         with:
           github-token: ${{ secrets.IDA_NIX_TOKEN || secrets.GITHUB_TOKEN }}
-
       - name: Sync extension pin
         id: update
         run: |
@@ -39,7 +32,6 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "FirefoxPWA extension pin changes detected"
           fi
-
       - name: Show generated diff
         if: steps.update.outputs.changed == 'true'
         run: |
@@ -49,13 +41,10 @@ jobs:
             git diff -- "$PIN_FILE"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
       - name: Create Pull Request
         id: cpr
         if: steps.update.outputs.changed == 'true'
-        # yamllint disable rule:line-length
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1  # v8.1.1
-        # yamllint enable rule:line-length
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore(firefoxpwa): sync management-extension pin"
@@ -75,7 +64,6 @@ jobs:
             origin(automated)
             area(automation)
             area(home-manager)
-
       - name: Enable auto-merge
         if: steps.cpr.outputs.pull-request-number != ''
         env:

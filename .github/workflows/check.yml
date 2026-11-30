@@ -1,4 +1,3 @@
----
 name: Dendritic Pattern Compliance Check
 "on":
   # The flake checks carry eval-time guards that fail only when something
@@ -40,9 +39,7 @@ jobs:
     # the six hour job default.
     timeout-minutes: 30
     steps:
-      # yamllint disable rule:line-length
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # yamllint enable rule:line-length
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Full history: the hook scans commits, not the worktree.
           fetch-depth: 0
@@ -63,26 +60,21 @@ jobs:
             "path:.#checks.x86_64-linux.hook-gitleaks-guards"
       - name: Scan for credentials
         run: nix run --accept-flake-config "path:.#hook-gitleaks"
-
   flake-lock-health:
     runs-on: ubuntu-latest
     steps:
-      # yamllint disable rule:line-length
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check Nixpkgs lock health
-        uses: DeterminateSystems/flake-checker-action@de924abd783455e8429c858962b9e43062d19da1  # v13
-      # yamllint enable rule:line-length
+        uses: DeterminateSystems/flake-checker-action@de924abd783455e8429c858962b9e43062d19da1 # v13
         with:
           send-statistics: false
           fail-mode: true
           # CEL has() only accepts field selectors, not bare variables.
           # Keep in sync with modules/meta/pre-commit.nix.
           condition: >-
-            supportedRefs.contains(gitRef) && numDaysOld < 30
-            && owner == 'Bad3r'
-
+            supportedRefs.contains(gitRef) && numDaysOld < 30 && owner == 'Bad3r'
   check-compliance:
     runs-on: ubuntu-latest
     # Installs Lix and evaluates the whole flake. Nothing on the runner
@@ -91,9 +83,7 @@ jobs:
     # job default.
     timeout-minutes: 30
     steps:
-      # yamllint disable rule:line-length
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # yamllint enable rule:line-length
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Lix
@@ -130,14 +120,11 @@ jobs:
           fi
           nix build --accept-flake-config --no-link \
             --print-build-logs "${installables[@]}"
-
   format-check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # yamllint disable rule:line-length
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # yamllint enable rule:line-length
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Lix
@@ -149,16 +136,12 @@ jobs:
       # path-fetched flake instead.
       - name: Check formatting
         run: >-
-          nix run --accept-flake-config
-          "path:.#formatter.x86_64-linux" -- --ci
-
+          nix run --accept-flake-config "path:.#formatter.x86_64-linux" -- --ci
   module-validation:
     runs-on: ubuntu-latest
     # No Nix here: every step is plain grep/awk/find over the checkout.
     steps:
-      # yamllint disable rule:line-length
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # yamllint enable rule:line-length
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Validate namespaces
