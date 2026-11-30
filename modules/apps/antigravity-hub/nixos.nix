@@ -31,7 +31,7 @@ let
     let
       cfg = config.programs."antigravity-hub".extended;
       cliCfg = lib.attrByPath [ "programs" "antigravity-cli" "extended" ] { } config;
-      defaultTemplatesDir = inputs."patch-gravity".packages.${pkgs.stdenv.hostPlatform.system}.templates;
+      inherit (proxy) defaultTemplatesDir;
       templatesDir = cliCfg.templatesDir or defaultTemplatesDir;
       proxyCfg = cliCfg.proxy or { enable = false; };
       shell = import ../../agents/antigravity-cli/_shell.nix {

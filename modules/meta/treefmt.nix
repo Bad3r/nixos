@@ -119,6 +119,8 @@ in
               "*.md"
               "*.markdown"
             ];
+            # Prompt previews mirror .tmpl expansion; mdformat escapes XML tags and link examples.
+            excludes = [ "modules/agents/antigravity-cli/templates/**" ];
             plugins = mdformatPlugins;
             settings = {
               wrap = "keep";

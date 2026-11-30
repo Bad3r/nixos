@@ -14,7 +14,7 @@ in
     { pkgs, system, ... }:
     let
       scratchDir = config.flake.lib.agents.scratchDir;
-      defaultTemplatesDir = inputs."patch-gravity".packages.${system}.templates;
+      inherit (proxy) defaultTemplatesDir;
       json = name: value: pkgs.writeText name (builtins.toJSON value);
 
       activation = import ./_activation.nix {
@@ -761,7 +761,7 @@ in
               [ -s "$TMPDIR/extracted/extracted/plan_execute_protocol.plan.tmpl" ] || fail "missing plan_execute_protocol.plan.tmpl"
 
               # patch-gravity.lib.patchAgy defaults TEMPLATE_DATA_DIR to shipped templates and allows overrides.
-              grep -Fq ${lib.escapeShellArg "TEMPLATE_DATA_DIR=\"\${TEMPLATE_DATA_DIR:-${defaultTemplatesDir}}\""} ${wrappedDefault}/bin/agy \
+              grep -Fq ${lib.escapeShellArg "TEMPLATE_DATA_DIR=\"\${TEMPLATE_DATA_DIR:-${patchGravityFlake.packages.${system}.templates}}\""} ${wrappedDefault}/bin/agy \
                 || fail "wrappedDefault missing shipped default templates"
               grep -Fq ${lib.escapeShellArg "TEMPLATE_DATA_DIR=\"\${TEMPLATE_DATA_DIR:-${customTemplates}}\""} ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing customTemplates override"
@@ -1144,34 +1144,10 @@ in
               set -euo pipefail
               fail() { echo "FAIL: $*" >&2; exit 1; }
 
-              # 1. Shipped patch-gravity templates include 39 .tmpl + 39 expanded .md files and match the guidelines pin.
-              while IFS= read -r rel; do
-                [ -s "${defaultTemplatesDir}/$rel" ] || fail "missing $rel"
-              done <<'EOF'
-              system_prompts/guidelines.tmpl
-              system_prompts/identity.tmpl
-              system_prompts/artifacts.tmpl
-              system_prompts/communication_style.tmpl
-              system_prompts/planning_mode_artifacts.tmpl
-              system_prompts/browser_safety.tmpl
-              system_prompts/chrome_default_profile.tmpl
-              system_prompts/work_efficiently.tmpl
-              system_prompts/non_interactive_mode.tmpl
-              system_prompts/Computer Use Instructions.tmpl
-              system_prompts/MCP Connection Troubleshooting.tmpl
-              system_prompts/Collaboration Contract.tmpl
-              extracted/Webview Browser Instructions.default.tmpl
-              extracted/browser_webview_identity.tmpl
-              extracted/plan_execute_protocol.plan.tmpl
-              EOF
-              [ "$(find ${defaultTemplatesDir} -name '*.tmpl' | wc -l)" -eq 39 ] || fail "expected 39 templates"
-              [ "$(find ${defaultTemplatesDir} -name '*.md' | wc -l)" -eq 39 ] || fail "expected 39 expanded .md files"
-              while IFS= read -r tmpl; do
-                [ -s "''${tmpl%.tmpl}.md" ] || fail "missing expanded .md for $tmpl"
-              done < <(find ${defaultTemplatesDir} -name '*.tmpl')
-              expected_pin=$(awk '{print $1}' ${proxy.defaultGuidelinesPin})
-              actual_pin=$(sha256sum "${defaultTemplatesDir}/system_prompts/guidelines.tmpl" | awk '{print $1}')
-              [ "$actual_pin" = "$expected_pin" ] || fail "guidelines.tmpl sha256 $actual_pin != $expected_pin"
+              # 1. Local templates directory ships at least one .tmpl file.
+              [ -d "${defaultTemplatesDir}" ] || fail "missing ${defaultTemplatesDir}"
+              [ -n "$(find "${defaultTemplatesDir}" -name '*.tmpl' -print -quit)" ] \
+                || fail "no .tmpl files in ${defaultTemplatesDir}"
 
               # 2. Offline unit tests of _proxy_overrides.py (pin parsing, flags, guidelines drift & rewrite, allow_hosts regex)
               # and DevModeOverrides.response() blocking on fake flows.

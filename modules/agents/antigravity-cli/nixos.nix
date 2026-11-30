@@ -40,7 +40,7 @@ let
       telemetry = import ./_telemetry.nix;
       binaryPatches = import ./_binary-patches.nix;
       proxy = import ./_proxy.nix;
-      defaultTemplatesDir = inputs."patch-gravity".packages.${pkgs.stdenv.hostPlatform.system}.templates;
+      inherit (proxy) defaultTemplatesDir;
     in
     {
       imports = [ (import ../_plugin-options.nix "antigravity-cli") ];
@@ -79,8 +79,8 @@ let
           description = ''
             Prompt template directory exported as `TEMPLATE_DATA_DIR` for
             Antigravity CLI and Hub when dev mode is active. Defaults to the
-            upstream prompt set shipped by `patch-gravity`. Set to `null` to
-            use embedded templates.
+            local templates directory under `modules/agents/antigravity-cli/templates`.
+            Set to `null` to use embedded templates.
           '';
         };
 
