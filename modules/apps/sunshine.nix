@@ -93,6 +93,32 @@ let
       sunshineBin =
         if cfg.capSysAdmin then "${config.security.wrapperDir}/sunshine" else lib.getExe configuredPackage;
       configFile = (pkgs.formats.keyValue { }).generate "sunshine.conf" config.services.sunshine.settings;
+      unpairScript = pkgs.writeShellScript "sunshine-unpair-client" ''
+        set -euo pipefail
+        client="''${SUNSHINE_CLIENT_NAME:-}"
+        if [ -z "$client" ]; then
+          exit 0
+        fi
+        ${lib.optionalString (cfg.autoUnpair.keepClients != [ ]) ''
+          case "$client" in
+            ${lib.concatMapStringsSep "\n            " (
+              name: "${lib.escapeShellArg name}) exit 0 ;;"
+            ) cfg.autoUnpair.keepClients}
+          esac
+        ''}
+        state_file="''${XDG_CONFIG_HOME:-$HOME/.config}/sunshine/sunshine_state.json"
+        if [ ! -f "$state_file" ]; then
+          exit 0
+        fi
+        if ! ${pkgs.jq}/bin/jq -e --arg name "$client" 'any(.root.named_devices[]?; .name == $name)' "$state_file" >/dev/null; then
+          exit 0
+        fi
+        tmp_file=$(${pkgs.coreutils}/bin/mktemp "$(${pkgs.coreutils}/bin/dirname "$state_file")/.sunshine_state.XXXXXX")
+        trap '${pkgs.coreutils}/bin/rm -f "$tmp_file"' EXIT
+        ${pkgs.jq}/bin/jq --arg name "$client" '.root.named_devices |= map(select(.name != $name))' "$state_file" > "$tmp_file"
+        ${pkgs.coreutils}/bin/mv "$tmp_file" "$state_file"
+        ${pkgs.systemd}/bin/systemctl --user restart --no-block sunshine.service
+      '';
       # Derive the Mesh CSRF origin from the live interface address so the secret
       # Mesh IP stays out of the Nix store while direct Mesh Web UI requests pass CSRF.
       sunshineLauncher = pkgs.writeShellScript "sunshine-launcher" ''
@@ -165,6 +191,20 @@ let
           description = "Extra key-value settings merged into services.sunshine.settings.";
         };
 
+        autoUnpair = {
+          enable = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "Whether to unpair clients automatically when their stream ends, requiring PIN auth on next connection.";
+          };
+
+          keepClients = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "Client names (SUNSHINE_CLIENT_NAME) exempted from automatic unpairing.";
+          };
+        };
+
         clientTcpPorts = lib.mkOption {
           type = lib.types.listOf lib.types.port;
           readOnly = true;
@@ -212,6 +252,16 @@ let
               capture = lib.mkDefault "x11";
               encoder = lib.mkDefault "vaapi";
               adapter_name = lib.mkDefault cfg.intelEncodeDevice;
+            })
+            (lib.mkIf cfg.autoUnpair.enable {
+              global_prep_cmd = lib.mkDefault (
+                builtins.toJSON [
+                  {
+                    do = "";
+                    undo = "${unpairScript}";
+                  }
+                ]
+              );
             })
             cfg.settings
           ];
