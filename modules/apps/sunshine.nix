@@ -55,6 +55,8 @@ let
           extension = ".svg";
         };
       configuredPackage = cfg.package.overrideAttrs (old: {
+        # Tracks each client's last stream and unpairs clients idle past client_idle_timeout.
+        patches = (old.patches or [ ]) ++ [ ./sunshine-client-last-seen.patch ];
         postInstall = (old.postInstall or "") + ''
           imagesDir="$out/assets/web/images"
           for icon in logo-sunshine.svg sunshine-playing.svg sunshine-pausing.svg sunshine-locked.svg; do
@@ -93,32 +95,7 @@ let
       sunshineBin =
         if cfg.capSysAdmin then "${config.security.wrapperDir}/sunshine" else lib.getExe configuredPackage;
       configFile = (pkgs.formats.keyValue { }).generate "sunshine.conf" config.services.sunshine.settings;
-      unpairScript = pkgs.writeShellScript "sunshine-unpair-client" ''
-        set -euo pipefail
-        client="''${SUNSHINE_CLIENT_NAME:-}"
-        if [ -z "$client" ]; then
-          exit 0
-        fi
-        ${lib.optionalString (cfg.autoUnpair.keepClients != [ ]) ''
-          case "$client" in
-            ${lib.concatMapStringsSep "\n            " (
-              name: "${lib.escapeShellArg name}) exit 0 ;;"
-            ) cfg.autoUnpair.keepClients}
-          esac
-        ''}
-        state_file="''${XDG_CONFIG_HOME:-$HOME/.config}/sunshine/sunshine_state.json"
-        if [ ! -f "$state_file" ]; then
-          exit 0
-        fi
-        if ! ${pkgs.jq}/bin/jq -e --arg name "$client" 'any(.root.named_devices[]?; .name == $name)' "$state_file" >/dev/null; then
-          exit 0
-        fi
-        tmp_file=$(${pkgs.coreutils}/bin/mktemp "$(${pkgs.coreutils}/bin/dirname "$state_file")/.sunshine_state.XXXXXX")
-        trap '${pkgs.coreutils}/bin/rm -f "$tmp_file"' EXIT
-        ${pkgs.jq}/bin/jq --arg name "$client" '.root.named_devices |= map(select(.name != $name))' "$state_file" > "$tmp_file"
-        ${pkgs.coreutils}/bin/mv "$tmp_file" "$state_file"
-        ${pkgs.systemd}/bin/systemctl --user restart --no-block sunshine.service
-      '';
+      idleCfg = cfg.idleUnpair;
       # Derive the Mesh CSRF origin from the live interface address so the secret
       # Mesh IP stays out of the Nix store while direct Mesh Web UI requests pass CSRF.
       sunshineLauncher = pkgs.writeShellScript "sunshine-launcher" ''
@@ -191,17 +168,29 @@ let
           description = "Extra key-value settings merged into services.sunshine.settings.";
         };
 
-        autoUnpair = {
+        idleUnpair = {
           enable = lib.mkOption {
             type = lib.types.bool;
             default = false;
-            description = "Whether to unpair clients automatically when their stream ends, requiring PIN auth on next connection.";
+            description = "Whether Sunshine unpairs clients that go without a stream longer than their timeout, checked as they connect and once a minute.";
           };
 
-          keepClients = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-            description = "Client names (SUNSHINE_CLIENT_NAME) exempted from automatic unpairing.";
+          guestTimeout = lib.mkOption {
+            type = lib.types.ints.between 120 2147483647;
+            default = 600;
+            description = "Seconds without pairing, a launch, a resume, or a stream before a client outside trustedClientsFile is unpaired.";
+          };
+
+          trustedTimeout = lib.mkOption {
+            type = lib.types.ints.between 120 2147483647;
+            default = 30 * 24 * 60 * 60;
+            description = "Seconds without pairing, a launch, a resume, or a stream before a client in trustedClientsFile is unpaired.";
+          };
+
+          trustedClientsFile = lib.mkOption {
+            type = lib.types.nullOr (lib.types.strMatching "/.+");
+            default = null;
+            description = "File of trusted client certificate SHA-256 fingerprints, one per line, as `cert_sha256` in /api/clients/list or the line `openssl x509 -fingerprint -sha256` prints; `#` starts a comment. Sunshine unpairs nobody while this file is unreadable or malformed.";
           };
         };
 
@@ -253,16 +242,15 @@ let
               encoder = lib.mkDefault "vaapi";
               adapter_name = lib.mkDefault cfg.intelEncodeDevice;
             })
-            (lib.mkIf cfg.autoUnpair.enable {
-              global_prep_cmd = lib.mkDefault (
-                builtins.toJSON [
-                  {
-                    do = "";
-                    undo = "${unpairScript}";
-                  }
-                ]
-              );
-            })
+            (lib.mkIf idleCfg.enable (
+              {
+                client_idle_timeout = idleCfg.guestTimeout;
+                trusted_client_idle_timeout = idleCfg.trustedTimeout;
+              }
+              // lib.optionalAttrs (idleCfg.trustedClientsFile != null) {
+                trusted_clients_file = idleCfg.trustedClientsFile;
+              }
+            ))
             cfg.settings
           ];
         };

@@ -1,0 +1,944 @@
+diff --git a/src/config.cpp b/src/config.cpp
+index e0e8647..d38b0eb 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -835,6 +835,9 @@ namespace config {
+     platf::get_host_name(),  // sunshine_name,
+     "sunshine_state.json"s,  // file_state
+     {},  // external_ip
++    0,  // client_idle_timeout
++    0,  // trusted_client_idle_timeout
++    {},  // trusted_clients_file
+   };
+ 
+   /**
+@@ -1728,6 +1731,9 @@ namespace config {
+     string_f(vars, "sunshine_name", nvhttp.sunshine_name);
+     path_f(vars, "log_path", config::sunshine.log_file);
+     path_f(vars, "file_state", nvhttp.file_state);
++    int_between_f(vars, "client_idle_timeout", nvhttp.client_idle_timeout, {0, std::numeric_limits<int>::max()});
++    int_between_f(vars, "trusted_client_idle_timeout", nvhttp.trusted_client_idle_timeout, {0, std::numeric_limits<int>::max()});
++    string_f(vars, "trusted_clients_file", nvhttp.trusted_clients_file);
+ 
+     // Must be run after "file_state"
+     config::sunshine.credentials_file = config::nvhttp.file_state;
+diff --git a/src/config.h b/src/config.h
+index 7861538..6d4623c 100644
+--- a/src/config.h
++++ b/src/config.h
+@@ -278,6 +278,10 @@ namespace config {
+     std::string file_state;  ///< Path to the persisted Sunshine state file.
+ 
+     std::string external_ip;  ///< External address advertised to clients when configured.
++
++    int client_idle_timeout;  ///< Seconds without a launch, resume, or stream before an untrusted client is unpaired; 0 disables.
++    int trusted_client_idle_timeout;  ///< Seconds without a launch, resume, or stream before a trusted client is unpaired; 0 disables.
++    std::string trusted_clients_file;  ///< File of trusted client certificate SHA-256 fingerprints, one per line; empty for none.
+   };
+ 
+   /**
+diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
+index 8e33cad..6f18ed3 100644
+--- a/src/nvhttp.cpp
++++ b/src/nvhttp.cpp
+@@ -7,11 +7,15 @@
+ 
+ // standard includes
+ #include <algorithm>
++#include <cctype>
+ #include <chrono>
+ #include <filesystem>
+ #include <format>
++#include <fstream>
+ #include <mutex>
++#include <set>
+ #include <string>
++#include <thread>
+ #include <utility>
+ 
+ // lib includes
+@@ -173,8 +177,18 @@ namespace nvhttp {
+     std::string uuid;  ///< Persistent Moonlight client UUID associated with the certificate.
+     std::string cert;  ///< Certificate PEM string or path.
+     bool enabled = true;  ///< Whether this persisted client entry may connect.
++    std::int64_t last_seen = 0;  ///< Unix time of the client's pairing or last launch, resume, or stream.
+   };
+ 
++  /**
++   * @brief Minimum age of a stored `last_seen` before new activity replaces and persists it.
++   */
++  constexpr std::int64_t LAST_SEEN_SAVE_INTERVAL = 60;
++
++  std::int64_t unix_now() {
++    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
++  }
++
+   /**
+    * @brief Persisted pairing data for one Moonlight client.
+    */
+@@ -257,7 +271,15 @@ namespace nvhttp {
+   void save_state() {
+     pt::ptree root;
+ 
+-    if (fs::exists(config::nvhttp.file_state)) {
++    // Callers include the idle sweeper and session::stop(), where an exception would end Sunshine.
++    std::error_code exists_error;
++    const bool state_exists = fs::exists(config::nvhttp.file_state, exists_error);
++    if (exists_error) {
++      // Saving now would drop the file's other top-level data, such as the Web UI login.
++      BOOST_LOG(error) << "Couldn't check "sv << config::nvhttp.file_state << ": "sv << exists_error.message();
++      return;
++    }
++    if (state_exists) {
+       try {
+         pt::read_json(config::nvhttp.file_state, root);
+       } catch (std::exception &e) {
+@@ -279,12 +301,30 @@ namespace nvhttp {
+       named_cert_node.put("cert"s, named_cert.cert);
+       named_cert_node.put("uuid"s, named_cert.uuid);
+       named_cert_node.put("enabled"s, named_cert.enabled);
++      named_cert_node.put("last_seen"s, named_cert.last_seen);
+       named_cert_nodes.push_back(std::make_pair(""s, named_cert_node));
+     }
+     root.add_child("root.named_devices"s, named_cert_nodes);
+ 
++    // Replace the state by rename, so a crash mid-write never truncates the pairings and Web UI login.
++    const auto tmp_state = config::nvhttp.file_state + ".tmp"s;
+     try {
+-      pt::write_json(config::nvhttp.file_state, root);
++      {
++        std::ofstream out {tmp_state, std::ios::trunc};
++        if (!out) {
++          throw std::runtime_error("cannot create "s + tmp_state);
++        }
++        // Match the state file's permissions before any data lands in the copy.
++        if (state_exists) {
++          fs::permissions(tmp_state, fs::status(config::nvhttp.file_state).permissions());
++        }
++        pt::write_json(out, root);
++        out.close();
++        if (!out) {
++          throw std::runtime_error("writing "s + tmp_state + " failed"s);
++        }
++      }
++      fs::rename(tmp_state, config::nvhttp.file_state);
+     } catch (std::exception &e) {
+       BOOST_LOG(error) << "Couldn't write "sv << config::nvhttp.file_state << ": "sv << e.what();
+       return;
+@@ -389,6 +429,9 @@ namespace nvhttp {
+ 
+     auto root = tree.get_child("root");
+     client_t client;
++    // Clients without a stored time start their idle period at load.
++    const auto loaded_at = unix_now();
++    bool missing_last_seen = false;
+ 
+     // Import from old format
+     if (root.get_child_optional("devices")) {
+@@ -402,6 +445,8 @@ namespace nvhttp {
+             named_cert.name = ""s;
+             named_cert.cert = el.get_value<std::string>();
+             named_cert.uuid = uuid_util::uuid_t::generate().string();
++            named_cert.last_seen = loaded_at;
++            missing_last_seen = true;
+             client.named_devices.emplace_back(named_cert);
+           }
+         }
+@@ -415,6 +460,9 @@ namespace nvhttp {
+         named_cert.cert = el.get_child("cert").get_value<std::string>();
+         named_cert.uuid = el.get_child("uuid").get_value<std::string>();
+         named_cert.enabled = el.get<bool>("enabled", true);
++        const auto stored_last_seen = el.get_optional<std::int64_t>("last_seen");
++        named_cert.last_seen = stored_last_seen.value_or(loaded_at);
++        missing_last_seen = missing_last_seen || !stored_last_seen;
+         client.named_devices.emplace_back(named_cert);
+       }
+     }
+@@ -429,6 +477,10 @@ namespace nvhttp {
+     std::lock_guard lock {client_auth_mutex()};
+     client_root = std::move(client);
+     rebuild_client_cert_chain();
++    // Persist the load time, or every restart would restart these clients' idle period.
++    if (missing_last_seen && !config::sunshine.flags[config::flag::FRESH_STATE]) {
++      save_state();
++    }
+   }
+ 
+   /**
+@@ -448,6 +500,7 @@ namespace nvhttp {
+     named_cert.name = name;
+     named_cert.cert = std::move(canonical_certificate);
+     named_cert.uuid = uuid_util::uuid_t::generate().string();
++    named_cert.last_seen = unix_now();
+ 
+     std::lock_guard lock {client_auth_mutex()};
+     client_root.named_devices.emplace_back(std::move(named_cert));
+@@ -459,6 +512,228 @@ namespace nvhttp {
+     return client_root.named_devices.back().uuid;
+   }
+ 
++  /**
++   * @brief Advance a client's `last_seen` once the stored time is old enough, lies in the future, or `force` is set.
++   *
++   * @param named_cert Client record to update.
++   * @param now Unix time of the activity, in seconds.
++   * @param force Store `now` even when the stored time is under a minute old.
++   * @return `true` when the record changed and needs saving.
++   * @note The caller must hold `client_auth_mutex()`.
++   */
++  bool touch_client(named_cert_t &named_cert, const std::int64_t now, const bool force = false) {
++    if (named_cert.last_seen == now) {
++      return false;
++    }
++    // A stored time ahead of now means the clock stepped back; take the new time.
++    if (!force && now >= named_cert.last_seen && now - named_cert.last_seen < LAST_SEEN_SAVE_INTERVAL) {
++      return false;
++    }
++    named_cert.last_seen = now;
++    return true;
++  }
++
++  /**
++   * @brief Record activity for every client record holding a certificate.
++   *
++   * @param cert_pem PEM-encoded client certificate.
++   * @param now Unix time of the activity, in seconds.
++   * @param force Store `now` even when the stored time is under a minute old.
++   * @note The caller must hold `client_auth_mutex()`.
++   */
++  void mark_client_seen_locked(const std::string_view cert_pem, const std::int64_t now, const bool force) {
++    bool changed = false;
++    for (auto &named_cert : client_root.named_devices) {
++      if (named_cert.cert == cert_pem) {
++        changed = touch_client(named_cert, now, force) || changed;
++      }
++    }
++    if (changed && !config::sunshine.flags[config::flag::FRESH_STATE]) {
++      save_state();
++    }
++  }
++
++  void mark_client_seen(const std::string_view cert_pem, const std::int64_t now, const bool force) {
++    std::lock_guard lock {client_auth_mutex()};
++    mark_client_seen_locked(cert_pem, now, force);
++  }
++
++  /**
++   * @brief Compute the SHA-256 fingerprint of a PEM certificate.
++   *
++   * @param cert_pem PEM-encoded certificate.
++   * @return Lowercase hex digest of the DER encoding, or an empty string for an invalid certificate.
++   */
++  std::string cert_fingerprint(const std::string_view cert_pem) {
++    auto certificate = crypto::x509(cert_pem);
++    if (!certificate) {
++      return {};
++    }
++    std::array<unsigned char, EVP_MAX_MD_SIZE> digest {};
++    unsigned int length = 0;
++    if (X509_digest(certificate.get(), EVP_sha256(), digest.data(), &length) != 1) {
++      return {};
++    }
++    std::string hex;
++    for (unsigned int i = 0; i < length; ++i) {
++      hex += std::format("{:02x}", digest[i]);
++    }
++    return hex;
++  }
++
++  /**
++   * @brief Idle-unpair settings with the trusted fingerprints read from `trusted_clients_file`.
++   */
++  struct idle_policy_t {
++    bool usable = false;  ///< Whether idle unpairing may act; false when off or the trusted file is unusable.
++    std::set<std::string> trusted;  ///< Normalized trusted certificate fingerprints.
++  };
++
++  /**
++   * @brief Read the idle-unpair settings and the trusted fingerprint file.
++   *
++   * @return The policy; unusable when both timeouts are 0, or the trusted file is unreadable or malformed.
++   */
++  idle_policy_t load_idle_policy() {
++    idle_policy_t policy;
++    if (config::nvhttp.client_idle_timeout == 0 && config::nvhttp.trusted_client_idle_timeout == 0) {
++      return policy;
++    }
++
++    // Logged once per distinct problem, since connections re-check the file every few seconds.
++    static std::string last_error;
++    auto fail = [&policy](const std::string &problem) {
++      policy.trusted.clear();
++      if (problem != last_error) {
++        BOOST_LOG(error) << "Idle unpairing paused: "sv << problem;
++        last_error = problem;
++      }
++      return policy;
++    };
++
++    if (!config::nvhttp.trusted_clients_file.empty()) {
++      if (!fs::path {config::nvhttp.trusted_clients_file}.is_absolute()) {
++        return fail("trusted_clients_file "s + config::nvhttp.trusted_clients_file + " is not an absolute path"s);
++      }
++      // A directory reads as empty and a FIFO blocks under the client lock; accept regular files only.
++      std::error_code type_error;
++      if (!fs::is_regular_file(config::nvhttp.trusted_clients_file, type_error)) {
++        return fail("trusted_clients_file "s + config::nvhttp.trusted_clients_file + " is not a readable regular file"s);
++      }
++      std::ifstream in {config::nvhttp.trusted_clients_file};
++      if (!in) {
++        return fail("cannot read trusted_clients_file "s + config::nvhttp.trusted_clients_file);
++      }
++      std::string line;
++      while (std::getline(in, line)) {
++        // Accept `openssl x509 -fingerprint` output by dropping its "sha256 Fingerprint=" label.
++        bool labelled = false;
++        if (const auto label_end = line.find('='); label_end != std::string::npos && line.find('#') > label_end) {
++          line.erase(0, label_end + 1);
++          labelled = true;
++        }
++        std::string fingerprint;
++        for (const char c : line) {
++          if (std::isxdigit(static_cast<unsigned char>(c))) {
++            fingerprint += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
++          } else if (c == '#') {
++            break;
++          } else if (c != ':' && !std::isspace(static_cast<unsigned char>(c))) {
++            return fail("trusted_clients_file holds a line that is not a SHA-256 fingerprint");
++          }
++        }
++        if (fingerprint.empty() && !labelled) {
++          continue;
++        }
++        if (fingerprint.size() != 64) {
++          return fail("trusted_clients_file holds a line that is not a SHA-256 fingerprint");
++        }
++        policy.trusted.insert(std::move(fingerprint));
++      }
++      if (in.bad()) {
++        return fail("reading trusted_clients_file "s + config::nvhttp.trusted_clients_file + " failed"s);
++      }
++    }
++
++    // An empty list leaves every client, the owner's included, on the guest timeout.
++    static bool warned_empty = false;
++    if (policy.trusted.empty() && config::nvhttp.trusted_client_idle_timeout > 0 && !warned_empty) {
++      BOOST_LOG(warning) << "Idle unpairing trusts no client: every client gets client_idle_timeout"sv;
++    }
++    warned_empty = policy.trusted.empty();
++    last_error.clear();
++    policy.usable = true;
++    return policy;
++  }
++
++  /**
++   * @brief Decide whether a client is idle past its timeout.
++   *
++   * @param named_cert Client record to check.
++   * @param now Unix time to measure idle time against, in seconds.
++   * @param policy Idle-unpair settings and trusted fingerprints.
++   * @param active_certs PEM certificates of starting and running streams.
++   * @return `true` when the client may be unpaired.
++   */
++  bool client_idle_expired(const named_cert_t &named_cert, const std::int64_t now, const idle_policy_t &policy, const std::vector<std::string> &active_certs) {
++    if (!policy.usable || std::ranges::find(active_certs, named_cert.cert) != active_certs.end()) {
++      return false;
++    }
++    const auto fingerprint = cert_fingerprint(named_cert.cert);
++    if (fingerprint.empty()) {
++      BOOST_LOG(error) << "Idle unpairing skips client "sv << named_cert.name << ": its certificate has no fingerprint"sv;
++      return false;
++    }
++    const bool trusted = policy.trusted.contains(fingerprint);
++    const std::int64_t timeout = trusted ? config::nvhttp.trusted_client_idle_timeout : config::nvhttp.client_idle_timeout;
++    return timeout > 0 && now - named_cert.last_seen >= timeout;
++  }
++
++  /**
++   * @brief Unpair every client idle past its timeout.
++   *
++   * @param now Unix time to measure idle time against, in seconds.
++   * @param active_certs PEM certificates of starting and running streams.
++   * @param only_cert When non-empty, consider only the client holding this certificate.
++   * @return Number of clients unpaired.
++   * @note The caller must hold `client_auth_mutex()`.
++   */
++  int unpair_idle_clients_locked(const std::int64_t now, const std::vector<std::string> &active_certs, const std::string_view only_cert = {}) {
++    // Keep a streaming client's stored time current, so a crash mid-stream does not leave the launch time on disk.
++    bool refreshed = false;
++    for (auto &named_cert : client_root.named_devices) {
++      if (std::ranges::find(active_certs, named_cert.cert) != active_certs.end()) {
++        refreshed = touch_client(named_cert, now) || refreshed;
++      }
++    }
++
++    const auto policy = load_idle_policy();
++    int removed = 0;
++    std::erase_if(client_root.named_devices, [&](const named_cert_t &named_cert) {
++      if (!only_cert.empty() && named_cert.cert != only_cert) {
++        return false;
++      }
++      if (!client_idle_expired(named_cert, now, policy, active_certs)) {
++        return false;
++      }
++      BOOST_LOG(info) << "Unpaired client "sv << named_cert.name << " ["sv << named_cert.uuid << "] after "sv << (now - named_cert.last_seen) << "s without a stream"sv;
++      ++removed;
++      return true;
++    });
++    if (removed > 0) {
++      rebuild_client_cert_chain();
++    }
++    if ((removed > 0 || refreshed) && !config::sunshine.flags[config::flag::FRESH_STATE]) {
++      save_state();
++    }
++    return removed;
++  }
++
++  int unpair_idle_clients(const std::int64_t now, const std::vector<std::string> &active_certs) {
++    std::lock_guard lock {client_auth_mutex()};
++    return unpair_idle_clients_locked(now, active_certs);
++  }
++
+   /**
+    * @brief Create launch session.
+    *
+@@ -512,6 +787,8 @@ namespace nvhttp {
+     launch_session->rtsp_url_scheme = launch_session->rtsp_cipher ? "rtspenc://"s : "rtsp://"s;
+     launch_session->client_cert = last_verified_client_cert;
+     launch_session->client_name = last_verified_client_name;
++    // Launch and resume count as activity; get_all_clients() and session::stop() cover the stream that follows.
++    mark_client_seen(launch_session->client_cert, unix_now());
+ 
+     // Generate the unique identifiers for this connection that we will send later during RTSP handshake
+     unsigned char raw_payload[8];
+@@ -1275,14 +1552,31 @@ namespace nvhttp {
+ 
+   nlohmann::json get_all_clients() {
+     nlohmann::json named_cert_nodes = nlohmann::json::array();
++    // Read sessions before taking the client lock, so this never holds both locks.
++    const auto active_certs = rtsp_stream::active_session_certs();
++    const auto now = unix_now();
+     std::lock_guard lock {client_auth_mutex()};
+-    for (const auto &named_cert : client_root.named_devices) {
++    const auto policy = load_idle_policy();
++    bool changed = false;
++    for (auto &named_cert : client_root.named_devices) {
++      const bool streaming = std::ranges::find(active_certs, named_cert.cert) != active_certs.end();
++      if (streaming) {
++        changed = touch_client(named_cert, now) || changed;
++      }
+       nlohmann::json named_cert_node;
+       named_cert_node["name"] = named_cert.name;
+       named_cert_node["uuid"] = named_cert.uuid;
+       named_cert_node["enabled"] = named_cert.enabled;
++      // A streaming client is active now, whatever the throttled stored time says.
++      named_cert_node["last_seen"] = streaming ? now : named_cert.last_seen;
++      const auto fingerprint = cert_fingerprint(named_cert.cert);
++      named_cert_node["cert_sha256"] = fingerprint;
++      named_cert_node["trusted"] = policy.trusted.contains(fingerprint);
+       named_cert_nodes.push_back(named_cert_node);
+     }
++    if (changed && !config::sunshine.flags[config::flag::FRESH_STATE]) {
++      save_state();
++    }
+ 
+     return named_cert_nodes;
+   }
+@@ -1650,6 +1944,8 @@ namespace nvhttp {
+         BOOST_LOG(debug) << subject_name << " -- "sv << (verified ? "verified"sv : "denied"sv);
+       });
+ 
++      // Read sessions before taking the client lock, so this never holds both locks.
++      const auto active_certs = rtsp_stream::active_session_certs();
+       std::lock_guard lock {client_auth_mutex()};
+       auto err_str = verify_client_certificate(x509.get());
+       if (err_str) {
+@@ -1666,6 +1962,12 @@ namespace nvhttp {
+         return verified;
+       }
+ 
++      // Expire before the request can launch a stream and refresh last_seen.
++      if (unpair_idle_clients_locked(unix_now(), active_certs, pem) > 0) {
++        BOOST_LOG(info) << "Client "sv << client_name << " idle past its timeout -- denied"sv;
++        return verified;
++      }
++
+       last_verified_client_cert = pem;
+       last_verified_client_name = client_name;
+       verified = 1;
+@@ -1736,6 +2038,21 @@ namespace nvhttp {
+     std::jthread ssl {accept_and_run, &https_server};
+     std::jthread tcp {accept_and_run, &http_server};
+ 
++    // Unpairs clients that never reconnect; connecting clients are checked in the verify callback.
++    std::jthread idle_sweeper {[&shutdown_event]() {
++      platf::set_thread_name("nvhttp::idle");
++      for (int tick = 0; !shutdown_event->peek(); ++tick) {
++        if (tick % 60 == 0) {
++          try {
++            unpair_idle_clients(unix_now(), rtsp_stream::active_session_certs());
++          } catch (const std::exception &e) {
++            BOOST_LOG(error) << "Idle unpairing sweep failed: "sv << e.what();
++          }
++        }
++        std::this_thread::sleep_for(1s);
++      }
++    }};
++
+     // Wait for any event
+     shutdown_event->view();
+ 
+@@ -1842,6 +2159,11 @@ namespace nvhttp {
+       return verify_client_certificate(certificate.get()) == nullptr;
+     }
+ 
++    bool reject_idle_client(const std::string_view cert_pem, const std::int64_t now, const std::vector<std::string> &active_certs) {
++      std::lock_guard lock {client_auth_mutex()};
++      return unpair_idle_clients_locked(now, active_certs, cert_pem) > 0;
++    }
++
+     bool complete_pairing(const std::string_view pairing_id, const bool success) {
+       std::scoped_lock lock {map_id_sess_mutex()};
+       const auto sess_it = std::ranges::find_if(map_id_sess, [&](const auto &entry) {
+diff --git a/src/nvhttp.h b/src/nvhttp.h
+index fe7e2c6..1c0a403 100644
+--- a/src/nvhttp.h
++++ b/src/nvhttp.h
+@@ -9,6 +9,7 @@
+ #include <chrono>
+ #include <condition_variable>
+ #include <cstddef>
++#include <cstdint>
+ #include <memory>
+ #include <mutex>
+ #include <optional>
+@@ -345,8 +346,35 @@ namespace nvhttp {
+    */
+   std::string get_cert_by_uuid(std::string_view uuid);
+ 
++  /**
++   * @brief Record activity for the paired client that owns a certificate.
++   *
++   * @param cert_pem PEM-encoded client certificate.
++   * @param now Unix time of the activity, in seconds.
++   * @param force Store `now` even when the stored time is under a minute old.
++   */
++  void mark_client_seen(std::string_view cert_pem, std::int64_t now, bool force = false);
++
++  /**
++   * @brief Get the clock `last_seen` uses.
++   *
++   * @return Seconds since the Unix epoch.
++   */
++  std::int64_t unix_now();
++
++  /**
++   * @brief Unpair every client idle past its timeout, sparing clients with a stream.
++   *
++   * @param now Unix time to measure idle time against, in seconds.
++   * @param active_certs PEM certificates of starting and running streams.
++   * @return Number of clients unpaired.
++   */
++  int unpair_idle_clients(std::int64_t now, const std::vector<std::string> &active_certs);
++
+   /**
+    * @brief Get all paired clients.
++   * @details Each entry carries `last_seen`, the Unix time of the client's last launch, resume, or stream end, where a streaming client reports the current time;
++   * `cert_sha256`, the SHA-256 fingerprint of its certificate; and `trusted`, whether `trusted_clients_file` lists that fingerprint.
+    * @return The list of all paired clients.
+    * @examples
+    * nlohmann::json clients = nvhttp::get_all_clients();
+@@ -401,6 +429,16 @@ namespace nvhttp {
+      */
+     bool authorize_client_certificate(std::string_view cert);
+ 
++    /**
++     * @brief Run the connect-time idle check the TLS verify callback applies.
++     *
++     * @param cert_pem PEM certificate the client presented.
++     * @param now Unix time to measure idle time against, in seconds.
++     * @param active_certs PEM certificates of starting and running streams.
++     * @return `true` when the client was idle past its timeout and is now unpaired.
++     */
++    bool reject_idle_client(std::string_view cert_pem, std::int64_t now, const std::vector<std::string> &active_certs);
++
+     /**
+      * @brief Complete and remove a pairing session without running the protocol phases.
+      *
+diff --git a/src/rtsp.cpp b/src/rtsp.cpp
+index c7135dd..3615743 100644
+--- a/src/rtsp.cpp
++++ b/src/rtsp.cpp
+@@ -684,6 +684,21 @@ namespace rtsp_stream {
+       }
+     }
+ 
++    /**
++     * @brief Get the client certificates of every registered session.
++     *
++     * @return PEM certificate of each such session.
++     */
++    std::vector<std::string> active_certs() {
++      auto lg = _session_slots.lock();
++      std::vector<std::string> certs;
++      // A slot exists from setup until its teardown has joined, so every slot counts.
++      for (const auto &slot : *_session_slots) {
++        certs.push_back(stream::session::client_cert(*slot));
++      }
++      return certs;
++    }
++
+     /**
+      * @brief Removes the provided session from the set of sessions.
+      * @param session The session to remove.
+@@ -770,6 +785,12 @@ namespace rtsp_stream {
+     input::terminate_gamepads(cert);
+   }
+ 
++  std::vector<std::string> active_session_certs() {
++    // Drop ended sessions first, as session_count() does, so they cannot keep a client paired.
++    server.clear(false);
++    return server.active_certs();
++  }
++
+   /**
+    * @brief Send the serialized response over the active socket.
+    *
+diff --git a/src/rtsp.h b/src/rtsp.h
+index 8fa8dd6..64cfff0 100644
+--- a/src/rtsp.h
++++ b/src/rtsp.h
+@@ -6,6 +6,8 @@
+ 
+ // standard includes
+ #include <atomic>
++#include <string>
++#include <vector>
+ 
+ // local includes
+ #include "crypto.h"
+@@ -76,6 +78,13 @@ namespace rtsp_stream {
+    */
+   void terminate_sessions_by_cert(std::string_view cert);
+ 
++  /**
++   * @brief Get the client certificates of streaming sessions after dropping ended ones.
++   *
++   * @return PEM certificate of each such session.
++   */
++  std::vector<std::string> active_session_certs();
++
+   /**
+    * @brief Runs the RTSP server loop.
+    */
+diff --git a/src/stream.cpp b/src/stream.cpp
+index 1291c9c..0483818 100644
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -29,6 +29,7 @@ extern "C" {
+ #include "input.h"
+ #include "logging.h"
+ #include "network.h"
++#include "nvhttp.h"
+ #include "platform/common.h"
+ #include "process.h"
+ #include "stream.h"
+@@ -2205,6 +2206,12 @@ namespace stream {
+         return;
+       }
+ 
++      // The end of a stream is the client's last activity, so idle time starts exactly here.
++      try {
++        nvhttp::mark_client_seen(session.client_cert, nvhttp::unix_now(), true);
++      } catch (const std::exception &e) {
++        BOOST_LOG(error) << "Couldn't record the end of a stream: "sv << e.what();
++      }
+       session.shutdown_event->raise(true);
+     }
+ 
+diff --git a/tests/unit/test_nvhttp_client_auth.cpp b/tests/unit/test_nvhttp_client_auth.cpp
+index eddaf20..c2e6c47 100644
+--- a/tests/unit/test_nvhttp_client_auth.cpp
++++ b/tests/unit/test_nvhttp_client_auth.cpp
+@@ -8,7 +8,10 @@
+ 
+ // standard includes
+ #include <atomic>
++#include <array>
+ #include <filesystem>
++#include <format>
++#include <fstream>
+ #include <thread>
+ #include <vector>
+ 
+@@ -30,6 +33,11 @@ protected:
+     BaseTest::SetUp();
+     original_state_file = config::nvhttp.file_state;
+     original_fresh_state = config::sunshine.flags[config::flag::FRESH_STATE];
++    original_idle = {config::nvhttp.client_idle_timeout, config::nvhttp.trusted_client_idle_timeout};
++    original_trusted_file = config::nvhttp.trusted_clients_file;
++    config::nvhttp.client_idle_timeout = 0;
++    config::nvhttp.trusted_client_idle_timeout = 0;
++    config::nvhttp.trusted_clients_file.clear();
+     state_file = fs::path {SUNSHINE_TEST_BIN_DIR} / "client_authorization_state.json";
+ 
+     config::nvhttp.file_state = state_file.string();
+@@ -50,10 +58,23 @@ protected:
+ 
+     config::nvhttp.file_state = original_state_file;
+     config::sunshine.flags[config::flag::FRESH_STATE] = original_fresh_state;
++    config::nvhttp.client_idle_timeout = original_idle.first;
++    config::nvhttp.trusted_client_idle_timeout = original_idle.second;
++    config::nvhttp.trusted_clients_file = original_trusted_file;
++    fs::remove(trusted_file(), remove_error);
+     BaseTest::TearDown();
+   }
+ 
++  /**
++   * @brief Path of the trusted-fingerprint fixture.
++   */
++  static fs::path trusted_file() {
++    return fs::path {SUNSHINE_TEST_BIN_DIR} / "client_authorization_trusted.txt";
++  }
++
+ private:
++  std::pair<int, int> original_idle;  ///< Idle timeouts restored after each test.
++  std::string original_trusted_file;  ///< Trusted fingerprint file restored after each test.
+   fs::path state_file;  ///< Task-specific persisted state fixture.
+   std::string original_state_file;  ///< State-file setting restored after each test.
+   bool original_fresh_state;  ///< Fresh-state flag restored after each test.
+@@ -162,3 +183,234 @@ TEST_F(ClientAuthorizationTest, ConcurrentStateChangesRemainConsistent) {
+   ASSERT_TRUE(nvhttp::set_client_enabled(uuid, false));
+   EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
+ }
++
++TEST_F(ClientAuthorizationTest, LastSeenAdvancesAfterIntervalAndPersists) {
++  const auto credentials = test_utils::certificates::generate_ca_credentials();
++  const auto unknown_credentials = crypto::gen_creds("Sunshine Unknown Client", 2048);
++  const auto paired_at_min = nvhttp::unix_now();
++  ASSERT_FALSE(nvhttp::test_support::add_client("seen", credentials.x509, true).empty());
++  const auto paired_at_max = nvhttp::unix_now();
++
++  const auto paired_at = nvhttp::get_all_clients().at(0).at("last_seen").get<std::int64_t>();
++  EXPECT_GE(paired_at, paired_at_min);
++  EXPECT_LE(paired_at, paired_at_max);
++
++  nvhttp::mark_client_seen(credentials.x509, paired_at + 59);
++  EXPECT_EQ(nvhttp::get_all_clients().at(0).at("last_seen").get<std::int64_t>(), paired_at);
++
++  nvhttp::mark_client_seen(credentials.x509, paired_at + 60);
++  EXPECT_EQ(nvhttp::get_all_clients().at(0).at("last_seen").get<std::int64_t>(), paired_at + 60);
++
++  nvhttp::mark_client_seen(unknown_credentials.x509, paired_at + 600);
++  EXPECT_EQ(nvhttp::get_all_clients().at(0).at("last_seen").get<std::int64_t>(), paired_at + 60);
++
++  nvhttp::test_support::reset_client_state();
++  nvhttp::test_support::reload_client_state();
++  EXPECT_EQ(nvhttp::get_all_clients().at(0).at("last_seen").get<std::int64_t>(), paired_at + 60);
++
++  nvhttp::mark_client_seen(credentials.x509, paired_at + 70, true);
++  EXPECT_EQ(nvhttp::get_all_clients().at(0).at("last_seen").get<std::int64_t>(), paired_at + 70);
++
++  nvhttp::mark_client_seen(credentials.x509, paired_at - 3600);
++  EXPECT_EQ(nvhttp::get_all_clients().at(0).at("last_seen").get<std::int64_t>(), paired_at - 3600);
++}
++
++TEST_F(ClientAuthorizationTest, StateWithoutLastSeenLoadsAsLoadTime) {
++  const auto credentials = test_utils::certificates::generate_ca_credentials();
++  ASSERT_FALSE(nvhttp::test_support::add_client("legacy", credentials.x509, true).empty());
++
++  nlohmann::json state;
++  {
++    std::ifstream in {config::nvhttp.file_state};
++    in >> state;
++  }
++  for (auto &device : state["root"]["named_devices"]) {
++    device.erase("last_seen");
++  }
++  {
++    std::ofstream out {config::nvhttp.file_state};
++    out << state.dump();
++  }
++
++  const auto loaded_at_min = nvhttp::unix_now();
++  nvhttp::test_support::reset_client_state();
++  nvhttp::test_support::reload_client_state();
++  const auto loaded_at_max = nvhttp::unix_now();
++
++  const auto clients = nvhttp::get_all_clients();
++  ASSERT_EQ(clients.size(), 1);
++  const auto loaded_at = clients.at(0).at("last_seen").get<std::int64_t>();
++  EXPECT_GE(loaded_at, loaded_at_min);
++  EXPECT_LE(loaded_at, loaded_at_max);
++  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
++
++  nlohmann::json saved;
++  {
++    std::ifstream in {config::nvhttp.file_state};
++    in >> saved;
++  }
++  // Boost's JSON writer stores every value as a string.
++  EXPECT_EQ(std::stoll(saved["root"]["named_devices"].at(0).at("last_seen").get<std::string>()), loaded_at);
++  EXPECT_FALSE(fs::exists(config::nvhttp.file_state + ".tmp"));
++}
++
++namespace {
++  /**
++   * @brief Compute a certificate's SHA-256 fingerprint independently of nvhttp.
++   */
++  std::string fingerprint_of(const std::string &cert_pem) {
++    auto certificate = crypto::x509(cert_pem);
++    std::array<unsigned char, EVP_MAX_MD_SIZE> digest {};
++    unsigned int length = 0;
++    X509_digest(certificate.get(), EVP_sha256(), digest.data(), &length);
++    std::string hex;
++    for (unsigned int i = 0; i < length; ++i) {
++      hex += std::format("{:02x}", digest[i]);
++    }
++    return hex;
++  }
++
++  /**
++   * @brief Format a fingerprint the way openssl x509 -fingerprint prints it.
++   */
++  std::string openssl_style(const std::string &hex) {
++    std::string out;
++    for (std::size_t i = 0; i < hex.size(); i += 2) {
++      if (!out.empty()) {
++        out += ':';
++      }
++      out += static_cast<char>(std::toupper(hex[i]));
++      out += static_cast<char>(std::toupper(hex[i + 1]));
++    }
++    return out;
++  }
++
++  /**
++   * @brief Read one client's last_seen from the API.
++   */
++  std::int64_t last_seen_of(const std::string &uuid) {
++    for (const auto &client : nvhttp::get_all_clients()) {
++      if (client.at("uuid") == uuid) {
++        return client.at("last_seen").get<std::int64_t>();
++      }
++    }
++    return -1;
++  }
++}  // namespace
++
++TEST_F(ClientAuthorizationTest, IdleClientsUnpairByTimeoutTrustAndStream) {
++  const auto guest_credentials = test_utils::certificates::generate_ca_credentials("Sunshine Guest");
++  const auto trusted_credentials = test_utils::certificates::generate_ca_credentials("Sunshine Trusted");
++  const auto streaming_credentials = test_utils::certificates::generate_ca_credentials("Sunshine Streaming");
++  const auto guest = nvhttp::test_support::add_client("guest", guest_credentials.x509, true);
++  const auto trusted = nvhttp::test_support::add_client("trusted", trusted_credentials.x509, true);
++  const auto streaming = nvhttp::test_support::add_client("streaming", streaming_credentials.x509, true);
++  ASSERT_FALSE(guest.empty() || trusted.empty() || streaming.empty());
++
++  {
++    std::ofstream out {trusted_file()};
++    out << "# owner phone\nsha256 Fingerprint=" << openssl_style(fingerprint_of(trusted_credentials.x509)) << "  \n\n";
++  }
++  config::nvhttp.client_idle_timeout = 600;
++  config::nvhttp.trusted_client_idle_timeout = 30 * 24 * 3600;
++  config::nvhttp.trusted_clients_file = trusted_file().string();
++
++  for (const auto &client : nvhttp::get_all_clients()) {
++    const auto cert = nvhttp::get_cert_by_uuid(client.at("uuid").get<std::string>());
++    EXPECT_EQ(client.at("cert_sha256"), fingerprint_of(cert));
++    EXPECT_EQ(client.at("trusted").get<bool>(), client.at("uuid") == trusted);
++  }
++
++  const auto t0 = std::max({last_seen_of(guest), last_seen_of(trusted), last_seen_of(streaming)});
++  const std::vector<std::string> active {nvhttp::get_cert_by_uuid(streaming)};
++
++  EXPECT_EQ(nvhttp::unpair_idle_clients(t0 + 599 - 1, active), 0);
++  EXPECT_EQ(nvhttp::get_all_clients().size(), 3);
++
++  EXPECT_EQ(nvhttp::unpair_idle_clients(t0 + 600, active), 1);
++  EXPECT_EQ(last_seen_of(guest), -1);
++  // The sweep at t0 + 598 refreshed the streaming client; t0 + 600 falls inside the save interval.
++  EXPECT_EQ(last_seen_of(streaming), t0 + 598);
++  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(guest_credentials.x509));
++  EXPECT_NE(last_seen_of(trusted), -1);
++  EXPECT_NE(last_seen_of(streaming), -1);
++
++  EXPECT_EQ(nvhttp::unpair_idle_clients(t0 + 30 * 24 * 3600 - 1, {}), 1);
++  EXPECT_EQ(last_seen_of(streaming), -1);
++  EXPECT_NE(last_seen_of(trusted), -1);
++
++  EXPECT_EQ(nvhttp::unpair_idle_clients(t0 + 30 * 24 * 3600, {}), 1);
++  EXPECT_TRUE(nvhttp::get_all_clients().empty());
++
++  nvhttp::test_support::reset_client_state();
++  nvhttp::test_support::reload_client_state();
++  EXPECT_TRUE(nvhttp::get_all_clients().empty());
++}
++
++TEST_F(ClientAuthorizationTest, IdleClientIsRejectedWhenItConnects) {
++  const auto credentials = test_utils::certificates::generate_ca_credentials();
++  const auto uuid = nvhttp::test_support::add_client("guest", credentials.x509, true);
++  ASSERT_FALSE(uuid.empty());
++  config::nvhttp.client_idle_timeout = 600;
++  const auto t0 = last_seen_of(uuid);
++
++  EXPECT_FALSE(nvhttp::test_support::reject_idle_client(credentials.x509, t0 + 599, {}));
++  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
++  // A streaming client is spared and its last_seen moves to t0 + 600.
++  EXPECT_FALSE(nvhttp::test_support::reject_idle_client(credentials.x509, t0 + 600, {nvhttp::get_cert_by_uuid(uuid)}));
++  EXPECT_FALSE(nvhttp::test_support::reject_idle_client(credentials.x509, t0 + 1199, {}));
++  EXPECT_TRUE(nvhttp::test_support::reject_idle_client(credentials.x509, t0 + 1200, {}));
++  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
++  EXPECT_TRUE(nvhttp::get_all_clients().empty());
++}
++
++TEST_F(ClientAuthorizationTest, UnusableTrustedFileOrZeroTimeoutsUnpairNobody) {
++  const auto credentials = test_utils::certificates::generate_ca_credentials();
++  ASSERT_FALSE(nvhttp::test_support::add_client("guest", credentials.x509, true).empty());
++  const auto far_future = nvhttp::unix_now() + 100 * 24 * 3600;
++
++  EXPECT_EQ(nvhttp::unpair_idle_clients(far_future, {}), 0);
++
++  config::nvhttp.client_idle_timeout = 600;
++  config::nvhttp.trusted_clients_file = trusted_file().string();
++  EXPECT_EQ(nvhttp::unpair_idle_clients(far_future, {}), 0);
++
++  config::nvhttp.trusted_clients_file = fs::path {SUNSHINE_TEST_BIN_DIR}.string();
++  EXPECT_EQ(nvhttp::unpair_idle_clients(far_future, {}), 0);
++  config::nvhttp.trusted_clients_file = trusted_file().string();
++
++  {
++    std::ofstream out {trusted_file()};
++    out << "0xiPhone\n";
++  }
++  EXPECT_EQ(nvhttp::unpair_idle_clients(far_future, {}), 0);
++
++  {
++    std::ofstream out {trusted_file()};
++    out << fingerprint_of(credentials.x509).substr(0, 40) << "\n";
++  }
++  EXPECT_EQ(nvhttp::unpair_idle_clients(far_future, {}), 0);
++  EXPECT_EQ(nvhttp::get_all_clients().size(), 1);
++
++  {
++    std::ofstream out {trusted_file()};
++    out << openssl_style(fingerprint_of(credentials.x509)) << "\nsha256 Fingerprint=\n";
++  }
++  EXPECT_EQ(nvhttp::unpair_idle_clients(far_future, {}), 0);
++
++  config::nvhttp.trusted_clients_file = "relative-trusted.txt";
++  EXPECT_EQ(nvhttp::unpair_idle_clients(far_future, {}), 0);
++  config::nvhttp.trusted_clients_file = trusted_file().string();
++
++  // Paused unpairing still refreshes a streaming client.
++  const auto cert = nvhttp::get_all_clients().at(0).at("uuid").get<std::string>();
++  EXPECT_EQ(nvhttp::unpair_idle_clients(far_future, {nvhttp::get_cert_by_uuid(cert)}), 0);
++  EXPECT_EQ(last_seen_of(cert), far_future);
++
++  {
++    std::ofstream out {trusted_file()};
++    out << "# no trusted clients\n";
++  }
++  EXPECT_EQ(nvhttp::unpair_idle_clients(far_future + 599, {}), 0);
++  EXPECT_EQ(nvhttp::unpair_idle_clients(far_future + 600, {}), 1);
++}

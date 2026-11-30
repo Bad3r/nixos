@@ -12,6 +12,10 @@ Sunshine streams the active X11 desktop and PipeWire audio to Moonlight clients 
 - Packet sizing avoids fragmentation across the WARP tunnel and workload bridge MTUs.
 - When a host sets `intelEncodeDevice`, Sunshine captures X11 and encodes on the Intel iGPU through VA-API, keeping NVENC off the discrete GPU.
 - Sunshine probes and advertises H.265 (HEVC), AV1, and H.264 so each Moonlight client negotiates its best supported codec.
+- [sunshine-client-last-seen.patch](../../modules/apps/sunshine-client-last-seen.patch) makes Sunshine record each client's last pairing, launch, resume, or stream end as `last_seen`, reported with the certificate's `cert_sha256` in `/api/clients/list`.
+- With `idleUnpair` enabled, Sunshine unpairs a client after `guestTimeout` without a stream, or after `trustedTimeout` when `trustedClientsFile` lists its certificate fingerprint.
+- Sunshine checks each client as it connects and sweeps once a minute; a client with a running stream stays paired, and time while Sunshine or the host is down counts as idle.
+- Trust follows the certificate of a Moonlight install, so a re-paired client stays trusted, while a reinstalled Moonlight needs its new fingerprint listed.
 
 ## Initial host setup
 
@@ -47,6 +51,36 @@ Precondition: the client runs [Moonlight on Windows](moonlight-windows.md) or [m
 2. Add the host in Moonlight, start pairing to display a four-digit PIN, and enter that PIN in the Web UI at `https://localhost:47990/pin`.
 
 Verification: the paired client appears under PIN Pairing in the Web UI and opens the desktop stream.
+
+## Configure idle unpairing
+
+Precondition: the host has its SOPS keys.
+Idle unpairing starts on the first switch after the `sunshine.yaml` secret exists, so list every client to keep before that switch.
+
+1. Print the certificate fingerprint of each paired client:
+
+   ```sh
+   jq -c '.root.named_devices[] | [.name, .cert]' ~/.config/sunshine/sunshine_state.json |
+     while read -r device; do
+       printf '%s ' "$(jq -r '.[0]' <<<"$device")"
+       jq -r '.[1]' <<<"$device" | openssl x509 -noout -fingerprint -sha256
+     done
+   ```
+
+2. From the repository root, create the secret with the step 1 line of each client to trust, one per line:
+
+   ```sh
+   sops secrets/sunshine.yaml
+   ```
+
+   ```yaml
+   trusted_clients: |
+     <fingerprint>
+   ```
+
+3. Commit the file inside `secrets/`, update the submodule pointer, and switch the host.
+
+Verification: `journalctl --user -u sunshine.service -b | grep 'Idle unpairing paused'` prints nothing, and a guest that stays away past its timeout needs a new PIN.
 
 ## Troubleshooting
 
@@ -84,5 +118,16 @@ LIBVA_DRIVER_NAME=iHD vainfo --display drm --device /dev/dri/by-path/pci-0000:00
 ```
 
 Fix: confirm the user holds `render` group membership and `intelEncodeDevice` matches the host's iGPU render node.
+
+### Clients stay paired past their timeout
+
+Cause: Sunshine cannot read the trusted fingerprint file or finds a line that is no SHA-256 fingerprint, and pauses idle unpairing.
+Read the reason:
+
+```sh
+journalctl --user -u sunshine.service -b | grep 'Idle unpairing paused'
+```
+
+Fix: correct `trusted_clients` with `sops secrets/sunshine.yaml` and switch; Sunshine rereads the file on its next check.
 
 [Sunshine documentation](https://docs.lizardbyte.dev/projects/sunshine/latest/)
