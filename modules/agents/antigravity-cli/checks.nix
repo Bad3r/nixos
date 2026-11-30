@@ -664,12 +664,12 @@ in
             wrappedDefault = patchGravityFlake.lib.patchAgy {
               inherit pkgs;
               package = unpatched;
-              patches = [ "rawprompts" ];
+              patches = [ "raw_prompts" ];
             };
             wrappedCustom = patchGravityFlake.lib.patchAgy {
               inherit pkgs;
               package = unpatched;
-              patches = [ "rawprompts" ];
+              patches = [ "raw_prompts" ];
               templatesDir = customTemplates;
             };
           in
@@ -688,9 +688,9 @@ in
 
               [ "$(jq -r .discovery "$manifest")" = "dynamic" ] || fail "expected dynamic discovery"
               [ "$(jq -r '.patches | join(",")' "$manifest")" = ${lib.escapeShellArg (lib.concatStringsSep "," binaryPatches.patchSets)} ] || fail "manifest patch sets"
-              [ "$(jq -r '.discovered.devmode.dev_mode_offset' "$manifest")" != "null" ] || fail "missing dev_mode_offset"
-              [ "$(jq -r '.discovered.devmode.ls_hook' "$manifest")" = "$(jq -r '.discovered.notelemetry.ls_hook' "$manifest")" ] \
-                || fail "devmode and notelemetry ls_hook mismatch"
+              [ "$(jq -r '.discovered.dev_mode.dev_mode_offset' "$manifest")" != "null" ] || fail "missing dev_mode_offset"
+              [ "$(jq -r '.discovered.dev_mode.ls_hook' "$manifest")" = "$(jq -r '.discovered.telemetry.ls_hook' "$manifest")" ] \
+                || fail "dev_mode and telemetry ls_hook mismatch"
               [ "$(jq -r .input_sha256 "$manifest")" = "$(sha256sum ${unpatched}/bin/agy | cut -d' ' -f1)" ] \
                 || fail "input checksum"
               [ "$(jq -r .output_sha256 "$manifest")" = "$(sha256sum ${patched}/bin/agy | cut -d' ' -f1)" ] \
@@ -703,8 +703,8 @@ in
               actual=$(cmp -l ${unpatched}/bin/agy ${patched}/bin/agy | wc -l || true)
               [ "$actual" -eq "$expected" ] || fail "$actual bytes differ, manifest edits change $expected"
 
-              # staticprompts routes every listed pure-static PromptSection.Content through
-              # TemplateSource{}, hooks loadEmbeddedTemplate into the cave, and testjmp replaces CheckScriptGuard.
+              # static_prompts routes every listed pure-static PromptSection.Content through
+              # TemplateSource{}, hooks loadEmbeddedTemplate into the cave, and script_guard replaces CheckScriptGuard.
               python3 -I -c '
               import json, pathlib, struct, sys
               m = json.loads(pathlib.Path(sys.argv[1]).read_text())
@@ -716,7 +716,7 @@ in
                   assert buf[off : off + 3] == prefix, (hex(off), buf[off : off + 3].hex())
                   return va + 7 + struct.unpack_from("<i", buf, off + 3)[0]
 
-              sp = m["discovered"]["staticprompts"]
+              sp = m["discovered"]["static_prompts"]
               template_source_itab = int(sp["template_source_itab"], 16)
               template_source_zero = int(sp["template_source_zero"], 16)
               for entry in sp["entries"]:
@@ -735,12 +735,12 @@ in
               cave_lo, cave_hi = (int(x, 16) for x in m["discovered"]["cave"])
               assert cave_lo <= cave_target < cave_hi, hex(cave_target)
 
-              tj_va = m["discovered"]["testjmp"]["check_script_guard_call"]
+              tj_va = m["discovered"]["script_guard"]["check_script_guard_call"]
               tj_off = edits_by_va[tj_va]
               assert patched_b[tj_off : tj_off + 5] == b"\x31\xc0\x0f\x1f\x00", patched_b[tj_off : tj_off + 5].hex()
 
-              # rawprompts bypasses detectTemplateDir skip and hooks ResolveContent twice into the cave.
-              rp = m["discovered"]["rawprompts"]
+              # raw_prompts bypasses detectTemplateDir skip and hooks ResolveContent twice into the cave.
+              rp = m["discovered"]["raw_prompts"]
               gate_off = edits_by_va[rp["new_template_provider_gate"]]
               assert unpatched_b[gate_off : gate_off + 3] == b"\x80\x38\x00", unpatched_b[gate_off : gate_off + 3].hex()
               assert patched_b[gate_off : gate_off + 3] == b"\xc6\x00\x01", patched_b[gate_off : gate_off + 3].hex()
@@ -750,7 +750,7 @@ in
                   assert patched_b[h_off] == 0xE9, hook_key
                   target = h_va + 5 + struct.unpack_from("<i", patched_b, h_off + 1)[0]
                   assert cave_lo <= target < cave_hi, (hook_key, hex(target))
-              ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "staticprompts/testjmp/rawprompts patch check"
+              ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "static_prompts/script_guard/raw_prompts patch check"
 
               # extract-templates exports embed.FS, static_section, proto_section, and protocol_section prompts.
               ${lib.getExe patchGravity} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" --with-md >"$TMPDIR/extract.json"
@@ -767,7 +767,7 @@ in
                 || fail "wrappedCustom missing customTemplates override"
               HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "wrappedDefault --help"
 
-              # agygating disables sir_flash_lite and severe_internal_risks_agy, drops the latter
+              # risk_monitors disables sir_flash_lite and severe_internal_risks_agy, drops the latter
               # to ASK, and changes no other monitor field.
               python3 -I -c '
               import re, sys
@@ -785,16 +785,16 @@ in
               expected["sir_flash_lite"]["enabled"] = "false"
               expected["severe_internal_risks_agy"].update(enabled="false", mode="ASK")
               assert patched == expected, patched
-              ' ${unpatched}/bin/agy ${patched}/bin/agy || fail "agygating monitor fields"
+              ' ${unpatched}/bin/agy ${patched}/bin/agy || fail "risk_monitors monitor fields"
 
-              # Standalone devmode and notelemetry subsets share ls_hook cleanly.
-              ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/devmode-only" --patches devmode >/dev/null
-              [ "$(jq -r '.discovered | has("devmode") and (has("notelemetry") | not)' "$TMPDIR/devmode-only.patch.json")" = "true" ] \
-                || fail "standalone devmode manifest"
-              ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/notelemetry-only" --patches notelemetry >/dev/null
-              [ "$(jq -r '.discovered | has("notelemetry") and (has("devmode") | not)' "$TMPDIR/notelemetry-only.patch.json")" = "true" ] \
-                || fail "standalone notelemetry manifest"
-              rm -f "$TMPDIR/devmode-only" "$TMPDIR/devmode-only.patch.json" "$TMPDIR/notelemetry-only" "$TMPDIR/notelemetry-only.patch.json"
+              # Standalone dev_mode and telemetry subsets share ls_hook cleanly.
+              ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/dev-mode-only" --patches dev_mode --dev-mode force-enable >/dev/null
+              [ "$(jq -r '.discovered | has("dev_mode") and (has("telemetry") | not)' "$TMPDIR/dev-mode-only.patch.json")" = "true" ] \
+                || fail "standalone dev_mode manifest"
+              ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/telemetry-only" --patches telemetry --telemetry force-disable >/dev/null
+              [ "$(jq -r '.discovered | has("telemetry") and (has("dev_mode") | not)' "$TMPDIR/telemetry-only.patch.json")" = "true" ] \
+                || fail "standalone telemetry manifest"
+              rm -f "$TMPDIR/dev-mode-only" "$TMPDIR/dev-mode-only.patch.json" "$TMPDIR/telemetry-only" "$TMPDIR/telemetry-only.patch.json"
 
               # Fail-closed negative checks: invalid ELF, mutated site, repatched binary, and unknown set all fail without writing output.
               printf 'not-an-elf' >"$TMPDIR/bad-elf"
@@ -805,9 +805,9 @@ in
 
               cp ${unpatched}/bin/agy "$TMPDIR/agy-mutated"
               chmod u+w "$TMPDIR/agy-mutated"
-              gate_off=$(jq -r '.discovered.noautoupdate.update_gate as $v | .edits[] | select(.vaddr == $v) | .offset' "$manifest")
+              gate_off=$(jq -r '.discovered.auto_update.update_gate as $v | .edits[] | select(.vaddr == $v) | .offset' "$manifest")
               printf '\x00' | dd of="$TMPDIR/agy-mutated" bs=1 seek="$((gate_off))" conv=notrunc status=none
-              if ${lib.getExe patchGravity} agy patch "$TMPDIR/agy-mutated" "$TMPDIR/mutated-out" --patches noautoupdate 2>"$TMPDIR/mutated.err"; then
+              if ${lib.getExe patchGravity} agy patch "$TMPDIR/agy-mutated" "$TMPDIR/mutated-out" --patches auto_update --auto-update force-disable 2>"$TMPDIR/mutated.err"; then
                 fail "patched a mutated site"
               fi
               [ ! -e "$TMPDIR/mutated-out" ] || fail "wrote output for a mutated site"

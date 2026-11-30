@@ -63,8 +63,8 @@ let
           type = lib.types.listOf (lib.types.enum binaryPatches.patchSets);
           default = binaryPatches.patchSets;
           example = [
-            "notelemetry"
-            "noautoupdate"
+            "telemetry"
+            "auto_update"
           ];
           description = ''
             Patch sets applied to the `agy` binary at build time (see

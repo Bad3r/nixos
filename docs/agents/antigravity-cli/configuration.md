@@ -38,16 +38,16 @@ A preset or color picked in Settings > Appearance lasts until the next switch.
 
 `agy` accepts `--disable_telemetry` only on `acp`, so the wrapper injects it there and rejects falsy overrides before `--`.
 Every patch set applies by default.
-Root `agy` sessions (TUI, `-p`, `--hub`) have no telemetry flag, so the `notelemetry` patch sets `DisableTelemetry` in the in-process Language Server and the CLI.
-The `noautoupdate` patch makes the background updater return before it checks for a release.
-The `quietwatcher` patch drops the `file_watcher.go:194` log line that floods the log at shutdown.
-The `agygating` patch disables the embedded `sir_flash_lite` and `severe_internal_risks_agy` tool-call monitors and drops `severe_internal_risks_agy` from `BLOCK` to `ASK`.
-The `staticprompts` patch loads four compiled static prompt sections from `system_prompts` templates: `browser_safety`, `chrome_default_profile`, `work_efficiently`, and `non_interactive_mode`.
-The `rawprompts` patch routes compiled `RawContent` sections (browser/webview, computer-use, image, research, and plan-execute protocols) through `system_prompts/<SectionName>.tmpl` inside `TEMPLATE_DATA_DIR`.
+Root `agy` sessions (TUI, `-p`, `--hub`) have no telemetry flag, so the `telemetry` patch sets `DisableTelemetry` in the in-process Language Server and the CLI.
+The `auto_update` patch makes the background updater return before it checks for a release.
+The `file_watcher_log` patch drops the `file_watcher.go:194` log line that floods the log at shutdown.
+The `risk_monitors` patch disables the embedded `sir_flash_lite` and `severe_internal_risks_agy` tool-call monitors and drops `severe_internal_risks_agy` from `BLOCK` to `ASK`.
+The `static_prompts` patch loads four compiled static prompt sections from `system_prompts` templates: `browser_safety`, `chrome_default_profile`, `work_efficiently`, and `non_interactive_mode`.
+The `raw_prompts` patch routes compiled `RawContent` sections (browser/webview, computer-use, image, research, and plan-execute protocols) through `system_prompts/<SectionName>.tmpl` inside `TEMPLATE_DATA_DIR`.
 `patch-gravity agy extract-templates` dumps both embedded `embed.FS` templates and compiled prompt sections to `.tmpl` files, and feeds the default `templates` package exported by the `patch-gravity` flake and seeded into [the local templates directory](../../../modules/agents/antigravity-cli/templates/).
 A section without a template keeps its built-in string.
 The local `browser_safety` template keeps the built-in Prohibited Actions and Content Safety blocks; edit `templates/system_prompts/browser_safety.tmpl` to change them.
-The `devmode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendelFlagOverrides`, and serves `/debug/pprof` and `/metrics` on the loopback ports without a CSRF token.
+The `dev_mode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendelFlagOverrides`, and serves `/debug/pprof` and `/metrics` on the loopback ports without a CSRF token.
 `patch-gravity` locates sites dynamically and fails closed when an expected Go symbol, RTTI offset, or instruction layout changes.
 `binaryPatches = [ ]` installs the release unpatched.
 `agy remote-control start` resolves the unwrapped store binary via `/proc/self/exe`, and Hub SSH windows run remote Language Server binaries.
