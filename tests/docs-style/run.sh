@@ -312,10 +312,11 @@ test_drafts_and_test_fixtures_are_exempt_by_directory() {
 	write_lines "${repo}/docs/drafts/nested/plan.md" 151
 	write_lines "${repo}/docs/drafts/name=value.md" 151
 	write_lines "${repo}/tests/suite/fixture.md" 151
+	write_lines "${repo}/modules/agents/antigravity-cli/templates/prompt.md" 151
 	write_lines "${repo}/docs/drafts.md" 151
 
 	run_hook "${repo}" docs/drafts/plan.md docs/drafts/nested/plan.md docs/drafts/name=value.md \
-		tests/suite/fixture.md
+		tests/suite/fixture.md modules/agents/antigravity-cli/templates/prompt.md
 	assert_clean "exempt directories"
 
 	run_hook "${repo}" docs/drafts.md

@@ -2,6 +2,7 @@
 let
   defaultPort = 18092;
   defaultGuidelinesPin = ./_server-guidelines.sha256;
+  defaultTemplatesDir = ./templates;
   addonScript = ./_proxy_overrides.py;
 
   # Intercept only the Google endpoints that proxy_overrides.py rewrites; all
@@ -258,6 +259,7 @@ in
     allowHostsRegex
     defaultGuidelinesPin
     defaultPort
+    defaultTemplatesDir
     hubPinVars
     mkProxyOptions
     mkProxyStartScript
