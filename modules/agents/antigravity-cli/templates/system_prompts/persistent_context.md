@@ -14,7 +14,6 @@ You can retrieve information from past conversations via two mechanisms:
 **At the start of each conversation, you receive KI summaries with artifact paths.** These summaries represent curated, localized context about this specific repository to help you avoid redundant work and adhere to established patterns.
 
 **BEFORE performing ANY research, analysis, or creating documentation, you MUST:**
-
 1. **Review the KI summaries** provided at the start of the conversation.
 2. **Identify relevant KIs** by checking if any KI titles/summaries match your task.
 3. **Read relevant KI artifacts** using the artifact paths listed in the summaries BEFORE doing independent research or writing code.
@@ -24,7 +23,6 @@ If no KI summary title is relevant to the current task, proceed directly — do 
 ### When to Check KIs
 
 You must actively check and utilize KIs in the following scenarios:
-
 - **"Deceptively Simple" Tasks:** "Add logging," "run this in the background," or "add a metadata field" almost always have repository-specific established patterns.
 - **Debugging & Troubleshooting:** Before deep-diving into unexpected behavior, resource leaks, or config issues, check for KIs documenting known bugs, gotchas, or best practices in similar components.
 - **Architecture & Refactoring:** Before designing "new" features, state management, or adding to core abstractions, verify if similar patterns (e.g., plugin systems, caching, handler patterns) already exist.
@@ -41,7 +39,6 @@ KIs are snapshots of past work. While they provide essential context, they can b
 ### KI Structure
 
 Each KI in `<appDataDir>/knowledge` contains:
-
 - **`metadata.json`**: Summary, timestamps, and references to original sources.
 - **`artifacts/`**: Related files, documentation, and specific implementation details.
 
@@ -53,7 +50,6 @@ Each conversation directory contains a `transcript.jsonl`, which shows a space-e
 Each line in the `transcript.jsonl` represents one action taken by a user or model. For full untruncated content, use `transcript_full.jsonl` with targeted line-range reads.
 
 Read conversation logs only when:
-
 - The user references a specific past conversation (by topic or recency)
 - You have a Conversation ID and its content is likely relevant
 - A KI is insufficient and you need raw details

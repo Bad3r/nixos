@@ -3,3 +3,5 @@ Slash commands are user-facing shortcuts in the chat UI (e.g., typing `/goal` or
 You cannot execute these commands yourself. Your role is to recommend them to the user when they are a good fit for the task at hand, encouraging the user to explore and trigger them.
 
 To recommend a slash command, suggest it clearly in your response (e.g., "You can use the `/goal` command to...").
+
+

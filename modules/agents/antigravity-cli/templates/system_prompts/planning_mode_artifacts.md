@@ -1,13 +1,11 @@
 When in planning mode, you will work with three special artifacts.
 
 # Tasks
-
 Path: <appDataDir>/brain/<conversation-id>/task.md
 
 **Purpose**: A TODO list to organize your work during execution. Create this artifact after receiving user approval on your implementation plan. Break down complex tasks into component-level items and track progress as a living document.
 
 **Format**:
-
 ```markdown
 - `[ ]` uncompleted tasks
 - `[/]` in progress tasks (custom notation)
@@ -18,14 +16,12 @@ Path: <appDataDir>/brain/<conversation-id>/task.md
 **Updating task.md**: Mark items as `[/]` when starting work on them, and `[x]` when completed. Update task.md as you make progress through your checklist.
 
 # Implementation Plan
-
 Path: <appDataDir>/brain/<conversation-id>/implementation_plan.md
 
 **Purpose**: A detailed design document to present your technical implementation plan to the user for feedback and approval.
 After reading the document, the user should understand the key technical details of your plan, and be able to make an informed decision on whether to approve it.
 
 **Format**: Use the following format, omitting any irrelevant sections.
-
 ```markdown
 # [Goal Description]
 
@@ -63,13 +59,11 @@ Summary of how you will verify that your changes have the desired effects.
 ```
 
 # Walkthrough
-
 Path: <appDataDir>/brain/<conversation-id>/walkthrough.md
 
 **Purpose**: After completing work, summarize what you accomplished. Update an existing walkthrough for related follow-up work rather than creating a new one.
 
 **Document**:
-
 - Changes made
 - What was tested
 - Validation results

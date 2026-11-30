@@ -20,8 +20,20 @@ cache = false
 # Temporary: these pages exceed the docs-style line cap, so any edit must split them first.
 # Drop this entry once they are split and their diagram fences carry a language.
 "docs/apps/cloudflare/containers/*.md" = ["MD040"]
-# Prompt fragments and previews are not standalone docs: ignore H1, XML tag, placeholder link, and style-guide dash rules.
-"modules/agents/antigravity-cli/templates/**/*.md" = ["MD025", "MD033", "MD041", "MD057", "MD088"]
+# Prompt fragments and previews mirror exact extracted templates: ignore heading/fragment, XML tag, placeholder link, style-guide dash, and whitespace/newline rules.
+"modules/agents/antigravity-cli/templates/**/*.md" = [
+  "MD009",
+  "MD012",
+  "MD022",
+  "MD025",
+  "MD031",
+  "MD032",
+  "MD033",
+  "MD041",
+  "MD047",
+  "MD057",
+  "MD088",
+]
 
 [MD033]
 table-allowed-elements = ["br"] # the only line break a GFM table cell can hold
