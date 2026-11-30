@@ -9,7 +9,7 @@ Run the following before every push:
 ```bash
 nix run path:.#treefmt -- .
 nix develop path:. -c bash scripts/hooks/sync-pre-commit-hooks.sh
-nix develop path:. -c pre-commit run --all-files --hook-stage manual
+nix develop path:. -c prek run --all-files --hook-stage manual
 nix flake check path:. --accept-flake-config --no-build --offline
 ```
 
@@ -24,7 +24,7 @@ A dirty worktree masks all of it, because Lix copies the working tree instead of
 
 Manual pre-commit checks scan changed files, including staged versions, unstaged changes, and untracked files that Git does not ignore.
 Each initialized submodule receives the same changed-file scan with its assigned ruleset.
-Unchanged files and repository history are excluded, even with `pre-commit run --all-files --hook-stage manual`.
+Unchanged files and repository history are excluded, even with `prek run --all-files --hook-stage manual`.
 
 At `pre-push`, `hook-gitleaks` scopes to every local branch and tag not
 already reachable from the push destination's remote-tracking refs, using the
@@ -51,14 +51,14 @@ review and cannot be turned off.
 
 ### Individual Commands
 
-| Command                                                                | Purpose                                                            |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `nix run path:.#treefmt -- .`                                          | Format all Nix files                                               |
-| `nix develop path:. -c bash scripts/hooks/sync-pre-commit-hooks.sh`    | Sync shared git hooks and absolute config for all linked worktrees |
-| `nix develop path:. -c pre-commit run --all-files --hook-stage manual` | Run git hooks (treefmt, deadnix, statix, typos, rumdl, gitleaks)   |
-| `nix run path:.#hook-gitleaks`                                         | Sweep the full history for credentials, the scan CI runs           |
-| `nix flake check path:. --accept-flake-config`                         | Full flake validation (with builds/checks)                         |
-| `nix flake check path:. --accept-flake-config --no-build --offline`    | Fast offline evaluation-only check                                 |
+| Command                                                             | Purpose                                                            |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `nix run path:.#treefmt -- .`                                       | Format all Nix files                                               |
+| `nix develop path:. -c bash scripts/hooks/sync-pre-commit-hooks.sh` | Sync shared git hooks and absolute config for all linked worktrees |
+| `nix develop path:. -c prek run --all-files --hook-stage manual`    | Run git hooks (treefmt, deadnix, statix, typos, rumdl, gitleaks)   |
+| `nix run path:.#hook-gitleaks`                                      | Sweep the full history for credentials, the scan CI runs           |
+| `nix flake check path:. --accept-flake-config`                      | Full flake validation (with builds/checks)                         |
+| `nix flake check path:. --accept-flake-config --no-build --offline` | Fast offline evaluation-only check                                 |
 
 ### Build Commands
 

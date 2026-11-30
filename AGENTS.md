@@ -66,7 +66,7 @@ a goal: remove legacy support instead of carrying both paths.
   dirty tree hides the problem, because Lix then copies the tree instead of
   fetching it.
 - Hooks run through
-  `nix develop path:. -c pre-commit run --all-files --hook-stage manual`.
+  `nix develop path:. -c prek run --all-files --hook-stage manual`.
   Hand-written Markdown follows `docs/technical-writing/style-guide.md`,
   enforced by the `docs-style` hook.
 - Remove a finished worktree with `scripts/git-worktree-remove-safe.sh <path>`,

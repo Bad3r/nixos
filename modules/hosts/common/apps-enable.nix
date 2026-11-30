@@ -407,8 +407,8 @@ let
       "poppler-utils".extended.enable = lib.mkOverride 1100 true;
       potrace.extended.enable = lib.mkOverride 1100 true;
       powershell.extended.enable = lib.mkOverride 1100 true;
-      "pre-commit".extended.enable = lib.mkOverride 1100 true;
       "prefetch-yarn-deps".extended.enable = lib.mkOverride 1100 true;
+      prek.extended.enable = lib.mkOverride 1100 true;
       procps.extended.enable = lib.mkOverride 1100 true;
       procs.extended.enable = lib.mkOverride 1100 false;
       projectlibre.extended.enable = lib.mkOverride 1100 false;

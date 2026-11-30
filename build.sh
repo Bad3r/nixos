@@ -770,7 +770,7 @@ main() {
 		status_msg "${YELLOW}" "Running pre-commit hooks..."
 		(
 			cd "${FLAKE_DIR}"
-			nix develop "$(resolve_installable)" "${BUILD_FLAGS[@]}" -c pre-commit run --all-files --hook-stage manual
+			nix develop "$(resolve_installable)" "${BUILD_FLAGS[@]}" -c prek run --all-files --hook-stage manual
 		)
 	else
 		status_msg "${YELLOW}" "Skipping pre-commit hooks (--skip-hooks flag used)..."
