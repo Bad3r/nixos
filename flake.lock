@@ -198,11 +198,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796046628,
-        "narHash": "sha256-7s2vt9vY+YnjwQZyS1iw1Thmvhit101dab79AYLUJd4=",
+        "lastModified": 1796055135,
+        "narHash": "sha256-lgpxKjPG7Ai9XXBj9D1Vwzr+iRNBsWvIgSGURRggKoQ=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "9b5d021f82dac6ab2ec7d7b8be18140364563294",
+        "rev": "1c0ea2bb2dfbfcf46468d732a7172fad2f14f6df",
         "type": "github"
       },
       "original": {
@@ -595,11 +595,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795852842,
-        "narHash": "sha256-kokdVBfXPDOEKKWGsUip7Q3lzBoZ4MdbzLHo5agXqCg=",
+        "lastModified": 1796055656,
+        "narHash": "sha256-5Cn9fMB/mvMnTTf2k2CeE6j0jaQzq52+LWWiFNpJREE=",
         "owner": "Bad3r",
         "repo": "home-manager",
-        "rev": "6e08b105c1398b0234ddd9cadf89957af9523e9a",
+        "rev": "df230c427448b8927341709e9255e7c48868afbd",
         "type": "github"
       },
       "original": {
@@ -705,11 +705,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796047225,
-        "narHash": "sha256-wItugzCxZwMqiWWb+4jOIYTuOJWxWRDUvuSg9zM9fS4=",
+        "lastModified": 1796055392,
+        "narHash": "sha256-q2CuCu2e3ECMysbBpRfAaST1zDkgJZvOeL3xOaBZl7E=",
         "ref": "refs/heads/master",
-        "rev": "3e23348afe000eb584a1536f2ee07edb01b01a26",
-        "revCount": 12868,
+        "rev": "616c931e4b6ea7dc8d3f59e2e056d056ffcbd8af",
+        "revCount": 12877,
         "type": "git",
         "url": "https://github.com/ggml-org/llama.cpp"
       },
