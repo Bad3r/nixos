@@ -3,8 +3,8 @@ let
   # Clients forward the user nix.conf to the daemon, which drops restricted
   # settings from every user but root with a warning.
   clientSettings = {
-    # Lix prompts once per setting value and declines non-interactive untrusted flake nixConfig.
-    accept-flake-config = "ask";
+    # CppNix (nix_bindings_expr) rejects "ask" because accept-flake-config is Boolean there.
+    accept-flake-config = true;
     # Disabled due to upstream nixpkgs warning in make-options-doc
     # See: https://github.com/NixOS/nixpkgs/issues/485682
     abort-on-warn = false;
