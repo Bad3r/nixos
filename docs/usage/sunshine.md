@@ -18,6 +18,7 @@ Sunshine streams the active X11 desktop and PipeWire audio to Moonlight clients 
   Active streams stay paired.
 - Offline time counts toward expiry for idle clients.
   If a crash leaves a stream open on disk, its idle interval starts at recovery because the disconnect time is unknown.
+  A client without a saved open-stream marker keeps its recorded deadline, even if storage failed during playback.
 - Trust follows the certificate of a Moonlight install, so a re-paired client stays trusted, while a reinstalled Moonlight needs its new fingerprint listed.
 
 ## Initial host setup
@@ -70,14 +71,12 @@ Idle unpairing starts on the first switch after the `sunshine.yaml` secret exist
      done
    ```
 
-2. From the repository root, create the secret with one fingerprint per trusted client.
+2. From the repository root, run `sops secrets/sunshine.yaml` and enter one fingerprint per trusted client.
    Copy only the digest or the portion starting with `sha256 Fingerprint=`.
+   For guest-only access, set `trusted_clients: ""`.
+   Every pairing then uses the guest timeout.
    If names repeat, stream only from the intended device and run the verification command twice, several seconds apart.
    Use the fingerprint from the entry whose `last_seen` advances.
-
-   ```sh
-   sops secrets/sunshine.yaml
-   ```
 
    ```yaml
    trusted_clients: |
