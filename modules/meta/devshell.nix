@@ -87,7 +87,7 @@
               zsh
               jq
               ripgrep
-              pre-commit
+              config.pre-commit.settings.package
 
               # Direct linting/formatting/security tools
               deadnix
@@ -125,28 +125,35 @@
         # root is already isolated and a worktree cannot reach another's cache.
         shellHook =
           let
-            preCommit = lib.getExe config.pre-commit.settings.package;
-            # pre-commit run reads only ./.pre-commit-config.yaml unless told otherwise.
-            preCommitRun = pkgs.writeShellApplication {
-              name = "pre-commit";
+            prekBin = lib.getExe config.pre-commit.settings.package;
+            # prek run reads only ./.pre-commit-config.yaml unless told otherwise.
+            prekRun = pkgs.writeShellApplication {
+              name = "prek";
               runtimeInputs = [ pkgs.git ];
               text = ''
                 if [ "''${1-}" = run ]; then
                   for arg in "$@"; do
                     case "$arg" in
-                    -c | --config | --config=*) exec ${preCommit} "$@" ;;
+                    -c | --config | --config=*) exec ${prekBin} "$@" ;;
                     esac
                   done
                   shift
-                  exec ${preCommit} run --config "$(git rev-parse --show-toplevel)/${config.pre-commit.settings.configPath}" "$@"
+                  exec ${prekBin} run --config "$(git rev-parse --show-toplevel)/${config.pre-commit.settings.configPath}" "$@"
                 fi
-                exec ${preCommit} "$@"
+                exec ${prekBin} "$@"
+              '';
+            };
+            prekShims = pkgs.symlinkJoin {
+              name = "prek-devshell-shims";
+              paths = [ prekRun ];
+              postBuild = ''
+                ln -s prek "$out/bin/pre-commit"
               '';
             };
           in
           ''
               ${config.pre-commit.shellHook}
-              export PATH=${preCommitRun}/bin:$PATH
+              export PATH=${prekShims}/bin:$PATH
 
             repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
             if [ -n "''${repo_root}" ] && [ -x "''${repo_root}/scripts/hooks/sync-pre-commit-hooks.sh" ]; then

@@ -40,7 +40,7 @@ Additions to the root `AGENTS.md` for `scripts/`.
 
 - Shell: `bash -n scripts/<file>.sh` and `shellcheck scripts/<file>.sh`.
 - Any script:
-  `nix develop path:. -c pre-commit run --hook-stage manual --files scripts/<file>`
+  `nix develop path:. -c prek run --hook-stage manual --files scripts/<file>`
   runs shellcheck, ruff, and pyright with the hooks' pinned environments;
   pyright skips the default `pre-commit` stage.
 - A script with a suite:
