@@ -46,7 +46,7 @@ The `staticprompts` patch loads four compiled static prompt sections from `syste
 The `rawprompts` patch routes compiled `RawContent` sections (browser/webview, computer-use, image, research, and plan-execute protocols) through `system_prompts/<SectionName>.tmpl` inside `TEMPLATE_DATA_DIR`.
 `patch-gravity agy extract-templates` dumps both embedded `embed.FS` templates and compiled prompt sections to `.tmpl` files, and feeds the default `templates` package exported by the `patch-gravity` flake and seeded into [the local templates directory](../../../modules/agents/antigravity-cli/templates/).
 A section without a template keeps its built-in string.
-The shipped `browser_safety` template omits the built-in Prohibited Actions and Content Safety blocks.
+The local `browser_safety` template keeps the built-in Prohibited Actions and Content Safety blocks; edit `templates/system_prompts/browser_safety.tmpl` to change them.
 The `devmode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendelFlagOverrides`, and serves `/debug/pprof` and `/metrics` on the loopback ports without a CSRF token.
 `patch-gravity` locates sites dynamically and fails closed when an expected Go symbol, RTTI offset, or instruction layout changes.
 `binaryPatches = [ ]` installs the release unpatched.
