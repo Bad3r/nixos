@@ -193,6 +193,8 @@ let
       screen_reader_detection_done = true;
       theme = "base16-stylix";
       vim_mode_default = true;
+      # Enter falls through to editor.insert_newline, whose defaults include it.
+      keymap.composer.submit = "ctrl-enter";
       status_line = [
         # Configure Status Line: Select which items to display in the status line.
         "model-with-reasoning" # Current model name with reasoning level
