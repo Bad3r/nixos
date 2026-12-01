@@ -11,8 +11,8 @@
   ~/.gemini/config/.nix-managed.json so entries dropped from Nix are removed on
   the next switch.
 
-  Also removes artifacts left behind by an earlier migrated-settings import and
-  a manual `herdr integration install` block without clobbering unrelated entries.
+  Also removes a manual `herdr integration install` block without clobbering
+  unrelated entries.
 
   antigravity-agentapi-shims points each existing app data directory's
   bin/agentapi at an installed binary. The CLI and the Hub write that shim from
@@ -133,17 +133,10 @@ let
               | type == "object"
                 and .version == 1
                 and (
-                  [.mcpServers, .hooks, .plugins, .cliSettings]
+                  [.mcpServers, .hooks, .plugins, .cliSettings, .userSettings]
                   | all(type == "array" and all(.[]; type == "string"))
                 )
-                and ((.userSettings // []) | type == "array" and all(.[]; type == "string"))
-                and (
-                  if has("hubStorageByTarget") then
-                    (.hubStorageByTarget | type == "object" and all(.[]; type == "array" and all(.[]; type == "string")))
-                  else
-                    true
-                  end
-                )
+                and (.hubStorageByTarget | type == "object" and all(.[]; type == "array" and all(.[]; type == "string")))
             )
           ' "$state" >/dev/null 2>&1; then
           echo "antigravity-apply-config: $state is not a version 1 record; fix it, or delete it to reseed" >&2
@@ -241,7 +234,6 @@ let
         .mcpServers |= (
           (. // {})
           | if type == "object" then . else error("mcpServers is not an object") end
-          | with_entries(select((.key | startswith("migrated-settings_")) | not))
           | reduce (($state[0].mcpServers) - ($nix[0] | keys))[] as $name (.; del(.[$name]))
           | . + $nix[0]
         )
@@ -271,7 +263,6 @@ let
         .plugins = (
           (.plugins // {})
           | if type == "object" then . else error("plugins is not an object") end
-          | del(.["migrated-settings"])
           | reduce (($state[0].plugins) - ($nix[0] | keys))[] as $name (
               .;
               if has($name) and (.[$name] | type == "object") then
@@ -293,7 +284,7 @@ let
         | .userSettings = (
             (.userSettings // {})
             | if type == "object" then . else error("userSettings is not an object") end
-            | reduce ((($state[0].userSettings // []) - ($declared | keys))[]) as $key (.; del(.[$key]))
+            | reduce (($state[0].userSettings - ($declared | keys))[]) as $key (.; del(.[$key]))
             | .globalPermissionGrants = (
                 (.globalPermissionGrants // {})
                 | if type == "object" then . else error("globalPermissionGrants is not an object") end
@@ -314,7 +305,7 @@ let
       if [ -n "$hub_storage_template" ]; then
         stage_merge "$hub_storage" "$hub_storage_template" '
           $nix[0] as $declared
-          | (($state[0].hubStorageByTarget? // {})[$target] // []) as $owned
+          | ($state[0].hubStorageByTarget[$target] // []) as $owned
           | reduce ($owned - ($declared | keys))[] as $key (.; del(.[$key]))
           | . + $declared
         '
@@ -332,7 +323,7 @@ let
         --arg has_hub "$hub_storage_template" \
         --arg hub_target "$hub_storage" \
         --argjson hub_keys "$hub_keys_json" '
-        ($prev[0].hubStorageByTarget? // {}) as $prev_by_target
+        $prev[0].hubStorageByTarget as $prev_by_target
         | (if $has_cli == "" then .cliSettings = $prev[0].cliSettings else . end)
         | .hubStorageByTarget = (
             if $has_hub == "" then
@@ -352,28 +343,9 @@ let
         rm -f -- "$state_tmp"
       fi
 
-      had_migrated=0
-      for marker in \
-        "$config_dir/plugins/migrated-settings" \
-        "$HOME/.gemini/antigravity/plugin_data/migrated-settings" \
-        "$cli_dir/plugin_data/migrated-settings"; do
-        if [ -e "$marker" ]; then
-          had_migrated=1
-          break
-        fi
-      done
-
       for i in "''${!pending_srcs[@]}"; do
         mv -f -- "''${pending_srcs[$i]}" "''${pending_dsts[$i]}"
       done
-
-      rm -rf -- \
-        "$config_dir/plugins/migrated-settings" \
-        "$HOME/.gemini/antigravity/plugin_data/migrated-settings" \
-        "$cli_dir/plugin_data/migrated-settings"
-      if [ "$had_migrated" -eq 1 ]; then
-        rm -f -- "$config_dir/mcp_config.json.backup"
-      fi
 
       echo "Antigravity: configuration updated"
     '';

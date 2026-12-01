@@ -27,7 +27,7 @@ Activation merges declared keys into `~/.gemini/config/` and `~/.gemini/antigrav
 Enabling `antigravity-hub` without `antigravity-cli` writes that shared root and `~/.config/Antigravity/app_storage.json` while leaving `~/.gemini/antigravity-cli/settings.json` untouched.
 `~/.gemini/config/.nix-managed.json` tracks Nix-owned keys across all managed JSON targets.
 Dropping a Nix declaration removes its tracked entry on the next switch while leaving user entries, model picks, and `installedFrom` metadata intact.
-Activation also deletes leftover `migrated-settings` directories and manual `herdr` hook blocks that conflict with declarative ownership.
+Activation also deletes manual `herdr` hook blocks that conflict with declarative ownership.
 
 ## Hub theme
 

@@ -240,12 +240,12 @@ in
         hooks = [ "scratch-guard" ];
         plugins = [ "cloudflare" ];
         cliSettings = [ "agentMode" ];
+        userSettings = [ ];
       };
 
       liveMcp = json "live-mcp.json" {
         mcpServers = {
           "google-developer-knowledge_google-developer-knowledge".disabled = true;
-          "migrated-settings_openaiDeveloperDocs".disabled = true;
           custom-local.command = "keep-me";
         };
       };
@@ -270,9 +270,6 @@ in
             id = "antigravity-plugins-partners/plugin/cloudflare";
             marketplace = "antigravity-plugins-partners";
             version = "1.0.4";
-          };
-          migrated-settings = {
-            enabled = true;
           };
         };
         sidecars."swarm/swarm_board".projectId = "6d5a6539-3b2c-4eee-8a29-dfbef460159a";
@@ -347,17 +344,14 @@ in
               seed() {
                 unset XDG_CONFIG_HOME
                 export HOME=$PWD/$1
-                mkdir -p "$HOME/.gemini/config/plugins/migrated-settings" \
-                  "$HOME/.gemini/antigravity/plugin_data/migrated-settings" \
-                  "$HOME/.gemini/antigravity-cli/plugin_data/migrated-settings"
-                touch "$HOME/.gemini/config/.migrated" "$HOME/.gemini/config/mcp_config.json.backup"
+                mkdir -p "$HOME"
               }
               put() {
                 mkdir -p "$(dirname "$2")"
                 install -m 600 "$1" "$2"
               }
 
-              # 1. First run cleans migrated-settings artifacts, replaces legacy rules, preserves provenance and runtime prefs.
+              # 1. First run replaces stale rules, preserves provenance and runtime prefs.
               seed initial
               put ${liveMcp} "$HOME/.gemini/config/mcp_config.json"
               put ${liveHooks} "$HOME/.gemini/config/hooks.json"
@@ -366,12 +360,6 @@ in
               put ${liveHubStorage} "$HOME/.config/Antigravity/app_storage.json"
               apply
 
-              [ ! -e "$HOME/.gemini/config/plugins/migrated-settings" ]
-              [ ! -e "$HOME/.gemini/antigravity/plugin_data/migrated-settings" ]
-              [ ! -e "$HOME/.gemini/antigravity-cli/plugin_data/migrated-settings" ]
-              [ -e "$HOME/.gemini/config/.migrated" ]
-              [ ! -e "$HOME/.gemini/config/mcp_config.json.backup" ]
-
               mcp="$HOME/.gemini/config/mcp_config.json"
               hooks="$HOME/.gemini/config/hooks.json"
               cfg="$HOME/.gemini/config/config.json"
@@ -379,7 +367,6 @@ in
               hub="$HOME/.config/Antigravity/app_storage.json"
               state="$HOME/.gemini/config/.nix-managed.json"
 
-              check "$mcp" '.mcpServers | has("migrated-settings_openaiDeveloperDocs")' false
               check "$mcp" '.mcpServers["google-developer-knowledge_google-developer-knowledge"].disabled' true
               check "$mcp" '.mcpServers["custom-local"].command' '"keep-me"'
               check "$mcp" '.mcpServers.deepwiki.serverUrl' '"https://mcp.deepwiki.com/mcp"'
@@ -389,7 +376,6 @@ in
               check "$hooks" 'has("scratch-guard")' true
               check "$hooks" '.["user-custom"].PreInvocation[0].command' '"echo custom"'
 
-              check "$cfg" '.plugins | has("migrated-settings")' false
               check "$cfg" '.plugins.cloudflare.installedFrom.marketplace' '"antigravity-plugins-partners"'
               check "$cfg" '.plugins.cloudflare.enabled' true
               check "$cfg" '.plugins.egm.enabled' false
@@ -414,8 +400,7 @@ in
                 [ "$(stat -c %a "$f")" = "600" ]
               done
 
-              # 2. Second run is byte-for-byte idempotent, preserves inodes when nothing changed, and keeps a
-              # user-created mcp_config.json.backup without migration markers.
+              # 2. Second run is byte-for-byte idempotent and preserves inodes when nothing changed.
               cp "$mcp" mcp.first
               cp "$hooks" hooks.first
               cp "$cfg" cfg.first
@@ -424,7 +409,6 @@ in
               hub_inode="$(stat -c %i "$hub")"
               cfg_inode="$(stat -c %i "$cfg")"
               state_inode="$(stat -c %i "$state")"
-              touch "$HOME/.gemini/config/mcp_config.json.backup"
               apply
               cmp mcp.first "$mcp"
               cmp hooks.first "$hooks"
@@ -434,7 +418,6 @@ in
               [ "$(stat -c %i "$hub")" = "$hub_inode" ]
               [ "$(stat -c %i "$cfg")" = "$cfg_inode" ]
               [ "$(stat -c %i "$state")" = "$state_inode" ]
-              [ -e "$HOME/.gemini/config/mcp_config.json.backup" ]
 
               # 2b. Mixed .herdr preserves custom entries while stripping the legacy herdr-agent-state.sh hook.
               jq --arg legacyCmd "bash '/home/vx/.gemini/config/hooks/herdr-agent-state.sh' session" '.herdr = {
@@ -541,14 +524,6 @@ in
               check "$HOME/.gemini/antigravity-cli/settings.json" '.agentMode' '"auto"'
               check "$HOME/.config/Antigravity/app_storage.json" 'has("autoCheckForUpdates")' false
 
-              # 4b. Pre-hubStorageByTarget v1 .nix-managed.json upgrades cleanly.
-              seed legacy-state
-              put ${stateTemplate} "$HOME/.gemini/config/.nix-managed.json"
-              PATH="/nonexistent" ${lib.getExe applyConfig} --check "" "" "" "" "" ${cliSettingsTemplate} ${hubStorageTemplate}
-              apply
-              check "$HOME/.config/Antigravity/app_storage.json" '.autoCheckForUpdates' '"false"'
-              check_state "$HOME/.gemini/config/.nix-managed.json" ${stateTemplate} "$HOME/.config/Antigravity/app_storage.json"
-
               # 4c. Switching xdgConfigHome preserves unrelated roots and still prunes keys when returning.
               seed xdg-switch
               xdg1="$HOME/xdg1"
@@ -587,7 +562,7 @@ in
               check "$xdg2/Antigravity/app_storage.json" '.autoCheckForUpdates' '"true"'
               check "$HOME/.gemini/config/.nix-managed.json" '.hubStorageByTarget' '{}'
 
-              # 5. Corrupt .nix-managed.json fails --check and apply before touching live files or cleaning migrated-settings.
+              # 5. Corrupt .nix-managed.json fails --check and apply before touching live files.
               seed corrupt-state
               put ${liveConfig} "$HOME/.gemini/config/config.json"
               printf 'not json' >"$HOME/.gemini/config/.nix-managed.json"
@@ -610,9 +585,8 @@ in
                 exit 1
               fi
               cmp ${liveConfig} "$HOME/.gemini/config/config.json"
-              [ -d "$HOME/.gemini/config/plugins/migrated-settings" ]
 
-              # 6. Non-object live files fail --check and apply before replacing earlier staged files or deleting migrated-settings.
+              # 6. Non-object live files fail --check and apply before replacing earlier staged files.
               seed non-object-live
               put ${liveMcp} "$HOME/.gemini/config/mcp_config.json"
               printf '[]' >"$HOME/.gemini/config/config.json"
@@ -626,7 +600,6 @@ in
               fi
               cmp ${liveMcp} "$HOME/.gemini/config/mcp_config.json"
               [ "$(cat "$HOME/.gemini/config/config.json")" = "[]" ]
-              [ -d "$HOME/.gemini/config/plugins/migrated-settings" ]
 
               seed non-object-hub
               put ${liveConfig} "$HOME/.gemini/config/config.json"
