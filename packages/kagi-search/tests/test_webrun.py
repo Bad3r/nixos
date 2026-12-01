@@ -546,6 +546,19 @@ class ViewTest(WebRunTestCase):
         header = output(response).split("\n")[1]
         self.assertIn(f"Redirected to URL: {LIX_URL}; Total lines: 18", header)
 
+    def test_a_hinted_ref_opens_its_page_and_stays_known(self) -> None:
+        """A ref of OpenAI's service that Codex names in refs opens like one of ours."""
+        emulator = self.emulator(pages={LIX_URL: html(LIX_URL, LIX_HTML)})
+        hint = {"turn0image0": {"url": LIX_URL, "title": "Lix"}}
+        response = emulator.call({"open": [{"ref_id": "turn0image0"}]}, refs=hint)
+        self.assertIn('open({"ref_id":"turn0image0","lineno":null})', output(response))
+        self.assertIn(LIX_LINES[0], output(response))
+        self.assertEqual(ref_ids(response), ["turn0view0"])
+        response = emulator.call({"find": [{"ref_id": "turn0image0", "pattern": "Bingsu"}]})
+        self.assertIn("\ue202turn1view0\ue201", output(response))
+        with self.assertRaisesRegex(webrun.RequestError, "ref.url"):
+            emulator.call({"open": [{"ref_id": "turn0image0"}]}, refs={"turn0image0": {}})
+
     def test_failed_fetches_are_not_accessible(self) -> None:
         """A page that cannot be fetched gets the service's not-accessible block; others run."""
         emulator = self.lix()

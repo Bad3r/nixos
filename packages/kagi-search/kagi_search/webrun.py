@@ -193,6 +193,7 @@ class Request:
     max_output_tokens: int
     allowed: list[str] | None
     blocked: list[str] | None
+    hints: dict[str, Ref] = field(default_factory=dict[str, Ref])
 
 
 # Request parsing
@@ -293,6 +294,10 @@ def parse_request(value: object) -> Request:
         msg = f"commands.response_length is not one of {', '.join(HITS_PER_LENGTH)}"
         raise RequestError(msg)
     tokens = _integer(request, "max_output_tokens", "request") or DEFAULT_MAX_OUTPUT_TOKENS
+    # Codex answers the commands this emulator does not serve with OpenAI's
+    # service, and names here the page of each such ref the request operates on.
+    hints = request.get("refs")
+    hinted = _object(hints, "request.refs") if hints is not None else {}
     filters: dict[str, object] = {}
     settings = request.get("settings")
     if settings is not None:
@@ -307,6 +312,7 @@ def parse_request(value: object) -> Request:
         max_output_tokens=tokens,
         allowed=_strings(filters.get("allowed_domains"), "allowed_domains"),
         blocked=_strings(filters.get("blocked_domains"), "blocked_domains"),
+        hints={ref_id: _ref(value) for ref_id, value in hinted.items()},
     )
 
 
@@ -995,6 +1001,7 @@ def handle(  # noqa: PLR0913 - the call's collaborators, injected for tests
     session = Session(directory, request.session)
     turn, refs = session.begin()
     call = _Call(turn, refs, fetch, render, images, now().date(), log, deadline)
+    call.new_refs.update(request.hints)
     _housekeep(call, "remove stale sessions", lambda: session.prune(now()))
     if schema_violation(request.commands):
         log("sports without tool 'sports': answered with the service's schema error")

@@ -47,7 +47,12 @@ A mismatch prints a warning, writes `~/.local/state/kagi-search/claude-code-chec
 ## Codex search
 
 Codex runs its own `web.run` tool with the `standalone_web_search` feature, and `kagi-search-webrun` answers it in place of OpenAI's search service ([feature flags](../../../modules/agents/codex/_features.nix)).
-The Codex source, a Bad3r/codex release, carries the patch that sends each call to the program named by `CODEX_WEB_RUN_COMMAND`, `/run/current-system/sw/bin/kagi-search-webrun`.
+The Codex source, a Bad3r/codex release, carries the patch that sends the commands `kagi-search-webrun` serves to the program named by `CODEX_WEB_RUN_COMMAND`, `/run/current-system/sw/bin/kagi-search-webrun`.
+Those commands are `search_query`, `open`, `click`, `find`, `screenshot`, and `time`; `CODEX_WEB_RUN_COMMAND_SERVES`, a comma-separated list, replaces that set.
+Codex sends the other commands (`image_query`, `finance`, `weather`, `sports`, `literature_search_query`) to OpenAI's search service and joins both answers into one, the local blocks first.
+A call that mixes both kinds fails as a whole when either side fails, as one failed service call does.
+Page operations on a ref the service minted, such as `turn0image0`, run locally on the page the service's answer named; Codex passes that page in the request's `refs` field, and the emulator keeps it with its own refs.
+A service ref whose answer named no page, such as a `finance` one, goes back to the service.
 Search uses Kagi; `open`, `click`, and `find` fetch pages directly, loopback and private addresses included.
 Codex sees only the service's own wording, failures included; the real reasons go to `~/.local/state/kagi-search/web-run.log`.
 `screenshot` adds the PDF page as an image after the service's text, rendered by PDFium in a child process that bubblewrap confines, with no network and no files but the Nix store, under memory and time limits ([renderer](../../../packages/kagi-search/kagi_search/pdf.py)).
