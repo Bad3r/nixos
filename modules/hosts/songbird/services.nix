@@ -349,8 +349,8 @@ in
             });
 
         # Speech-to-text runs on the Arrow Lake iGPU, beside the RTX 5080's chat models.
-        transcription.enable = true;
-        dictation.enable = true;
+        transcription.enable = lib.mkIf config.programs.llama-cpp.extended.enable true;
+        dictation.enable = lib.mkIf config.programs.llama-cpp.extended.enable true;
 
         client = {
           model = llamaModel;

@@ -20,7 +20,7 @@ let
     mitmproxy = true;
     "cloudflare-warp" = true;
     "warp-devices" = true;
-    activitywatch = true;
+    activitywatch = false;
     assetripper = true;
     "protonmail-bridge" = true;
     lact = true;
@@ -73,10 +73,10 @@ let
     "ungoogled-chromium" = true;
     "ircd-hybrid" = true;
     jadx = true;
-    "llama-cpp" = true;
-    "qwen-code" = true;
+    "llama-cpp" = false;
+    "qwen-code" = false;
     "nextcloud-client" = true;
-    paperless = true;
+    paperless = false;
     malimite = true;
     mono = true;
     "pentesting-devshell" = true;
