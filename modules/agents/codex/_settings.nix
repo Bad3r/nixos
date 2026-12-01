@@ -203,16 +203,24 @@ let
       # alt-enter submits in terminals that send ctrl-enter as a plain CR.
       # insert_newline restates its defaults without alt-enter, because one key
       # cannot serve both actions.
-      keymap.composer.submit = [
-        "ctrl-enter"
-        "alt-enter"
-      ];
-      keymap.editor.insert_newline = [
-        "ctrl-j"
-        "ctrl-m"
-        "enter"
-        "shift-enter"
-      ];
+      keymap = {
+        composer.submit = [
+          "ctrl-enter"
+          "alt-enter"
+        ];
+        editor.insert_newline = [
+          "ctrl-j"
+          "ctrl-m"
+          "enter"
+          "shift-enter"
+        ];
+        # Swap ctrl-t (open/close transcript) and ctrl-o (copy).
+        global = {
+          open_transcript = "ctrl-o";
+          copy = "ctrl-t";
+        };
+        pager.close_transcript = "ctrl-o";
+      };
       status_line = [
         # Configure Status Line: Select which items to display in the status line.
         "model-with-reasoning" # Current model name with reasoning level
