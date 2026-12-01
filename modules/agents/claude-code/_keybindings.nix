@@ -1,7 +1,8 @@
 # ~/.claude/keybindings.json data. Claude only reads this file, so Home
 # Manager owns it outright instead of jq-merging like settings.json.
 #
-# Enter inserts a newline and ctrl+enter submits. ctrl+enter replaces its
+# Enter inserts a newline; ctrl+enter submits, and alt+enter submits in
+# terminals that send ctrl+enter as a plain CR. ctrl+enter replaces its
 # default chat:sendNow, which stays on ctrl+x ctrl+s.
 #
 # alt+t is upstream meta+t, canonicalized on Linux. The toggle turns thinking
@@ -17,6 +18,7 @@
         "alt+t" = null;
         "enter" = "chat:newline";
         "ctrl+enter" = "chat:submit";
+        "alt+enter" = "chat:submit";
       };
     }
   ];
