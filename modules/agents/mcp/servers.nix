@@ -134,10 +134,10 @@ _: {
       source = "http";
       url = "https://developers.openai.com/mcp";
       network.allowedDomains = [ "*.openai.com" ];
-      clients = [ "codex" ];
+      clients = [ ];
       docs = {
         primaryUse = "Search OpenAI developer docs and API references.";
-        accessNotes = "Enabled by default only for Codex through a streamable HTTP endpoint.";
+        accessNotes = "Available in the catalog but not enabled by default for Codex, Claude Code, or Antigravity; uses the streamable HTTP endpoint.";
         example = "`codex mcp add openaiDeveloperDocs --url https://developers.openai.com/mcp`";
       };
     };
