@@ -31,11 +31,12 @@ _: {
       network.allowedDomains = [ "context7.com" ];
       clients = [
         "antigravity"
+        "claude"
         "codex"
       ];
       docs = {
         primaryUse = "Look up library IDs and documentation for coding tasks.";
-        accessNotes = "Works without an API key; provision the standard local secret path for higher rate limits. Scoped to Codex and Antigravity: Claude Code consumes the claude.ai Context7 connector instead, so the local server is dropped there to avoid a duplicate registration.";
+        accessNotes = "Works without an API key; provision the standard local secret path for higher rate limits. Every client uses this local server; Claude Code's claude.ai account connectors are disabled in `_permissions.nix`.";
         example = "`context7 resolve-library-id --name <library>`";
       };
     };
@@ -55,14 +56,10 @@ _: {
       source = "http";
       url = "https://browser.mcp.cloudflare.com/mcp";
       network.mode = "full";
-      clients = [
-        "antigravity"
-        "claude"
-        "codex"
-      ];
+      clients = [ ];
       docs = {
         primaryUse = "Render and capture live webpages.";
-        accessNotes = "Useful for verifying UI changes against deployed sites through the streamable HTTP endpoint.";
+        accessNotes = "Available in the catalog but not enabled by default for Codex, Claude Code, or Antigravity; uses the streamable HTTP endpoint.";
         example = "`cfbrowser get-url-html --url <page>`";
       };
     };
@@ -241,14 +238,10 @@ _: {
         "app.normandy.enabled=false"
       ];
       timeout = 240;
-      clients = [
-        "antigravity"
-        "claude"
-        "codex"
-      ];
+      clients = [ ];
       docs = {
         primaryUse = "Control and inspect a live Camoufox (Firefox) session, including privileged contexts.";
-        accessNotes = "Runs the Mozilla build of the server with every tool module, driving the camoufox app's browser, so it is present only where that app's row is on. Camoufox does not replace geckodriver, which still translates the server's WebDriver calls; the geckodriver app supplies it and the wrapper puts it on PATH. The wrapper sets MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 for the privileged modules and turns off Selenium Manager statistics and the Firefox crash reporter; Firefox telemetry prefs are off. Each session uses a fresh temporary profile. The privileged modules give the agent browser-privileged access with no web-content sandbox, so it can act outside the page.";
+        accessNotes = "Available in the catalog but not enabled by default for Codex, Claude Code, or Antigravity. Runs the Mozilla build of the server with every tool module, driving the camoufox app's browser, so it is present only where that app's row is on. Camoufox does not replace geckodriver, which still translates the server's WebDriver calls; the geckodriver app supplies it and the wrapper puts it on PATH. The wrapper sets MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 for the privileged modules and turns off Selenium Manager statistics and the Firefox crash reporter; Firefox telemetry prefs are off. Each session uses a fresh temporary profile. The privileged modules give the agent browser-privileged access with no web-content sandbox, so it can act outside the page.";
         example = "Use `/mcp` to inspect the available `firefox` tools.";
       };
     };

@@ -13,8 +13,8 @@
     * Optional Context7 API key can be provisioned via SOPS at `sops.secrets."context7/api-key"`
     * The shared plugin catalog supplies the per-client defaults and language servers.
       Host overrides live under programs.claude-code.extended.plugins.
-    * Blocked MCP servers, mainly the claude.ai account connectors that local
-      config cannot otherwise remove, are deniedMcpServers in _permissions.nix.
+    * claude.ai account connectors are off through disableClaudeAiConnectors in
+      _permissions.nix, so every MCP server comes from the shared registry.
     * `enabledPlugins` keys end with `@<marketplace>`. The marketplace must be
       registered first: declaratively via extraKnownMarketplaces in
       _plugins.nix (as chrome-devtools-plugins is), or out of band in

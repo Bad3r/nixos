@@ -131,20 +131,7 @@ in
   # is on the denylist, it will be blocked across all scopes including
   # enterprise. Denylist takes precedence over allowlist - if a server is on
   # both lists, it is denied.
-  #
-  # Blocks claude.ai account connectors that local config cannot otherwise
-  # remove. serverName is the exact display name in /mcp, so a connector
-  # renamed on claude.ai, or suffixed " (N)" after a collision, needs updating.
-  deniedMcpServers = map (serverName: { inherit serverName; }) [
-    "claude.ai Cloudflare Developer Platform"
-    "claude.ai Gmail"
-    "claude.ai Google Calendar"
-    "claude.ai Google Drive"
-    "claude.ai Indeed"
-    "claude.ai JobDataLake"
-    "claude.ai Jobs and Careers"
-    "claude.ai Todoist"
-  ];
+  # deniedMcpServers = [ ]; # [array]
 
   # Disable auto mode
   # disableAutoMode = "disable"; # [disable]
@@ -155,7 +142,7 @@ in
   # mcpServers option) still follows the normal MCP config trust flow.
   # Any-source-true wins: a project can opt out, but a project-level false
   # cannot override a user-level true.
-  # disableClaudeAiConnectors = true; # [boolean]
+  disableClaudeAiConnectors = true;
 
   # Disable inline shell execution in skills and custom slash commands from
   # user, project, or plugin sources. Commands are replaced with a

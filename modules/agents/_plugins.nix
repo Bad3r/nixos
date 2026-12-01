@@ -123,6 +123,10 @@
   "template-creator@openai-primary-runtime" = {
     codex = true;
   };
+  # Account-synced remote plugin; the bundle stays under the Codex plugin cache.
+  "codex-security@openai-curated-remote" = {
+    codex = true;
+  };
   "swarm@builtin" = {
     "antigravity-cli" = true;
   };
