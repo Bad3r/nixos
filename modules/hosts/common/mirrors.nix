@@ -101,6 +101,10 @@ let
             "s0md3v/wappalyzer-next"
             "tridactyl/tridactyl"
 
+            # Stremio
+            "Stremio/stremio-web"
+            "Stremio/stremio-core"
+
             # Zap (Zed Attack Proxy)
             "zaproxy/zaproxy"
             "zaproxy/zap-extensions"
