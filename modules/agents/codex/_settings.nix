@@ -196,6 +196,7 @@ let
 
     # TUI settings
     tui = {
+      collapse_turn_details = false;
       notifications = true;
       screen_reader_detection_done = true;
       theme = "base16-stylix";
