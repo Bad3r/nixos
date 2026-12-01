@@ -196,7 +196,11 @@ let
 
     # TUI settings
     tui = {
+      # animations = false;
       collapse_turn_details = false;
+      fullscreen_transcript = false;
+      raw_output_mode = true;
+      # status_line_use_colors = false;
       notifications = true;
       screen_reader_detection_done = true;
       theme = "base16-stylix";
@@ -226,15 +230,15 @@ let
         # Configure Status Line: Select which items to display in the status line.
         "model-with-reasoning" # Current model name with reasoning level
         "context-remaining" # Percentage of context window remaining (omitted when unknown)
-        "current-dir" # Current working directory
+        # "current-dir" # Current working directory
         # "model-name" # Current model name
-        # "project-root" # Project root directory (omitted when unavailable)
+        "project-root" # Project root directory (omitted when unavailable)
         "git-branch" # Current Git branch (omitted when unavailable)
         "pull-request-number" # Open pull request number for the current branch (omitted when unavailable)
         # "branch-changes" # Committed branch changes against the default branch (omitted when unavailable)
-        # "status" # Compact session run-state text
-        # "permissions" # Active permission profile or sandbox mode
-        # "approval-mode" # Active command approval mode
+        "status" # Compact session run-state text
+        "permissions" # Active permission profile or sandbox mode
+        "approval-mode" # Active command approval mode
         # "context-used" # Percentage of context window used (omitted when unknown)
         "five-hour-limit" # Remaining usage on 5-hour usage limit (omitted when unavailable)
         "weekly-limit" # Remaining usage on weekly usage limit (omitted when unavailable)
