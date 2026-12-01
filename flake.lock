@@ -81,23 +81,18 @@
         "systems": [
           "llm-agents",
           "systems"
-        ],
-        "treefmt-nix": [
-          "llm-agents",
-          "treefmt-nix"
         ]
       },
       "locked": {
-        "lastModified": 1795172407,
-        "narHash": "sha256-fSkAj71qq1cD7k6+zb8oJbd77feGRO++WX50XOcHBM0=",
+        "lastModified": 1796115573,
+        "narHash": "sha256-WsJzXRbsQNd/p5IKTpVQ0iNlmpqLNLBGm0MOUcigFgE=",
         "owner": "Mic92",
         "repo": "bun2nix",
-        "rev": "b8243c1e7ccacfe66210311884708687c883ae47",
+        "rev": "3dd3c3385f34f20f597bb284916f5691c17e6cc5",
         "type": "github"
       },
       "original": {
         "owner": "Mic92",
-        "ref": "llm-agents",
         "repo": "bun2nix",
         "type": "github"
       }
@@ -198,11 +193,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796093507,
-        "narHash": "sha256-+1RwK2cTNNHYOOPTzri3btj090t7D4+9NEc/J2d64AY=",
+        "lastModified": 1796121460,
+        "narHash": "sha256-bsyRFQkFkdEFBR6LlKeVy9ZFSomp7C5ZrZerQORrzYM=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "b42dace72592e11e434b021bacac0b3a4755bd01",
+        "rev": "c964ca97ee2aa0af4c00600f77c72e7ee02fcec7",
         "type": "github"
       },
       "original": {
@@ -705,11 +700,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796094097,
-        "narHash": "sha256-EQg/C6TQdkBkE9l+hx8f3PBe9NTbR8UJSwz2CW0nWCY=",
+        "lastModified": 1796121451,
+        "narHash": "sha256-8ii/UEaHBif+tjOTgdgnlFH6aEkUsD9vwmZeVvLo8w4=",
         "ref": "refs/heads/master",
-        "rev": "713fee7fb05ceb2d5850dece2233019254da2055",
-        "revCount": 12888,
+        "rev": "75bfc7de2e3ef91254aae7dac51a382465b66e76",
+        "revCount": 12899,
         "type": "git",
         "url": "https://github.com/ggml-org/llama.cpp"
       },
@@ -725,17 +720,14 @@
         "nixpkgs": [
           "nixpkgs"
         ],
-        "systems": "systems",
-        "treefmt-nix": [
-          "treefmt-nix"
-        ]
+        "systems": "systems"
       },
       "locked": {
-        "lastModified": 1796026809,
-        "narHash": "sha256-eKKD/K/a75shUOQB7n5EwIPdehwDFLPfyzi8Ucj2XBA=",
+        "lastModified": 1796122496,
+        "narHash": "sha256-CEVgybSEJ1r3kHgRoKtAoesCNLAUQiLTIjUf51Ln0zs=",
         "owner": "Bad3r",
         "repo": "llm-agents.nix",
-        "rev": "9078457175b70bbb2c24245bdcac827577d520ca",
+        "rev": "6692f2284a8e83fde4a5bae4a95d7fa747efdce1",
         "type": "github"
       },
       "original": {
