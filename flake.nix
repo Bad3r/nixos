@@ -93,8 +93,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    patch-gravity = {
-      url = "github:Bad3r/patch_gravity";
+    gravityfalls = {
+      url = "github:Bad3r/GravityFalls";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
