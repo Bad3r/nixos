@@ -139,11 +139,11 @@
     "cloudflare-python": {
       "flake": false,
       "locked": {
-        "lastModified": 1793915136,
-        "narHash": "sha256-bEnxIxQvvRUMaKGr6NV0ssCq7wpLGfTA33XTcEGNKeI=",
+        "lastModified": 1796156204,
+        "narHash": "sha256-Q0lMAPsRgsOlgaeIRW54opSVC86ciF1NKR3Iw+FoTA4=",
         "owner": "cloudflare",
         "repo": "cloudflare-python",
-        "rev": "f9186cff279be0930e666b047e09823a3b9fc952",
+        "rev": "528eb8e8d494640dceac0db648bb23a0407808fc",
         "type": "github"
       },
       "original": {
@@ -193,11 +193,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796145134,
-        "narHash": "sha256-sA0ARKfJzI4S7w53Xgasdbmi9PT80Agmg9odxEEjGcg=",
+        "lastModified": 1796188778,
+        "narHash": "sha256-xc0EtA07rls3xE/9Uygxks+5+VTmIMxCJA4f1tIMufk=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "408aff0fe020da2df06d4195c5db82b950126dc2",
+        "rev": "4893e5f399d6736369727c546c023588f09c948c",
         "type": "github"
       },
       "original": {
@@ -417,11 +417,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1793576659,
-        "narHash": "sha256-V1h85lUaJBQoHFrB2vpXZOE0Ju1MYSnIpsehoVZYlDo=",
+        "lastModified": 1796169493,
+        "narHash": "sha256-Ljl9I/IJyDOIfWQtXod8f81JnDgc4HoveQrobekrtX4=",
         "owner": "hercules-ci",
         "repo": "flake-parts",
-        "rev": "ea2630b7470978622c7689a1ff75d2b389175399",
+        "rev": "63bf28d1422cb81de4e64a29cb4c7b92ca5d97fc",
         "type": "github"
       },
       "original": {
@@ -700,11 +700,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796146708,
-        "narHash": "sha256-6arA/kEPs2igdEJyXFQGL0GPziEo7OZ7D5kapjDSm/8=",
+        "lastModified": 1796188558,
+        "narHash": "sha256-2J0+7a7KBwkaI/A8JtBwNQSlk6guSSrqMU682PV1u1U=",
         "ref": "refs/heads/master",
-        "rev": "e5cd6e34ba1070a3e39c49d2388d7f188ef4fe35",
-        "revCount": 12916,
+        "rev": "02227e87aee6eb68bb4841e7dd0a351aeba18560",
+        "revCount": 12923,
         "type": "git",
         "url": "https://github.com/ggml-org/llama.cpp"
       },
@@ -821,11 +821,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795994508,
-        "narHash": "sha256-Ba7RuETHu0lGb29CDkVfl48AgOmc1T4XukyYZhsM63Q=",
+        "lastModified": 1796111764,
+        "narHash": "sha256-WGcD/TBF+Gepn5AJMOpirjPyjc42qUhc3XSF2b8js5Y=",
         "owner": "xddxdd",
         "repo": "nix-cachyos-kernel",
-        "rev": "dedfae9f61481793ba3c9bdee5bedcf5ca40402f",
+        "rev": "74cacfa307a5632b0959ad548b7e80a60e637ce7",
         "type": "github"
       },
       "original": {
@@ -927,11 +927,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1796073754,
-        "narHash": "sha256-6CPsF4ZLHKW8knpaTtFfYCMyuEoMJrJsvca6ohmjSwU=",
+        "lastModified": 1796189107,
+        "narHash": "sha256-LSaq59Jhvn/eFuSJIZWD8KB5MYhf7X7ptQlopdL5Xhc=",
         "owner": "Bad3r",
         "repo": "nixpkgs",
-        "rev": "1f7f1ceef85f7dd35660274376cf39db68b3faaf",
+        "rev": "454482dda755332a36ed0e8b5a805c8ae6067ebb",
         "type": "github"
       },
       "original": {
@@ -1574,11 +1574,11 @@
     "workers-rs": {
       "flake": false,
       "locked": {
-        "lastModified": 1794924919,
-        "narHash": "sha256-c/qbSSxSZ/sytF1QLe6GAETGHcGbBb2UixN9FQUtHSM=",
+        "lastModified": 1796177397,
+        "narHash": "sha256-C8ZM8k2tgDksihaMTUjpmajfzoGXR0z7kMqZJzN14mU=",
         "owner": "cloudflare",
         "repo": "workers-rs",
-        "rev": "a61be7843ef3d0ef422e3f95f8820b8312857d1e",
+        "rev": "a0ef31a9c92092800cb528f4cf73f40806b19ee1",
         "type": "github"
       },
       "original": {
