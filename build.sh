@@ -42,11 +42,7 @@ BUILD_FLAGS=()
 NH_CMD=()
 LOG_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/nixos-build"
 LOG_FILE=""
-# Superset of Lix names (pipe-operator, flake-self-attrs) and the CppNix
-# spelling (pipe-operators) so the first build after checkout works from a
-# host still running CppNix; each implementation warns about the other's
-# names. NIX_CONFIG is not check-phased, unlike nix.settings.
-BOOTSTRAP_EXPERIMENTAL_FEATURES="nix-command flakes pipe-operator pipe-operators flake-self-attrs"
+BOOTSTRAP_EXPERIMENTAL_FEATURES="nix-command flakes pipe-operator flake-self-attrs"
 # Colors for output (readonly constants)
 readonly RED='\033[0;31m'
 readonly GREEN='\033[0;32m'

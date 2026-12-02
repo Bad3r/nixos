@@ -63,9 +63,7 @@ CURL_PARALLEL=40
 # hold the entire uncached subgraph (tens of thousands of .drv paths), so
 # the frontier is chunked to stay under ARG_MAX in exactly that scenario.
 DRV_SHOW_BATCH=512
-# Superset spelling for pre-cutover CppNix and Lix, mirroring build.sh; the
-# unknown-name warning from either implementation is harmless.
-EXPERIMENTAL_FEATURES="nix-command flakes pipe-operator pipe-operators flake-self-attrs"
+EXPERIMENTAL_FEATURES="nix-command flakes pipe-operator flake-self-attrs"
 
 usage() {
 	cat <<EOF
