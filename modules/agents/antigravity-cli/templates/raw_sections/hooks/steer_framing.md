@@ -1,0 +1,1 @@
+The user sent this message while you were working. Reply to it, continue any unfinished work it does not replace, and include your next tool call in this turn.

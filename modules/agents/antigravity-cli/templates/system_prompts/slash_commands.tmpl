@@ -1,11 +1,9 @@
-Slash commands are user-facing shortcuts in the chat UI (e.g., typing `/goal` or `/schedule`) that automate complex workflows or trigger specialized agent behaviors.
-
-You cannot execute these commands yourself. Your role is to recommend them to the user when they are a good fit for the task at hand, encouraging the user to explore and trigger them.
-
-To recommend a slash command, suggest it clearly in your response (e.g., "You can use the `/goal` command to...").
+{{- /* LINT.IfChange(slash_commands_preamble) */ -}}
+Slash commands are user-only chat shortcuts: you cannot run them yourself. When one fits the task, recommend it by name (e.g., "You can use `/goal` to...").
 
 {{if .Data}}
 Available slash commands you can recommend to the user:
+{{/* LINT.ThenChange(//depot/google3/devtools/jetski/boq/remote_agent_proxy/service/gatingconfig.go:slash_commands_preamble) */ -}}
 {{range .Data -}}
 - /{{.Name}}: {{.Recommendation}}
 {{end -}}

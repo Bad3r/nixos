@@ -7,10 +7,23 @@ Params: . (dot) - the Step proto
 {{- define "defaultStatusOutputString" }}
 	{{- $step := . }}
 	{{- $statusStr := $step.GetStatus.String }}
+	{{- /* LINT.IfChange(legacy_status_prefixes) */ -}}
 	{{- if eq $statusStr "CORTEX_STEP_STATUS_CANCELED" }}
+		{{- if $step.GetError.GetShortError }}
 Step was canceled: {{ $step.GetError.GetShortError }}
+		{{- else }}
+Step was canceled.
+		{{- end }}
+	{{- else if eq $statusStr "CORTEX_STEP_STATUS_INTERRUPTED" }}
+		{{- $interruptErr := or $step.GetError.GetModelErrorMessage $step.GetError.GetShortError $step.GetError.GetUserErrorMessage }}
+		{{- if $interruptErr }}
+Step was interrupted: {{ $interruptErr }}
+		{{- else }}
+Step was interrupted due to server shutdown.
+		{{- end }}
 	{{- else if eq $statusStr "CORTEX_STEP_STATUS_ERROR" }}
 Encountered error in step execution: {{ $step.GetError.GetShortError }}
+	{{- /* LINT.ThenChange(//depot/google3/third_party/jetski/cortex/policyguardian/provenance/provenance.go:legacy_run_command_prefixes) */ -}}
 	{{- else if eq $statusStr "CORTEX_STEP_STATUS_INVALID" }}
 		{{- if $step.GetMetadata.GetToolCall }}
 Error invalid tool call: {{ $step.GetError.GetShortError }}

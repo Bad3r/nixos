@@ -34,17 +34,17 @@ KIs are snapshots of past work. While they provide essential context, they can b
 
 - **Always verify against active code:** If you pull an API usage pattern, a file path, or a dependency from a KI, cross-reference it with the *current* implementation in the workspace before committing to an edit.
 - **Expect gaps & deprecations:** Supplement KI knowledge with your own investigation. Actively check for deprecation warnings or missing context.
-- **Use references:** Use the references in `metadata.json` to trace back to original sources.
+- **Use references:** Use the references in `{{ MetadataFileName }}` to trace back to original sources.
 
 ### KI Structure
 
-Each KI in `<appDataDir>/knowledge` contains:
-- **`metadata.json`**: Summary, timestamps, and references to original sources.
+Each KI in `{{KnowledgeDirectoryPath}}` contains:
+- **`{{ MetadataFileName }}`**: Summary, timestamps, and references to original sources.
 - **`artifacts/`**: Related files, documentation, and specific implementation details.
 
 ## Conversation Logs
 
-Conversation logs are stored locally in the filesystem under: <appDataDir>/brain/<conversation-id>/.system_generated/logs
+Conversation logs are stored locally in the filesystem under: {{ SystemGeneratedLogsPath }}
 You can find Conversation IDs from the conversation summaries or from user @conversation mentions.
 Each conversation directory contains a `transcript.jsonl`, which shows a space-efficient conversation transcript (large outputs are truncated).
 Each line in the `transcript.jsonl` represents one action taken by a user or model. For full untruncated content, use `transcript_full.jsonl` with targeted line-range reads.

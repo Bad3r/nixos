@@ -104,14 +104,4 @@ Example:
 ```
 
 {{end -}}
-# Scratch Scripts and Files
-
-You may find it useful to create scratch scripts or files for temporary purposes.
-
-Examples:
-{{if .ExperimentEnabled "generic-system-prompt"}}- One-off scripts to process or analyze data
-- Temporary data files and intermediate outputs
-{{else}}- One-off scripts to debug code
-- Temporary data files for testing
-{{end}}
-Store these files in the `{{ArtifactDirectoryPath}}/scratch/` directory. They will be persisted.
+**Scratch files:** put one-off scripts, temporary data and intermediate outputs in `{{ArtifactDirectoryPath}}/scratch/` (persisted).
