@@ -1,4 +1,4 @@
-# Byte patches applied to the `agy` ELF at build time by `patch-gravity`.
+# Byte patches applied to the `agy` ELF at build time by `GravityFalls`.
 #
 # Every patch set is located dynamically at build time from Go `pclntab`,
 # `abi.StructType` RTTI, and `iced-x86` structural disassembly, failing closed
@@ -35,11 +35,11 @@ in
   patchAgy =
     {
       pkgs,
-      patchGravity,
+      gravityFalls,
       package,
       patches,
     }:
-    patchGravity.lib.patchAgy {
+    gravityFalls.lib.patchAgy {
       inherit pkgs package patches;
       devMode = "force-enable";
       telemetry = "force-disable";

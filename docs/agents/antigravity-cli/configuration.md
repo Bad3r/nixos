@@ -5,8 +5,8 @@ Activation merges declared keys into `~/.gemini/config/` and `~/.gemini/antigrav
 
 ## Choose the owning file
 
-- [CLI module](../../../modules/agents/antigravity-cli/nixos.nix): patches the `agy` binary at build time (`binaryPatches`), exports `TEMPLATE_DATA_DIR` from [the local templates directory](../../../modules/agents/antigravity-cli/templates/) (seeded from `patch-gravity`, or a `templatesDir` override), routes API calls through the local proxy, wraps the controlled shell, and registers `antigravity-cli` plugin options.
-- [Binary patches](../../../modules/agents/antigravity-cli/_binary-patches.nix): lists the patch sets that `patch-gravity` (`https://github.com/Bad3r/patch_gravity`) applies to the `agy` ELF.
+- [CLI module](../../../modules/agents/antigravity-cli/nixos.nix): patches the `agy` binary at build time (`binaryPatches`), exports `TEMPLATE_DATA_DIR` from [the local templates directory](../../../modules/agents/antigravity-cli/templates/) (seeded from `GravityFalls`, or a `templatesDir` override), routes API calls through the local proxy, wraps the controlled shell, and registers `antigravity-cli` plugin options.
+- [Binary patches](../../../modules/agents/antigravity-cli/_binary-patches.nix): lists the patch sets that `GravityFalls` (`https://github.com/Bad3r/GravityFalls`) applies to the `agy` ELF.
 - [Local proxy](../../../modules/agents/antigravity-cli/_proxy.nix): configures the `antigravity-proxy` user service, [the mitmproxy addon](../../../modules/agents/antigravity-cli/_proxy_overrides.py), [the server guidelines pin](../../../modules/agents/antigravity-cli/_server-guidelines.sha256), and wrapper environment pinning.
 - [Hub module](../../../modules/apps/antigravity-hub/nixos.nix): passes `--dev_mode` to the Hub Language Server, pins proxy and template variables across login-shell merging, wraps `antigravity` with the controlled shell, sets the Hub server port, and draws the window and tray icons from [the Stylix template](../../../modules/stylix/icons/antigravity.svg.mustache).
 - [Telemetry policy](../../../modules/agents/antigravity-cli/_telemetry.nix): disables Hub Language Server and `agy acp` telemetry, CLI auto-updates, `chrome-devtools-mcp` checks, and Hub update polling.
@@ -44,11 +44,11 @@ The `file_watcher_log` patch drops the `file_watcher.go:194` log line that flood
 The `risk_monitors` patch disables the embedded `sir_flash_lite` and `severe_internal_risks_agy` tool-call monitors and drops `severe_internal_risks_agy` from `BLOCK` to `ASK`.
 The `static_prompts` patch loads four compiled static prompt sections from `system_prompts` templates: `browser_safety`, `chrome_default_profile`, `work_efficiently`, and `non_interactive_mode`.
 The `raw_prompts` patch routes compiled `RawContent` sections (browser/webview, computer-use, image, research, and plan-execute protocols) through `system_prompts/<SectionName>.tmpl` inside `TEMPLATE_DATA_DIR`.
-`patch-gravity agy extract-templates` dumps both embedded `embed.FS` templates and compiled prompt sections to `.tmpl` files, and feeds the default `templates` package exported by the `patch-gravity` flake and seeded into [the local templates directory](../../../modules/agents/antigravity-cli/templates/).
+`gfs agy extract-templates` dumps both embedded `embed.FS` templates and compiled prompt sections to `.tmpl` files, and feeds the default `templates` package exported by the `GravityFalls` flake and seeded into [the local templates directory](../../../modules/agents/antigravity-cli/templates/).
 A section without a template keeps its built-in string.
 The local `browser_safety` template keeps the built-in Prohibited Actions and Content Safety blocks; edit `templates/system_prompts/browser_safety.tmpl` to change them.
 The `dev_mode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendelFlagOverrides`, and serves `/debug/pprof` and `/metrics` on the loopback ports without a CSRF token.
-`patch-gravity` locates sites dynamically and fails closed when an expected Go symbol, RTTI offset, or instruction layout changes.
+`GravityFalls` locates sites dynamically and fails closed when an expected Go symbol, RTTI offset, or instruction layout changes.
 `binaryPatches = [ ]` installs the release unpatched.
 `agy remote-control start` resolves the unwrapped store binary via `/proc/self/exe`, and Hub SSH windows run remote Language Server binaries.
 

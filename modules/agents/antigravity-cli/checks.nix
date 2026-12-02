@@ -622,11 +622,11 @@ in
         "antigravity-cli/binary-patches" =
           let
             unpatched = inputs.llm-agents.packages.${system}.antigravity-cli;
-            patchGravityFlake = inputs."patch-gravity";
-            patchGravity = patchGravityFlake.packages.${system}.patch-gravity;
+            gravityFallsFlake = inputs."gravityfalls";
+            gravityFalls = gravityFallsFlake.packages.${system}.default;
             patched = binaryPatches.patchAgy {
               inherit pkgs;
-              patchGravity = patchGravityFlake;
+              gravityFalls = gravityFallsFlake;
               package = unpatched;
               patches = binaryPatches.patchSets;
             };
@@ -634,12 +634,12 @@ in
               mkdir -p "$out/system_prompts"
               printf 'custom\n' >"$out/system_prompts/identity.tmpl"
             '';
-            wrappedDefault = patchGravityFlake.lib.patchAgy {
+            wrappedDefault = gravityFallsFlake.lib.patchAgy {
               inherit pkgs;
               package = unpatched;
               patches = [ "raw_prompts" ];
             };
-            wrappedCustom = patchGravityFlake.lib.patchAgy {
+            wrappedCustom = gravityFallsFlake.lib.patchAgy {
               inherit pkgs;
               package = unpatched;
               patches = [ "raw_prompts" ];
@@ -726,15 +726,15 @@ in
               ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "static_prompts/script_guard/raw_prompts patch check"
 
               # extract-templates exports embed.FS, static_section, proto_section, and protocol_section prompts.
-              ${lib.getExe patchGravity} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" --with-md >"$TMPDIR/extract.json"
+              ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" --with-md >"$TMPDIR/extract.json"
               [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 38 ] || fail "extract-templates count too low"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
               [ -s "$TMPDIR/extracted/extracted/browser_webview_identity.tmpl" ] || fail "missing browser_webview_identity.tmpl"
               [ -s "$TMPDIR/extracted/extracted/plan_execute_protocol.plan.tmpl" ] || fail "missing plan_execute_protocol.plan.tmpl"
 
-              # patch-gravity.lib.patchAgy defaults TEMPLATE_DATA_DIR to shipped templates and allows overrides.
-              grep -Fq ${lib.escapeShellArg "TEMPLATE_DATA_DIR=\"\${TEMPLATE_DATA_DIR:-${patchGravityFlake.packages.${system}.templates}}\""} ${wrappedDefault}/bin/agy \
+              # gravityfalls.lib.patchAgy defaults TEMPLATE_DATA_DIR to shipped templates and allows overrides.
+              grep -Fq ${lib.escapeShellArg "TEMPLATE_DATA_DIR=\"\${TEMPLATE_DATA_DIR:-${gravityFallsFlake.packages.${system}.templates}}\""} ${wrappedDefault}/bin/agy \
                 || fail "wrappedDefault missing shipped default templates"
               grep -Fq ${lib.escapeShellArg "TEMPLATE_DATA_DIR=\"\${TEMPLATE_DATA_DIR:-${customTemplates}}\""} ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing customTemplates override"
@@ -761,17 +761,17 @@ in
               ' ${unpatched}/bin/agy ${patched}/bin/agy || fail "risk_monitors monitor fields"
 
               # Standalone dev_mode and telemetry subsets share ls_hook cleanly.
-              ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/dev-mode-only" --patches dev_mode --dev-mode force-enable >/dev/null
+              ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/dev-mode-only" --patches dev_mode --dev-mode force-enable >/dev/null
               [ "$(jq -r '.discovered | has("dev_mode") and (has("telemetry") | not)' "$TMPDIR/dev-mode-only.patch.json")" = "true" ] \
                 || fail "standalone dev_mode manifest"
-              ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/telemetry-only" --patches telemetry --telemetry force-disable >/dev/null
+              ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/telemetry-only" --patches telemetry --telemetry force-disable >/dev/null
               [ "$(jq -r '.discovered | has("telemetry") and (has("dev_mode") | not)' "$TMPDIR/telemetry-only.patch.json")" = "true" ] \
                 || fail "standalone telemetry manifest"
               rm -f "$TMPDIR/dev-mode-only" "$TMPDIR/dev-mode-only.patch.json" "$TMPDIR/telemetry-only" "$TMPDIR/telemetry-only.patch.json"
 
               # Fail-closed negative checks: invalid ELF, mutated site, repatched binary, and unknown set all fail without writing output.
               printf 'not-an-elf' >"$TMPDIR/bad-elf"
-              if ${lib.getExe patchGravity} agy patch "$TMPDIR/bad-elf" "$TMPDIR/bad-out" 2>"$TMPDIR/bad.err"; then
+              if ${lib.getExe gravityFalls} agy patch "$TMPDIR/bad-elf" "$TMPDIR/bad-out" 2>"$TMPDIR/bad.err"; then
                 fail "patched a non-ELF input"
               fi
               [ ! -e "$TMPDIR/bad-out" ] || fail "wrote output for a non-ELF input"
@@ -780,17 +780,17 @@ in
               chmod u+w "$TMPDIR/agy-mutated"
               gate_off=$(jq -r '.discovered.auto_update.update_gate as $v | .edits[] | select(.vaddr == $v) | .offset' "$manifest")
               printf '\x00' | dd of="$TMPDIR/agy-mutated" bs=1 seek="$((gate_off))" conv=notrunc status=none
-              if ${lib.getExe patchGravity} agy patch "$TMPDIR/agy-mutated" "$TMPDIR/mutated-out" --patches auto_update --auto-update force-disable 2>"$TMPDIR/mutated.err"; then
+              if ${lib.getExe gravityFalls} agy patch "$TMPDIR/agy-mutated" "$TMPDIR/mutated-out" --patches auto_update --auto-update force-disable 2>"$TMPDIR/mutated.err"; then
                 fail "patched a mutated site"
               fi
               [ ! -e "$TMPDIR/mutated-out" ] || fail "wrote output for a mutated site"
 
-              if ${lib.getExe patchGravity} agy patch ${patched}/bin/agy "$TMPDIR/repatch-out" 2>"$TMPDIR/repatch.err"; then
+              if ${lib.getExe gravityFalls} agy patch ${patched}/bin/agy "$TMPDIR/repatch-out" 2>"$TMPDIR/repatch.err"; then
                 fail "re-patched an already patched binary"
               fi
               [ ! -e "$TMPDIR/repatch-out" ] || fail "wrote output on repatch"
 
-              if ${lib.getExe patchGravity} agy patch ${unpatched}/bin/agy "$TMPDIR/badset-out" --patches nonexistent 2>"$TMPDIR/badset.err"; then
+              if ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/badset-out" --patches nonexistent 2>"$TMPDIR/badset.err"; then
                 fail "accepted unknown patch set"
               fi
               grep -q 'unknown patch set' "$TMPDIR/badset.err" || fail "missing unknown patch set error message"

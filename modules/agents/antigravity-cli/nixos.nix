@@ -108,7 +108,7 @@ let
             else
               binaryPatches.patchAgy {
                 inherit pkgs;
-                patchGravity = inputs."patch-gravity";
+                gravityFalls = inputs."gravityfalls";
                 inherit (cfg) package;
                 patches = cfg.binaryPatches;
               };
