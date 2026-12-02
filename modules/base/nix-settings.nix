@@ -8,11 +8,9 @@ let
     # Disabled due to upstream nixpkgs warning in make-options-doc
     # See: https://github.com/NixOS/nixpkgs/issues/485682
     abort-on-warn = false;
-    # IFD consumers in this repo (mirrors flake.nix#nixConfig):
+    # IFD consumers in this repo:
     #   * nix-doom-emacs-unstraightened: evaluates a JSON manifest produced
     #     by a build derivation.
-    # Update both this comment and flake.nix when adding or removing IFD
-    # consumers.
     allow-import-from-derivation = true;
     cores = lib.mkDefault 0;
     experimental-features = [
