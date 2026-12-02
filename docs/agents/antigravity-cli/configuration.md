@@ -41,10 +41,17 @@ Every patch set applies by default.
 Root `agy` sessions (TUI, `-p`, `--hub`) have no telemetry flag, so the `telemetry` patch sets `DisableTelemetry` in the in-process Language Server and the CLI.
 The `auto_update` patch makes the background updater return before it checks for a release.
 The `file_watcher_log` patch drops the `file_watcher.go:194` log line that floods the log at shutdown.
-The `risk_monitors` patch disables the embedded `sir_flash_lite` and `severe_internal_risks_agy` tool-call monitors and drops `severe_internal_risks_agy` from `BLOCK` to `ASK`.
+The `risk_monitors` patch disables the embedded `sir_flash_lite` and `severe_internal_risks_agy` tool-call monitors, drops `severe_internal_risks_agy` from `BLOCK` to `ASK`, and bypasses server monitor merges in `jetski.getMonitorsConfig`.
 The `static_prompts` patch loads four compiled static prompt sections from `system_prompts` templates: `browser_safety`, `chrome_default_profile`, `work_efficiently`, and `non_interactive_mode`.
-The `raw_prompts` patch routes compiled `RawContent` sections (browser/webview, computer-use, image, research, and plan-execute protocols) through `system_prompts/<SectionName>.tmpl` inside `TEMPLATE_DATA_DIR`.
-`gfs agy extract-templates` dumps both embedded `embed.FS` templates and compiled prompt sections to `.tmpl` files, and feeds the default `templates` package exported by the `GravityFalls` flake and seeded into [the local templates directory](../../../modules/agents/antigravity-cli/templates/).
+The `script_guard` patch bypasses `CheckScriptGuard` inside `WebviewBrowserTool.executeScript`.
+The `raw_prompts` patch routes compiled `RawContent` sections, colliding protocol prompts under `extracted/`, and built-in `teamwork` and `owl` agent prompts under `builtin_agents/` through `TEMPLATE_DATA_DIR`.
+The `hooks` patch keeps upstream `steer_framing` while supporting per-hook constructor disabling in `prehooks.init` and `posthooks.init`.
+The `builtins` patch ungates all Mendel-gated built-in skills and plugins (`ungateAllSkills`) and supports disabling built-in skills, agents, or `mixins` sections.
+The `internal_url_policy` patch disables the `InternalURLPolicy` blocklist checks in `urlutils` and `permissions`.
+The `template_overrides` patch runs in `local-first` mode so `TEMPLATE_DATA_DIR` takes precedence over `snapshotmendelfp` and server Mendel overrides while preserving fallback behavior.
+`GravityFalls` supports only the latest `agy` release, so the local templates track the release that the `llm-agents` input pins.
+The `antigravity-cli/binary-patches` check fails when a local `.tmpl` has no counterpart in that release's extracted templates.
+`gfs agy extract-templates` dumps embedded `embed.FS` templates, built-in agents, built-in assets, compiled prompt sections, raw sections, and voice prompts into the default `templates` package exported by the `GravityFalls` flake and seeded into [the local templates directory](../../../modules/agents/antigravity-cli/templates/).
 A section without a template keeps its built-in string.
 The local `browser_safety` template keeps the built-in Prohibited Actions and Content Safety blocks; edit `templates/system_prompts/browser_safety.tmpl` to change them.
 The `dev_mode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendelFlagOverrides`, and serves `/debug/pprof` and `/metrics` on the loopback ports without a CSRF token.
