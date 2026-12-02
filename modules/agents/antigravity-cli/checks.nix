@@ -712,31 +712,94 @@ in
               tj_off = edits_by_va[tj_va]
               assert patched_b[tj_off : tj_off + 5] == b"\x31\xc0\x0f\x1f\x00", patched_b[tj_off : tj_off + 5].hex()
 
-              # raw_prompts bypasses detectTemplateDir skip and hooks ResolveContent twice into the cave.
+              # raw_prompts bypasses detectTemplateDir skip and hooks ResolveContent, GetSystemPromptStringWithData,
+              # teamwork.buildAgentItemWithDefaultTier, and owl/common.BuildAgent into the cave.
               rp = m["discovered"]["raw_prompts"]
               gate_off = edits_by_va[rp["new_template_provider_gate"]]
               assert unpatched_b[gate_off : gate_off + 3] == b"\x80\x38\x00", unpatched_b[gate_off : gate_off + 3].hex()
               assert patched_b[gate_off : gate_off + 3] == b"\xc6\x00\x01", patched_b[gate_off : gate_off + 3].hex()
-              for hook_key in ("resolve_raw_hook", "resolve_post_load_hook"):
+              for hook_key in (
+                  "resolve_raw_hook",
+                  "resolve_post_load_hook",
+                  "subdir_switch_hook",
+                  "teamwork_agent_hook",
+                  "owl_agent_hook",
+              ):
                   h_va = int(rp[hook_key], 16)
                   h_off = edits_by_va[rp[hook_key]]
                   assert patched_b[h_off] == 0xE9, hook_key
                   target = h_va + 5 + struct.unpack_from("<i", patched_b, h_off + 1)[0]
                   assert cave_lo <= target < cave_hi, (hook_key, hex(target))
-              ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "static_prompts/script_guard/raw_prompts patch check"
 
-              # extract-templates exports embed.FS, static_section, proto_section, and protocol_section prompts.
+              # risk_monitors also bypasses jetski.getMendelConfig merge in jetski.getMonitorsConfig.
+              rm_branch_off = edits_by_va[m["discovered"]["risk_monitors"]["get_monitors_config_branch"]]
+              assert unpatched_b[rm_branch_off] == 0x74, hex(unpatched_b[rm_branch_off])
+              assert patched_b[rm_branch_off] == 0xEB, hex(patched_b[rm_branch_off])
+
+              # hooks discovers prehooks/posthooks constructors with upstream steer_framing.
+              hk = m["discovered"]["hooks"]
+              assert hk["registered_hooks"], "expected discovered registered_hooks"
+              assert m["config"]["hooks"]["steer_framing"] == "upstream", m["config"]["hooks"]
+
+              # builtins ungates all Mendel-gated built-in skills and plugins.
+              bi = m["discovered"]["builtins"]
+              assert bi["skills"], "expected discovered builtins skills"
+              assert bi["ungated_skill_calls"], "expected ungated_skill_calls"
+              reg_va = int(bi["builtin_register"], 16)
+              for va_str in bi["ungated_skill_calls"]:
+                  u_va = int(va_str, 16)
+                  u_off = edits_by_va[va_str]
+                  assert patched_b[u_off] == 0xE8, va_str
+                  target = u_va + 5 + struct.unpack_from("<i", patched_b, u_off + 1)[0]
+                  assert target == reg_va, (va_str, hex(target), hex(reg_va))
+
+              # internal_url_policy disables InternalURLPolicyDeniedHost, InternalURLPolicyHosts, and ApplyInternalURLPolicy.
+              iup = m["discovered"]["internal_url_policy"]
+              assert m["config"]["internal_url_policy"] == "disable", m["config"]
+              for fn_key in ("denied_host_fn", "policy_hosts_fn"):
+                  f_off = edits_by_va[iup[fn_key]]
+                  assert patched_b[f_off : f_off + 7] == b"\x31\xc0\x31\xdb\x31\xc9\xc3", fn_key
+              ab_off = edits_by_va[iup["apply_policy_branch"]]
+              assert patched_b[ab_off : ab_off + 5] == b"\x0f\x1f\x44\x00\x00", patched_b[ab_off : ab_off + 5].hex()
+
+              # template_overrides routes TEMPLATE_DATA_DIR ahead of Mendel overrides (local-first).
+              to = m["discovered"]["template_overrides"]
+              assert m["config"]["template_overrides"] == "local-first", m["config"]
+              for hook_key in ("resolve_entry_hook", "resolve_post_override_hook", "resolve_post_load_hook"):
+                  h_va = int(to[hook_key], 16)
+                  h_off = edits_by_va[to[hook_key]]
+                  assert patched_b[h_off] == 0xE9, hook_key
+                  target = h_va + 5 + struct.unpack_from("<i", patched_b, h_off + 1)[0]
+                  assert cave_lo <= target < cave_hi, (hook_key, hex(target))
+              ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "binary patch manifest check"
+
+              # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
+              # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
               ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" --with-md >"$TMPDIR/extract.json"
-              [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 38 ] || fail "extract-templates count too low"
+              [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 179 ] || fail "extract-templates count too low"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
               [ -s "$TMPDIR/extracted/extracted/browser_webview_identity.tmpl" ] || fail "missing browser_webview_identity.tmpl"
               [ -s "$TMPDIR/extracted/extracted/plan_execute_protocol.plan.tmpl" ] || fail "missing plan_execute_protocol.plan.tmpl"
+              [ -s "$TMPDIR/extracted/builtin_agents/explorer.tmpl" ] || fail "missing builtin_agents/explorer.tmpl"
+              [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm/SKILL.md" ] || fail "missing native_swarm/SKILL.md"
+              [ -s "$TMPDIR/extracted/raw_sections/model_overrides/MODEL_PLACEHOLDER_M432/guidelines.tmpl" ] || fail "missing MODEL_PLACEHOLDER_M432/guidelines.tmpl"
+              [ -s "$TMPDIR/extracted/voice/mixed_tape_prompts/voice/voice_system_instruction.tmpl" ] || fail "missing voice_system_instruction.tmpl"
+
+              # Every local template must map to a template the pinned agy release still ships.
+              stale=$(cd ${defaultTemplatesDir} && find . -name '*.tmpl' | while IFS= read -r t; do
+                [ -e "$TMPDIR/extracted/$t" ] || printf '%s\n' "$t"
+              done)
+              [ -z "$stale" ] || fail "local templates absent from agy ${unpatched.version}: $stale"
 
               # gravityfalls.lib.patchAgy defaults TEMPLATE_DATA_DIR to shipped templates and allows overrides.
-              grep -Fq ${lib.escapeShellArg "TEMPLATE_DATA_DIR=\"\${TEMPLATE_DATA_DIR:-${gravityFallsFlake.packages.${system}.templates}}\""} ${wrappedDefault}/bin/agy \
+              grep -Fq 'if [ -z "''${TEMPLATE_DATA_DIR:-}" ]; then' ${wrappedDefault}/bin/agy \
+                || fail "wrappedDefault missing TEMPLATE_DATA_DIR guard"
+              grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${gravityFallsFlake.packages.${system}.templates}"}"} ${wrappedDefault}/bin/agy \
                 || fail "wrappedDefault missing shipped default templates"
-              grep -Fq ${lib.escapeShellArg "TEMPLATE_DATA_DIR=\"\${TEMPLATE_DATA_DIR:-${customTemplates}}\""} ${wrappedCustom}/bin/agy \
+              grep -Fq 'if [ -z "''${TEMPLATE_DATA_DIR:-}" ]; then' ${wrappedCustom}/bin/agy \
+                || fail "wrappedCustom missing TEMPLATE_DATA_DIR guard"
+              grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${customTemplates}"}"} ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing customTemplates override"
               HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "wrappedDefault --help"
 
