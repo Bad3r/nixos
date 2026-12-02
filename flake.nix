@@ -52,14 +52,11 @@
       };
     };
 
-    # The fork's update-codex workflow builds codex-voice on the head of the
-    # nixpkgs fork and pushes it to bad3r-nixos; the nixpkgs follows makes a
-    # host on a current lock evaluate that output path.
+    # Soft fork of numtide/llm-agents.nix
     llm-agents = {
       url = "github:Bad3r/llm-agents.nix";
       inputs = {
         nixpkgs.follows = "nixpkgs";
-        treefmt-nix.follows = "treefmt-nix";
       };
     };
 
