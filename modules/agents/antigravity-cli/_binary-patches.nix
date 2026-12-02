@@ -24,9 +24,17 @@ let
     "static_prompts"
     # Replaces CheckScriptGuard inside WebviewBrowserTool.executeScript with xor eax, eax; nop.
     "script_guard"
-    # Routes RawContent prompt sections (browser, computer-use, image, research,
-    # and plan-execute protocols) through TEMPLATE_DATA_DIR with built-in fallbacks.
+    # Routes RawContent prompt sections and built-in agent instructions through
+    # TEMPLATE_DATA_DIR with built-in fallbacks.
     "raw_prompts"
+    # Controls steer_framing mode and optionally disables registered pre/post hooks.
+    "hooks"
+    # Controls skill gating and optional built-in skills, agents, and mixins sections.
+    "builtins"
+    # Disables the embedded and Mendel InternalURLPolicy host blocklist checks.
+    "internal_url_policy"
+    # Prioritizes TEMPLATE_DATA_DIR ahead of snapshotmendelfp and server Mendel overrides.
+    "template_overrides"
   ];
 in
 {
@@ -51,6 +59,15 @@ in
         severeInternalRisksMode = "ask";
       };
       scriptGuard = "bypass";
+      steerFraming = "upstream";
+      disableHooks = [ ];
+      ungateAllSkills = true;
+      ungateSkills = [ ];
+      disableSkills = [ ];
+      disableAgents = [ ];
+      disableSections = [ ];
+      internalUrlPolicy = "disable";
+      templateOverrides = "local-first";
       wrapTemplates = false;
     };
 }
