@@ -105,6 +105,21 @@ let
             "Stremio/stremio-web"
             "Stremio/stremio-core"
 
+            # playwright
+            microsoft/playwright-mcp
+            microsoft/playwright-cli
+            microsoft/playwright # framework
+            microsoft/playwright.dev # Documentation website for Playwright
+            microsoft/playwright-pytest # Pytest plugin for e2e tests
+            oss-invisible/playwright
+
+            # Chromium
+            ChromeDevTools/chrome-devtools-mcp
+            ChromeDevTools/devtools-protocol
+            ChromeDevTools/trace-engine-cli
+            ChromeDevTools/awesome-chrome-devtools
+            mxschmitt/awesome-playwright
+
             # Zap (Zed Attack Proxy)
             "zaproxy/zaproxy"
             "zaproxy/zap-extensions"
