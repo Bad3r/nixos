@@ -2,10 +2,10 @@
 
 """PreToolUse hook that refuses a needless local `bash -c` or `sh -c` wrapper.
 
-The Bash tool already runs bash, so a call that is one inline script handed to
-a second shell adds nothing and hides its commands from the permission rules,
-which match only the command text they can split. The deny reason tells the
-agent to run the commands directly.
+Claude Code's Bash tool and Antigravity's run_command already run bash. A call
+that is one inline script handed to a second shell adds nothing and hides its
+commands from the permission rules, which match only the command text they can
+split. The deny reason tells the agent to run the commands directly.
 
 A wrapper is refused only as the leading command of the call, after any `cd`
 or bare assignment, and only in its plain form: the shell, `-c`, and one inline
@@ -41,9 +41,10 @@ REASON = (
     "permission checks cannot read inside the quoted script. Run the commands "
     "directly: `cd dir && cmd`, loops, pipes and `$VAR` work unwrapped, and "
     "`( ... )` keeps a `cd`, a `set -e`, a redirection or a pipe applying to all "
-    "of them. Unrelated steps go in separate calls. In a REPL script, put the "
-    "command text in the `$` template itself."
+    "of them. Unrelated steps go in separate calls."
 )
+# Claude Code's REPL scripts reach the shell through a `$` template.
+REPL_HINT = " In a REPL script, put the command text in the `$` template itself."
 
 
 class UnmodelledError(Exception):
@@ -274,6 +275,30 @@ def needless_wrapper(command: str) -> str | None:
         return None
 
 
+def antigravity_command(payload: dict[str, object]) -> str | None:
+    """The CommandLine of an Antigravity run_command call, or None."""
+    call = payload.get("toolCall")
+    if not isinstance(call, dict):
+        return None
+    call_dict = cast("dict[str, object]", call)
+    args = call_dict.get("args")
+    if call_dict.get("name") != "run_command" or not isinstance(args, dict):
+        return None
+    command = cast("dict[str, object]", args).get("CommandLine")
+    return command if isinstance(command, str) else None
+
+
+def claude_command(payload: dict[str, object]) -> str | None:
+    """The command of a Claude Code Bash call, or None."""
+    if payload.get("tool_name") != "Bash":
+        return None
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return None
+    command = cast("dict[str, object]", tool_input).get("command")
+    return command if isinstance(command, str) else None
+
+
 def main() -> None:
     """Read a PreToolUse payload on stdin and print a deny decision if needed."""
     try:
@@ -283,20 +308,20 @@ def main() -> None:
     if not isinstance(payload, dict):
         return
     payload_dict = cast("dict[str, object]", payload)
-    if payload_dict.get("tool_name") != "Bash":
+    # An Antigravity "allow" can auto-approve, so only a deny is printed.
+    if "toolCall" in payload_dict:
+        command = antigravity_command(payload_dict)
+        shell = needless_wrapper(command) if command is not None else None
+        if shell:
+            json.dump({"decision": "deny", "reason": REASON.format(shell=shell)}, sys.stdout)
         return
-    tool_input = payload_dict.get("tool_input")
-    if not isinstance(tool_input, dict):
-        return
-    command = cast("dict[str, object]", tool_input).get("command")
-    if not isinstance(command, str):
-        return
-    shell = needless_wrapper(command)
+    command = claude_command(payload_dict)
+    shell = needless_wrapper(command) if command is not None else None
     if shell:
         decision = {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": REASON.format(shell=shell),
+            "permissionDecisionReason": REASON.format(shell=shell) + REPL_HINT,
         }
         json.dump({"hookSpecificOutput": decision}, sys.stdout)
 

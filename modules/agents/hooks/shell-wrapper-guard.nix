@@ -6,6 +6,24 @@
         cwd = "/repo";
         tool_input = { inherit command; };
       };
+      # Shaped like a captured agy 1.5.23 run_command payload.
+      agyCall = name: args: {
+        conversationId = "af7f2719-1f61-45dc-b471-8f68100367fe";
+        rootConversationId = "af7f2719-1f61-45dc-b471-8f68100367fe";
+        cwd = "/repo";
+        hookEventName = "PreToolUse";
+        stepIdx = 4;
+        toolCall = {
+          id = "call_1";
+          inherit name args;
+        };
+      };
+      agyBash =
+        command:
+        agyCall "run_command" {
+          CommandLine = command;
+          WaitMsBeforeAsync = 5000;
+        };
     in
     {
       name = "shell-wrapper-guard";
@@ -21,24 +39,30 @@
           '';
         };
 
+      antigravity.matcher = "run_command";
       claude.matcher = "Bash";
 
       tests = {
-        deny = map bash [
-          "bash -c 'cd /repo && ls'"
-          "sh -c 'ls \"$LOCAL_MIRRORS\"'"
-          "bash -c \"cd $dir && git status\""
-          "cd /repo && bash -c 'git status --short'"
-          "cd '/repo' && sh -c 'git diff --stat | tail -3'"
-          "cd -- \"$dir\" && bash -c 'ls'"
-          "dir=/repo; bash -c \"ls $dir\""
-          "bash -c 'git status' 2>&1 | tail -n 5"
-          "bash -c 'git status' >/dev/null 2>&1"
-          "sh -c 'for t in jq rg; do command -v $t; done'; echo done"
-          "# list the tree\nbash -c 'ls'"
-          "bash -c '>out ls'"
-          "bash -c 'if [ -L '\\''/a b'\\'' ]; then readlink '\\''/a b'\\''; fi'"
-        ];
+        deny =
+          map bash [
+            "bash -c 'cd /repo && ls'"
+            "sh -c 'ls \"$LOCAL_MIRRORS\"'"
+            "bash -c \"cd $dir && git status\""
+            "cd /repo && bash -c 'git status --short'"
+            "cd '/repo' && sh -c 'git diff --stat | tail -3'"
+            "cd -- \"$dir\" && bash -c 'ls'"
+            "dir=/repo; bash -c \"ls $dir\""
+            "bash -c 'git status' 2>&1 | tail -n 5"
+            "bash -c 'git status' >/dev/null 2>&1"
+            "sh -c 'for t in jq rg; do command -v $t; done'; echo done"
+            "# list the tree\nbash -c 'ls'"
+            "bash -c '>out ls'"
+            "bash -c 'if [ -L '\\''/a b'\\'' ]; then readlink '\\''/a b'\\''; fi'"
+          ]
+          ++ map agyBash [
+            "bash -c 'echo hi-from-wrapper'"
+            "cd /repo && sh -c 'git status --short'"
+          ];
         allow = [
           "not json"
           "{"
@@ -117,6 +141,18 @@
           "$SHELL -c 'echo x'"
           "bash -c 'unterminated"
           "bash"
+        ];
+        # Antigravity calls the guard does not deny get no reply at all.
+        abstain = [
+          (agyCall "write_file" {
+            Path = "/repo/run.sh";
+            Content = "bash -c 'ls'";
+          })
+          (agyCall "run_command" { })
+          (agyCall "run_command" { CommandLine = [ "bash" ]; })
+          (agyBash "git show no-such-ref-xyz")
+          (agyBash "bash -lc 'env | grep OTEL'")
+          (agyBash "timeout 30 bash -c 'make; make test'")
         ];
       };
     };
