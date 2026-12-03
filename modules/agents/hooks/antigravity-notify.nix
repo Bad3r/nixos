@@ -53,14 +53,15 @@
           # The read is bounded by bytes, since one tool result can be huge; a
           # cut first record is dropped.
           if [ -n "$transcript" ]; then
-            if ! steps=$(
-              size=$(stat -c %s -- "$transcript") &&
-                tail -c "$tailBytes" -- "$transcript" |
+            if ! size=$(stat -L -c %s -- "$transcript") || ! steps=$(
+              tail -c "$tailBytes" -- "$transcript" |
                 if [ "$size" -gt "$tailBytes" ]; then tail -n +2; else cat; fi |
-                  jq -cs '[.[] | objects | select(.type == "USER_INPUT" or .type == "PLANNER_RESPONSE") | {type, content}]'
+                jq -cs '[.[] | objects | select(.type == "USER_INPUT" or .type == "PLANNER_RESPONSE") | {type, content}]'
             ); then
               echo "antigravity-notify: unreadable transcript $transcript" >&2
               steps='[]'
+            elif [ "$steps" = '[]' ] && [ "$size" -gt "$tailBytes" ]; then
+              echo "antigravity-notify: no complete turn step in the last $tailBytes bytes of $transcript" >&2
             fi
           fi
           fields=$(jq -r -f ${filter} <(printf '%s\n' "$payload") <(printf '%s\n' "$steps"))
@@ -117,6 +118,23 @@
             expect '{terminationReason: "ERROR"}' "$calling" "summary='Antigravity · r' body='Stopped: ERROR'"
             expect '{terminationReason: "USER_CANCELED"}' "$turn" ""
             expect '{conversationId: "sub"}' "$turn" ""
+
+            # The hook itself, with the toast printed instead of sent.
+            sed 's/^exec notify-send .*/printf "%s|%s\\n" "$summary" "$body"/' ${package}/bin/antigravity-notify > notify
+            grep -q '^printf' notify
+            run() { jq -nc --arg t "$1" '{conversationId: "c", rootConversationId: "c", cwd: "/w/r", terminationReason: "NO_TOOL_CALL", transcriptPath: $t}' | bash notify 2> err; }
+            big() { jq -nc --arg c "$1" '{type: "GENERIC", content: ($c * 5000000)}'; }
+            # A record cut by the 4 MiB window is dropped; the reply after it stays.
+            { jq -nc '{type: "PLANNER_RESPONSE", content: "old"}'; big y; jq -nc '{type: "USER_INPUT", content: "b"}, {type: "PLANNER_RESPONSE", content: "fresh"}'; } > cut.jsonl
+            [ "$(run cut.jsonl)" = "Antigravity · r|fresh" ]
+            ln -s cut.jsonl link.jsonl
+            [ "$(run link.jsonl)" = "Antigravity · r|fresh" ]
+            # A window with no whole step toasts generically and says why.
+            { jq -nc '{type: "USER_INPUT", content: "b"}'; jq -nc --arg c z '{type: "PLANNER_RESPONSE", content: ($c * 5000000)}'; } > huge.jsonl
+            [ "$(run huge.jsonl)" = "Antigravity · r|Turn complete" ]
+            grep -q 'no complete turn step' err
+            [ "$(run missing.jsonl)" = "Antigravity · r|Turn complete" ]
+            grep -q 'unreadable transcript' err
             touch "$out"
           '';
     };
