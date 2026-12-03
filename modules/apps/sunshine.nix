@@ -12,6 +12,7 @@
   Notes:
     * Opens the Web UI (port + 1, default 47990) on the Cloudflare Mesh interface with LAN-origin access.
     * Opens Moonlight client TCP/UDP ports on the local network CIDRs and the Cloudflare Mesh interface.
+    * The menu entry and a bare `sunshine` start sunshine.service; options such as `--creds` reach the server binary.
 */
 { config, ... }:
 let
@@ -92,8 +93,37 @@ let
           } "$imagesDir/sunshine-locked.svg"
         '';
       });
+      # A distinct wrapper name keeps /run/wrappers from shadowing the PATH front-end below.
+      serverWrapper = "sunshine-server";
       sunshineBin =
-        if cfg.capSysAdmin then "${config.security.wrapperDir}/sunshine" else lib.getExe configuredPackage;
+        if cfg.capSysAdmin then
+          "${config.security.wrapperDir}/${serverWrapper}"
+        else
+          lib.getExe configuredPackage;
+      # The menu entry and the `sunshine` command start the unit, because a bare
+      # instance runs without the Nix settings and the Mesh CSRF origin.
+      frontendPackage = pkgs.symlinkJoin {
+        name = "sunshine-frontend-${configuredPackage.version}";
+        paths = [ configuredPackage ];
+        meta = configuredPackage.meta // {
+          mainProgram = "sunshine";
+        };
+        postBuild = ''
+          rm "$out/bin/sunshine"
+          cat > "$out/bin/sunshine" <<'EOF'
+          #!${pkgs.runtimeShell}
+          if [ "$#" -eq 0 ]; then
+            exec ${pkgs.systemd}/bin/systemctl --user start sunshine.service
+          fi
+          case "$1" in
+            -*) exec ${lib.escapeShellArg (lib.getExe configuredPackage)} "$@" ;;
+          esac
+          echo "sunshine: settings come from services.sunshine.extended; run 'sunshine' without arguments to start sunshine.service" >&2
+          exit 2
+          EOF
+          chmod 555 "$out/bin/sunshine"
+        '';
+      };
       configFile = (pkgs.formats.keyValue { }).generate "sunshine.conf" config.services.sunshine.settings;
       idleCfg = cfg.idleUnpair;
       # Derive the Mesh CSRF origin from the live interface address so the secret
@@ -220,8 +250,8 @@ let
 
         services.sunshine = {
           enable = true;
-          inherit (cfg) autoStart capSysAdmin;
-          package = configuredPackage;
+          inherit (cfg) autoStart;
+          package = frontendPackage;
           # Never open ports globally across Wi-Fi; the Web UI is exposed only on the Mesh interface.
           openFirewall = false;
           settings = lib.mkMerge [
@@ -253,6 +283,13 @@ let
             ))
             cfg.settings
           ];
+        };
+
+        security.wrappers.${serverWrapper} = lib.mkIf cfg.capSysAdmin {
+          owner = "root";
+          group = "root";
+          capabilities = "cap_sys_admin+p";
+          source = lib.getExe configuredPackage;
         };
 
         systemd.user.services.sunshine = {
