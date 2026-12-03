@@ -1,8 +1,7 @@
 # Coverage for the override classifier and the host-facing builder in
 # modules/hosts/common/checks.nix.
 #
-# Host closures can reach both namespace lookups and the no-op branch through
-# the registries. Full-path lookup checks programs first and falls back to
+# Host closures can reach both namespace lookups through the registries. Full-path lookup checks programs first and falls back to
 # services for services-only paths; a path absent from both namespaces fails
 # either namespace pass.
 #
@@ -41,7 +40,6 @@ let
         (toggle [ "claude-code" "extended" "installMethods" "bun" "enable" ] true)
       ];
       uncomparable = [ ];
-      noOps = [ ];
     }
     {
       name = "programs path that duplicates the baseline";
@@ -49,7 +47,6 @@ let
         (toggle [ "claude-code" "extended" "installMethods" "bun" "enable" ] false)
       ];
       uncomparable = [ ];
-      noOps = [ "claude-code.extended.installMethods.bun.enable" ];
     }
     {
       # A programs-only lookup would report this services app as uncomparable
@@ -59,7 +56,6 @@ let
         (toggle [ "espanso" "extended" "x11Override" ] true)
       ];
       uncomparable = [ ];
-      noOps = [ ];
     }
     {
       name = "services path that duplicates the baseline";
@@ -67,7 +63,6 @@ let
         (toggle [ "espanso" "extended" "x11Override" ] false)
       ];
       uncomparable = [ ];
-      noOps = [ "espanso.extended.x11Override" ];
     }
     {
       name = "path the baseline declares in neither namespace";
@@ -75,7 +70,6 @@ let
         (toggle [ "claude-code" "extended" "noSuchToggle" ] true)
       ];
       uncomparable = [ "claude-code.extended.noSuchToggle" ];
-      noOps = [ ];
     }
     {
       # The flat set is the nested case with a fixed suffix, so it is reported
@@ -83,19 +77,16 @@ let
       name = "flat entry that duplicates the baseline";
       registry.overrides.inkscape = false;
       uncomparable = [ ];
-      noOps = [ "inkscape.extended.enable" ];
     }
     {
       name = "flat entry that diverges";
       registry.overrides.inkscape = true;
       uncomparable = [ ];
-      noOps = [ ];
     }
     {
       name = "flat entry the baseline declares in neither namespace";
       registry.overrides.noSuchApp = true;
       uncomparable = [ "noSuchApp.extended.enable" ];
-      noOps = [ ];
     }
     {
       name = "flat and nested entries classify together";
@@ -104,25 +95,21 @@ let
         subToggles = [ (toggle [ "claude-code" "extended" "noSuchToggle" ] true) ];
       };
       uncomparable = [ "claude-code.extended.noSuchToggle" ];
-      noOps = [ "inkscape.extended.enable" ];
     }
     {
       name = "nothing registered";
       registry = { };
       uncomparable = [ ];
-      noOps = [ ];
     }
     {
       # The flat set and the nested registry can name the same path. The
-      # builder throws on it, so the classifier has to report it too, or the
-      # perSystem check passes a registry the host evaluation rejects.
+      # builder throws on it, so the classifier has to report it too.
       name = "path registered in both registries";
       registry = {
         overrides.inkscape = true;
         subToggles = [ (toggle [ "inkscape" "extended" "enable" ] true) ];
       };
       uncomparable = [ ];
-      noOps = [ ];
       duplicates = [ "inkscape.extended.enable" ];
     }
     {
@@ -136,7 +123,6 @@ let
         (toggle [ "claude-code" "extended" "installMethods" "bun" "enable" "nested" ] true)
       ];
       uncomparable = [ "claude-code.extended.installMethods.bun.enable.nested" ];
-      noOps = [ ];
       duplicates = [
         "claude-code.extended.installMethods.bun.enable is a prefix of claude-code.extended.installMethods.bun.enable.nested"
       ];
@@ -340,9 +326,6 @@ let
     lib.optional (
       got.uncomparable != case.uncomparable
     ) "${case.name}: uncomparable ${fmt got.uncomparable}, expected ${fmt case.uncomparable}"
-    ++ lib.optional (
-      got.noOps != case.noOps
-    ) "${case.name}: noOps ${fmt got.noOps}, expected ${fmt case.noOps}"
     ++ lib.optional (
       got.duplicates != expectedDuplicates
     ) "${case.name}: duplicates ${fmt got.duplicates}, expected ${fmt expectedDuplicates}"

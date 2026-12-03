@@ -10,8 +10,8 @@
 # on the namespace where the common baseline declares the app.
 #
 # The same flat set is exposed via `flake.lib.nixos._hostAppsOverrides.songbird`
-# so `modules/hosts/common/checks.nix` can detect no-op overrides without
-# re-evaluating module config.
+# so `modules/hosts/common/checks.nix` can read it without re-evaluating
+# module config.
 { config, ... }:
 let
   appEnable = {
@@ -98,8 +98,7 @@ let
   };
 
   # Nested toggles cannot go through appEnable, which routes every entry to a
-  # fixed extended.enable. Registered here so FR-5 compares them against the
-  # baseline too.
+  # fixed extended.enable. Registered here so the baseline lookup routes them.
   subToggles = [
     {
       path = [
@@ -113,8 +112,8 @@ let
     }
   ];
   # Built from the registries above, never written out here, so an
-  # unregistered override cannot exist and the write side cannot disagree with
-  # the FR-5 comparison about which namespace a path belongs to.
+  # unregistered override cannot exist and the write side cannot disagree
+  # about which namespace a path belongs to.
   hostApps =
     (config.flake.lib.hostApps.mk
       or (throw "modules/hosts/common/checks.nix no longer exports flake.lib.hostApps.mk")

@@ -53,7 +53,7 @@ See [Home Manager app modules](docs/guides/apps-module-home-manager.md#package) 
 
 ## App Wiring
 
-Nested host app overrides register full option paths and route them through `programs` first, then `services` for services-only paths. A path absent from both baseline namespaces fails the host evaluation, so it cannot be dropped by a switch that never runs the FR-5 check.
+Nested host app overrides register full option paths and route them through `programs` first, then `services` for services-only paths. A path absent from both baseline namespaces fails the host evaluation, so a switch cannot drop it silently.
 
 See [App registry](docs/guides/apps-module-registry.md) for the routing and validation contract.
 

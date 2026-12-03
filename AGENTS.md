@@ -24,8 +24,7 @@ a goal: remove legacy support instead of carrying both paths.
 - Device policy shared by several apps belongs in the common aggregate; app
   modules own their packages and wrappers.
 - `modules/hosts/common/apps-enable.nix` sets app defaults at
-  `lib.mkOverride 1100` and per-host files override at 1000; a flake check
-  fails on a host override that repeats the baseline value.
+  `lib.mkOverride 1100` and per-host files override at 1000.
 - A program outside the NixOS base reaches PATH only through its own app
   module, built from that module's `package` option. A module that needs
   another app turns the app's row on with `lib.mkOverride 1050 true` rather

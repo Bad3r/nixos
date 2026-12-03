@@ -1,24 +1,16 @@
-# FR-5: no-op override collision check for per-host apps-enable overrides,
-# and the builder every host module applies those overrides through.
+# Host app override registries, the builder every host module applies those
+# overrides through, and the baseline-presence check.
 #
 # The common app catalog (modules/hosts/common/apps-enable.nix) sets app
 # defaults under `programs.*.extended.enable` and `services.*.extended.enable`
 # at low priority (lib.mkOverride 1100).
 # Per-host override files such as modules/hosts/songbird/apps-enable.nix layer a higher
 # priority value (lib.mkOverride 1000) for entries that diverge from the
-# common baseline.
+# common baseline. A path registered twice within one host is rejected, since
+# the host builder below throws on it.
 #
-# An entry in a per-host override that sets the SAME value as the common
-# baseline is a no-op: it adds noise without changing behavior. This check
-# throws at evaluation time when such duplicates are found, so the CI gate
-# that forces check drvPaths with `nix eval` fails (not only a full
-# `nix flake check` that builds checks), prompting the author to delete the
-# redundant entry. A path registered twice within one host is rejected the
-# same way, since the host builder below throws on it.
-#
-# Hosts opt in by publishing their override attrset under
-# `flake.lib.nixos._hostAppsOverrides.<host>`. A `host-<host>-apps-no-noop`
-# check is emitted automatically for each opted-in host.
+# Hosts publish their override attrset under
+# `flake.lib.nixos._hostAppsOverrides.<host>`.
 #
 # That attrset is flat, one boolean per app, and routes to a fixed
 # `extended.enable`, so it cannot carry an override of a nested toggle such as
@@ -73,12 +65,6 @@ let
       }
     else
       null;
-
-  # Baseline values come from `lib.mkOverride 1100 <bool>`, which wraps the
-  # boolean in `{ _type = "override"; priority = 1100; content = <bool>; }`.
-  # Per-host overrides are raw booleans, so the wrapper must be unpeeled
-  # before comparison or `==` is always false.
-  unwrapOverride = v: if lib.isAttrs v && (v._type or "") == "override" then v.content else v;
 
   # One host's registries as a single toggle list.
   togglesOf =
@@ -160,19 +146,15 @@ let
       # reported rather than dropped: dropping it makes registration look like
       # coverage it does not provide.
       uncomparable = namesWhere (entry: entry.hit == null);
-      noOps = namesWhere (
-        entry: entry.hit != null && unwrapOverride entry.hit.value == entry.toggle.value
-      );
-      # Reported here as well as thrown by hostAppsFor, so the perSystem check
-      # rejects the same registry the host evaluation rejects.
+      # Reported here as well as thrown by hostAppsFor, so both reject the same
+      # registry.
       duplicates = duplicateNamesOf toggles ++ prefixCollisionsOf toggles;
     };
 
   # Write side: the same lookup decides where each entry lands. A path absent
-  # from both namespaces throws here, inside the host evaluation, because the
-  # FR-5 check that also reports it is a perSystem check nixos-rebuild never
-  # evaluates; writing nothing would drop the override from the switched
-  # closure without a diagnostic.
+  # from both namespaces throws here, inside the host evaluation, because
+  # perSystem checks are never evaluated by nixos-rebuild; writing nothing would
+  # drop the override from the switched closure without a diagnostic.
   hostAppsFor =
     host: snapshot: registry:
     let
@@ -215,8 +197,7 @@ let
       };
 
   # Keyed on the union of both registries. A host whose only divergence is
-  # nested registers no flat set, and keying on hostOverrides alone emits no
-  # host-<host>-apps-no-noop check for it at all, rather than a passing one.
+  # nested registers no flat set, and keying on hostOverrides alone skips it.
   registryByHost = lib.mapAttrs (host: _: {
     overrides = hostOverrides.${host} or { };
     subToggles = hostSubToggles.${host} or [ ];
@@ -258,13 +239,6 @@ let
     else
       "FR-5 baseline snapshot missing: flake.lib.nixos._commonAppsBaseline is empty "
       + "but host overrides are registered.";
-
-  messageFor =
-    host: noOps:
-    "FR-5: ${host} apps-enable override duplicates common baseline (no-op). "
-    + "Remove these entries from modules/hosts/${host}/apps-enable.nix (flat appEnable "
-    + "entries are shown with their extended.enable suffix): "
-    + lib.concatStringsSep ", " noOps;
 
   portalPreferences = config.flake.lib.nixos._portalPreferences or null;
   # Include explicit `none` entries in policy coverage; `default` is a profile
@@ -466,19 +440,6 @@ in
               requireExpectedSubset = true;
               requireActualSubset = false;
             };
-      }
-      // lib.mapAttrs' (
-        host: result:
-        lib.nameValuePair "host-${host}-apps-no-noop" (
-          if result.duplicates != [ ] then
-            throw (duplicateMessage host result.duplicates)
-          else if result.noOps != [ ] then
-            throw (messageFor host result.noOps)
-          else
-            pkgs.runCommandLocal "host-${host}-apps-no-noop-ok" { } ''
-              echo "ok: ${host} apps override file contains no no-op or duplicate entries" > $out
-            ''
-        )
-      ) classificationByHost;
+      };
     };
 }

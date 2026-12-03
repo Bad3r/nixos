@@ -54,7 +54,7 @@ Precondition: a hostname is chosen, and no `modules/hosts/<host>/` directory exi
    | `imports.nix`      | Host-only module imports                                   |
    | GPU module         | `gpu.nvidia.*` wiring, named per host, if the host has one |
 
-   The `apps-enable.nix` override pattern, including the no-op check that rejects redundant entries, is in [App registry](apps-module-registry.md).
+   The `apps-enable.nix` override pattern is in [App registry](apps-module-registry.md).
    An unfree package is declared with `nixpkgs.allowedUnfreePackages` next to the module that installs it, per [Unfree Packages](../architecture/03-nixos-modules.md#unfree-packages); the same option inside a host module fails evaluation.
 
 Verification: `guarded_nix flake check path:. --accept-flake-config --no-build --offline` passes the registry check in `modules/configurations/nixos.nix`.

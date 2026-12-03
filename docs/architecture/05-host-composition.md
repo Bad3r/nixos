@@ -83,8 +83,7 @@ Each host uses the same two-stage app model:
    `lib.mkOverride 1000` overrides for entries where a host diverges.
    Nested overrides register full paths and route through `programs` first,
    falling back to `services` for services-only paths. Paths absent from both
-   namespaces fail the host evaluation, so a switch cannot drop them silently;
-   the shared FR-5 check reports them as well.
+   namespaces fail the host evaluation, so a switch cannot drop them silently.
 
 Home Manager wiring follows the same shape:
 
