@@ -58,7 +58,6 @@
       codexPkg = lib.attrByPath [ "programs" "codex" "extended" "package" ] pkgs.codex osConfig;
       homeDir = config.home.homeDirectory;
       configDir = "${config.xdg.configHome}/codex";
-      agentsDir = "${config.xdg.configHome}/agents";
       codexEnv = import ./_env.nix;
       # web.run answered by the kagi-search emulator (the local-command patch in Bad3r/codex releases)
       webRunEnv.CODEX_WEB_RUN_COMMAND = "/run/current-system/sw/bin/kagi-search-webrun";
@@ -120,10 +119,11 @@
       };
 
       # Install every compiled skill that ships a Codex profile under
-      # ~/.config/agents/skills/<name> (discovered by Codex at ~/.agents/skills),
-      # keyed off the shared registry so new skills need no per-client wiring.
+      # $CODEX_HOME/skills/<name> (~/.config/codex/skills/<name>), keyed off
+      # the shared registry so new skills need no per-client wiring. Avoid
+      # ~/.agents/skills/ because Antigravity CLI also scans that directory.
       codexSkillDirs = lib.mapAttrs' (
-        name: skill: lib.nameValuePair "agents/skills/${name}" { source = (skill.codex pkgs).dir; }
+        name: skill: lib.nameValuePair "codex/skills/${name}" { source = (skill.codex pkgs).dir; }
       ) (lib.filterAttrs (_name: skill: skill ? codex && skill.enabledOn osConfig) agents.skills.list);
     in
     {
@@ -166,53 +166,6 @@
               # Runtime-approved command prefixes are appended here.
               EOF
               fi
-            '';
-
-            # Codex discovers user skills in ~/.agents/skills
-            codexAgentsHomeLink = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-              agentsHome="${homeDir}/.agents"
-              legacyBackupBase="${homeDir}/.agents.pre-xdg-migration"
-              maxLegacyBackups=8
-              maxBackupAttempts=32
-
-              # If ~/.agents is a real directory, migrate its contents into
-              # ~/.config/agents and archive the legacy directory before linking.
-              if [ -d "$agentsHome" ] && [ ! -L "$agentsHome" ]; then
-                run mkdir -p "${agentsDir}"
-                run cp -a "$agentsHome/." "${agentsDir}/"
-
-                existingLegacyBackups=0
-                for candidate in "$legacyBackupBase" "$legacyBackupBase"-*; do
-                  if [ -e "$candidate" ]; then
-                    existingLegacyBackups=$((existingLegacyBackups + 1))
-                  fi
-                done
-                if [ "$existingLegacyBackups" -ge "$maxLegacyBackups" ]; then
-                  echo "codex-activation: ERROR: refusing to create more than $maxLegacyBackups legacy backups matching $legacyBackupBase*" >&2
-                  exit 1
-                fi
-
-                backupPath="$legacyBackupBase"
-                if [ -e "$backupPath" ]; then
-                  i=0
-                  while [ "$i" -lt "$maxBackupAttempts" ]; do
-                    candidate="''${legacyBackupBase}-$$-$i"
-                    if [ ! -e "$candidate" ]; then
-                      backupPath="$candidate"
-                      break
-                    fi
-                    i=$((i + 1))
-                  done
-                  if [ "$i" -ge "$maxBackupAttempts" ]; then
-                    echo "codex-activation: ERROR: exhausted $maxBackupAttempts backup name attempts for $legacyBackupBase" >&2
-                    exit 1
-                  fi
-                fi
-                run mv "$agentsHome" "$backupPath"
-              fi
-
-              run mkdir -p "${agentsDir}/skills"
-              run ln -sfnT "${agentsDir}" "$agentsHome"
             '';
           };
 
@@ -261,7 +214,8 @@
           # User-level Codex instructions under XDG config home
           "codex/AGENTS.md".text = codexInstructions;
         }
-        # Skills (user-scoped, discovered by SkillsManager at ~/.agents/skills/)
+        # Skills (user-scoped, in $CODEX_HOME/skills/ / ~/.config/codex/skills/,
+        # kept out of ~/.agents/skills/ which Antigravity CLI scans)
         // codexSkillDirs;
       };
     };

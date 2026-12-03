@@ -48,7 +48,7 @@ _: {
         )
         // lib.optionalAttrs (appEnabled "claude-code") (skillLinks ".claude/skills" { recursive = true; });
 
-        xdg.configFile = lib.optionalAttrs (appEnabled "codex") (skillLinks "agents/skills" { });
+        xdg.configFile = lib.optionalAttrs (appEnabled "codex") (skillLinks "codex/skills" { });
       };
     };
 }
