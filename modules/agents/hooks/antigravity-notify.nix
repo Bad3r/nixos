@@ -14,15 +14,15 @@
       let
         # Prints shell assignments for summary and body, or nothing for a
         # subagent or a canceled turn. Reads the payload and the transcript's
-        # last 64 lines as two inputs.
+        # turn steps as two inputs.
         filter = pkgs.writeText "antigravity-notify.jq" (
           builtins.readFile ../_notify.jq
           + ''
             def reply: [.[]? | objects | select(.type == "USER_INPUT" or .type == "PLANNER_RESPONSE")]
               | (map(.type) | rindex("USER_INPUT")) as $turn
               | .[(($turn // -1) + 1):]
-              | map(select(.type == "PLANNER_RESPONSE") | .content | text | select(test("\\S")))
-              | last // "";
+              | map(select(.type == "PLANNER_RESPONSE")) | last // {}
+              | .content | text | if test("\\S") then . else "" end;
             (input | if type == "array" then . else [] end) as $steps
             | if type != "object" then error("payload is not an object") else . end
             | select((.conversationId // "") == (.rootConversationId // .conversationId // ""))
@@ -45,12 +45,20 @@
           pkgs.libnotify
         ];
         text = ''
+          tailBytes=$((4 << 20))
           payload=$(cat)
           transcript=$(jq -er 'objects | .transcriptPath // ""' <<<"$payload")
           steps='[]'
           # Without its transcript the toast still shows, with a generic body.
+          # The read is bounded by bytes, since one tool result can be huge; a
+          # cut first record is dropped.
           if [ -n "$transcript" ]; then
-            if ! steps=$(tail -n 64 -- "$transcript" | jq -cs '[.[] | objects]'); then
+            if ! steps=$(
+              size=$(stat -c %s -- "$transcript") &&
+                tail -c "$tailBytes" -- "$transcript" |
+                if [ "$size" -gt "$tailBytes" ]; then tail -n +2; else cat; fi |
+                  jq -cs '[.[] | objects | select(.type == "USER_INPUT" or .type == "PLANNER_RESPONSE") | {type, content}]'
+            ); then
               echo "antigravity-notify: unreadable transcript $transcript" >&2
               steps='[]'
             fi
@@ -103,6 +111,10 @@
             expect '{terminationReason: "ERROR"}' "$turn" "summary='Antigravity · r' body='Stopped: ERROR
             Done &lt;now&gt;
             line2'"
+            # The newest response counts, even when only an earlier one has text.
+            calling='[{"type":"USER_INPUT","content":"b"},{"type":"PLANNER_RESPONSE","content":"Editing a.txt now.","tool_calls":[{"name":"write_file"}]},{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command"}]}]'
+            expect '{}' "$calling" "summary='Antigravity · r' body='Turn complete'"
+            expect '{terminationReason: "ERROR"}' "$calling" "summary='Antigravity · r' body='Stopped: ERROR'"
             expect '{terminationReason: "USER_CANCELED"}' "$turn" ""
             expect '{conversationId: "sub"}' "$turn" ""
             touch "$out"
