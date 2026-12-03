@@ -293,7 +293,7 @@ in
         "tar -xf a.tar -C ${scratchDir}/tmp"
         "mkdir ${scratchDir}/tmp && cd ${scratchDir}/tmp"
       ];
-      allow = [
+      abstain = [
         (agyWrite "${scratchDir}/topic/a" "x")
         (agyWrite "${sessionDir}/a" "x")
         (agyEdit "${scratchDir}/topic/a" "See ${scratchDir}/topic/b")
@@ -325,6 +325,8 @@ in
           CommandLine = "ls";
         })
         (agyCall "read_file" { Path = "/tmp/a"; })
+      ];
+      allow = [
         (write "${scratchDir}/topic/a")
         (patch "${scratchDir}/topic/a")
         (write "${sessionDir}/a")
