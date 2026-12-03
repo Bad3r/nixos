@@ -1,12 +1,16 @@
 # Copyright (c) 2026 Bad3r
 
-"""Round report hooks for Claude Code and Codex.
+"""Round report hooks for Claude Code, Codex, and Antigravity.
 
 Subcommands, each reading its hook payload on stdin:
   log-failure  PostToolUseFailure: append the failed call to the session log.
   round-start  UserPromptSubmit: snapshot the git working tree.
   round-end    Stop: show the files changed and calls failed this round, and
                send the agent back once to account for them.
+
+Antigravity runs log-failure on every PostToolUse, round-start on each
+PreInvocation, and round-end on Stop; from_antigravity maps its payloads onto
+the Claude Code fields the handlers read, and to_antigravity maps the reply.
 """
 
 from __future__ import annotations
@@ -41,6 +45,22 @@ NO_MATCH = re.compile(
 )
 REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+|&>")
 INPUT_KEYS = ("command", "cmd", "file_path", "path", "url", "pattern", "code")
+SHELL_TOOLS = frozenset({"Bash", "run_command"})
+# Antigravity reports a command's exit status only in the result text.
+AGY_EXIT = re.compile(r"^Command exited with code (\d+)\.$", re.MULTILINE)
+# hooks.md documents this error form for a failed command.
+AGY_EXIT_ERROR = re.compile(r"exit status (\d+)")
+AGY_OUTPUT = "\nCommand output:\n"
+AGY_ARG_KEYS = {
+    "CommandLine": "command",
+    "Path": "path",
+    "AbsolutePath": "path",
+    "TargetFile": "path",
+    "Url": "url",
+    "Query": "pattern",
+}
+# The final model response sits near the transcript's end.
+TRANSCRIPT_TAIL_BYTES = 4 << 20
 
 
 def state_dir(payload: Json) -> Path:
@@ -420,7 +440,7 @@ def log_failure(payload: Json) -> Json | None:
         "error": first_line(detail) or first_line(error),
         "exit": int(exit_match.group(1)) if exit_match else None,
         "benign": bool(
-            payload.get("tool_name") == "Bash"
+            payload.get("tool_name") in SHELL_TOOLS
             and exit_match
             and exit_match.group(1) == "1"
             and NO_MATCH.search(last_command.strip()),
@@ -604,16 +624,129 @@ def round_output(
     return output
 
 
+def last_response(transcript: object) -> str:
+    """Text of the newest model response in an Antigravity transcript's current turn."""
+    if not isinstance(transcript, str) or not transcript:
+        message = "Stop payload has no transcriptPath"
+        raise ValueError(message)
+    with Path(transcript).open("rb") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        start = max(0, size - TRANSCRIPT_TAIL_BYTES)
+        handle.seek(start)
+        lines = handle.read().splitlines()
+    # A tail read can start mid-record; any other unreadable record is an error.
+    if start > 0 and lines:
+        lines = lines[1:]
+    for line in reversed(lines):
+        if not line.strip():
+            continue
+        step = json.loads(line)
+        if not isinstance(step, dict):
+            continue
+        fields = cast("Json", step)
+        if fields.get("type") == "USER_INPUT":
+            return ""
+        if fields.get("type") == "PLANNER_RESPONSE":
+            content = fields.get("content")
+            return content if isinstance(content, str) else ""
+    if start > 0:
+        message = f"no model response in the last {TRANSCRIPT_TAIL_BYTES} bytes of {transcript}"
+        raise ValueError(message)
+    return ""
+
+
+def agy_failure(call: Json, payload: Json) -> str | None:
+    """The error of a failed Antigravity tool call in Claude Code's form, or None."""
+    error = str(payload.get("error") or "")
+    error_exit = (
+        AGY_EXIT_ERROR.fullmatch(error.strip()) if call.get("name") == "run_command" else None
+    )
+    if error_exit:
+        return f"Exit code {error_exit.group(1)}\n{error}"
+    if error:
+        return error
+    header, _, output = str(payload.get("result") or "").partition(AGY_OUTPUT)
+    exit_match = AGY_EXIT.search(header) if call.get("name") == "run_command" else None
+    if not exit_match or exit_match.group(1) == "0":
+        return None
+    return f"Exit code {exit_match.group(1)}\n{output}"
+
+
+def antigravity_stop(payload: Json) -> Json:
+    """Claude Code's Stop fields for an Antigravity Stop payload."""
+    # continuationActive stays false after a continuation in agy 1.5.23; executionNum counts it.
+    continued = (
+        bool(payload.get("continuationActive"))
+        or int(cast("int", payload.get("executionNum") or 0)) > 0
+    )
+    finished = payload.get("terminationReason") == "NO_TOOL_CALL"
+    # Only a stop that can send the agent back reads the reply.
+    if continued or not finished:
+        return {"stop_hook_active": True}
+    return {"last_assistant_message": last_response(payload.get("transcriptPath"))}
+
+
+def from_antigravity(command: str, payload: Json) -> Json | None:
+    """Map an Antigravity payload onto Claude Code's fields; None for an event to skip."""
+    conversation = payload.get("conversationId")
+    root = payload.get("rootConversationId") or conversation
+    mapped: Json = {"session_id": root, "cwd": payload.get("cwd")}
+    if conversation != root:
+        mapped |= {"agent_id": conversation, "agent_type": "subagent"}
+    if command == "round-start":
+        # invocationNum restarts at 0 for each user message, and a Stop continuation keeps counting.
+        return mapped if payload.get("invocationNum", 0) == 0 else None
+    if command == "round-end":
+        return None if "agent_id" in mapped else mapped | antigravity_stop(payload)
+    call = payload.get("toolCall")
+    if not isinstance(call, dict):
+        return None
+    call_fields = cast("Json", call)
+    error = agy_failure(call_fields, payload)
+    if error is None:
+        return None
+    args = call_fields.get("args")
+    tool_input = (
+        {AGY_ARG_KEYS.get(key, key): value for key, value in cast("Json", args).items()}
+        if isinstance(args, dict)
+        else args
+    )
+    return mapped | {"tool_name": call_fields.get("name"), "tool_input": tool_input, "error": error}
+
+
+def to_antigravity(output: Json | None) -> Json | None:
+    """Antigravity's Stop reply: continue with the report when it blocks; nothing otherwise."""
+    if not output or output.get("decision") != "block":
+        return None
+    return {"decision": "continue", "reason": f"{output['systemMessage']}\n\n{output['reason']}"}
+
+
 HANDLERS = {"log-failure": log_failure, "round-start": round_start, "round-end": round_end}
 
 
 def main() -> None:
     """Dispatch the subcommand; a hook error is reported, never raised."""
     command = sys.argv[1]
+    antigravity = False
+    raw: object = None
     try:
-        output = HANDLERS[command](cast("Json", json.load(sys.stdin)))
+        raw = cast("object", json.load(sys.stdin))
+        antigravity = isinstance(raw, dict) and "conversationId" in raw
+        payload = cast("Json", raw)
+        if antigravity:
+            mapped = from_antigravity(command, payload)
+            output = to_antigravity(HANDLERS[command](mapped)) if mapped else None
+        else:
+            output = HANDLERS[command](payload)
     except Exception as error:  # noqa: BLE001 - surface the hook's failure without blocking
-        output = {"systemMessage": f"round-report {command} hook failed: {error!r}"}
+        message = f"round-report {command} hook failed: {error!r}"
+        # Antigravity replies carry no display-only field, and an unparsed
+        # payload may have come from Antigravity.
+        if antigravity or raw is None:
+            sys.stderr.write(message + "\n")
+        if antigravity:
+            sys.exit(1)
+        output = {"systemMessage": message}
     if output:
         sys.stdout.write(json.dumps(output) + "\n")
 
