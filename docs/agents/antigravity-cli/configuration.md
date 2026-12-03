@@ -18,7 +18,7 @@ Activation merges declared keys into `~/.gemini/config/` and `~/.gemini/antigrav
 - [Activation merger](../../../modules/agents/antigravity-cli/_activation.nix): installs missing marketplace plugins, merges declared JSON keys atomically, and repoints the `agentapi` shims.
 - [Shared plugin catalog](../../../modules/agents/_plugins.nix): sets default plugin enablement for `antigravity-cli`.
 - [Shared MCP registry](../../../modules/agents/mcp/servers.nix): defines server endpoints, wrappers, and client membership compiled by [the MCP compiler](../../../modules/agents/mcp.nix).
-- [Shared hook registry](../../../modules/agents/hooks.nix): generates `PreInvocation` session reporting and `PreToolUse` scratch validation.
+- [Shared hook registry](../../../modules/agents/hooks.nix): generates `PreInvocation` session reporting, `PreToolUse` scratch and `bash -c` wrapper validation, round reports across `PreInvocation`, `PostToolUse`, and `Stop`, and `Stop` desktop toasts.
 - [Shared skill registry](../../../modules/agents/skills.nix): compiles standalone skills into `~/.gemini/config/skills/`.
 
 ## Shared and CLI-only files
@@ -95,7 +95,7 @@ Configure overrides under `programs."antigravity-cli".extended.proxy` and `templ
 
 ## Validation
 
-Build the Antigravity activation, shim, binary patch, proxy, shell wrapper, and scratch-guard checks before switching:
+Build the Antigravity activation, shim, binary patch, proxy, shell wrapper, and shared hook checks before switching:
 
 ```sh
 nix build --accept-flake-config --no-link \
@@ -104,7 +104,10 @@ nix build --accept-flake-config --no-link \
   'path:.#checks.x86_64-linux."antigravity-cli/binary-patches"' \
   'path:.#checks.x86_64-linux."antigravity-cli/proxy-overrides"' \
   'path:.#checks.x86_64-linux."antigravity-cli/shell-wrapper"' \
-  'path:.#checks.x86_64-linux."agents/hooks/scratch-guard"'
+  'path:.#checks.x86_64-linux."agents/hooks/scratch-guard"' \
+  'path:.#checks.x86_64-linux."agents/hooks/shell-wrapper-guard"' \
+  'path:.#checks.x86_64-linux."agents/hooks/round-report"' \
+  'path:.#checks.x86_64-linux."agents/hooks/antigravity-notify"'
 ```
 
 <https://antigravity.google/docs>
