@@ -12,15 +12,21 @@ Data: StepStringData with Step field
 {{- $combinedOutputSnapshot := $runCommand.GetCombinedOutputSnapshot -}}
 
 {{- $isError := or (eq $statusStr "CORTEX_STEP_STATUS_ERROR") (eq $statusStr "CORTEX_STEP_STATUS_INVALID") -}}
+{{- $hasOutput := or (ne $combinedOutput.GetFull "") (ne $runCommand.GetStdoutOutput.GetFull "") (ne $runCommand.GetStderrOutput.GetFull "") -}}
+{{- $hasPartialOutput := and (or (eq $statusStr "CORTEX_STEP_STATUS_CANCELED") (eq $statusStr "CORTEX_STEP_STATUS_INTERRUPTED")) $hasOutput -}}
 
 {{- /* Check if command was edited */ -}}
+{{- /* LINT.IfChange(legacy_edited_command_prefix) */ -}}
 {{- if and (ne $proposedCmd $actualCmd) (ne $proposedCmd "") }}
 The user changed the command to be run to: {{ $actualCmd }}
 {{- end }}
+{{- /* LINT.ThenChange(//depot/google3/third_party/jetski/cortex/policyguardian/provenance/provenance.go:legacy_run_command_prefixes) */ -}}
 
 {{- /* Background command special case */ -}}
+{{- /* LINT.IfChange(legacy_background_command_prefix) */ -}}
 {{- if ne $commandId "" }}
 Background command ID: {{ $commandId }}
+{{- /* LINT.ThenChange(//depot/google3/third_party/jetski/cortex/policyguardian/provenance/provenance.go:legacy_run_command_prefixes) */ -}}
 	{{- if $combinedOutputSnapshot }}
 		{{- if ne $combinedOutputSnapshot.GetFull "" }}
 Output snapshot:
@@ -28,24 +34,27 @@ Output snapshot:
 		{{- end }}
 	{{- end }}
 {{- else }}
-	{{- if and (eq $statusStr "CORTEX_STEP_STATUS_CANCELED") (not $combinedOutput) }}
-		{{- if $step.GetError.GetShortError }}Step was canceled: {{ $step.GetError.GetShortError }}{{- else }}Step was canceled.{{- end }}
-	{{- else if or (eq $statusStr "CORTEX_STEP_STATUS_PENDING") (eq $statusStr "CORTEX_STEP_STATUS_RUNNING") (eq $statusStr "CORTEX_STEP_STATUS_WAITING") (eq $statusStr "CORTEX_STEP_STATUS_UNSPECIFIED") }}
+	{{- if not (or (eq $statusStr "CORTEX_STEP_STATUS_DONE") $isError $hasPartialOutput) }}
 		{{- template "defaultStatusOutputString" $step }}
 	{{- else }}
 		{{- /* Print error message if the step failed */ -}}
 		{{- if $isError }}
 			{{- template "defaultStatusOutputString" $step }}
 		{{- end }}
-		{{- /* Handle cancellation with output */ -}}
+		{{- /* Handle cancellation or interruption with output */ -}}
 		{{- if eq $statusStr "CORTEX_STEP_STATUS_CANCELED" }}
-			{{- if $step.GetError.GetShortError }}Step was canceled: {{ $step.GetError.GetShortError }}{{- else }}Step was canceled.{{- end }}
+			{{- template "defaultStatusOutputString" $step }}
 The following output was generated before the cancellation.
+		{{- else if eq $statusStr "CORTEX_STEP_STATUS_INTERRUPTED" }}
+			{{- template "defaultStatusOutputString" $step }}
+The following output was generated before the interruption.
 		{{- else }}
 			{{- /* Exit code information */ -}}
+			{{- /* LINT.IfChange(legacy_exit_code_prefix) */ -}}
 			{{- if or (ne $runCommand.GetExitCode 0) (not $isError) }}
 The command exited with code {{ $runCommand.GetExitCode }}.
 			{{- end }}
+			{{- /* LINT.ThenChange(//depot/google3/third_party/jetski/cortex/policyguardian/provenance/provenance.go:legacy_run_command_prefixes) */ -}}
 			{{- /* Sandbox guidance. Suppressed entirely when bypassing is disabled by config. When the command line statically contains a non-proxy trusted CLI, a requested BypassSandbox is dropped (the CLI must stay intercepted). Tell the model whenever it requested bypass (so it does not retry in a loop) or when a sandboxed failure would otherwise prompt a futile bypass retry. Otherwise fall back to the generic bypass suggestion, suppressed for commands that already ran with an override or that surfaced their own trusted-CLI remediation. */ -}}
 			{{- if not $runCommand.GetSandboxBypassDisabled }}
 				{{- if ne $runCommand.GetSandboxedTrustedCli "" }}

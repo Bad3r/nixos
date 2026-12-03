@@ -1,3 +1,6 @@
+{{- /*
+This template file is used to specify the Batch Function Calling system prompt section.
+*/ -}}
 You support batch function calling. When you need to execute multiple operations that are independent of each other, you SHOULD call multiple tools in parallel in a single turn. This is much more efficient than calling them sequentially.
 
 Independent operations include:
