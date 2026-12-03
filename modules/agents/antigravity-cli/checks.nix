@@ -754,6 +754,8 @@ in
               reg_va = int(bi["builtin_register"], 16)
               edits_list = m["edits"]
               edit_idx_by_va = {e["vaddr"]: i for i, e in enumerate(edits_list)}
+              ungated_addrs = {int(v, 16) for v in bi["ungated_skill_calls"]}
+              sorted_ungated_addrs = sorted(ungated_addrs)
               seen_direct = 0
               seen_map = 0
               for va_str in bi["ungated_skill_calls"]:
@@ -774,7 +776,21 @@ in
                           patched_b[u_off : u_off + 8].hex(),
                       )
                       ptr_edit = edits_list[edit_idx_by_va[va_str] + 1]
+                      ptr_va = int(ptr_edit["vaddr"], 16)
                       ptr_off = int(ptr_edit["offset"], 16)
+                      ptr_len = len(ptr_edit["orig"]) // 2
+                      next_addrs = [v for v in sorted_ungated_addrs if v > u_va]
+                      if next_addrs:
+                          assert ptr_va < next_addrs[0], (va_str, ptr_edit)
+                      # Observed len->ptr gap in builtin.init is 0x37..0x50 bytes.
+                      assert 0 < ptr_va - u_va <= 0x60, (va_str, ptr_edit)
+                      assert ptr_va not in ungated_addrs, ptr_edit
+                      assert ptr_len >= 8, ptr_edit
+                      assert unpatched_b[ptr_off : ptr_off + ptr_len] != patched_b[ptr_off : ptr_off + ptr_len], ptr_edit
+                      assert unpatched_b[ptr_off : ptr_off + 2] in (b"\x48\x8d", b"\x4c\x8d"), (
+                          ptr_edit,
+                          unpatched_b[ptr_off : ptr_off + 4].hex(),
+                      )
                       assert patched_b[ptr_off : ptr_off + 8] == b"\x48\xc7\x40\x08\x00\x00\x00\x00", ptr_edit
                       seen_map += 1
               assert seen_direct >= 1 and seen_map >= 1, (seen_direct, seen_map)
