@@ -738,20 +738,46 @@ in
 
               # hooks discovers prehooks/posthooks constructors with upstream steer_framing.
               hk = m["discovered"]["hooks"]
-              assert hk["registered_hooks"], "expected discovered registered_hooks"
+              hook_keys = {h["key"] for h in hk["registered_hooks"]}
+              assert "content_filter_check" in hook_keys, sorted(hook_keys)
               assert m["config"]["hooks"]["steer_framing"] == "upstream", m["config"]["hooks"]
 
-              # builtins ungates all Mendel-gated built-in skills and plugins.
+              # builtins ungates all Mendel-gated built-in skills and plugins (both
+              # map-registered gate clears in builtin.init and direct RegisterGated calls).
               bi = m["discovered"]["builtins"]
-              assert bi["skills"], "expected discovered builtins skills"
+              skill_names = {s["name"] for s in bi["skills"]}
+              assert {"native_swarm", "swarm"} <= skill_names, sorted(skill_names)
+              assert bi["agent_predicates"], "expected discovered agent_predicates"
+              assert bi["teamwork_agents"], "expected discovered teamwork_agents"
+              assert bi["mixin_sections"], "expected discovered mixin_sections"
               assert bi["ungated_skill_calls"], "expected ungated_skill_calls"
               reg_va = int(bi["builtin_register"], 16)
+              edits_list = m["edits"]
+              edit_idx_by_va = {e["vaddr"]: i for i, e in enumerate(edits_list)}
+              seen_direct = 0
+              seen_map = 0
               for va_str in bi["ungated_skill_calls"]:
                   u_va = int(va_str, 16)
                   u_off = edits_by_va[va_str]
-                  assert patched_b[u_off] == 0xE8, va_str
-                  target = u_va + 5 + struct.unpack_from("<i", patched_b, u_off + 1)[0]
-                  assert target == reg_va, (va_str, hex(target), hex(reg_va))
+                  if patched_b[u_off] == 0xE8:
+                      target = u_va + 5 + struct.unpack_from("<i", patched_b, u_off + 1)[0]
+                      assert target == reg_va, (va_str, hex(target), hex(reg_va))
+                      seen_direct += 1
+                  else:
+                      assert unpatched_b[u_off : u_off + 4] == b"\x48\xc7\x40\x10", (
+                          va_str,
+                          unpatched_b[u_off : u_off + 8].hex(),
+                      )
+                      assert int.from_bytes(unpatched_b[u_off + 4 : u_off + 8], "little") > 0, va_str
+                      assert patched_b[u_off : u_off + 8] == b"\x48\xc7\x40\x10\x00\x00\x00\x00", (
+                          va_str,
+                          patched_b[u_off : u_off + 8].hex(),
+                      )
+                      ptr_edit = edits_list[edit_idx_by_va[va_str] + 1]
+                      ptr_off = int(ptr_edit["offset"], 16)
+                      assert patched_b[ptr_off : ptr_off + 8] == b"\x48\xc7\x40\x08\x00\x00\x00\x00", ptr_edit
+                      seen_map += 1
+              assert seen_direct >= 1 and seen_map >= 1, (seen_direct, seen_map)
 
               # internal_url_policy disables InternalURLPolicyDeniedHost, InternalURLPolicyHosts, and ApplyInternalURLPolicy.
               iup = m["discovered"]["internal_url_policy"]
@@ -786,11 +812,11 @@ in
               [ -s "$TMPDIR/extracted/raw_sections/model_overrides/MODEL_PLACEHOLDER_M432/guidelines.tmpl" ] || fail "missing MODEL_PLACEHOLDER_M432/guidelines.tmpl"
               [ -s "$TMPDIR/extracted/voice/mixed_tape_prompts/voice/voice_system_instruction.tmpl" ] || fail "missing voice_system_instruction.tmpl"
 
-              # Every local template must map to a template the pinned agy release still ships.
-              stale=$(cd ${defaultTemplatesDir} && find . -name '*.tmpl' | while IFS= read -r t; do
-                [ -e "$TMPDIR/extracted/$t" ] || printf '%s\n' "$t"
+              # Every local template and extracted asset must map to a file the pinned agy release still ships.
+              stale=$(cd ${defaultTemplatesDir} && find . -type f | while IFS= read -r f; do
+                [ -e "$TMPDIR/extracted/$f" ] || printf '%s\n' "$f"
               done)
-              [ -z "$stale" ] || fail "local templates absent from agy ${unpatched.version}: $stale"
+              [ -z "$stale" ] || fail "local templates/assets absent from agy ${unpatched.version}: $stale"
 
               # gravityfalls.lib.patchAgy defaults TEMPLATE_DATA_DIR to shipped templates and allows overrides.
               grep -Fq 'if [ -z "''${TEMPLATE_DATA_DIR:-}" ]; then' ${wrappedDefault}/bin/agy \
@@ -831,6 +857,23 @@ in
               [ "$(jq -r '.discovered | has("telemetry") and (has("dev_mode") | not)' "$TMPDIR/telemetry-only.patch.json")" = "true" ] \
                 || fail "standalone telemetry manifest"
               rm -f "$TMPDIR/dev-mode-only" "$TMPDIR/dev-mode-only.patch.json" "$TMPDIR/telemetry-only" "$TMPDIR/telemetry-only.patch.json"
+
+              # Disabling map-registered/direct skills, hooks, agents, and sections succeeds without a cave.
+              ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/disable-overrides" \
+                --patches hooks,builtins \
+                --disable-hooks content_filter_check \
+                --disable-skills native_swarm,swarm \
+                --disable-agents research,explorer \
+                --disable-sections cli_overrides >/dev/null
+              [ "$(jq -r '(.discovered | has("cave") | not) and (.discovered.hooks.disabled_constructors | length == 1) and (.discovered.builtins.disabled_skill_calls | length == 2) and (.discovered.builtins.disabled_agent_sites | length >= 2) and (.discovered.builtins.disabled_section_sites | length == 1)' "$TMPDIR/disable-overrides.patch.json")" = "true" ] \
+                || fail "hooks/builtins disable overrides manifest"
+              rm -f "$TMPDIR/disable-overrides" "$TMPDIR/disable-overrides.patch.json"
+
+              # Static inspection succeeds cleanly on unpatched agy.
+              ${lib.getExe gravityFalls} agy inspect ${unpatched}/bin/agy --json >"$TMPDIR/inspect.json"
+              [ "$(jq -r '(.discovery_probes.all_ok == true) and ((.embed_fs_tables | map(.entries | length) | add) >= 148) and (.registered_hooks | length >= 42) and (.registered_builtins | length >= 17)' "$TMPDIR/inspect.json")" = "true" ] \
+                || fail "agy inspect check"
+              rm -f "$TMPDIR/inspect.json"
 
               # Fail-closed negative checks: invalid ELF, mutated site, repatched binary, and unknown set all fail without writing output.
               printf 'not-an-elf' >"$TMPDIR/bad-elf"

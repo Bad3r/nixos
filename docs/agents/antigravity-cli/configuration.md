@@ -50,7 +50,7 @@ The `builtins` patch ungates all Mendel-gated built-in skills and plugins (`unga
 The `internal_url_policy` patch disables the `InternalURLPolicy` blocklist checks in `urlutils` and `permissions`.
 The `template_overrides` patch runs in `local-first` mode so `TEMPLATE_DATA_DIR` takes precedence over `snapshotmendelfp` and server Mendel overrides while preserving fallback behavior.
 `GravityFalls` supports only the latest `agy` release, so the local templates track the release that the `llm-agents` input pins.
-The `antigravity-cli/binary-patches` check fails when a local `.tmpl` has no counterpart in that release's extracted templates.
+The `antigravity-cli/binary-patches` check fails when a local template or asset has no counterpart in that release's extracted output.
 `gfs agy extract-templates` dumps embedded `embed.FS` templates, built-in agents, built-in assets, compiled prompt sections, raw sections, and voice prompts into the default `templates` package exported by the `GravityFalls` flake and seeded into [the local templates directory](../../../modules/agents/antigravity-cli/templates/).
 A section without a template keeps its built-in string.
 The local `browser_safety` template keeps the built-in Prohibited Actions and Content Safety blocks; edit `templates/system_prompts/browser_safety.tmpl` to change them.
