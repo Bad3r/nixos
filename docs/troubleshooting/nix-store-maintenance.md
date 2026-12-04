@@ -8,10 +8,33 @@ Configured automation and store behavior:
 
 - `modules/hosts/common/nh.nix`
   - `programs.nh.clean.enable = true`
-  - `programs.nh.clean.dates = "weekly"`
+  - `programs.nh.clean.dates = "daily"`
   - `programs.nh.clean.extraArgs = "--keep-since 14d --keep 3"`
+  - `nh-thin-generations` runs before each clean
+- `modules/hosts/songbird/hardware-config.nix`
+  - `boot.loader.systemd-boot.configurationLimit = 6`
 - `modules/base/nix-settings.nix`
   - `nix.settings.auto-optimise-store = true`
+
+## Generation Thinning
+
+`nh-thin-generations` runs as `ExecStartPre` of `nh-clean.service`. It keeps the
+first and last system generation of each of the last three rolling 24 h
+windows, the selected and booted generations, and the two newest generations.
+It deletes every other system generation, so `nh clean` finds nothing left to
+age out. After a deletion it runs `switch-to-configuration boot` from the
+system profile, which rewrites the boot menu so no entry points at a deleted
+system. A failed thinning run fails the unit and skips the clean and the store
+GC.
+
+Preview what the next run deletes:
+
+```sh
+nh-thin-generations --dry-run
+```
+
+`configurationLimit` caps the boot menu at the six newest remaining
+generations; the booted generation can be kept without a menu entry.
 
 Because `auto-optimise-store` is enabled globally, this workflow does not include a separate `nix store optimise` step.
 

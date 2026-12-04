@@ -87,7 +87,7 @@ _: {
         ];
 
         # Loader skeleton comes from modules/hosts/common/boot.nix.
-        loader.systemd-boot.configurationLimit = 5;
+        loader.systemd-boot.configurationLimit = 6;
       };
 
       fileSystems = {
