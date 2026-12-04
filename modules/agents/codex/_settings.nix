@@ -133,8 +133,8 @@ let
     memories = {
       use_memories = true;
       generate_memories = true;
-      max_raw_memories_for_consolidation = 128; # Default: 256
-      max_unused_days = 24; # Default: 30
+      #max_raw_memories_for_consolidation = 128; # Default: 256
+      #max_unused_days = 24; # Default: 30
     };
 
     permissions = {
@@ -199,7 +199,7 @@ let
       # animations = false;
       collapse_turn_details = false;
       fullscreen_transcript = false;
-      raw_output_mode = true;
+      raw_output_mode = false;
       # status_line_use_colors = false;
       notifications = true;
       screen_reader_detection_done = true;
