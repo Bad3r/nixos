@@ -1,42 +1,20 @@
 # Nix Store Maintenance
 
-This runbook defines the default repair workflow for each opted-in host.
-
-## Host Defaults
-
-Configured automation and store behavior:
-
-- `modules/hosts/common/nh.nix`
-  - `programs.nh.clean.enable = true`
-  - `programs.nh.clean.dates = "daily"`
-  - `programs.nh.clean.extraArgs = "--keep-since 14d --keep 3"`
-  - `nh-thin-generations` runs before each clean
-- `modules/hosts/songbird/hardware-config.nix`
-  - `boot.loader.systemd-boot.configurationLimit = 6`
-- `modules/base/nix-settings.nix`
-  - `nix.settings.auto-optimise-store = true`
-
 ## Generation Thinning
 
-`nh-thin-generations` runs as `ExecStartPre` of `nh-clean.service`. It keeps the
-first and last system generation of each of the last three rolling 24 h
-windows, the selected and booted generations, and the two newest generations.
-It deletes every other system generation, so `nh clean` finds nothing left to
-age out. After a deletion it runs `switch-to-configuration boot` from the
-system profile, which rewrites the boot menu so no entry points at a deleted
-system. A failed thinning run fails the unit and skips the clean and the store
-GC.
+`nh-clean.service` thins the system profile before running the general cleanup.
+The thinner keeps the first and last generation in each recent 24-hour window.
+It also keeps the newest generations, the selected generation and the newest generation matching the booted system.
 
-Preview what the next run deletes:
+Preview the thinning decision on a host with automatic cleanup enabled.
 
 ```sh
 nh-thin-generations --dry-run
 ```
 
-`configurationLimit` caps the boot menu at the six newest remaining
-generations; the booted generation can be kept without a menu entry.
-
-Because `auto-optimise-store` is enabled globally, this workflow does not include a separate `nix store optimise` step.
+Each scheduled run refreshes the boot menu from the selected system profile before garbage collection.
+A failed refresh stops the service.
+After correcting the bootloader error, run `sudo systemctl start nh-clean.service` to retry the refresh and continue cleanup.
 
 ## Primary Workflow (`sss-nix-repair`)
 

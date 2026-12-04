@@ -15,13 +15,17 @@ let
   body =
     { config, pkgs, ... }:
     let
+      keep = 3;
       thinGenerations = pkgs.writeShellApplication {
         name = "nh-thin-generations";
         runtimeInputs = [
           pkgs.coreutils
           config.nix.package
         ];
-        text = builtins.readFile ./nh-thin-generations.sh;
+        text = ''
+          readonly default_floor=${toString keep}
+        ''
+        + builtins.readFile ./nh-thin-generations.sh;
       };
       ownerHome = config.users.users.${metaOwner.username}.home;
       ownerFlakeDir = "${ownerHome}/nixos";
@@ -34,15 +38,15 @@ let
         clean = {
           enable = lib.mkDefault true;
           dates = lib.mkDefault "daily";
-          extraArgs = lib.mkDefault "--keep-since 14d --keep 3";
+          extraArgs = lib.mkDefault "--keep-since 14d --keep ${toString keep}";
         };
       };
 
-      # nh keeps by age and count only; thinning first leaves nothing for it
-      # to delete from the system profile.
-      systemd.services.nh-clean.preStart = lib.mkIf config.programs.nh.clean.enable (
-        lib.getExe thinGenerations
-      );
+      system.build.nh-thin-generations = thinGenerations;
+      environment.systemPackages = lib.optionals config.programs.nh.clean.enable [ thinGenerations ];
+      systemd.services = lib.mkIf config.programs.nh.clean.enable {
+        nh-clean.preStart = lib.getExe thinGenerations;
+      };
     };
 in
 {

@@ -10,20 +10,20 @@ Usage: nh-thin-generations [--dry-run] [--no-boot-update] [--windows N] [--floor
                            [--profile PATH] [--booted PATH] [--now EPOCH]
 
 Keeps, per profile:
-  - the generation the profile link selects and the booted one
-  - the newest --floor generations by number (default 2)
+  - the selected generation and the newest generation for the booted system
+  - the newest --floor generations by number
   - the first and last generation of each 24 h window counted back from
     --now, for --windows windows (default 3)
-Every other generation is deleted with nix-env --delete-generations, then the
-boot menu is rewritten with switch-to-configuration boot so no entry points at
-a deleted system. --no-boot-update skips that step.
+Every other generation is deleted with nix-env --delete-generations.
+Each non-preview run refreshes the boot menu with switch-to-configuration boot.
+--no-boot-update skips the refresh.
 EOF
 }
 
 profile=/nix/var/nix/profiles/system
 booted=/run/booted-system
 windows=3
-floor=2
+floor=${default_floor:?}
 now=$(date +%s)
 dry_run=0
 boot_update=1
@@ -75,27 +75,25 @@ die() {
 }
 
 [[ -L $profile ]] || die "$profile is not a symlink"
+for value in "$windows" "$floor" "$now"; do
+	[[ $value =~ ^(0|[1-9][0-9]{0,17})$ ]] || die "expected a nonnegative decimal integer, got '$value'"
+done
 dir=$(dirname -- "$profile")
 name=$(basename -- "$profile")
-pattern="^${name}-([0-9]+)-link\$"
+pattern='^([0-9]+)-link$'
 
 selected_link=$(basename -- "$(readlink -- "$profile")")
-[[ $selected_link =~ $pattern ]] || die "cannot parse generation from $profile -> $selected_link"
+[[ $selected_link == "$name-"* && ${selected_link#"$name-"} =~ $pattern ]] || die "cannot parse generation from $profile -> $selected_link"
 selected=${BASH_REMATCH[1]}
 
-booted_target=
-if [[ -e $booted ]]; then
-	booted_target=$(readlink -f -- "$booted")
-else
-	echo "nh-thin-generations: $booted missing, no booted generation protected" >&2
-fi
+booted_target=$(realpath -e -- "$booted") || die "cannot resolve booted system $booted"
 
 declare -A mtime target
 numbers=()
 shopt -s nullglob
 for link in "$dir/$name"-*-link; do
 	base=${link##*/}
-	[[ $base =~ $pattern ]] || continue
+	[[ ${base#"$name-"} =~ $pattern ]] || continue
 	n=${BASH_REMATCH[1]}
 	numbers+=("$n")
 	mtime[$n]=$(stat -c %Y -- "$link")
@@ -112,9 +110,11 @@ mark() {
 
 mark "$selected" selected
 
-for n in "${numbers[@]}"; do
-	if [[ -n $booted_target && ${target[$n]} == "$booted_target" ]]; then
+for ((i = ${#numbers[@]} - 1; i >= 0; i--)); do
+	n=${numbers[i]}
+	if [[ ${target[$n]} == "$booted_target" ]]; then
 		mark "$n" booted
+		break
 	fi
 done
 
@@ -134,11 +134,9 @@ for n in "${numbers[@]}"; do
 		last[$w]=$n
 	fi
 done
-for ((w = 0; w < windows; w++)); do
-	if [[ -n ${first[$w]:-} ]]; then
-		mark "${first[$w]}" "window$w-first"
-		mark "${last[$w]}" "window$w-last"
-	fi
+for w in "${!first[@]}"; do
+	mark "${first[$w]}" "window$w-first"
+	mark "${last[$w]}" "window$w-last"
 done
 
 delete=()
@@ -157,7 +155,9 @@ elif ((dry_run)); then
 	echo "dry run: would delete ${#delete[@]} generations"
 else
 	nix-env --profile "$profile" --delete-generations "${delete[@]}"
-	if ((boot_update)); then
-		"$profile/bin/switch-to-configuration" boot
-	fi
+fi
+
+# A previous deletion can outlive an interrupted or failed boot-menu update.
+if ((! dry_run && boot_update)); then
+	"$profile/bin/switch-to-configuration" boot
 fi
