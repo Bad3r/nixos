@@ -39,10 +39,9 @@ case "$sessionId" in
 *) sessionDir="$scratch/sessions/$sessionId" ;;
 esac
 
+# agy documents a hook "allow" as auto-approving the call, so an allowed call
+# prints nothing for either harness.
 allow() {
-	if [ "$isAntigravity" = 1 ]; then
-		printf '{"decision":"allow"}\n'
-	fi
 	exit 0
 }
 

@@ -2,10 +2,12 @@
 # spec to _internal.hooks.raw; a harness installs every hook that carries its
 # block (e.g. claude/codex). New hooks need no per-client wiring.
 #
-# tests.deny/tests.ask/tests.allow are PreToolUse payloads, or one-line strings
-# fed verbatim for malformed input; each hook with tests gets
-# checks."agents/hooks/<name>", which compares them against the
-# permissionDecision the hook prints (no output counts as allow).
+# tests.deny/tests.ask/tests.allow/tests.abstain are PreToolUse payloads, or
+# one-line strings fed verbatim for malformed input; each hook with tests gets
+# checks."agents/hooks/<name>", which compares them against the decision or
+# permissionDecision the hook prints. No output counts as allow for Claude and
+# Codex, and as abstain for Antigravity, where an explicit allow auto-approves
+# and only zero-byte stdout abstains.
 { config, lib, ... }:
 let
   registry = import ./_registry.nix { inherit lib; };
@@ -76,6 +78,7 @@ let
         "deny"
         "ask"
         "allow"
+        "abstain"
       ] tests;
       badKinds = lib.filter (
         kind:
@@ -178,18 +181,23 @@ in
               ''
                 set -euo pipefail
                 fail=0
-                for expect in deny ask allow; do
+                for expect in deny ask allow abstain; do
                   while IFS= read -r case; do
-                    out_json="$(${lib.getExe (hook.package pkgs)} <<<"$case")"
+                    ${lib.getExe (hook.package pkgs)} <<<"$case" >hook-out
                     if jq -e 'type == "object" and has("toolCall")' <<<"$case" >/dev/null 2>&1; then
-                      got="$(jq -rs '
-                        if length == 1 and (.[0] | type == "object") and ((.[0].decision // "") | type == "string" and length > 0)
-                        then .[0].decision
-                        else "missing-decision"
-                        end
-                      ' <<<"$out_json")"
+                      # Only zero-byte stdout is known to defer to agy's own permissions.
+                      if [ ! -s hook-out ]; then
+                        got=abstain
+                      else
+                        got="$(jq -rs '
+                          if length == 1 and (.[0] | type == "object") and ((.[0].decision // "") | type == "string" and length > 0)
+                          then .[0].decision | if . == "abstain" then "invalid-decision" else . end
+                          else "missing-decision"
+                          end
+                        ' hook-out)"
+                      fi
                     else
-                      got="$(jq -rs '.[0].hookSpecificOutput.permissionDecision // "allow"' <<<"$out_json")"
+                      got="$(jq -rs '.[0].hookSpecificOutput.permissionDecision // "allow"' hook-out)"
                     fi
                     if [ "$got" != "$expect" ]; then
                       echo "expected $expect, got $got: $case" >&2

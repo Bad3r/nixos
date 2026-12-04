@@ -1,9 +1,12 @@
-# Round report: Claude logs every failed tool call (PostToolUseFailure); both
-# harnesses snapshot the git tree when a prompt arrives and, when the agent
-# stops, show the files changed and calls failed that round and send the
-# agent back once to name each file, account for each failure, and quote its
-# test results. Codex's PostToolUse carries no exit code, so its rounds
-# report files only. State lives under the session's scratch directory.
+# Round report: Claude and Antigravity log failed tool calls; each harness
+# snapshots the git tree when a user turn starts and, when the agent stops,
+# shows the files changed and calls failed that round and sends the agent
+# back once to name each file, account for each failure, and quote its test
+# results. Codex's PostToolUse carries no exit code, so its rounds report
+# files only. Antigravity's Stop reply has no display-only field, so its
+# report appears only when it sends the agent back, and a command still running
+# when run_command returns (past WaitMsBeforeAsync) reports no exit code, so
+# its failure goes unlogged. State lives under the session's scratch directory.
 { config, lib, ... }:
 let
   inherit (config.flake.lib.agents) scratchDir;
@@ -32,6 +35,24 @@ in
       claude = { };
     };
 
+    # Antigravity reports a failed command's exit code only in a PostToolUse result.
+    round-report-failures-antigravity = {
+      name = "round-report-failures-antigravity";
+      event = "PostToolUse";
+      timeout = 10;
+      package = pkgs: script pkgs "log-failure";
+      antigravity.matcher = "*";
+    };
+
+    # Antigravity has no prompt event; a user turn starts at its first PreInvocation.
+    round-report-start-antigravity = {
+      name = "round-report-start-antigravity";
+      event = "PreInvocation";
+      timeout = 30;
+      package = pkgs: script pkgs "round-start";
+      antigravity = { };
+    };
+
     round-report-start = {
       name = "round-report-start";
       event = "UserPromptSubmit";
@@ -46,6 +67,7 @@ in
       event = "Stop";
       timeout = 30;
       package = pkgs: script pkgs "round-end";
+      antigravity = { };
       claude = { };
       codex = { };
     };
@@ -294,6 +316,120 @@ in
             python3 -c 'import json, sys; raw = sys.stdin.read(); assert "\\udc" not in raw.lower(); json.loads(raw)' <<< "$got"
             stop done true > /dev/null
             rm -rf "$repo/$bad_name" "$repo/nested-bad"
+
+            # Antigravity payloads, shaped like agy 1.5.23 captures: a turn starts at
+            # invocationNum 0, failures come from PostToolUse results, the reply is a
+            # Stop continue whose guard is executionNum, and the last response comes
+            # from the transcript's current turn.
+            conv=af7f2719-1f61-45dc-b471-8f68100367fe
+            transcript=$PWD/transcript.jsonl
+            agy() { jq -nc --arg cwd "$repo" --arg conv "$conv" --arg tp "$transcript" "{conversationId: \$conv, rootConversationId: \$conv, cwd: \$cwd, transcriptPath: \$tp} + $1"; }
+            agyStart() { agy "{hookEventName: \"PreInvocation\", invocationNum: $1, initialNumSteps: 1}" | hook round-start; }
+            agyStop() { agy "{hookEventName: \"Stop\", executionNum: $1, terminationReason: \"''${2:-NO_TOOL_CALL}\", continuationActive: false, fullyIdle: true, error: \"\"} + ''${3:-{\}}" | hook round-end; }
+            agyRan() { agy "{hookEventName: \"PostToolUse\", error: \"\", toolCall: {id: \"c\", name: \"run_command\", args: {CommandLine: \"$1\", WaitMsBeforeAsync: 5000}}, result: \"Created At: x\\nCompleted At: x\\nCommand exited with code $2.\\n\\nCommand output:\\n$3\\r\\n\"} + ''${4:-{\}}" | hook log-failure; }
+            respond() { jq -nc --arg c "$1" '{type: "USER_INPUT", content: "earlier"}, {type: "PLANNER_RESPONSE", content: "Edited agy.txt and agy2.txt."}, {type: "USER_INPUT", content: "go"}, {type: "PLANNER_RESPONSE", content: $c}' > "$transcript"; }
+            agyState=$ROUND_REPORT_SCRATCH/sessions/$conv/hooks/round-report
+
+            got=$(agyStart 0)
+            [ -z "$got" ]
+            echo agy > "$repo/agy.txt"
+            got=$(agyRan 'git show nope' 128 'fatal: bad revision')
+            [ -z "$got" ]
+            agyRan 'rg foo src' 1 "" > /dev/null
+            agy '{hookEventName: "PostToolUse", error: "exit status 1", toolCall: {id: "g", name: "run_command", args: {CommandLine: "grep -q x y"}}}' | hook log-failure > /dev/null
+            agyRan 'echo ok' 0 ok > /dev/null
+            agy '{hookEventName: "PostToolUse", error: "file not found", toolCall: {id: "v", name: "view_file", args: {AbsolutePath: "/nope"}}}' | hook log-failure > /dev/null
+            agy '{hookEventName: "PostToolUse", error: "", toolCall: {id: "w", name: "write_file", args: {Path: "/x"}}, result: "Created file."}' | hook log-failure > /dev/null
+            [ "$(wc -l < "$agyState/failures.jsonl")" -eq 4 ]
+            # A later invocation in the same turn keeps the turn's snapshot.
+            agyStart 1 > /dev/null
+            respond done
+            got=$(agyStop 0)
+            echo "$got" | jq -e 'keys == ["decision", "reason"] and .decision == "continue"' > /dev/null
+            echo "$got" | jq -e '.reason | startswith("Round report") and contains("agy.txt") and contains("main run_command: git show nope -> fatal: bad revision") and contains("view_file: /nope -> file not found") and (contains("rg foo") | not) and (contains("echo ok") | not)' > /dev/null
+            # The continuation's stop reports without sending the agent back again.
+            got=$(agyStop 1)
+            [ -z "$got" ]
+            # continuationActive alone also marks a continuation.
+            agyStart 0 > /dev/null
+            echo active >> "$repo/agy.txt"
+            respond done
+            got=$(agyStop 0 NO_TOOL_CALL '{continuationActive: true}')
+            [ -z "$got" ]
+
+            # A turn whose reply names its files ends silently.
+            agyStart 0 > /dev/null
+            echo agy2 > "$repo/agy2.txt"
+            respond 'Changed agy2.txt.'
+            got=$(agyStop 0)
+            [ -z "$got" ]
+
+            # Only the current turn's reply counts: an earlier turn naming the file does not.
+            agyStart 0 > /dev/null
+            echo again >> "$repo/agy.txt"
+            jq -nc '{type: "USER_INPUT", content: "a"}, {type: "PLANNER_RESPONSE", content: "Edited agy.txt."}, {type: "USER_INPUT", content: "b"}, {type: "PLANNER_RESPONSE", tool_calls: [{name: "write_file"}]}' > "$transcript"
+            agyStop 0 | jq -e '.decision == "continue" and (.reason | contains("    agy.txt"))' > /dev/null
+            agyStop 1 > /dev/null
+
+            # Only the newest response counts: a progress note naming the file does not.
+            agyStart 0 > /dev/null
+            echo progress >> "$repo/agy.txt"
+            jq -nc '{type: "USER_INPUT", content: "b"}, {type: "PLANNER_RESPONSE", content: "Editing agy.txt now.", tool_calls: [{name: "write_file"}]}, {type: "GENERIC", content: "x"}, {type: "PLANNER_RESPONSE", content: ""}' > "$transcript"
+            agyStop 0 | jq -e '.decision == "continue" and (.reason | contains("    agy.txt"))' > /dev/null
+            agyStop 1 > /dev/null
+
+            # A canceled or failed turn is never sent back, and does not read the
+            # transcript, which cancellation can leave truncated.
+            for reason in USER_CANCELED ERROR MAX_INVOCATIONS; do
+              agyStart 0 > /dev/null
+              echo "$reason" >> "$repo/agy.txt"
+              printf '%s\n' '{"type":"USER_INPUT","content":"go"}' '{"type":"PLANNER_RES' > "$transcript"
+              got=$(agyStop 0 "$reason")
+              [ -z "$got" ]
+            done
+
+            # A status-like line in command output, or a command still running, is no failure.
+            agyRan 'cat build.log' 0 'Command exited with code 1.' > /dev/null
+            agy '{hookEventName: "PostToolUse", error: "", toolCall: {id: "b", name: "run_command", args: {CommandLine: "nix build"}}, result: "Task: c/task-1\nStatus: RUNNING\nLog: file:///x\n\nCommand output:\nCommand exited with code 1.\n"}' | hook log-failure > /dev/null
+            [ "$(wc -l < "$agyState/failures.jsonl")" -eq 4 ]
+
+            # Subagents log failures into the root session but start and end no rounds:
+            # a subagent's first invocation does not replace the turn's snapshot.
+            sub='{conversationId: "0f0f0f0f-0000-4000-8000-000000000000"}'
+            agyStart 0 > /dev/null
+            echo sub > "$repo/sub.txt"
+            got=$(agy "{hookEventName: \"PreInvocation\", invocationNum: 0} + $sub" | hook round-start)
+            [ -z "$got" ]
+            agyRan 'make test' 2 'boom' "$sub" > /dev/null
+            respond done
+            got=$(agyStop 0 NO_TOOL_CALL "$sub")
+            [ -z "$got" ]
+            agyStop 0 | jq -e '.reason | contains("subagent run_command: make test -> boom") and contains("    sub.txt")' > /dev/null
+            agyStop 1 > /dev/null
+
+            # An unreadable transcript, or a malformed record in it, fails the hook
+            # instead of passing for a reply that names nothing.
+            agyStart 0 > /dev/null
+            echo more >> "$repo/agy.txt"
+            printf '%s\n' '{"type":"USER_INPUT","content":"go"}' '{"type":"PLANNER_RES' > "$transcript"
+            if agyStop 0 2> /dev/null; then
+              exit 1
+            fi
+            rm "$transcript"
+            if agyStop 0 2> /dev/null; then
+              exit 1
+            fi
+            if agy '{hookEventName: "Stop", executionNum: 0, terminationReason: "NO_TOOL_CALL", transcriptPath: null}' | hook round-end 2> /dev/null; then
+              exit 1
+            fi
+            respond 'Edited agy.txt.'
+            agyStop 0 > /dev/null
+
+            # A hook error fails the hook with its message on stderr.
+            if agy '{hookEventName: "Stop", conversationId: "../escape", rootConversationId: "../escape"}' | hook round-end 2> agy-err; then
+              exit 1
+            fi
+            grep -q 'round-report round-end hook failed' agy-err
 
             # repo_path refuses paths that escape the repository root.
             python3 -c '
