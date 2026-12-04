@@ -193,11 +193,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796383818,
-        "narHash": "sha256-PG/uhWv7SDyvjponD97E1MAQZGqNhQY+KcN9DTi4sSU=",
+        "lastModified": 1796390981,
+        "narHash": "sha256-p9F9bNsHWv4r6UdJsr2rK7RtF8nnOP4kbkfLi7IBPyI=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "531eace7102a2b7b9de5f4cae3847c060dd13c39",
+        "rev": "24e106edd484d5ddcac97acc76a29fc6b4ff4e3c",
         "type": "github"
       },
       "original": {
@@ -263,11 +263,11 @@
         "nixpkgs-stable": "nixpkgs-stable"
       },
       "locked": {
-        "lastModified": 1796322270,
-        "narHash": "sha256-yeHF5IOZWPQDA3udI868Q9ZMEIVECG+ucalkL4AIu8s=",
+        "lastModified": 1796391263,
+        "narHash": "sha256-wKcchHNadbzCKGe8djggPnNOVe1tSy/YfVJyFS3Z2ic=",
         "owner": "nix-community",
         "repo": "emacs-overlay",
-        "rev": "3854f8a145d6702c55cafabd4845701149a8f6f0",
+        "rev": "49e8c91fddd15717a87a53aedc6670d8eb53ab66",
         "type": "github"
       },
       "original": {
@@ -590,11 +590,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796324238,
-        "narHash": "sha256-mcykogHn0lncf3lQ94MSKO0GWBny3NdWGp0jYASwO4Y=",
+        "lastModified": 1796392539,
+        "narHash": "sha256-xr37WzCg0tP7doZyMqsfO/zq0s0IsFSk+bl1QFv+fak=",
         "owner": "Bad3r",
         "repo": "GravityFalls",
-        "rev": "78ef7913e0eeb6fdccd4efcc7046815951407c16",
+        "rev": "21022514a403e72d65b2b5e5cf1873ea9525348d",
         "type": "github"
       },
       "original": {
@@ -720,11 +720,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796385087,
-        "narHash": "sha256-mxpCitdmycD8G4Vl65jJu2tNPkKIM3EC9d/lAq2upR8=",
+        "lastModified": 1796392108,
+        "narHash": "sha256-u8Dj5eBLmqxIv3BMBapuSvVNE47Ou22RTKgJWuLeB5M=",
         "ref": "refs/heads/master",
-        "rev": "d293b7dad189d01344efb3784be2c6021788af67",
-        "revCount": 12982,
+        "rev": "9cc2807ba29e14abc8acf966c0b4976820e5eb2d",
+        "revCount": 12989,
         "type": "git",
         "url": "https://github.com/ggml-org/llama.cpp"
       },
