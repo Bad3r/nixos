@@ -40,7 +40,10 @@ let
       telemetry = import ./_telemetry.nix;
       binaryPatches = import ./_binary-patches.nix;
       proxy = import ./_proxy.nix;
-      inherit (proxy) defaultTemplatesDir;
+      templates = import ./_templates.nix {
+        inherit pkgs;
+        gravityFalls = inputs.gravityfalls;
+      };
     in
     {
       imports = [ (import ../_plugin-options.nix "antigravity-cli") ];
@@ -75,12 +78,14 @@ let
 
         templatesDir = lib.mkOption {
           type = lib.types.nullOr (lib.types.either lib.types.path lib.types.package);
-          default = defaultTemplatesDir;
+          inherit (templates) default;
+          defaultText = lib.literalMD "The rendered local Antigravity template tree";
+          apply = templates.render;
           description = ''
-            Prompt template directory exported as `TEMPLATE_DATA_DIR` for
-            Antigravity CLI and Hub when dev mode is active. Defaults to the
-            local templates directory under `modules/agents/antigravity-cli/templates`.
-            Set to `null` to use embedded templates.
+            Prompt templates for Antigravity CLI and Hub in dev mode. A Nix path
+            or package may contain modular sources. An absolute path string
+            points to a flat runtime directory. Set to `null` to leave
+            `TEMPLATE_DATA_DIR` to the caller.
           '';
         };
 
