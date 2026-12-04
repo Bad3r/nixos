@@ -833,6 +833,10 @@ in
               [ -s "$TMPDIR/extracted/raw_sections/model_overrides/MODEL_PLACEHOLDER_M432/guidelines.tmpl" ] || fail "missing MODEL_PLACEHOLDER_M432/guidelines.tmpl"
               [ -s "$TMPDIR/extracted/voice/mixed_tape_prompts/voice/voice_system_instruction.tmpl" ] || fail "missing voice_system_instruction.tmpl"
 
+              # Every installed prompt must be reproducible from the editable checkout alone.
+              ${lib.getExe gravityFalls} agy render-templates ${./templates} "$TMPDIR/from-checkout" >/dev/null
+              diff -qr "$TMPDIR/from-checkout" ${defaultTemplatesDir} || fail "installed templates differ from local render"
+
               # Compare runtime names in both directions, including assets whose real extension is .md.
               (cd "$TMPDIR/extracted" && find . -type f | sort) >"$TMPDIR/expected-names"
               (cd ${defaultTemplatesDir} && find . -type f | sort) >"$TMPDIR/rendered-names"
@@ -1246,7 +1250,7 @@ in
 
               # Standalone templates keep their exact local bytes after composition.
               (cd ${./templates} && find . -type f -name '*.tmpl' -print0) | while IFS= read -r -d "" name; do
-                cmp "${./templates}/$name" "${defaultTemplatesDir}/$name" || fail "local template override: $name"
+                cmp "${./templates}/$name" "${defaultTemplatesDir}/$name" || fail "rendered standalone template differs: $name"
               done
 
               check_runtime_path() {

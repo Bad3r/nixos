@@ -79,7 +79,7 @@ let
         templatesDir = lib.mkOption {
           type = lib.types.nullOr (lib.types.either lib.types.path lib.types.package);
           inherit (templates) default;
-          defaultText = lib.literalMD "GravityFalls templates with local overrides";
+          defaultText = lib.literalMD "The rendered local Antigravity template tree";
           apply = templates.render;
           description = ''
             Prompt templates for Antigravity CLI and Hub in dev mode. A Nix path

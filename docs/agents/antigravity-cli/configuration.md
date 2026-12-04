@@ -49,8 +49,10 @@ The `hooks` patch keeps upstream `steer_framing` while supporting per-hook const
 The `builtins` patch ungates all Mendel-gated built-in skills and plugins (`ungateAllSkills`) and supports disabling built-in skills, agents, or `mixins` sections.
 The `internal_url_policy` patch disables the `InternalURLPolicy` blocklist checks in `urlutils` and `permissions`.
 The `template_overrides` patch runs in `local-first` mode so `TEMPLATE_DATA_DIR` takes precedence over `snapshotmendelfp` and server Mendel overrides while preserving fallback behavior.
-Edit [the local overrides](../../../modules/agents/antigravity-cli/templates/) at the same relative path as the pinned GravityFalls modular source.
-The build overlays those files before rendering shared fragments into the flat directory used by the CLI and Hub.
+Edit prompts and assets directly in the [local template tree](../../../modules/agents/antigravity-cli/templates/).
+For text shared by several agents, edit the [included fragment](../../../modules/agents/antigravity-cli/templates/fragments/builtin_agents/).
+For a change specific to one agent, edit its [template source](../../../modules/agents/antigravity-cli/templates/builtin_agents/).
+The CLI and Hub load the flat directory rendered from these files.
 The `antigravity-cli/binary-patches` check compares the rendered file list with the templates and assets extracted from the pinned CLI.
 Set `templatesDir` to a Nix path or package to render a complete replacement tree.
 An absolute path string points directly to an existing flat runtime tree.
