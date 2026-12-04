@@ -26,6 +26,7 @@ One directory per swarm, under the coordinator's conversation:
 | `view.json` | the narrator's Overview data (written by the narrator member; see below) |
 | `view.html` | the narrator's Overview template |
 | `<appData>/brain/<memberConv>/.system_generated/logs/transcript.jsonl` | each member's compact transcript, for its step count, current activity and whether its last step failed |
+| `<appData>/brain/<memberConv>/.system_generated/messages/` | each parked member's undelivered messages (`undelivered/<id>` and `<id>.json`), read only when the transcript shows a background command still running, so low-priority cancellation and stop notices clear it immediately |
 
 `appData` resolves from `ANTIGRAVITY_SIDECAR_APP_DATA_DIR` when set (a single
 absolute path), else from the sidecar's own `ANTIGRAVITY_EXECUTABLE_DATA_DIR`.
@@ -42,8 +43,23 @@ judged from the newest transcript steps: it has stopped when the turn ended on
 a reply with no tool calls, or on the results of a tool batch that included
 `swarm_wait` with `swarm_wait`'s own result `DONE` (a tool sent to the
 background in the same batch is logged `RUNNING` and does not hold the turn).
-A member's activity line comes from the current turn only, so a member just
-woken shows none until its first new planner step lands. `wake_mode` is not the state (a member parked in
+One exception to `manage_swarm status`: a member whose turn ended while a
+non-daemon `run_command` it sent to the background is still running stays
+`working`, with that command as its activity. It goes back to `waiting` when
+the system message that reports the task's end lands (in the transcript or as
+an undelivered message under `.system_generated/messages/undelivered/`, which
+covers low-priority cancellation notices that do not wake the member), when the
+member kills the task with `manage_task`, or on the server's notice that all
+background tasks were stopped (in the transcript or undelivered). A turn that
+ended on a reply asking the user a question stays `waiting`, so "Needs you"
+still shows. This matches the conversation's own activity indicator, which a
+running background command keeps busy. Known gaps: only the transcript tail
+held in memory is scanned, so a command started before it is missed; and if
+restart auto-resume is off, the restart notice is deferred until the member
+next runs.
+Otherwise, a member's activity line comes from the current turn only, so a
+member just woken shows none until its first new planner step lands.
+`wake_mode` is not the state (a member parked in
 `swarm_wait` and woken by a background task stays `mentions` while it works);
 it is used only for the "for @mentions / any post" label, and as the fallback
 when a member has no transcript. Unread = board head − `last_read_seq`.
