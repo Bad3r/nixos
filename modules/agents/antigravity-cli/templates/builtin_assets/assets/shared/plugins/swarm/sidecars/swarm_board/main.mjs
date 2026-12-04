@@ -428,6 +428,9 @@ function resolve(conv) {
 // ---------------------------------------------------------------------------
 
 const transcriptPath = (appData, conv) => brainPath(appData, conv, '.system_generated', 'logs', 'transcript.jsonl');
+const messagesDir = (appData, conv) => brainPath(appData, conv, '.system_generated', 'messages');
+const UNDELIVERED_MSG_MAX_BYTES = 512 * 1024;
+const undeliveredMsgCache = new Map(); // path -> {key, all, taskId}
 
 // Board tools say what a member is doing on the board, not in its own work.
 const BOARD_ACTIVITY = {
@@ -483,8 +486,10 @@ function thinkingHeading(thinking) {
   return hs.length ? oneLine(hs[hs.length - 1][1]) : '';
 }
 
-// {steps, activity, activityKind: 'tool'|'thinking'|'', last, idle, replied,
-// replyAsk, mtime} for a member, incrementally tailed via board_cache.mjs.
+// {steps, activity, activityKind: 'tool'|'thinking'|'', last, idle,
+// replied, replyAsk, mtime, bgCommands} for a member, incrementally tailed via
+// board_cache.mjs. summarizeTranscript resolves bgCommands against undelivered
+// messages and sets background/idle/activity accordingly.
 // When isPartial is true (only a tail slice of the transcript is in memory),
 // returns null if the current turn boundary is not inside the window,
 // prompting board_cache.mjs to widen the window or fall back to a full read.
@@ -541,16 +546,103 @@ function summarizeLines(lines, totalLines, mtime, isPartial = false) {
     break;
   }
   if (!bounded) return null;
-  const idle = turnEnded(lines);
+  const ended = turnEnded(lines);
   const reply = finalReply(lines);
   const replied = reply !== null;
   const replyAsk = replied ? replyQuestion(reply) : '';
-  return { steps, activity, activityKind, last, idle, replied, replyAsk, mtime };
+  // A member whose turn ended with its own command still running is at work:
+  // the command keeps the conversation busy and wakes it when it finishes. A
+  // reply that asks the user something still waits on the user.
+  const bgCommands = ended && !replyAsk ? backgroundCommands(lines) : [];
+  return { steps, activity, activityKind, last, idle: ended, replied, replyAsk, mtime, bgCommands };
+}
+
+function stopFromMessage(sender, content) {
+  return {
+    all: sender === 'system' && TASKS_STOPPED_RE.test(content),
+    taskId: sender && content.startsWith(`Task id "${sender}" `) ? sender : '',
+  };
+}
+
+function stopFromSystemStep(stepContent) {
+  let body = stepContent;
+  if (body.startsWith('The following is a <SYSTEM_MESSAGE>')) {
+    const tag = body.indexOf(SYSTEM_MSG_TAG);
+    if (tag >= 0) body = body.slice(tag + SYSTEM_MSG_TAG.length);
+  }
+  const m = MESSAGE_ENVELOPE_RE.exec(body);
+  return m ? stopFromMessage(m[1], m[2]) : null;
+}
+
+function readUndeliveredStop(appData, path) {
+  if (!okBrainFile(appData, path)) {
+    undeliveredMsgCache.delete(path);
+    return null;
+  }
+  const s = statOf(path);
+  if (s.size < 0 || s.size > UNDELIVERED_MSG_MAX_BYTES) {
+    undeliveredMsgCache.delete(path);
+    return null;
+  }
+  const key = `${s.mtime}:${s.size}:${s.ino}`;
+  const hit = undeliveredMsgCache.get(path);
+  if (hit && hit.key === key) {
+    lruSet(undeliveredMsgCache, path, hit, 512);
+    return hit;
+  }
+  let msg;
+  try {
+    msg = JSON.parse(readFileSync(path, 'utf-8'));
+  } catch {
+    undeliveredMsgCache.delete(path);
+    return null;
+  }
+  if (!msg || typeof msg !== 'object') {
+    undeliveredMsgCache.delete(path);
+    return null;
+  }
+  const sender = typeof msg.sender === 'string' ? msg.sender : '';
+  const content = typeof msg.content === 'string' ? msg.content : '';
+  const entry = { key, ...stopFromMessage(sender, content) };
+  lruSet(undeliveredMsgCache, path, entry, 512);
+  return entry;
+}
+
+// Drops background commands whose end notice is waiting in undelivered/ (such
+// as a low-priority cancellation or force-stop notice that does not wake the
+// member).
+function activeBackgroundCommands(appData, conv, commands) {
+  const dir = messagesDir(appData, conv);
+  const undelivered = dir && join(dir, 'undelivered');
+  if (!undelivered || !withinBrain(appData, undelivered)) return commands;
+  const ids = safeReaddir(undelivered);
+  if (!ids.length) return commands;
+  const active = new Set(commands.map(([taskId]) => taskId));
+  for (const id of ids) {
+    if (!id || id.startsWith('.') || id.includes('/') || id.includes('\\')) continue;
+    const stop = readUndeliveredStop(appData, join(dir, `${id}.json`));
+    if (!stop) continue;
+    if (stop.all) return [];
+    if (stop.taskId && active.delete(stop.taskId) && !active.size) return [];
+  }
+  return active.size === commands.length ? commands : commands.filter(([taskId]) => active.has(taskId));
 }
 
 function summarizeTranscript(appData, conv, opts) {
   const path = transcriptPath(appData, conv);
-  return okBrainFile(appData, path) ? readTranscriptCached(path, summarizeLines, opts) : NO_TRANSCRIPT;
+  if (!okBrainFile(appData, path)) return NO_TRANSCRIPT;
+  const tr = readTranscriptCached(path, summarizeLines, opts);
+  const s = tr.summary;
+  if (!s?.bgCommands?.length) return tr;
+  const commands = activeBackgroundCommands(appData, conv, s.bgCommands);
+  if (!commands.length) return { ...tr, key: `${tr.key}:bg:` };
+  const activity = commands[commands.length - 1][1];
+  const bgKey = commands.map(([id]) => id).join(',');
+  return {
+    ...tr,
+    key: `${tr.key}:bg:${bgKey}`,
+    summary: { ...s, idle: false, background: true, activity, activityKind: 'tool' },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -589,6 +681,62 @@ function turnEnded(lines) {
     return wait >= 0 && results.length >= calls.length && results[wait].status === 'DONE';
   }
   return false;
+}
+
+// [taskId, label] pairs of the non-daemon run_command calls still running in
+// the background, oldest first. A backgrounded tool is logged RUNNING with its
+// task id after its planner step. Its end arrives as a system message naming
+// that id, as a manage_task kill of that id, or as the server's notice that
+// every background task was stopped, which restart auto-resume delivers.
+// `lines` may be only the transcript's tail, so a command started before it is
+// not seen.
+const BACKGROUND_TASK_RE = /background task with task id: (\S+)/;
+const TASKS_STOPPED_RE = /^\[Notice\] All your (?:subagents and )?background tasks have been stopped/;
+const SYSTEM_MSG_TAG = '\n<SYSTEM_MESSAGE>\n';
+const MESSAGE_ENVELOPE_RE = /^\[Message\] (?:timestamp=\S+ )?sender=(\S+) (?:priority=\S+ )?content=([\s\S]*)$/;
+function backgroundCommands(lines) {
+  if (!lines.some((line) => BACKGROUND_TASK_RE.test(line))) return [];
+  const running = new Map(); // task id -> label
+  let calls = [];
+  let plannerIndex = NaN;
+  let results = 0;
+  for (const line of lines) {
+    let step;
+    try {
+      step = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!step || typeof step !== 'object') continue;
+    const content = typeof step.content === 'string' ? step.content : '';
+    if (step.type === 'PLANNER_RESPONSE') {
+      calls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
+      plannerIndex = step.step_index;
+      results = 0;
+    } else if (step.type === 'GENERIC') {
+      // An invalid call is logged ahead of its valid siblings, so pair a
+      // result with its call by step index where the transcript has one.
+      const byIndex = Number.isInteger(step.step_index) && Number.isInteger(plannerIndex);
+      const call = calls[byIndex ? step.step_index - plannerIndex - 1 : results];
+      results++;
+      if (call?.name === 'manage_task' && step.status === 'DONE' && unquote(call.args?.Action) === 'kill') {
+        // A kill may name the task without its conversation prefix.
+        const killed = unquote(call.args?.TaskId);
+        for (const id of running.keys()) {
+          if (id === killed || id.endsWith(`/${killed}`)) running.delete(id);
+        }
+      }
+      const id = step.status === 'RUNNING' ? BACKGROUND_TASK_RE.exec(content)?.[1] : '';
+      if (id && call?.name === 'run_command' && unquote(call.args?.IsDaemon) !== 'true') {
+        running.set(id, describeToolCall(call));
+      }
+    } else if (step.type === 'SYSTEM_MESSAGE') {
+      const stop = stopFromSystemStep(content);
+      if (stop?.all) running.clear();
+      if (stop?.taskId) running.delete(stop.taskId);
+    }
+  }
+  return [...running.entries()];
 }
 
 // The text of the newest step when it is a final reply with no tool calls,
@@ -636,6 +784,8 @@ function replyQuestion(text) {
 // woken by something other than a board post (a background task, a subagent,
 // the user) is working while wake_mode still says `mentions`; and a member a
 // post has rung (wake_mode `working`) is still waiting until its run resumes.
+// Unlike `manage_swarm status`, a member whose turn ended with its own command
+// still running in the background is working (see summarizeTranscript).
 // Without a transcript to go on, fall back to wake_mode.
 function statusOf(m, tr) {
   if (m.killed) return 'killed';
@@ -700,7 +850,7 @@ function stepFailure(tr, now) {
 // transcripts only (never from narrator files): members whose newest step
 // failed (error or quota), and members that are neither parked nor moving
 // (stuck for more than STUCK_MS). The narrator is reported by narratorState.
-function systemAttention(members, now) {
+function systemAttention(members, transcripts, now) {
   const out = [];
   for (const m of members) {
     if (m.killed || m.narrator || m.roleWorker) continue;
@@ -713,7 +863,7 @@ function systemAttention(members, now) {
         text: `${m.name}: last step failed (${m.failure.kind === 'quota' ? 'quota' : 'error'})`,
         detail: m.failure.text,
       });
-    } else if (m.status === 'working' && m.transcriptMtime && now - m.transcriptMtime > STUCK_MS) {
+    } else if (m.status === 'working' && !transcripts.get(m.name)?.summary?.background && m.transcriptMtime && now - m.transcriptMtime > STUCK_MS) {
       // The UI renders "for N min" from `since`, so the text (and the etag)
       // doesn't change every minute.
       out.push({
@@ -1043,7 +1193,7 @@ function buildSnapshot(appData, id, dir, { roster, msgs, sourceKey, boardKey = s
     ...(RAW_TAB ? { rawTab: true } : {}),
     allowedFiles,
     urlHosts: URL_HOSTS,
-    systemAttention: systemAttention(members, now),
+    systemAttention: systemAttention(members, transcripts, now),
     ...(remote ? { source: remote.source } : {}),
   };
   Object.defineProperty(out, '_rosterKey', { value: rosterToken });

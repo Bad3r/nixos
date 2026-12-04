@@ -142,10 +142,9 @@
 
   // ---------- helpers ----------
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  // "working" means mid-turn (thinking, running a tool, or waiting on the model), so show it as "active".
+  // "working" means mid-turn (thinking, running a tool, or waiting on the model) or waiting on its own background command, so show it as "active".
   const STATUS_LABEL = { working: 'Active', waiting: 'Waiting', killed: 'Killed' };
   const statusLabel = (st) => STATUS_LABEL[st] || st || '';
-  const STATUS_TIP = { working: 'Active: mid-turn (thinking, running a tool, or waiting on the model)', waiting: 'Waiting: turn ended, asleep on the board until a post wakes it', killed: 'Killed: removed from the swarm' };
   const members = () => state.snap?.members || [];
   const memberOf = (name) => state.memberByName.get(name);
   const memberByLower = (lower) => state.memberByLower.get(lower);
