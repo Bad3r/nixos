@@ -350,6 +350,12 @@ in
             # The continuation's stop reports without sending the agent back again.
             got=$(agyStop 1)
             [ -z "$got" ]
+            # continuationActive alone also marks a continuation.
+            agyStart 0 > /dev/null
+            echo active >> "$repo/agy.txt"
+            respond done
+            got=$(agyStop 0 NO_TOOL_CALL '{continuationActive: true}')
+            [ -z "$got" ]
 
             # A turn whose reply names its files ends silently.
             agyStart 0 > /dev/null
