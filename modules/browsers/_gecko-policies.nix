@@ -53,9 +53,6 @@ in
       "https://github.com"
       "https://kagi.com"
       "https://raindrop.io"
-      "https://reddit.com"
-      "https://www.reddit.com"
-      "https://old.reddit.com"
     ];
 
     # Fallback = false turns an SNI reset into a total DNS outage; see
