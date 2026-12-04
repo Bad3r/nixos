@@ -91,3 +91,20 @@ nh-thin-generations "${args[@]}" --floor 0 --windows 0 --no-boot-update
 shopt -s nullglob
 links=("$profile"-*-link)
 ((${#links[@]} == 2)) || fail "empty windows and zero floor kept ${#links[@]} generations"
+
+# Generations 1 and 14 share the booted specialisation. Keep the newest
+# parent even after selecting a system without that specialisation.
+mkdir -p "$fixture/os-1/specialisation" "$fixture/graphics" "$fixture/os-15"
+ln -s "$fixture/graphics" "$fixture/os-1/specialisation/graphics"
+ln -s os-15 "$profile-15-link"
+nix-env -p "$profile" --switch-generation 15
+nh-thin-generations "${args[@]}" --booted "$fixture/graphics" --floor 0 --windows 0 --no-boot-update
+[[ $profile-14-link/specialisation/graphics -ef $fixture/graphics ]] || fail "lost booted specialisation"
+[[ ! -L $profile-1-link && $profile -ef $fixture/os-15 ]] || fail "unexpected specialisation keep set"
+
+# A broken newest generation must never displace a working rollback point.
+ln -s missing "$profile-16-link"
+if nh-thin-generations "${args[@]}" --booted "$fixture/os-15" --floor 2 --windows 0 --no-boot-update; then
+	fail "accepted a broken generation"
+fi
+[[ -d $profile-14-link && -d $profile-15-link && -L $profile-16-link ]] || fail "invalid profile changed"

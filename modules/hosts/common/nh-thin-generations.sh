@@ -88,19 +88,20 @@ selected=${BASH_REMATCH[1]}
 
 booted_target=$(realpath -e -- "$booted") || die "cannot resolve booted system $booted"
 
-declare -A mtime target
+declare -A mtime
 numbers=()
 shopt -s nullglob
 for link in "$dir/$name"-*-link; do
 	base=${link##*/}
 	[[ ${base#"$name-"} =~ $pattern ]] || continue
 	n=${BASH_REMATCH[1]}
+	[[ $n != 0* && -L $link && -d $link ]] || die "invalid system generation: $link"
 	numbers+=("$n")
 	mtime[$n]=$(stat -c %Y -- "$link")
-	target[$n]=$(readlink -f -- "$link")
 done
 ((${#numbers[@]} > 0)) || die "no generations under $dir"
-mapfile -t numbers < <(printf '%s\n' "${numbers[@]}" | sort -n)
+sorted=$(printf '%s\n' "${numbers[@]}" | sort -n)
+mapfile -t numbers <<<"$sorted"
 [[ -n ${mtime[$selected]:-} ]] || die "selected generation $selected has no link"
 
 declare -A reason
@@ -112,10 +113,13 @@ mark "$selected" selected
 
 for ((i = ${#numbers[@]} - 1; i >= 0; i--)); do
 	n=${numbers[i]}
-	if [[ ${target[$n]} == "$booted_target" ]]; then
-		mark "$n" booted
-		break
-	fi
+	link="$profile-$n-link"
+	for system in "$link" "$link"/specialisation/*; do
+		if [[ $system -ef $booted_target ]]; then
+			mark "$n" booted
+			break 2
+		fi
+	done
 done
 
 for ((i = ${#numbers[@]} - 1; i >= 0 && i >= ${#numbers[@]} - floor; i--)); do

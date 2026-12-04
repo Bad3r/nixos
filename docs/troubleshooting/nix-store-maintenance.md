@@ -5,6 +5,7 @@
 `nh-clean.service` thins the system profile before running the general cleanup.
 The thinner keeps the first and last generation in each recent 24-hour window.
 It also keeps the newest generations, the selected generation and the newest generation matching the booted system.
+For a booted specialisation, the thinner keeps its parent generation.
 
 Preview the thinning decision on a host with automatic cleanup enabled.
 
@@ -15,6 +16,10 @@ nh-thin-generations --dry-run
 Each scheduled run refreshes the boot menu from the selected system profile before garbage collection.
 A failed refresh stops the service.
 After correcting the bootloader error, run `sudo systemctl start nh-clean.service` to retry the refresh and continue cleanup.
+
+`nh clean all` then applies its usual retention policy to every profile.
+It can remove an older booted generation that the thinner kept when that generation falls outside the age and count limits.
+Its boot menu entry can remain until the next refresh.
 
 ## Primary Workflow (`sss-nix-repair`)
 
