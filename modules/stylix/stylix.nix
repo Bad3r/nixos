@@ -701,7 +701,7 @@ in
               gtk3.bookmarks = [
                 "file:///data/Docs Docs"
                 "file:///data data"
-                "file:///data/Projects Projects"
+                "file:///data/projects Projects"
               ];
               # GTK settings.ini drives plain GTK apps that do not consume GNOME dconf
               colorScheme = "dark";

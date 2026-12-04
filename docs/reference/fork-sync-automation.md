@@ -10,10 +10,10 @@ conflict-recovery path.
 
 | Fork                   | Branch             | Upstream                     | Local clone                               |
 | ---------------------- | ------------------ | ---------------------------- | ----------------------------------------- |
-| `Bad3r/nixpkgs`        | `nixpkgs-unstable` | `NixOS/nixpkgs`              | `/data/Projects/igit/fork-nixpkgs`        |
-| `Bad3r/home-manager`   | `master`           | `nix-community/home-manager` | `/data/Projects/igit/fork-home-manager`   |
-| `Bad3r/stylix`         | `master`           | `nix-community/stylix`       | `/data/Projects/igit/fork-stylix`         |
-| `Bad3r/llm-agents.nix` | `main`             | `numtide/llm-agents.nix`     | `/data/Projects/igit/llm-agents.nix-fork` |
+| `Bad3r/nixpkgs`        | `nixpkgs-unstable` | `NixOS/nixpkgs`              | `/data/projects/igit/fork-nixpkgs`        |
+| `Bad3r/home-manager`   | `master`           | `nix-community/home-manager` | `/data/projects/igit/fork-home-manager`   |
+| `Bad3r/stylix`         | `master`           | `nix-community/stylix`       | `/data/projects/igit/fork-stylix`         |
+| `Bad3r/llm-agents.nix` | `main`             | `numtide/llm-agents.nix`     | `/data/projects/igit/llm-agents.nix-fork` |
 
 ## Behavior
 
@@ -78,7 +78,7 @@ Sync a local clone, which is also the conflict-recovery path (resolve the
 merge locally, then push):
 
 ```sh
-git-fork-sync -c /data/Projects/igit/fork-nixpkgs
+git-fork-sync -c /data/projects/igit/fork-nixpkgs
 ```
 
 ## Adding A Fork
@@ -87,7 +87,7 @@ Run the installer against a local clone checked out on the fork default
 branch:
 
 ```sh
-scripts/install-fork-sync-workflow.sh /data/Projects/igit/<clone>
+scripts/install-fork-sync-workflow.sh /data/projects/igit/<clone>
 ```
 
 The installer writes the canonical workflow, commits and pushes it, enables

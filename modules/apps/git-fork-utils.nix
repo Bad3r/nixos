@@ -59,7 +59,7 @@ let
 
           Examples:
             git fork-sync
-            git fork-sync -c /data/Projects/igit/fork-nixpkgs
+            git fork-sync -c /data/projects/igit/fork-nixpkgs
 
           Note:
             Git handles `git fork-sync --help` as a manpage lookup. Use
@@ -163,7 +163,7 @@ let
 
           Examples:
             git fork-reset --yes
-            git fork-reset -c /data/Projects/igit/fork-nixpkgs --yes
+            git fork-reset -c /data/projects/igit/fork-nixpkgs --yes
             git fork-reset --no-push
             git fork-reset --upstream NixOS/nixpkgs --yes
             git-fork-reset --dry-run
