@@ -5,7 +5,7 @@ Activation merges declared keys into `~/.gemini/config/` and `~/.gemini/antigrav
 
 ## Choose the owning file
 
-- [CLI module](../../../modules/agents/antigravity-cli/nixos.nix): patches the `agy` binary at build time (`binaryPatches`), exports `TEMPLATE_DATA_DIR` from [the local templates directory](../../../modules/agents/antigravity-cli/templates/) (seeded from `GravityFalls`, or a `templatesDir` override), routes API calls through the local proxy, wraps the controlled shell, and registers `antigravity-cli` plugin options.
+- [CLI module](../../../modules/agents/antigravity-cli/nixos.nix): patches the `agy` binary at build time (`binaryPatches`), sets `TEMPLATE_DATA_DIR` to the rendered templates, routes API calls through the local proxy, wraps the controlled shell, and registers `antigravity-cli` plugin options.
 - [Binary patches](../../../modules/agents/antigravity-cli/_binary-patches.nix): lists the patch sets that `GravityFalls` (`https://github.com/Bad3r/GravityFalls`) applies to the `agy` ELF.
 - [Local proxy](../../../modules/agents/antigravity-cli/_proxy.nix): configures the `antigravity-proxy` user service, [the mitmproxy addon](../../../modules/agents/antigravity-cli/_proxy_overrides.py), [the server guidelines pin](../../../modules/agents/antigravity-cli/_server-guidelines.sha256), and wrapper environment pinning.
 - [Hub module](../../../modules/apps/antigravity-hub/nixos.nix): passes `--dev_mode` to the Hub Language Server, pins proxy and template variables across login-shell merging, wraps `antigravity` with the controlled shell, sets the Hub server port, and draws the window and tray icons from [the Stylix template](../../../modules/stylix/icons/antigravity.svg.mustache).
@@ -49,9 +49,11 @@ The `hooks` patch keeps upstream `steer_framing` while supporting per-hook const
 The `builtins` patch ungates all Mendel-gated built-in skills and plugins (`ungateAllSkills`) and supports disabling built-in skills, agents, or `mixins` sections.
 The `internal_url_policy` patch disables the `InternalURLPolicy` blocklist checks in `urlutils` and `permissions`.
 The `template_overrides` patch runs in `local-first` mode so `TEMPLATE_DATA_DIR` takes precedence over `snapshotmendelfp` and server Mendel overrides while preserving fallback behavior.
-`GravityFalls` supports only the latest `agy` release, so the local templates track the release that the `llm-agents` input pins.
-The `antigravity-cli/binary-patches` check fails when a local template or asset has no counterpart in that release's extracted output.
-`gfs agy extract-templates` dumps embedded `embed.FS` templates, built-in agents, built-in assets, compiled prompt sections, raw sections, and voice prompts into the default `templates` package exported by the `GravityFalls` flake and seeded into [the local templates directory](../../../modules/agents/antigravity-cli/templates/).
+Edit [the local overrides](../../../modules/agents/antigravity-cli/templates/) at the same relative path as the pinned GravityFalls modular source.
+The build overlays those files before rendering shared fragments into the flat directory used by the CLI and Hub.
+The `antigravity-cli/binary-patches` check compares the rendered file list with the templates and assets extracted from the pinned CLI.
+Set `templatesDir` to a Nix path or package to render a complete replacement tree.
+An absolute path string points directly to an existing flat runtime tree.
 A section without a template keeps its built-in string.
 The local `browser_safety` template keeps the built-in Prohibited Actions and Content Safety blocks; edit `templates/system_prompts/browser_safety.tmpl` to change them.
 The `dev_mode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendelFlagOverrides`, and serves `/debug/pprof` and `/metrics` on the loopback ports without a CSRF token.

@@ -2,7 +2,6 @@
 let
   defaultPort = 18092;
   defaultGuidelinesPin = ./_server-guidelines.sha256;
-  defaultTemplatesDir = ./templates;
   addonScript = ./_proxy_overrides.py;
 
   # Intercept only the Google endpoints that proxy_overrides.py rewrites; all
@@ -200,7 +199,9 @@ let
     in
     lib.concatStringsSep "\n" (
       lib.optional (templatesDir != null) ''
-        export TEMPLATE_DATA_DIR="''${TEMPLATE_DATA_DIR:-${lib.escapeShellArg "${templatesDir}"}}"
+        if [ -z "''${TEMPLATE_DATA_DIR:-}" ]; then
+          export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${templatesDir}"}
+        fi
       ''
       ++ lib.optional (templatesDir != null && isHub) ''
         export ANTIGRAVITY_PIN_TEMPLATE_DATA_DIR="$TEMPLATE_DATA_DIR"
@@ -259,7 +260,6 @@ in
     allowHostsRegex
     defaultGuidelinesPin
     defaultPort
-    defaultTemplatesDir
     hubPinVars
     mkProxyOptions
     mkProxyStartScript

@@ -14,7 +14,11 @@ in
     { pkgs, system, ... }:
     let
       scratchDir = config.flake.lib.agents.scratchDir;
-      inherit (proxy) defaultTemplatesDir;
+      defaultTemplatesDir =
+        (import ./_templates.nix {
+          inherit pkgs;
+          gravityFalls = inputs.gravityfalls;
+        }).default;
       json = name: value: pkgs.writeText name (builtins.toJSON value);
 
       activation = import ./_activation.nix {
@@ -631,8 +635,9 @@ in
               patches = binaryPatches.patchSets;
             };
             customTemplates = pkgs.runCommandLocal "custom-agy-templates" { } ''
-              mkdir -p "$out/system_prompts"
-              printf 'custom\n' >"$out/system_prompts/identity.tmpl"
+              mkdir -p "$out/builtin_agents" "$out/fragments"
+              printf '{{gfs:include custom.md}}\n' >"$out/builtin_agents/custom.tmpl.in"
+              printf 'custom\n' >"$out/fragments/custom.md"
             '';
             wrappedDefault = gravityFallsFlake.lib.patchAgy {
               inherit pkgs;
@@ -817,7 +822,7 @@ in
 
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
-              ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" --with-md >"$TMPDIR/extract.json"
+              ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" >"$TMPDIR/extract.json"
               [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 179 ] || fail "extract-templates count too low"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
@@ -828,11 +833,10 @@ in
               [ -s "$TMPDIR/extracted/raw_sections/model_overrides/MODEL_PLACEHOLDER_M432/guidelines.tmpl" ] || fail "missing MODEL_PLACEHOLDER_M432/guidelines.tmpl"
               [ -s "$TMPDIR/extracted/voice/mixed_tape_prompts/voice/voice_system_instruction.tmpl" ] || fail "missing voice_system_instruction.tmpl"
 
-              # Every local template and extracted asset must map to a file the pinned agy release still ships.
-              stale=$(cd ${defaultTemplatesDir} && find . -type f | while IFS= read -r f; do
-                [ -e "$TMPDIR/extracted/$f" ] || printf '%s\n' "$f"
-              done)
-              [ -z "$stale" ] || fail "local templates/assets absent from agy ${unpatched.version}: $stale"
+              # Compare runtime names in both directions, including assets whose real extension is .md.
+              (cd "$TMPDIR/extracted" && find . -type f | sort) >"$TMPDIR/expected-names"
+              (cd ${defaultTemplatesDir} && find . -type f | sort) >"$TMPDIR/rendered-names"
+              diff -u "$TMPDIR/expected-names" "$TMPDIR/rendered-names" || fail "rendered template inventory"
 
               # gravityfalls.lib.patchAgy defaults TEMPLATE_DATA_DIR to shipped templates and allows overrides.
               grep -Fq 'if [ -z "''${TEMPLATE_DATA_DIR:-}" ]; then' ${wrappedDefault}/bin/agy \
@@ -841,8 +845,9 @@ in
                 || fail "wrappedDefault missing shipped default templates"
               grep -Fq 'if [ -z "''${TEMPLATE_DATA_DIR:-}" ]; then' ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing TEMPLATE_DATA_DIR guard"
-              grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${customTemplates}"}"} ${wrappedCustom}/bin/agy \
+              grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${wrappedCustom.templatesDir}"}"} ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing customTemplates override"
+              printf 'custom\n' | cmp - "${wrappedCustom.templatesDir}/builtin_agents/custom.tmpl" || fail "custom fragment render"
               HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "wrappedDefault --help"
 
               # risk_monitors disables sir_flash_lite and severe_internal_risks_agy, drops the latter
@@ -1239,10 +1244,20 @@ in
               set -euo pipefail
               fail() { echo "FAIL: $*" >&2; exit 1; }
 
-              # 1. Local templates directory ships at least one .tmpl file.
-              [ -d "${defaultTemplatesDir}" ] || fail "missing ${defaultTemplatesDir}"
-              [ -n "$(find "${defaultTemplatesDir}" -name '*.tmpl' -print -quit)" ] \
-                || fail "no .tmpl files in ${defaultTemplatesDir}"
+              # Standalone templates keep their exact local bytes after composition.
+              (cd ${./templates} && find . -type f -name '*.tmpl' -print0) | while IFS= read -r -d "" name; do
+                cmp "${./templates}/$name" "${defaultTemplatesDir}/$name" || fail "local template override: $name"
+              done
+
+              check_runtime_path() {
+                ${proxy.mkWrapperEnvSnippet {
+                  inherit lib;
+                  templatesDir = "/local/flat templates";
+                }}
+                [ "$TEMPLATE_DATA_DIR" = "$1" ] || fail "unexpected runtime directory: $TEMPLATE_DATA_DIR"
+              }
+              (unset TEMPLATE_DATA_DIR; check_runtime_path '/local/flat templates')
+              TEMPLATE_DATA_DIR='/caller override' check_runtime_path '/caller override'
 
               # 2. Offline unit tests of _proxy_overrides.py (pin parsing, flags, guidelines drift & rewrite, allow_hosts regex)
               # and DevModeOverrides.response() blocking on fake flows.
