@@ -23,6 +23,12 @@ let
   # break the check itself. Declaring all of them keeps the list a readable
   # inventory of what a suite needs rather than of what stdenv forgot.
   suites = {
+    nh-thin-generations = {
+      dir = ../../tests/nh-thin-generations;
+      subjects = [ ];
+      packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
+      extraInputs = pkgs: [ pkgs.lixPackageSets.latest.lix ];
+    };
     i3-window-rules = {
       dir = ../../tests/i3-window-rules;
       subjects = [

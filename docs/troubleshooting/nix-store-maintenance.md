@@ -1,19 +1,25 @@
 # Nix Store Maintenance
 
-This runbook defines the default repair workflow for each opted-in host.
+## Generation Thinning
 
-## Host Defaults
+`nh-clean.service` thins the system profile before running the general cleanup.
+The thinner keeps the first and last generation in each recent 24-hour window.
+It also keeps the newest generations, the selected generation and the newest generation matching the booted system.
+For a booted specialisation, the thinner keeps its parent generation.
 
-Configured automation and store behavior:
+Preview the thinning decision on a host with automatic cleanup enabled.
 
-- `modules/hosts/common/nh.nix`
-  - `programs.nh.clean.enable = true`
-  - `programs.nh.clean.dates = "weekly"`
-  - `programs.nh.clean.extraArgs = "--keep-since 14d --keep 3"`
-- `modules/base/nix-settings.nix`
-  - `nix.settings.auto-optimise-store = true`
+```sh
+nh-thin-generations --dry-run
+```
 
-Because `auto-optimise-store` is enabled globally, this workflow does not include a separate `nix store optimise` step.
+Each scheduled run refreshes the boot menu from the selected system profile before garbage collection.
+A failed refresh stops the service.
+After correcting the bootloader error, run `sudo systemctl start nh-clean.service` to retry the refresh and continue cleanup.
+
+`nh clean all` then applies its usual retention policy to every profile.
+It can remove an older booted generation that the thinner kept when that generation falls outside the age and count limits.
+Its boot menu entry can remain until the next refresh.
 
 ## Primary Workflow (`sss-nix-repair`)
 

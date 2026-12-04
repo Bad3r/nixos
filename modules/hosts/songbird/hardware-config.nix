@@ -86,8 +86,8 @@ _: {
           "xfs"
         ];
 
-        # Loader skeleton comes from modules/hosts/common/boot.nix.
-        loader.systemd-boot.configurationLimit = 5;
+        # Six window endpoints, three newest, one selected and one booted.
+        loader.systemd-boot.configurationLimit = 11;
       };
 
       fileSystems = {
