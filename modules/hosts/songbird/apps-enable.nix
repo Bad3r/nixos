@@ -94,6 +94,7 @@ let
     "fluxer-bin" = true;
     gamescope = true;
     mangohud = true;
+    clang = true;
     ytubic = true;
     stash = true;
     websocat = true;
