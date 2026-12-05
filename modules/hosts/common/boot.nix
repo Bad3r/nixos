@@ -28,6 +28,9 @@
             "ntsync" # NT sync primitives for Wine and Proton; no devname alias autoloads it
           ];
 
+          # Windows guests fault on MSRs KVM does not emulate (GPU-Z, anti-cheat, nested Hyper-V).
+          extraModprobeConfig = "options kvm ignore_msrs=1 report_ignored_msrs=0";
+
           # Loader skeleton; each host sets
           # boot.loader.systemd-boot.configurationLimit in hardware-config.nix.
           loader = {
