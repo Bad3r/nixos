@@ -22,10 +22,10 @@
             "sdhci_pci"
           ];
 
-          # CPU virtualization and monitoring
           kernelModules = [
             "kvm-intel" # Intel VT-x virtualization
             "coretemp" # CPU temperature monitoring
+            "ntsync" # NT sync primitives for Wine and Proton; no devname alias autoloads it
           ];
 
           # Loader skeleton; each host sets
