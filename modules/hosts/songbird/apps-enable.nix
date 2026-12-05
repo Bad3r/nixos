@@ -95,6 +95,7 @@ let
     gamescope = true;
     mangohud = true;
     clang = true;
+    "clang-cl" = true;
     lld = true;
     xwin = true;
     "cargo-xwin" = true;

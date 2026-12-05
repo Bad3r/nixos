@@ -93,6 +93,7 @@ let
       "chromium-search".extended.enable = lib.mkOverride 1100 true;
       circumflex.extended.enable = lib.mkOverride 1100 true;
       clang.extended.enable = lib.mkOverride 1100 false;
+      "clang-cl".extended.enable = lib.mkOverride 1100 false;
       clangd.extended.enable = lib.mkOverride 1100 false;
       # Both install methods off: delegate to the bun global path by default;
       # set externalBinary for a non-bun external binary.
