@@ -86,6 +86,11 @@ let
     pwntools = true;
     inkscape = true;
     krita = true;
+    heroic = true;
+    innoextract = true;
+    lutris = true;
+    protontricks = true;
+    "umu-launcher" = true;
     ytubic = true;
     stash = true;
     websocat = true;

@@ -218,6 +218,7 @@ let
       herdr.extended.enable = lib.mkOverride 1100 false;
       "herdr-app".extended.enable = lib.mkOverride 1100 false;
       "herdr-core".extended.enable = lib.mkOverride 1100 false;
+      heroic.extended.enable = lib.mkOverride 1100 false;
       hopper.extended.enable = lib.mkOverride 1100 false;
       hsetroot.extended.enable = lib.mkOverride 1100 true;
       htmlq.extended.enable = lib.mkOverride 1100 true;
@@ -239,6 +240,7 @@ let
       imhex.extended.enable = lib.mkOverride 1100 false;
       inetutils.extended.enable = lib.mkOverride 1100 true;
       inkscape.extended.enable = lib.mkOverride 1100 false;
+      innoextract.extended.enable = lib.mkOverride 1100 false;
       "inotify-tools".extended.enable = lib.mkOverride 1100 true;
       intelephense.extended.enable = lib.mkOverride 1100 false;
       iotop.extended.enable = lib.mkOverride 1100 true;
@@ -414,6 +416,7 @@ let
       projectlibre.extended.enable = lib.mkOverride 1100 false;
       protobuf.extended.enable = lib.mkOverride 1100 false;
       "proton-vpn".extended.enable = lib.mkOverride 1100 true;
+      protontricks.extended.enable = lib.mkOverride 1100 false;
       psmisc.extended.enable = lib.mkOverride 1100 true;
       pwgen.extended.enable = lib.mkOverride 1100 true;
       pwntools.extended.enable = lib.mkOverride 1100 false;
@@ -528,6 +531,7 @@ let
       tweakcc.extended.enable = lib.mkOverride 1100 true;
       "typescript-language-server".extended.enable = lib.mkOverride 1100 false;
       udiskie.extended.enable = lib.mkOverride 1100 true;
+      "umu-launcher".extended.enable = lib.mkOverride 1100 false;
       "ungoogled-chromium".extended.enable = lib.mkOverride 1100 false;
       unrar.extended.enable = lib.mkOverride 1100 false;
       unzip.extended.enable = lib.mkOverride 1100 true;
