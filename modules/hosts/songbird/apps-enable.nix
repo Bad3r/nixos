@@ -93,6 +93,7 @@ let
     "umu-launcher" = true;
     "fluxer-bin" = true;
     gamescope = true;
+    mangohud = true;
     ytubic = true;
     stash = true;
     websocat = true;
