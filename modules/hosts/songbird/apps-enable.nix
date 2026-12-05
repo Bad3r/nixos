@@ -95,6 +95,7 @@ let
     gamescope = true;
     mangohud = true;
     clang = true;
+    lld = true;
     ytubic = true;
     stash = true;
     websocat = true;
