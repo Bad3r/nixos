@@ -144,6 +144,13 @@ in
                 criteria.class = "(?i)^(?:qt5ct|pinentry)$";
                 command = "floating enable, focus";
               };
+              steam-americas = {
+                criteria = {
+                  class = "steam_app_default";
+                  title = "^Americas";
+                };
+                command = "fullscreen enable";
+              };
               toolbox = {
                 order = 900;
                 criteria.window_role = "(?i)^toolbox$";
