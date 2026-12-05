@@ -91,6 +91,7 @@ let
     lutris = true;
     protontricks = true;
     "umu-launcher" = true;
+    "fluxer-bin" = true;
     ytubic = true;
     stash = true;
     websocat = true;
