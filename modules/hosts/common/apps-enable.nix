@@ -83,6 +83,7 @@ let
       camoufox.extended.enable = lib.mkOverride 1100 false;
       capstone.extended.enable = lib.mkOverride 1100 false;
       cargo.extended.enable = lib.mkOverride 1100 true;
+      "cargo-xwin".extended.enable = lib.mkOverride 1100 false;
       certbot.extended.enable = lib.mkOverride 1100 true;
       cewl.extended.enable = lib.mkOverride 1100 true;
       cdncheck.extended.enable = lib.mkOverride 1100 true;

@@ -97,6 +97,7 @@ let
     clang = true;
     lld = true;
     xwin = true;
+    "cargo-xwin" = true;
     ytubic = true;
     stash = true;
     websocat = true;
