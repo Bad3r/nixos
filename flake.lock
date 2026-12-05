@@ -743,11 +743,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1796467448,
-        "narHash": "sha256-q09aOpCcVmXEgDdyVr0LkHeFBk7VIH3x6ekKzvJRYKM=",
+        "lastModified": 1796467663,
+        "narHash": "sha256-ngpGTJp/iSRwwkRvME/QvkkM7GO3QRxAfumyEa8C+mw=",
         "owner": "Bad3r",
         "repo": "llm-agents.nix",
-        "rev": "007cc452d4d7169971a29878fa191af8d2a704fa",
+        "rev": "01bab786f4661c3bad1e5918c23111b84fb1e72f",
         "type": "github"
       },
       "original": {
