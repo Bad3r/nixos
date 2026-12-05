@@ -622,6 +622,7 @@ let
       paperless.extended.enable = lib.mkOverride 1100 false;
       pcscd.extended.enable = lib.mkOverride 1100 true;
       "protonmail-bridge".extended.enable = lib.mkOverride 1100 false;
+      "scx-loader".extended.enable = lib.mkOverride 1100 false;
       sunshine.extended.enable = lib.mkOverride 1100 false;
       thinkfan.extended.enable = lib.mkOverride 1100 false;
       usbmuxd.extended.enable = lib.mkOverride 1100 true;

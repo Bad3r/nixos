@@ -24,6 +24,7 @@ let
     assetripper = true;
     "protonmail-bridge" = true;
     lact = true;
+    "scx-loader" = true;
     babashka = true;
     bibimbap = true;
     camoufox = true;
