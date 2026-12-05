@@ -92,6 +92,7 @@ let
     protontricks = true;
     "umu-launcher" = true;
     "fluxer-bin" = true;
+    gamescope = true;
     ytubic = true;
     stash = true;
     websocat = true;
