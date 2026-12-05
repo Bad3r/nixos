@@ -16,8 +16,9 @@ let
     "auto_update"
     # Drops the file_watcher.go:194 log call that floods the log at shutdown.
     "file_watcher_log"
-    # Disables sir_flash_lite and switches severe_internal_risks_agy to ASK in
-    # the embedded MonitorsConfig textproto.
+    # Bypasses jetski.getMendelConfig in jetski.getMonitorsConfig so runtime
+    # monitor evaluation falls back to the empty manager (upstream 1.5.25
+    # removed embedded .noptrdata MonitorsConfig blocks).
     "risk_monitors"
     # Routes the pure-static system prompt sections through TEMPLATE_DATA_DIR
     # with embedded static fallbacks in loadEmbeddedTemplate.
@@ -53,11 +54,7 @@ in
       telemetry = "force-disable";
       autoUpdate = "force-disable";
       fileWatcherLog = false;
-      riskMonitors = {
-        sirFlashLiteEnabled = false;
-        severeInternalRisksEnabled = false;
-        severeInternalRisksMode = "ask";
-      };
+      riskMonitors = "disable";
       scriptGuard = "bypass";
       steerFraming = "upstream";
       disableHooks = [ ];
@@ -66,6 +63,7 @@ in
       disableSkills = [ ];
       disableAgents = [ ];
       disableSections = [ ];
+      nativeSwarmCoordination = "upstream";
       internalUrlPolicy = "disable";
       templateOverrides = "local-first";
       wrapTemplates = false;

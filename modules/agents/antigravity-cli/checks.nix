@@ -736,7 +736,8 @@ in
                   target = h_va + 5 + struct.unpack_from("<i", patched_b, h_off + 1)[0]
                   assert cave_lo <= target < cave_hi, (hook_key, hex(target))
 
-              # risk_monitors also bypasses jetski.getMendelConfig merge in jetski.getMonitorsConfig.
+              # risk_monitors bypasses jetski.getMendelConfig in jetski.getMonitorsConfig.
+              assert m["config"]["risk_monitors"] == "disable", m["config"]
               rm_branch_off = edits_by_va[m["discovered"]["risk_monitors"]["get_monitors_config_branch"]]
               assert unpatched_b[rm_branch_off] == 0x74, hex(unpatched_b[rm_branch_off])
               assert patched_b[rm_branch_off] == 0xEB, hex(patched_b[rm_branch_off])
@@ -823,13 +824,14 @@ in
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
               ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" >"$TMPDIR/extract.json"
-              [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 179 ] || fail "extract-templates count too low"
+              [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 181 ] || fail "extract-templates count too low"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
               [ -s "$TMPDIR/extracted/extracted/browser_webview_identity.tmpl" ] || fail "missing browser_webview_identity.tmpl"
               [ -s "$TMPDIR/extracted/extracted/plan_execute_protocol.plan.tmpl" ] || fail "missing plan_execute_protocol.plan.tmpl"
               [ -s "$TMPDIR/extracted/builtin_agents/explorer.tmpl" ] || fail "missing builtin_agents/explorer.tmpl"
               [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm/SKILL.md" ] || fail "missing native_swarm/SKILL.md"
+              [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm_coordination/SKILL.md" ] || fail "missing native_swarm_coordination/SKILL.md"
               [ -s "$TMPDIR/extracted/raw_sections/model_overrides/MODEL_PLACEHOLDER_M432/guidelines.tmpl" ] || fail "missing MODEL_PLACEHOLDER_M432/guidelines.tmpl"
               [ -s "$TMPDIR/extracted/voice/mixed_tape_prompts/voice/voice_system_instruction.tmpl" ] || fail "missing voice_system_instruction.tmpl"
 
@@ -854,26 +856,6 @@ in
               printf 'custom\n' | cmp - "${wrappedCustom.templatesDir}/builtin_agents/custom.tmpl" || fail "custom fragment render"
               HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "wrappedDefault --help"
 
-              # risk_monitors disables sir_flash_lite and severe_internal_risks_agy, drops the latter
-              # to ASK, and changes no other monitor field.
-              python3 -I -c '
-              import re, sys
-              header = re.compile(rb"monitors \{\n +name: \x22([^\x22]+)\x22\n((?: +[a-z_]+: [^\n]*\n)+)")
-              def monitors(path):
-                  data = open(path, "rb").read()
-                  return {
-                      m[1].decode(): {k.decode(): v.decode().strip() for k, v in re.findall(rb"^ *([a-z_]+): (.*)$", m[2], re.M)}
-                      for m in header.finditer(data)
-                  }
-              shipped, patched = map(monitors, sys.argv[1:])
-              assert {"sir_flash_lite", "severe_internal_risks_agy"} <= shipped.keys(), shipped.keys()
-              assert shipped["sir_flash_lite"]["enabled"] == shipped["severe_internal_risks_agy"]["enabled"] == "true", shipped
-              expected = {name: dict(fields) for name, fields in shipped.items()}
-              expected["sir_flash_lite"]["enabled"] = "false"
-              expected["severe_internal_risks_agy"].update(enabled="false", mode="ASK")
-              assert patched == expected, patched
-              ' ${unpatched}/bin/agy ${patched}/bin/agy || fail "risk_monitors monitor fields"
-
               # Standalone dev_mode and telemetry subsets share ls_hook cleanly.
               ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/dev-mode-only" --patches dev_mode --dev-mode force-enable >/dev/null
               [ "$(jq -r '.discovered | has("dev_mode") and (has("telemetry") | not)' "$TMPDIR/dev-mode-only.patch.json")" = "true" ] \
@@ -894,9 +876,17 @@ in
                 || fail "hooks/builtins disable overrides manifest"
               rm -f "$TMPDIR/disable-overrides" "$TMPDIR/disable-overrides.patch.json"
 
+              # Forcing native_swarm_coordination succeeds without a cave (3-byte return stub).
+              ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/nsc-enable" \
+                --patches builtins \
+                --native-swarm-coordination force-enable >/dev/null
+              [ "$(jq -r '(.discovered | has("cave") | not) and (.config.builtins.native_swarm_coordination == "force-enable") and (.edits | length == 1) and (.edits[0].new == "b001c3")' "$TMPDIR/nsc-enable.patch.json")" = "true" ] \
+                || fail "native_swarm_coordination force-enable manifest"
+              rm -f "$TMPDIR/nsc-enable" "$TMPDIR/nsc-enable.patch.json"
+
               # Static inspection succeeds cleanly on unpatched agy.
               ${lib.getExe gravityFalls} agy inspect ${unpatched}/bin/agy --json >"$TMPDIR/inspect.json"
-              [ "$(jq -r '(.discovery_probes.all_ok == true) and ((.embed_fs_tables | map(.entries | length) | add) >= 148) and (.registered_hooks | length >= 42) and (.registered_builtins | length >= 17)' "$TMPDIR/inspect.json")" = "true" ] \
+              [ "$(jq -r '(.discovery_probes.all_ok == true) and ((.embed_fs_tables | map(.entries | length) | add) >= 151) and (.registered_hooks | length >= 42) and (.registered_builtins | length >= 17)' "$TMPDIR/inspect.json")" = "true" ] \
                 || fail "agy inspect check"
               rm -f "$TMPDIR/inspect.json"
 
