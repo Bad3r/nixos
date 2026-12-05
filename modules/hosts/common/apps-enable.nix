@@ -597,6 +597,7 @@ let
       xnlinkfinder.extended.enable = lib.mkOverride 1100 true;
       xpra.extended.enable = lib.mkOverride 1100 true;
       xsel.extended.enable = lib.mkOverride 1100 true;
+      xwin.extended.enable = lib.mkOverride 1100 false;
       xwininfo.extended.enable = lib.mkOverride 1100 true;
       xxd.extended.enable = lib.mkOverride 1100 true;
       xz.extended.enable = lib.mkOverride 1100 false;

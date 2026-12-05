@@ -96,6 +96,7 @@ let
     mangohud = true;
     clang = true;
     lld = true;
+    xwin = true;
     ytubic = true;
     stash = true;
     websocat = true;
