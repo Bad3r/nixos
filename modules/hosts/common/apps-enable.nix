@@ -373,6 +373,7 @@ let
       nvtop.extended.enable = lib.mkOverride 1100 false;
       "nvidia-settings".extended.enable = lib.mkOverride 1100 true;
       "nvme-cli".extended.enable = lib.mkOverride 1100 true;
+      "obs-studio".extended.enable = lib.mkOverride 1100 true;
       obsidian.extended.enable = lib.mkOverride 1100 true;
       ocrmypdf.extended.enable = lib.mkOverride 1100 true;
       # Off: unused on current hosts, and the llm-agents bun2nix packaging
