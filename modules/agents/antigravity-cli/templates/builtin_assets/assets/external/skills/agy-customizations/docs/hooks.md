@@ -436,6 +436,18 @@ Use to prevent the agent from stopping if goals are not met.
 
 --------------------------------------------------------------------------------
 
+## Error Handling
+
+*   Execution failures in user and workspace `hooks.json` hooks (non-zero exit
+    code, missing binary, timeout, invalid JSON, or unrecognized `decision`) are
+    logged and **fail open** so a broken hook does not block tool calls.
+*   To block a tool call from a `PreToolUse` hook, exit `0` and emit
+    `{"decision": "deny", "reason": "..."}` on `stdout`.
+*   Organization-required `PreToolUse` hooks, sandbox host-execution refusals,
+    and MCP/SDK policy hooks remain **fail-closed**.
+
+--------------------------------------------------------------------------------
+
 ## Current Limitations
 
 *   Only `type: "command"` is supported (no HTTP or prompt hooks yet).
