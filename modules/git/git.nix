@@ -126,6 +126,7 @@
               # Push settings
               push.default = "simple";
               push.autoSetupRemote = true;
+              remote.pushDefault = "origin";
 
               # Color settings
               color.ui = true;
