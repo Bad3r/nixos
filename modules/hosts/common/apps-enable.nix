@@ -129,6 +129,7 @@ let
       devenv.extended.enable = lib.mkOverride 1100 true;
       diffutils.extended.enable = lib.mkOverride 1100 false;
       dirbuster.extended.enable = lib.mkOverride 1100 true;
+      "directx-shader-compiler".extended.enable = lib.mkOverride 1100 false;
       direnv.extended.enable = lib.mkOverride 1100 true;
       discord.extended.enable = lib.mkOverride 1100 false;
       discordo.extended.enable = lib.mkOverride 1100 false;
