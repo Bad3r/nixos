@@ -33,7 +33,7 @@ let
       };
 
       config = lib.mkIf cfg.enable {
-        environment.systemPackages = [ cfg.package ];
+        environment.systemPackages = [ (lib.hiPrio cfg.package) ];
       };
     };
 in
