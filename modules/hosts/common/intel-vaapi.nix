@@ -12,9 +12,11 @@ _: {
           device = lib.mkOption {
             type = lib.types.nullOr (lib.types.strMatching "/dev/dri/.+");
             default = null;
+            example = "/dev/dri/by-path/pci-0000:00:02.0-render";
             description = ''
-              Intel render node for applications using VA-API. On an existing OBS
-              installation, select Game-60fps-vaapi once from the Profile menu.
+              Intel render node for VA-API encoding and decoding.
+              Applications that use this node open it with the driver environment
+              from `gpu.intel.vaapi.environment` set by their wrapper or service.
             '';
           };
           environment = lib.mkOption {

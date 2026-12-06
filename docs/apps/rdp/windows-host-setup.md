@@ -44,6 +44,7 @@ The script backs up `Registry.pol` and `gpt.ini` beside the originals with a `.b
 ## Configure the Remmina profile
 
 Precondition: the host passes `-Check`.
+On songbird, Remmina uses the iGPU selected by `gpu.intel.vaapi.device` for H.264 decoding.
 
 1. In the Remmina profile, set Colour depth to `GFX AVC444 (32 bpp)`, Network connection type to `Auto-detect`, and Share folder to `songbird,/home/vx/RDP`.
    The folder appears on the host as `\\tsclient\songbird` and as a drive under This PC.

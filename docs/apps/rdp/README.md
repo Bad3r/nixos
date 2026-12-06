@@ -25,9 +25,8 @@ Identity Safeguard for Privileged Sessions (SPS).
 
 ## Related repository files
 
-- `modules/apps/remmina.nix`: system-level Remmina client, the
-  `application/x-rdp` MIME package, and the optional Intel render node for
-  hardware H.264 decoding.
+- `modules/apps/remmina.nix` installs Remmina and the `application/x-rdp` MIME package.
+  Remmina uses VA-API for H.264 decoding when the host sets `gpu.intel.vaapi.device`.
 - `modules/xdg/mime.nix`: routes `.rdp` profile files to Remmina.
 - `scripts/windows/rdp-host-setup.ps1`: applies and checks the Windows host
   settings.

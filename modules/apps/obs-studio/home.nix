@@ -11,6 +11,7 @@
   Notes:
     * The profile records through VA-API on gpu.intel.vaapi.device when set, else through NVENC.
     * Each file is written only when absent, because OBS rewrites its own configuration.
+    * An existing user.ini keeps its selected profile. To switch to Intel encoding, select Game-60fps-vaapi once from the OBS Profile menu.
     * The Game scene holds the obs-vkcapture source and the Screen scene holds an X11 screen capture.
     * Edit the profile or scenes in OBS itself; deleting a seeded file restores its defaults on the next switch.
 */
