@@ -61,5 +61,4 @@ Precondition: the host passes `-Check`.
    ```
 
 Verification: event 162 reports `AVC available: 1`, and the terminal shows `RDPGFX_CODECID_AVC444` frames and `Using vaapi` for H.264 decoding once the screen changes.
-Songbird decodes on its iGPU through the `intelDecodeDevice` option in `modules/apps/remmina.nix`.
 Clear the log filters afterwards, since debug logging writes a line per frame.

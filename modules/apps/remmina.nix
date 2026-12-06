@@ -24,6 +24,7 @@ let
     }:
     let
       cfg = config.programs.remmina.extended;
+      vaapi = config.gpu.intel.vaapi;
       rdpMimeInfo = pkgs.writeTextDir "share/mime/packages/application-x-rdp.xml" ''
         <?xml version="1.0" encoding="UTF-8"?>
         <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
@@ -46,17 +47,6 @@ let
 
         package = lib.mkPackageOption pkgs "remmina" { };
 
-        intelDecodeDevice = lib.mkOption {
-          type = lib.types.nullOr (lib.types.strMatching "/dev/dri/.+");
-          default = null;
-          example = "/dev/dri/by-path/pci-0000:00:02.0-render";
-          description = ''
-            Render node of an Intel GPU that decodes RDP H.264 streams through
-            VA-API and intel-media-driver, whatever LIBVA_DRIVER_NAME the session
-            sets. Null leaves FreeRDP on its default node, /dev/dri/renderD128,
-            with the session's libva driver.
-          '';
-        };
       };
 
       config = lib.mkIf cfg.enable (
@@ -69,15 +59,21 @@ let
           }
           # An overlay, so every launcher (safeguard-rdp, 1drdp) starts the
           # same wrapped Remmina.
-          (lib.mkIf (cfg.intelDecodeDevice != null) {
+          (lib.mkIf (vaapi.device != null) {
             nixpkgs.overlays = [
-              (final: prev: {
+              (_: prev: {
                 remmina = prev.remmina.overrideAttrs (old: {
                   preFixup = (old.preFixup or "") + ''
                     gappsWrapperArgs+=(
-                      --set LIBVA_DRIVER_NAME iHD
-                      --set LIBVA_DRIVERS_PATH "${final.intel-media-driver}/lib/dri"
-                      --set FREERDP_HWCTX_DEVICE "${cfg.intelDecodeDevice}"
+                      ${lib.escapeShellArgs (
+                        lib.concatLists (
+                          lib.mapAttrsToList (name: value: [
+                            "--set"
+                            name
+                            value
+                          ]) (vaapi.environment // { FREERDP_HWCTX_DEVICE = vaapi.device; })
+                        )
+                      )}
                     )
                   '';
                 });

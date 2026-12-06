@@ -29,6 +29,7 @@ let
     }:
     let
       cfg = config.services.sunshine.extended;
+      vaapi = config.gpu.intel.vaapi;
       webUiPort = cfg.port + 1;
       # Port offsets follow nixpkgs' services.sunshine module, excluding port + 1 (Web UI).
       clientTcpPorts = [
@@ -179,12 +180,7 @@ let
           description = "Whether to grant CAP_SYS_ADMIN to Sunshine for DRM/KMS screen capture.";
         };
 
-        intelEncodeDevice = lib.mkOption {
-          type = lib.types.nullOr (lib.types.strMatching "/dev/dri/.+");
-          default = null;
-          example = "/dev/dri/by-path/pci-0000:00:02.0-render";
-          description = "Render node of an Intel GPU that encodes Sunshine streams through VA-API and intel-media-driver, whatever LIBVA_DRIVER_NAME the session sets.";
-        };
+        useIntelVaapi = lib.mkEnableOption "Sunshine encoding on gpu.intel.vaapi.device";
 
         settings = lib.mkOption {
           type = lib.types.attrsOf (
@@ -246,6 +242,12 @@ let
       };
 
       config = lib.mkIf cfg.enable {
+        assertions = [
+          {
+            assertion = !cfg.useIntelVaapi || vaapi.device != null;
+            message = "Sunshine useIntelVaapi requires gpu.intel.vaapi.device.";
+          }
+        ];
         services.sunshine.extended.finalPackage = configuredPackage;
 
         services.sunshine = {
@@ -267,10 +269,10 @@ let
               # Avoid IPv4 fragmentation across CloudflareWARP (MTU 1300) and vn-desktop (MTU 1240).
               packetsize = lib.mkDefault 1024;
             }
-            (lib.mkIf (cfg.intelEncodeDevice != null) {
+            (lib.mkIf (cfg.useIntelVaapi && vaapi.device != null) {
               capture = lib.mkDefault "x11";
               encoder = lib.mkDefault "vaapi";
-              adapter_name = lib.mkDefault cfg.intelEncodeDevice;
+              adapter_name = lib.mkDefault vaapi.device;
             })
             (lib.mkIf idleCfg.enable (
               {
@@ -295,10 +297,7 @@ let
         systemd.user.services.sunshine = {
           after = [ "pipewire-pulse.service" ];
           wants = [ "pipewire-pulse.service" ];
-          environment = lib.optionalAttrs (cfg.intelEncodeDevice != null) {
-            LIBVA_DRIVER_NAME = "iHD";
-            LIBVA_DRIVERS_PATH = "${pkgs.intel-media-driver}/lib/dri";
-          };
+          environment = lib.optionalAttrs cfg.useIntelVaapi vaapi.environment;
           serviceConfig.ExecStart = lib.mkForce "${sunshineLauncher}";
         };
 

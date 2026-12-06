@@ -9,7 +9,7 @@
     * Seeds a 60 fps hardware-encoded recording profile and a scene collection with game and screen capture scenes.
 
   Notes:
-    * The profile records through VA-API on the NixOS module's intelEncodeDevice when set, else through NVENC.
+    * The profile records through VA-API on gpu.intel.vaapi.device when set, else through NVENC.
     * Each file is written only when absent, because OBS rewrites its own configuration.
     * The Game scene holds the obs-vkcapture source and the Screen scene holds an X11 screen capture.
     * Edit the profile or scenes in OBS itself; deleting a seeded file restores its defaults on the next switch.
@@ -25,14 +25,8 @@ _: {
     }:
     let
       nixosEnabled = lib.attrByPath [ "programs" "obs-studio" "extended" "enable" ] false osConfig;
-      intelEncodeDevice = lib.attrByPath [
-        "programs"
-        "obs-studio"
-        "extended"
-        "intelEncodeDevice"
-      ] null osConfig;
-
-      profile = "Game-60fps";
+      intelEncodeDevice = lib.attrByPath [ "gpu" "intel" "vaapi" "device" ] null osConfig;
+      profile = if intelEncodeDevice == null then "Game-60fps" else "Game-60fps-vaapi";
       collection = "Game";
       obsDir = "${config.xdg.configHome}/obs-studio";
       recordingDir = "${config.home.homeDirectory}/Videos/obs";

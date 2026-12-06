@@ -3,25 +3,18 @@
   configurations.nixos.songbird.module =
     { config, pkgs, ... }:
     let
+      vaapi = config.gpu.intel.vaapi;
       vulkanDecode = config.gpu.intel.vulkanDecode.enable;
     in
     {
       programs.mpv.extended.package = pkgs.mpv.override {
-        extraMakeWrapperArgs =
-          lib.concatLists (
-            lib.mapAttrsToList (name: value: [
-              "--set"
-              name
-              value
-            ]) config.gpu.intel.vulkanDecode.environment
-          )
-          ++ [
-            # The session's LIBVA_DRIVER_NAME=nvidia would load
-            # nvidia-vaapi-driver for the iGPU node.
+        extraMakeWrapperArgs = lib.concatLists (
+          lib.mapAttrsToList (name: value: [
             "--set"
-            "LIBVA_DRIVER_NAME"
-            "iHD"
-          ];
+            name
+            value
+          ]) (config.gpu.intel.vulkanDecode.environment // vaapi.environment)
+        );
       };
 
       home-manager.sharedModules = [
@@ -47,7 +40,7 @@
             hwdec = lib.mkForce (
               lib.concatStringsSep "," (lib.optional vulkanDecode "vulkan-copy" ++ [ "vaapi-copy" ])
             );
-            vaapi-device = "/dev/dri/by-path/pci-0000:00:02.0-render";
+            vaapi-device = lib.mkIf (vaapi.device != null) vaapi.device;
           };
         })
       ];

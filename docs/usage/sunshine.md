@@ -10,7 +10,7 @@ Sunshine streams the active X11 desktop and PipeWire audio to Moonlight clients 
 - The Web UI opens on the Cloudflare Mesh interface with LAN-scoped origins, and stays closed on external interfaces.
 - Firewall rules admit client TCP and UDP ports only from the LAN ranges, the Cloudflare Mesh interface, and declared workload links.
 - Packet sizing avoids fragmentation across the WARP tunnel and workload bridge MTUs.
-- When a host sets `intelEncodeDevice`, Sunshine captures X11 and encodes on the Intel iGPU through VA-API, keeping NVENC off the discrete GPU.
+- When a host enables `useIntelVaapi`, Sunshine captures X11 and encodes on the Intel iGPU through VA-API, keeping NVENC off the discrete GPU.
 - Sunshine probes and advertises H.265 (HEVC), AV1, and H.264 so each Moonlight client negotiates its best supported codec.
 - [sunshine-client-last-seen.patch](../../modules/apps/sunshine-client-last-seen.patch) makes Sunshine record each client's last pairing, launch, resume, or stream end as `last_seen`, reported with the certificate's `cert_sha256` in `/api/clients/list`.
 - With `idleUnpair` enabled, Sunshine unpairs a client after `guestTimeout` without a stream, or after `trustedTimeout` when `trustedClientsFile` lists its certificate fingerprint.
@@ -133,7 +133,7 @@ journalctl --user -u sunshine.service -n 50 --no-pager
 LIBVA_DRIVER_NAME=iHD vainfo --display drm --device /dev/dri/by-path/pci-0000:00:02.0-render | grep VAEntrypointEnc
 ```
 
-Fix: confirm the user holds `render` group membership and `intelEncodeDevice` matches the host's iGPU render node.
+Fix: confirm the user holds `render` group membership and `gpu.intel.vaapi.device` matches the host's iGPU render node.
 
 ### Clients stay paired past their timeout
 
