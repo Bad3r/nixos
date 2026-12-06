@@ -290,6 +290,7 @@ let
       lief.extended.enable = lib.mkOverride 1100 false;
       "llama-cpp".extended.enable = lib.mkOverride 1100 false;
       lld.extended.enable = lib.mkOverride 1100 false;
+      llvm.extended.enable = lib.mkOverride 1100 false;
       localsend.extended.enable = lib.mkOverride 1100 true;
       logseq.extended.enable = lib.mkOverride 1100 true;
       "logseq-cli".extended.enable = lib.mkOverride 1100 true;

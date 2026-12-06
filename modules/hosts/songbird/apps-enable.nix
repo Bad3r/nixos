@@ -97,6 +97,7 @@ let
     clang = true;
     "clang-cl" = true;
     lld = true;
+    llvm = true;
     xwin = true;
     "cargo-xwin" = true;
     "directx-shader-compiler" = true;
