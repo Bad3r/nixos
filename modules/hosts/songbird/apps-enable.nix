@@ -101,6 +101,7 @@ let
     xwin = true;
     "cargo-xwin" = true;
     "directx-shader-compiler" = true;
+    msitools = true;
     ytubic = true;
     stash = true;
     websocat = true;
