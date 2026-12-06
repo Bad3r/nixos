@@ -44,7 +44,7 @@ jobs:
       - name: Resolve pull request
         id: pr
         env:
-          GH_TOKEN: ${{ secrets.IDA_NIX_TOKEN || secrets.GITHUB_TOKEN || secrets.PATCH_GRAVITY_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
@@ -68,7 +68,7 @@ jobs:
       - name: Install Lix
         uses: ./.github/actions/install-lix
         with:
-          github-token: ${{ secrets.IDA_NIX_TOKEN || secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
       # The delegation skill ships in the ocr package.
       - name: Install Open Code Review
         id: ocr

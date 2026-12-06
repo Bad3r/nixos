@@ -19,7 +19,7 @@ jobs:
       - name: Install Lix
         uses: ./.github/actions/install-lix
         with:
-          github-token: ${{ secrets.IDA_NIX_TOKEN || secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
       - name: Sync extension pin
         id: update
         run: |
