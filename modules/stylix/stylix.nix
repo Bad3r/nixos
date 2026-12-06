@@ -445,6 +445,15 @@ in
               template = builtins.readFile ./icons/${name}.svg.mustache;
               extension = ".svg";
             };
+          # A tray template drawn in another palette slot than its base04.
+          themedIconIn =
+            slot: name:
+            config.lib.stylix.colors {
+              template = builtins.replaceStrings [ "base04-hex" ] [ "${slot}-hex" ] (
+                builtins.readFile ./icons/${name}.svg.mustache
+              );
+              extension = ".svg";
+            };
           iconTheme = config.gtk.iconTheme;
           # Override directories; each must appear in the icon theme's index.theme.
           appFixedIconSizes = {
@@ -490,6 +499,28 @@ in
               id = "flameshot-tray";
               source = themedIcon "flameshot-tray";
               names = [ "flameshot-tray" ];
+              fixedIconSizes = statusFixedIconSizes;
+              scalableIconDirs = statusScalableIconDirs;
+            }
+            {
+              id = "obs-tray";
+              source = themedIcon "obs-tray";
+              names = [ "obs-tray" ];
+              fixedIconSizes = statusFixedIconSizes;
+              scalableIconDirs = statusScalableIconDirs;
+            }
+            {
+              # OBS shows this while recording or streaming.
+              id = "obs-tray-active";
+              source = themedIconIn "base08" "obs-tray";
+              names = [ "obs-tray-active" ];
+              fixedIconSizes = statusFixedIconSizes;
+              scalableIconDirs = statusScalableIconDirs;
+            }
+            {
+              id = "obs-tray-paused";
+              source = themedIconIn "base0A" "obs-tray";
+              names = [ "obs-tray-paused" ];
               fixedIconSizes = statusFixedIconSizes;
               scalableIconDirs = statusScalableIconDirs;
             }
