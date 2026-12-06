@@ -6,9 +6,10 @@
   Repository: https://github.com/obsproject/obs-studio
 
   Summary:
-    * Seeds a 60 fps NVENC recording profile and a scene collection with game and screen capture scenes.
+    * Seeds a 60 fps hardware-encoded recording profile and a scene collection with game and screen capture scenes.
 
   Notes:
+    * The profile records through VA-API on the NixOS module's intelEncodeDevice when set, else through NVENC.
     * Each file is written only when absent, because OBS rewrites its own configuration.
     * The Game scene holds the obs-vkcapture source and the Screen scene holds an X11 screen capture.
     * Edit the profile or scenes in OBS itself; deleting a seeded file restores its defaults on the next switch.
@@ -24,6 +25,12 @@ _: {
     }:
     let
       nixosEnabled = lib.attrByPath [ "programs" "obs-studio" "extended" "enable" ] false osConfig;
+      intelEncodeDevice = lib.attrByPath [
+        "programs"
+        "obs-studio"
+        "extended"
+        "intelEncodeDevice"
+      ] null osConfig;
 
       profile = "Game-60fps";
       collection = "Game";
@@ -67,23 +74,37 @@ _: {
           RecFilePath = recordingDir;
           # Matroska survives a crash mid-recording; remux to MP4 from the File menu.
           RecFormat2 = "mkv";
-          RecEncoder = "obs_nvenc_h264_tex";
+          # Settings lists only the texture variant of the VA-API encoder; it
+          # falls back to the copy encoder when OBS renders on another GPU.
+          RecEncoder = if intelEncodeDevice == null then "obs_nvenc_h264_tex" else "ffmpeg_vaapi_tex";
           RecTracks = 1;
           RecRB = false;
         };
       });
 
       recordEncoder = pkgs.writeText "obs-record-encoder.json" (
-        builtins.toJSON {
-          rate_control = "CQP";
-          cqp = 20;
-          preset = "p5";
-          tune = "hq";
-          multipass = "disabled";
-          profile = "high";
-          bf = 2;
-          keyint_sec = 0;
-        }
+        builtins.toJSON (
+          if intelEncodeDevice == null then
+            {
+              rate_control = "CQP";
+              cqp = 20;
+              preset = "p5";
+              tune = "hq";
+              multipass = "disabled";
+              profile = "high";
+              bf = 2;
+              keyint_sec = 0;
+            }
+          else
+            {
+              vaapi_device = intelEncodeDevice;
+              rate_control = "CQP";
+              qp = 20;
+              # AV_PROFILE_H264_HIGH
+              profile = 100;
+              keyint_sec = 0;
+            }
+        )
       );
 
       source = id: name: settings: {
