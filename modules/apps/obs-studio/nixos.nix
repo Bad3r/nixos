@@ -6,7 +6,7 @@
   Repository: https://github.com/obsproject/obs-studio
 
   Summary:
-    * Records the screen or a single game window to a file, hardware-encoded on the NVIDIA GPU through NVENC.
+    * Records the screen or a single game window to a file, hardware-encoded through NVENC, or through VA-API on an Intel GPU named by gpu.intel.vaapi.device.
     * Captures Vulkan and OpenGL games directly through obs-vkcapture, launched with `obs-gamecapture %command%` in Steam.
 
   Notes:
@@ -24,7 +24,30 @@ let
     }:
     let
       cfg = config.programs.obs-studio.extended;
-      wrapped = pkgs.wrapOBS.override { obs-studio = cfg.package; } { inherit (cfg) plugins; };
+      vaapi = config.gpu.intel.vaapi;
+      base = pkgs.wrapOBS.override { obs-studio = cfg.package; } { inherit (cfg) plugins; };
+      wrapped =
+        if vaapi.device == null then
+          base
+        else
+          pkgs.symlinkJoin {
+            inherit (base) name meta passthru;
+            paths = [ base ];
+            nativeBuildInputs = [ pkgs.makeWrapper ];
+            postBuild = ''
+              wrapProgram "$out/bin/obs" ${
+                lib.escapeShellArgs (
+                  lib.concatLists (
+                    lib.mapAttrsToList (name: value: [
+                      "--set"
+                      name
+                      value
+                    ]) vaapi.environment
+                  )
+                )
+              }
+            '';
+          };
       vkcapture = lib.findFirst (p: (p.pname or "") == "obs-vkcapture") null cfg.plugins;
     in
     {
@@ -46,6 +69,7 @@ let
           defaultText = lib.literalExpression "with pkgs.obs-studio-plugins; [ obs-vkcapture obs-pipewire-audio-capture ]";
           description = "OBS plugins wrapped into the installed package.";
         };
+
       };
 
       config = lib.mkIf cfg.enable {
