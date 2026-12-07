@@ -161,8 +161,10 @@ in
             # A user manager, and so the session bus, without a login.
             linger = true;
           };
-          # Lets the owner's vault76 run through sudo without a password prompt.
-          security.sudo.extraRules = [
+          # songbird's sudo, here without a password for the owner, whom
+          # vault76 reruns through it.
+          security.sudo-rs.enable = true;
+          security.sudo-rs.extraRules = [
             {
               users = [ metaOwner.username ];
               commands = [
@@ -231,6 +233,8 @@ in
                   machine.fail(f"vault76 {bad}")
               out = machine.succeed("setpriv --reuid=1000 --regid=100 --clear-groups vault76 lock 2>&1")
               assert "vault76 is locked" in out, out
+              out = machine.succeed("cd /run/current-system/sw && setpriv --reuid=1000 --regid=100 --clear-groups bin/vault76 lock 2>&1")
+              assert "vault76 is locked" in out, out
 
           with subtest("mount point stays immutable when locked and writable when mounted"):
               assert "i" in machine.succeed("lsattr -d /srv/vault76").split()[0]
@@ -245,6 +249,10 @@ in
 
           with subtest("lock --force ends the processes that use it"):
               machine.succeed("vault76 unlock")
+              # Its own stdout on the volume makes it refuse, not end itself.
+              rc, out = machine.execute("vault76 lock --force 2>&1 >/srv/vault76/out")
+              assert rc == 1 and "stays unlocked" in out, (rc, out)
+              machine.succeed("rm /srv/vault76/out")
               machine.succeed("systemd-run --unit=holder-term --property=WorkingDirectory=/srv/vault76 sleep infinity")
               # Ignores SIGTERM, as an interactive shell does, so only SIGKILL ends it.
               machine.succeed("systemd-run --unit=holder-kill --property=WorkingDirectory=/srv/vault76 bash -c 'trap \"\" TERM; while :; do ${pkgs.coreutils}/bin/sleep 1; done'")

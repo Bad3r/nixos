@@ -91,11 +91,14 @@ parse_timeout() {
 	echo "$s"
 }
 
-# From /, so sudo holds no working directory on the volume.
+# From /, so sudo holds no working directory on the volume. $0 is resolved
+# first, since a relative one breaks after cd /.
 need_root() {
 	((EUID == 0)) || {
+		local self
+		self=$(readlink -f -- "$0")
 		cd /
-		exec sudo -- "$0" "${argv[@]}"
+		exec sudo -- "$self" "${argv[@]}"
 	}
 }
 
@@ -140,7 +143,7 @@ holder_pids() {
 # full path as its comm, and coreutils tools share one executable.
 holders() {
 	local pid name
-	for pid in $(holder_pids); do
+	for pid in "$@"; do
 		name=$(tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | head -n 1) || true
 		[[ -n $name ]] || name=$(cat "/proc/$pid/comm" 2>/dev/null) || continue
 		printf '%7s %s\n' "$pid" "${name##*/}"
@@ -150,8 +153,9 @@ holders() {
 # 0: locked. 2: in use, the holders on stdout. 1: a step failed.
 lock_volume() {
 	if mountpoint -q "$mnt"; then
-		local busy
-		busy=$(holders) || true
+		local busy pids
+		read -ra pids <<<"$(holder_pids)"
+		busy=$(holders "${pids[@]}") || true
 		if [[ -n $busy ]]; then
 			echo "$busy"
 			return 2
@@ -176,16 +180,25 @@ evict_holders() {
 	cd /
 	trap '' TERM HUP
 	for sig in TERM KILL; do
-		busy=$(holders)
-		[[ -n $busy ]] || return 0
+		mapfile -t pids < <(evict_targets)
+		((${#pids[@]} > 0)) || return 0
+		busy=$(holders "${pids[@]}")
 		printf 'vault76: sending SIG%s to these processes on %s:\n%s\n' "$sig" "$mnt" "$busy" >&2
-		read -ra pids <<<"$(holder_pids)"
 		# A holder that exited after the listing makes kill fail for its pid alone.
 		kill -s "$sig" "${pids[@]}" 2>/dev/null || true
 		for ((i = 0; i < 50; i++)); do
-			[[ -n $(holder_pids) ]] || return 0
+			[[ -n $(evict_targets) ]] || return 0
 			sleep 0.1
 		done
+	done
+}
+
+# Every holder but this process: one with a file on the volume open, such as
+# a redirected stdout, stays and makes lock_volume refuse instead.
+evict_targets() {
+	local pid
+	for pid in $(holder_pids); do
+		[[ $pid == "$$" ]] || echo "$pid"
 	done
 }
 
