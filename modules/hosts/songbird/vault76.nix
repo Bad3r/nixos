@@ -249,11 +249,16 @@ in
 
           with subtest("lock --force ends the processes that use it"):
               machine.succeed("vault76 unlock")
-              # Its own stdout on the volume makes it refuse, not end itself.
-              rc, out = machine.execute("vault76 lock --force 2>&1 >/srv/vault76/out")
-              assert rc == 1 and "stays unlocked" in out, (rc, out)
-              machine.succeed("rm /srv/vault76/out")
               machine.succeed("systemd-run --unit=holder-term --property=WorkingDirectory=/srv/vault76 sleep infinity")
+              machine.wait_until_succeeds("tr '\\0' ' ' < /proc/$(systemctl show -P MainPID holder-term)/cmdline | grep -q '/sleep infinity'", timeout=10)
+              # Its own stdout or stderr on the volume makes it refuse before it ends anything.
+              rc, out = machine.execute("vault76 lock --force 2>&1 >/srv/vault76/out")
+              assert rc == 1 and "stays unlocked" in out and "SIGTERM" not in out, (rc, out)
+              rc, _ = machine.execute("timeout 5 vault76 lock --force 2>/srv/vault76/err")
+              err = machine.succeed("cat /srv/vault76/err")
+              assert rc == 1 and "stays unlocked" in err and "SIGTERM" not in err, (rc, err)
+              machine.succeed("systemctl is-active holder-term")
+              machine.succeed("rm /srv/vault76/out /srv/vault76/err")
               # Ignores SIGTERM, as an interactive shell does, so only SIGKILL ends it.
               machine.succeed("systemd-run --unit=holder-kill --property=WorkingDirectory=/srv/vault76 bash -c 'trap \"\" TERM; while :; do ${pkgs.coreutils}/bin/sleep 1; done'")
               machine.wait_until_succeeds("test $(fuser -m /srv/vault76 2>/dev/null | wc -w) -ge 3", timeout=10)

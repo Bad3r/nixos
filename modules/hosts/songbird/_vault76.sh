@@ -172,33 +172,28 @@ lock_volume() {
 
 # SIGTERM to every holder, then SIGKILL to those left after 5 s. A holder
 # that outlives both, such as one stuck in the kernel, makes lock_volume
-# refuse. The invoking shell and sudo may be holders: ignoring SIGTERM and
-# SIGHUP keeps this process alive when sudo relays its SIGTERM or the
-# terminal goes.
+# refuse. A file of this process's own on the volume, such as a redirected
+# stdout, makes it refuse too, so then it ends nothing. The invoking shell
+# and sudo may be holders: ignoring SIGTERM and SIGHUP keeps this process
+# alive when sudo relays its SIGTERM or the terminal goes.
 evict_holders() {
-	local sig i busy pids
+	local sig i busy pid pids
 	cd /
+	for pid in $(holder_pids); do
+		[[ $pid != "$$" ]] || return 0
+	done
 	trap '' TERM HUP
 	for sig in TERM KILL; do
-		mapfile -t pids < <(evict_targets)
+		read -ra pids <<<"$(holder_pids)"
 		((${#pids[@]} > 0)) || return 0
 		busy=$(holders "${pids[@]}")
 		printf 'vault76: sending SIG%s to these processes on %s:\n%s\n' "$sig" "$mnt" "$busy" >&2
 		# A holder that exited after the listing makes kill fail for its pid alone.
 		kill -s "$sig" "${pids[@]}" 2>/dev/null || true
 		for ((i = 0; i < 50; i++)); do
-			[[ -n $(evict_targets) ]] || return 0
+			[[ -n $(holder_pids) ]] || return 0
 			sleep 0.1
 		done
-	done
-}
-
-# Every holder but this process: one with a file on the volume open, such as
-# a redirected stdout, stays and makes lock_volume refuse instead.
-evict_targets() {
-	local pid
-	for pid in $(holder_pids); do
-		[[ $pid == "$$" ]] || echo "$pid"
 	done
 }
 
