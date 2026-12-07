@@ -407,6 +407,7 @@ let
       pbtk.extended.enable = lib.mkOverride 1100 false;
       pciutils.extended.enable = lib.mkOverride 1100 true;
       "pentesting-devshell".extended.enable = lib.mkOverride 1100 false;
+      perf.extended.enable = lib.mkOverride 1100 false;
       picom.extended.enable = lib.mkOverride 1100 true;
       pixman.extended.enable = lib.mkOverride 1100 true;
       "pkg-config".extended.enable = lib.mkOverride 1100 true;

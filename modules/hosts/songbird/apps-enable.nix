@@ -41,6 +41,7 @@ let
     bloaty = true;
     bpftrace = true;
     strace = true;
+    perf = true;
     procs = true;
     buf = true;
     goresym = true;
