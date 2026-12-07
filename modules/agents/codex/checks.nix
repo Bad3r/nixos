@@ -113,13 +113,28 @@ in
             src = "${codexPkg.src}/codex-rs";
             pinned = {
               "ext/web-search/web_run_description.md" =
-                "1f3879b44690eb7aad9ba97351acda16c4d0c26847bcb4af2964d5989404407e";
-              "codex-api/src/search.rs" = "393f53fbdedd7882c5416d00fdde166b06d39d5d669f06981c509d35fb79a53b";
+                "dbdaaf0dfa1fbb164f7f4516be147576baa3b0fa23d37f0921158a09393b0f8a";
+              # The description every model outside ext/web-search/src/description.rs's list gets.
+              "ext/web-search/web_run_compact_description.md" =
+                "d16a5a257ea1f2e1e939ef4b48a315d44e25279a0f4249a7e7d63c31787546f5";
+              "codex-api/src/search.rs" = "b93d58df19b0bc31773d16b326fb988176e9b0d2f80a82c727b847576ef2a5c4";
             };
-            required = {
-              "features/src/lib.rs" = ''key: "standalone_web_search"'';
-              "core/src/tools/spec_plan.rs" = "let web_search_mode = (!standalone_web_search_available";
-            };
+            # Hosted web_search stays off while web.run is registered; a thread that
+            # selects Search MCP gets neither.
+            required = [
+              {
+                file = "features/src/lib.rs";
+                needle = ''key: "standalone_web_search"'';
+              }
+              {
+                file = "core/src/tools/spec_plan.rs";
+                needle = "let web_search_mode = (turn_context.config.use_search_mcp != Some(true)";
+              }
+              {
+                file = "core/src/tools/spec_plan.rs";
+                needle = "&& !standalone_web_search_available";
+              }
+            ];
           in
           pkgs.runCommandLocal "codex-web-run-contract-check" { passthru.runtimeCheck = true; } ''
             failed=0
@@ -139,12 +154,13 @@ in
                 [ "$got" = ${hash} ] || fail "${file} changed upstream (sha256 $got); recheck kagi-search-webrun against it, then update the pin"
               '') pinned
             )}
-            ${lib.concatStrings (
-              lib.mapAttrsToList (file: needle: ''
-                grep -qF ${lib.escapeShellArg needle} ${src}/${file} \
+            ${lib.concatMapStrings (
+              { file, needle }:
+              ''
+                grep -qF -- ${lib.escapeShellArg needle} ${src}/${file} \
                   || fail "${file} no longer has '${needle}'; Codex may now offer OpenAI's hosted web_search beside or instead of web.run"
-              '') required
-            )}
+              ''
+            ) required}
             [ "$failed" = 0 ]
             touch "$out"
           '';
