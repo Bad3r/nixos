@@ -24,7 +24,9 @@ let
     ];
   };
 
-  vaultModule =
+  # minute: the seconds in each minute of vault76's timings, 60 on songbird.
+  mkVaultModule =
+    minute:
     {
       config,
       lib,
@@ -48,8 +50,9 @@ let
         ];
         runtimeEnv = {
           VAULT76_UUID = uuid;
-          VAULT76_DEFAULT_TIMEOUT = toString (autolockMinutes * 60);
+          VAULT76_DEFAULT_TIMEOUT = toString (autolockMinutes * minute);
           VAULT76_OWNER = metaOwner.username;
+          VAULT76_MINUTE = toString minute;
         };
         text = builtins.readFile ./_vault76.sh;
       };
@@ -116,7 +119,7 @@ let
     };
 in
 {
-  configurations.nixos.songbird.module = vaultModule;
+  configurations.nixos.songbird.module = mkVaultModule 60;
 
   # Needs /dev/kvm, so CI only forces its drvPath. Runs the module on a LUKS2
   # volume with the real UUID, opened by a keyfile in place of the YubiKeys.
@@ -125,6 +128,8 @@ in
     let
       # Records each call; with -A it answers as /tmp/notify-click says, or
       # waits like an unanswered notification.
+      # A 2m timeout lasts 20 s, and the warning comes 10 s before the lock.
+      testMinute = 10;
       notifyStub = pkgs.writeShellScriptBin "notify-send" ''
         printf 'uid=%s bus=%s %s\n' "$(id -u)" "$DBUS_SESSION_BUS_ADDRESS" "$*" >>/tmp/notify.log
         for arg in "$@"; do
@@ -142,12 +147,13 @@ in
         name = "songbird-vault76";
 
         nodes.machine = {
-          imports = [ vaultModule ];
+          imports = [ (mkVaultModule testMinute) ];
           environment.etc."crypttab".text = lib.mkForce ''
             vault76 UUID=${uuid} /etc/vault76-test.key luks,discard,noauto,nofail
           '';
           environment.systemPackages = [
             pkgs.cryptsetup
+            pkgs.psmisc
             pkgs.xfsprogs
           ];
           boot.supportedFilesystems = [ "xfs" ];
@@ -160,6 +166,20 @@ in
             # A user manager, and so the session bus, without a login.
             linger = true;
           };
+          # songbird's sudo, here without a password for the owner, whom
+          # vault76 reruns through it.
+          security.sudo-rs.enable = true;
+          security.sudo-rs.extraRules = [
+            {
+              users = [ metaOwner.username ];
+              commands = [
+                {
+                  command = "ALL";
+                  options = [ "NOPASSWD" ];
+                }
+              ];
+            }
+          ];
           systemd.services = {
             vault76-autolock.path = lib.mkBefore [ notifyStub ];
             # Holds each lock's stop job open after the mapping is gone, the window
@@ -182,6 +202,7 @@ in
           import time
 
           uuid = "${uuid}"
+          minute = ${toString testMinute}
 
           def locked():
               return machine.execute("test -e /dev/mapper/vault76")[0] != 0
@@ -214,10 +235,12 @@ in
 
           with subtest("arguments"):
               assert "vault76 is locked" in machine.succeed("vault76 status")
-              for bad in ["", "unlock --timeout=1m", "unlock --timeout=90", "unlock --timeout=abc", "lock --timeout=1h", "--timeout=1h", "status --force", "unlock lock", "unlock --bogus", "--unlock", "extra"]:
+              for bad in ["", "unlock --timeout=1m", "unlock --timeout=90", "unlock --timeout=abc", "lock --timeout=1h", "--timeout=1h", "status --force", "unlock --force", "unlock lock", "unlock --bogus", "--unlock", "extra"]:
                   machine.fail(f"vault76 {bad}")
-              rc, out = machine.execute("setpriv --reuid=1000 --regid=100 --clear-groups vault76 unlock 2>&1")
-              assert rc != 0 and "run it as root" in out, out
+              out = machine.succeed("setpriv --reuid=1000 --regid=100 --clear-groups vault76 lock 2>&1")
+              assert "vault76 is locked" in out, out
+              out = machine.succeed("cd /run/current-system/sw && setpriv --reuid=1000 --regid=100 --clear-groups bin/vault76 lock 2>&1")
+              assert "vault76 is locked" in out, out
 
           with subtest("mount point stays immutable when locked and writable when mounted"):
               assert "i" in machine.succeed("lsattr -d /srv/vault76").split()[0]
@@ -229,6 +252,33 @@ in
               machine.succeed("touch /srv/vault76/probe && rm /srv/vault76/probe")
               machine.succeed("vault76 lock")
               assert "i" in machine.succeed("lsattr -d /srv/vault76").split()[0]
+
+          with subtest("lock --force ends the processes that use it"):
+              machine.succeed("vault76 unlock")
+              machine.succeed("systemd-run --unit=holder-term --property=WorkingDirectory=/srv/vault76 sleep infinity")
+              machine.wait_until_succeeds("tr '\\0' ' ' < /proc/$(systemctl show -P MainPID holder-term)/cmdline | grep -q '/sleep infinity'", timeout=10)
+              # Its own stdout or stderr on the volume makes it refuse before it ends anything.
+              rc, out = machine.execute("vault76 lock --force 2>&1 >/srv/vault76/out")
+              assert rc == 1 and "stays unlocked" in out and "SIGTERM" not in out, (rc, out)
+              rc, _ = machine.execute("timeout 5 vault76 lock --force 2>/srv/vault76/err")
+              err = machine.succeed("cat /srv/vault76/err")
+              assert rc == 1 and "stays unlocked" in err and "SIGTERM" not in err, (rc, err)
+              machine.succeed("systemctl is-active holder-term")
+              machine.succeed("rm /srv/vault76/out /srv/vault76/err")
+              # Ignores SIGTERM, as an interactive shell does, so only SIGKILL ends it.
+              machine.succeed("systemd-run --unit=holder-kill --property=WorkingDirectory=/srv/vault76 bash -c 'trap \"\" TERM; while :; do ${pkgs.coreutils}/bin/sleep 1; done'")
+              machine.wait_until_succeeds("test $(fuser -m /srv/vault76 2>/dev/null | wc -w) -ge 3", timeout=10)
+              rc, out = machine.execute("vault76 lock --force 2>&1")
+              assert rc == 0 and "SIGTERM" in out and "SIGKILL" in out and "vault76 is locked" in out, out
+              assert locked()
+              machine.wait_until_fails("systemctl is-active vault76-autolock.service")
+              assert "vault76 is locked" in machine.succeed("vault76 lock --force")
+
+          with subtest("lock --force from a user shell on the volume ends that shell too"):
+              machine.succeed("vault76 unlock")
+              machine.execute("cd /srv/vault76 && setpriv --reuid=1000 --regid=100 --clear-groups bash -c 'trap \"\" TERM; vault76 lock --force'")
+              wait_locked(30)
+              assert "vault76 is locked" in machine.succeed("vault76 status")
 
           with subtest("an idle volume locks a minute after the warning"):
               reset_notes()
@@ -242,7 +292,7 @@ in
               wait_locked(120)
               t_lock = time.monotonic() - t0
               print(f"warning after {t_warn:.0f} s, lock after {t_lock:.0f} s")
-              assert t_warn >= 55 and t_lock >= t_warn + 55, (t_warn, t_lock)
+              assert t_warn >= minute - 2 and t_lock >= t_warn + minute - 2, (t_warn, t_lock)
               machine.wait_until_succeeds("grep -qs 'vault76 locked' /tmp/notify.log", timeout=30)
               log = notes()
               assert "uid=1000 bus=unix:path=/run/user/1000/bus" in log, log
@@ -254,7 +304,7 @@ in
               machine.succeed("dd if=/dev/urandom of=/srv/vault76/f bs=1M count=4 conv=fsync")
               reset_notes()
               # XFS keeps writing its log for a while after a write, which
-              # delays the warning past the 60 s of a clean mount.
+              # delays the warning past the one minute of a clean mount.
               stat = "cat /sys/block/$(basename $(readlink -f /dev/mapper/vault76))/stat"
               t0 = time.monotonic()
               samples = []
@@ -262,11 +312,11 @@ in
                   fields = machine.succeed(stat).split()
                   samples.append((round(time.monotonic() - t0), fields[0], fields[4]))
                   assert time.monotonic() - t0 < 300, samples
-                  time.sleep(5)
+                  time.sleep(1)
               print(f"warning {time.monotonic() - t0:.0f} s after the write; (s, reads, writes): {samples}")
               machine.succeed("sync && echo 3 > /proc/sys/vm/drop_caches && cat /srv/vault76/f > /dev/null")
               machine.wait_until_succeeds("grep -qs 'stays unlocked.*read or written' /tmp/notify.log", timeout=30)
-              time.sleep(70)
+              time.sleep(minute * 7 / 6)
               assert not locked()
 
           with subtest("Keep unlocked restarts the clock"):
@@ -275,7 +325,7 @@ in
               # The previous subtest's warning may already be out; start over.
               machine.succeed("vault76 unlock --timeout=2m")
               machine.wait_until_succeeds("grep -qs 'stays unlocked.*locks after 2m' /tmp/notify.log", timeout=200)
-              time.sleep(70)
+              time.sleep(minute * 7 / 6)
               assert not locked()
 
           with subtest("plain unlock after the warning restarts the clock"):
@@ -285,18 +335,25 @@ in
               out = machine.succeed("vault76 unlock")
               assert "already unlocked" in out and "idle: 0m" in out, out
               machine.wait_until_succeeds("grep -qs 'stays unlocked.*locks after 2m' /tmp/notify.log", timeout=30)
-              time.sleep(70)
+              time.sleep(minute * 7 / 6)
               assert not locked()
 
           with subtest("--timeout=off holds it open, a new timeout locks it"):
               reset_notes()
               assert "auto-lock: off" in machine.succeed("vault76 unlock --timeout=off")
               stat = "cat /sys/block/$(basename $(readlink -f /dev/mapper/vault76))/stat"
-              before = machine.succeed(stat).split()
-              time.sleep(150)
-              after = machine.succeed(stat).split()
-              # No background reads or writes on an idle volume (fields 1 and 5).
-              assert (before[0], before[4]) == (after[0], after[4]), (before, after)
+              # XFS still writes its log for a while after the earlier subtest's
+              # write. A window without reads or writes (fields 1 and 5) longer
+              # than the 2m timeout shows that off holds it open.
+              t0 = time.monotonic()
+              while True:
+                  before = machine.succeed(stat).split()
+                  time.sleep(minute * 5 / 2)
+                  after = machine.succeed(stat).split()
+                  if (before[0], before[4]) == (after[0], after[4]):
+                      break
+                  assert time.monotonic() - t0 < 300, (before, after)
+              print(f"quiet window after {time.monotonic() - t0:.0f} s")
               assert not locked()
               assert "locks in 1 minute" not in notes(), notes()
               machine.succeed("vault76 unlock --timeout=2m")

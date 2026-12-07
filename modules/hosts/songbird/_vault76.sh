@@ -1,7 +1,9 @@
 # shellcheck shell=bash
 # vault76: unlock, lock and auto-lock the LUKS2 volume vault76.
-# vault76.nix sets VAULT76_UUID, VAULT76_DEFAULT_TIMEOUT (seconds) and
-# VAULT76_OWNER, the user whose desktop gets the auto-lock notifications.
+# vault76.nix sets VAULT76_UUID, VAULT76_DEFAULT_TIMEOUT (seconds),
+# VAULT76_OWNER, the user whose desktop gets the auto-lock notifications, and
+# VAULT76_MINUTE, the seconds in each minute of its timings, which the VM test
+# shortens.
 
 mnt=/srv/vault76
 mapper=/dev/mapper/vault76
@@ -9,21 +11,24 @@ mount_unit=srv-vault76.mount
 crypt_unit=systemd-cryptsetup@vault76.service
 autolock_unit=vault76-autolock.service
 state=/run/vault76
-warn_s=60
-poll_s=10
+minute=$VAULT76_MINUTE
+warn_s=$minute
+poll_s=$((minute >= 6 ? minute / 6 : 1))
 
 usage() {
 	cat <<EOF
-Usage: sudo vault76 unlock [--timeout=DURATION]
-       sudo vault76 lock
-       sudo vault76 wipe [--force]
+Usage: vault76 unlock [--timeout=DURATION]
+       vault76 lock [--force]
+       vault76 wipe [--force]
        vault76 status
+
+unlock, lock and wipe run themselves through sudo when started as a user.
 
 Commands:
   unlock    Unlock vault76 with a YubiKey or the passphrase and mount it at
             $mnt. On an unlocked vault76 it applies --timeout and restarts
             the idle clock.
-  lock      Unmount and lock vault76.
+  lock      Unmount and lock vault76. It refuses while a process uses it.
   wipe      Lock vault76, erase its key slots and zero-fill the partition.
             No YubiKey, passphrase or header backup opens its data again.
             It asks to type vault76 first.
@@ -36,6 +41,8 @@ Options:
             least 2m. A notification comes 1m before the lock. The value
             holds until the next lock; the default is $(fmt_duration "$VAULT76_DEFAULT_TIMEOUT").
   -f, --force
+            With lock: end every process that uses vault76, with SIGTERM and
+            SIGKILL 5s later, then lock it. Unsaved work in them is lost.
             With wipe: erase without asking.
   -h, --help
             Show this help.
@@ -48,15 +55,15 @@ die() {
 }
 
 fmt_duration() {
-	local s=$1
+	local s=$1 hour=$((60 * minute))
 	if [[ $s == off ]]; then
 		echo off
-	elif ((s >= 3600 && s % 3600 == 0)); then
-		echo "$((s / 3600))h"
-	elif ((s >= 3600)); then
-		echo "$((s / 3600))h$((s % 3600 / 60))m"
+	elif ((s >= hour && s % hour == 0)); then
+		echo "$((s / hour))h"
+	elif ((s >= hour)); then
+		echo "$((s / hour))h$((s % hour / minute))m"
 	else
-		echo "$((s / 60))m"
+		echo "$((s / minute))m"
 	fi
 }
 
@@ -82,13 +89,20 @@ parse_timeout() {
 	else
 		die "--timeout=$v: expected off or a duration such as 45m, 1h or 1h30m"
 	fi
-	local s=$(((10#$h * 60 + 10#$m) * 60))
-	((s >= 120)) || die "--timeout=$v: the minimum is 2m, since the notification comes 1m before the lock"
+	local s=$(((10#$h * 60 + 10#$m) * minute))
+	((s >= 2 * minute)) || die "--timeout=$v: the minimum is 2m, since the notification comes 1m before the lock"
 	echo "$s"
 }
 
+# From /, so sudo holds no working directory on the volume. $0 is resolved
+# first, since a relative one breaks after cd /.
 need_root() {
-	((EUID == 0)) || die "run it as root: sudo vault76 $*"
+	((EUID == 0)) || {
+		local self
+		self=$(readlink -f -- "$0")
+		cd /
+		exec sudo -- "$self" "${argv[@]}"
+	}
 }
 
 current_timeout() {
@@ -124,11 +138,15 @@ clear_session_state() {
 }
 
 # The processes holding files or a working directory on the volume.
+holder_pids() {
+	fuser -m "$mnt" 2>/dev/null || true
+}
+
 # Named by argv[0]: a process systemd starts keeps the start of the command's
 # full path as its comm, and coreutils tools share one executable.
 holders() {
 	local pid name
-	for pid in $(fuser -m "$mnt" 2>/dev/null); do
+	for pid in "$@"; do
 		name=$(tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | head -n 1) || true
 		[[ -n $name ]] || name=$(cat "/proc/$pid/comm" 2>/dev/null) || continue
 		printf '%7s %s\n' "$pid" "${name##*/}"
@@ -138,8 +156,9 @@ holders() {
 # 0: locked. 2: in use, the holders on stdout. 1: a step failed.
 lock_volume() {
 	if mountpoint -q "$mnt"; then
-		local busy
-		busy=$(holders) || true
+		local busy pids
+		read -ra pids <<<"$(holder_pids)"
+		busy=$(holders "${pids[@]}") || true
 		if [[ -n $busy ]]; then
 			echo "$busy"
 			return 2
@@ -152,6 +171,33 @@ lock_volume() {
 		return 1
 	fi
 	clear_session_state
+}
+
+# SIGTERM to every holder, then SIGKILL to those left after 5 s. A holder
+# that outlives both, such as one stuck in the kernel, makes lock_volume
+# refuse. A file of this process's own on the volume, such as a redirected
+# stdout, makes it refuse too, so then it ends nothing. The invoking shell
+# and sudo may be holders: ignoring SIGTERM and SIGHUP keeps this process
+# alive when sudo relays its SIGTERM or the terminal goes.
+evict_holders() {
+	local sig i busy pid pids
+	cd /
+	for pid in $(holder_pids); do
+		[[ $pid != "$$" ]] || return 0
+	done
+	trap '' TERM HUP
+	for sig in TERM KILL; do
+		read -ra pids <<<"$(holder_pids)"
+		((${#pids[@]} > 0)) || return 0
+		busy=$(holders "${pids[@]}")
+		printf 'vault76: sending SIG%s to these processes on %s:\n%s\n' "$sig" "$mnt" "$busy" >&2
+		# A holder that exited after the listing makes kill fail for its pid alone.
+		kill -s "$sig" "${pids[@]}" 2>/dev/null || true
+		for ((i = 0; i < 50; i++)); do
+			[[ -n $(holder_pids) ]] || return 0
+			sleep 0.1
+		done
+	done
 }
 
 unlock() {
@@ -171,7 +217,8 @@ unlock() {
 }
 
 lock() {
-	local out rc=0
+	local force=$1 out rc=0
+	((force == 0)) || ! mountpoint -q "$mnt" || evict_holders
 	out=$(lock_volume) || rc=$?
 	case $rc in
 	0)
@@ -203,12 +250,12 @@ status() {
 				read -r last <"$state/last-io" || true
 			fi
 			if [[ $last =~ ^[0-9]+$ ]]; then
-				echo "idle: $(fmt_duration $(((EPOCHSECONDS - last) / 60 * 60)))"
+				echo "idle: $(fmt_duration $(((EPOCHSECONDS - last) / minute * minute)))"
 			fi
 		fi
 		systemctl is-active --quiet "$autolock_unit" || echo "warning: $autolock_unit is not running, so nothing locks vault76 on idle"
 	elif [[ -e $mapper ]]; then
-		echo "vault76 is unlocked but not mounted; lock it with: sudo vault76 lock"
+		echo "vault76 is unlocked but not mounted; lock it with: vault76 lock"
 	else
 		echo "vault76 is locked"
 	fi
@@ -238,7 +285,7 @@ EOF
 		[[ $answer == vault76 ]] || die "not confirmed; nothing was erased"
 	fi
 	take_lock
-	lock
+	lock 0
 	echo "erasing $slots key slots of $dev"
 	cryptsetup luksErase -q "$dev" || die "luksErase failed; the key slots may be intact"
 	slots=$(keyslot_count "$dev")
@@ -440,6 +487,7 @@ autolock() {
 	esac
 }
 
+argv=("$@")
 opts=$(getopt -o t:fh -l timeout:,force,help -n vault76 -- "$@") || {
 	usage >&2
 	exit 2
@@ -472,26 +520,26 @@ cmd=$1
 shift
 (($# == 0)) || die "unexpected argument: $1"
 [[ -z $timeout || $cmd == unlock ]] || die "--timeout goes with unlock"
-((force == 0)) || [[ $cmd == wipe ]] || die "--force goes with wipe"
+((force == 0)) || [[ $cmd == lock || $cmd == wipe ]] || die "--force goes with lock or wipe"
 case $cmd in
 unlock)
-	need_root unlock
+	need_root
 	unlock "$timeout"
 	;;
 lock)
-	need_root lock
+	need_root
 	take_lock
-	lock
+	lock "$force"
 	;;
 wipe)
-	need_root wipe
+	need_root
 	wipe "$force"
 	;;
 status) status ;;
 help) usage ;;
 # The loop vault76-autolock.service runs.
 autolock-daemon)
-	need_root autolock-daemon
+	need_root
 	autolock
 	;;
 *)

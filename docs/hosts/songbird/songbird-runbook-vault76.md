@@ -21,11 +21,12 @@ Precondition: `vault76 status` reports vault76 locked.
 1. Plug in one enrolled YubiKey, then unlock:
 
    ```sh
-   sudo vault76 unlock
+   vault76 unlock
    ```
 
 2. Enter the YubiKey's FIDO2 PIN at the prompt and touch the key when it blinks.
 
+`vault76 unlock`, `lock`, and `wipe` rerun themselves through `sudo` when a user starts them.
 `vault76 unlock` starts `srv-vault76.mount`, which pulls in `systemd-cryptsetup@vault76.service`.
 With no enrolled YubiKey plugged in, it asks for the passphrase after 30 seconds.
 The command refuses when the drive is not attached.
@@ -35,10 +36,11 @@ Verification: `findmnt /srv/vault76` shows `/dev/mapper/vault76` as `xfs` with `
 ## Lock the volume
 
 ```sh
-sudo vault76 lock
+vault76 lock
 ```
 
 The lock refuses while a process holds a file or its working directory on `/srv/vault76`, and it names those processes.
+`vault76 lock --force` ends those processes, a shell on the volume included, with `SIGTERM` and then `SIGKILL` after 5 seconds.
 Hibernation, hybrid sleep, and suspend-then-hibernate run `vault76 lock` first and abort while a process holds it.
 
 Verification: `vault76 status` reports vault76 locked, and `/dev/mapper/vault76` is absent.
@@ -58,8 +60,8 @@ Stopping `srv-vault76.mount` alone also closes `/dev/mapper/vault76`.
 Change the period for the open session; it holds until the next lock:
 
 ```sh
-sudo vault76 unlock --timeout=off
-sudo vault76 unlock --timeout=45m
+vault76 unlock --timeout=off
+vault76 unlock --timeout=45m
 ```
 
 `--timeout` takes `off` or minutes and hours such as `45m`, `1h` or `1h30m`, at least `2m`.
@@ -124,7 +126,7 @@ Precondition: nothing on the volume is to be kept.
 1. Erase the volume:
 
    ```sh
-   sudo vault76 wipe
+   vault76 wipe
    ```
 
    It names the partition and its key slots, then asks to type `vault76`; `--force` skips the question.
