@@ -1,7 +1,9 @@
 # shellcheck shell=bash
 # vault76: unlock, lock and auto-lock the LUKS2 volume vault76.
-# vault76.nix sets VAULT76_UUID, VAULT76_DEFAULT_TIMEOUT (seconds) and
-# VAULT76_OWNER, the user whose desktop gets the auto-lock notifications.
+# vault76.nix sets VAULT76_UUID, VAULT76_DEFAULT_TIMEOUT (seconds),
+# VAULT76_OWNER, the user whose desktop gets the auto-lock notifications, and
+# VAULT76_MINUTE, the seconds in each minute of its timings, which the VM test
+# shortens.
 
 mnt=/srv/vault76
 mapper=/dev/mapper/vault76
@@ -9,8 +11,9 @@ mount_unit=srv-vault76.mount
 crypt_unit=systemd-cryptsetup@vault76.service
 autolock_unit=vault76-autolock.service
 state=/run/vault76
-warn_s=60
-poll_s=10
+minute=$VAULT76_MINUTE
+warn_s=$minute
+poll_s=$((minute >= 6 ? minute / 6 : 1))
 
 usage() {
 	cat <<EOF
@@ -52,15 +55,15 @@ die() {
 }
 
 fmt_duration() {
-	local s=$1
+	local s=$1 hour=$((60 * minute))
 	if [[ $s == off ]]; then
 		echo off
-	elif ((s >= 3600 && s % 3600 == 0)); then
-		echo "$((s / 3600))h"
-	elif ((s >= 3600)); then
-		echo "$((s / 3600))h$((s % 3600 / 60))m"
+	elif ((s >= hour && s % hour == 0)); then
+		echo "$((s / hour))h"
+	elif ((s >= hour)); then
+		echo "$((s / hour))h$((s % hour / minute))m"
 	else
-		echo "$((s / 60))m"
+		echo "$((s / minute))m"
 	fi
 }
 
@@ -86,8 +89,8 @@ parse_timeout() {
 	else
 		die "--timeout=$v: expected off or a duration such as 45m, 1h or 1h30m"
 	fi
-	local s=$(((10#$h * 60 + 10#$m) * 60))
-	((s >= 120)) || die "--timeout=$v: the minimum is 2m, since the notification comes 1m before the lock"
+	local s=$(((10#$h * 60 + 10#$m) * minute))
+	((s >= 2 * minute)) || die "--timeout=$v: the minimum is 2m, since the notification comes 1m before the lock"
 	echo "$s"
 }
 
@@ -247,7 +250,7 @@ status() {
 				read -r last <"$state/last-io" || true
 			fi
 			if [[ $last =~ ^[0-9]+$ ]]; then
-				echo "idle: $(fmt_duration $(((EPOCHSECONDS - last) / 60 * 60)))"
+				echo "idle: $(fmt_duration $(((EPOCHSECONDS - last) / minute * minute)))"
 			fi
 		fi
 		systemctl is-active --quiet "$autolock_unit" || echo "warning: $autolock_unit is not running, so nothing locks vault76 on idle"
