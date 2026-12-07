@@ -14,16 +14,18 @@ poll_s=10
 
 usage() {
 	cat <<EOF
-Usage: sudo vault76 unlock [--timeout=DURATION]
-       sudo vault76 lock
-       sudo vault76 wipe [--force]
+Usage: vault76 unlock [--timeout=DURATION]
+       vault76 lock [--force]
+       vault76 wipe [--force]
        vault76 status
+
+unlock, lock and wipe run themselves through sudo when started as a user.
 
 Commands:
   unlock    Unlock vault76 with a YubiKey or the passphrase and mount it at
             $mnt. On an unlocked vault76 it applies --timeout and restarts
             the idle clock.
-  lock      Unmount and lock vault76.
+  lock      Unmount and lock vault76. It refuses while a process uses it.
   wipe      Lock vault76, erase its key slots and zero-fill the partition.
             No YubiKey, passphrase or header backup opens its data again.
             It asks to type vault76 first.
@@ -36,6 +38,8 @@ Options:
             least 2m. A notification comes 1m before the lock. The value
             holds until the next lock; the default is $(fmt_duration "$VAULT76_DEFAULT_TIMEOUT").
   -f, --force
+            With lock: end every process that uses vault76, with SIGTERM and
+            SIGKILL 5s later, then lock it. Unsaved work in them is lost.
             With wipe: erase without asking.
   -h, --help
             Show this help.
@@ -87,8 +91,12 @@ parse_timeout() {
 	echo "$s"
 }
 
+# From /, so sudo holds no working directory on the volume.
 need_root() {
-	((EUID == 0)) || die "run it as root: sudo vault76 $*"
+	((EUID == 0)) || {
+		cd /
+		exec sudo -- "$0" "${argv[@]}"
+	}
 }
 
 current_timeout() {
@@ -124,11 +132,15 @@ clear_session_state() {
 }
 
 # The processes holding files or a working directory on the volume.
+holder_pids() {
+	fuser -m "$mnt" 2>/dev/null || true
+}
+
 # Named by argv[0]: a process systemd starts keeps the start of the command's
 # full path as its comm, and coreutils tools share one executable.
 holders() {
 	local pid name
-	for pid in $(fuser -m "$mnt" 2>/dev/null); do
+	for pid in $(holder_pids); do
 		name=$(tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | head -n 1) || true
 		[[ -n $name ]] || name=$(cat "/proc/$pid/comm" 2>/dev/null) || continue
 		printf '%7s %s\n' "$pid" "${name##*/}"
@@ -154,6 +166,29 @@ lock_volume() {
 	clear_session_state
 }
 
+# SIGTERM to every holder, then SIGKILL to those left after 5 s. A holder
+# that outlives both, such as one stuck in the kernel, makes lock_volume
+# refuse. The invoking shell and sudo may be holders: ignoring SIGTERM and
+# SIGHUP keeps this process alive when sudo relays its SIGTERM or the
+# terminal goes.
+evict_holders() {
+	local sig i busy pids
+	cd /
+	trap '' TERM HUP
+	for sig in TERM KILL; do
+		busy=$(holders)
+		[[ -n $busy ]] || return 0
+		printf 'vault76: sending SIG%s to these processes on %s:\n%s\n' "$sig" "$mnt" "$busy" >&2
+		read -ra pids <<<"$(holder_pids)"
+		# A holder that exited after the listing makes kill fail for its pid alone.
+		kill -s "$sig" "${pids[@]}" 2>/dev/null || true
+		for ((i = 0; i < 50; i++)); do
+			[[ -n $(holder_pids) ]] || return 0
+			sleep 0.1
+		done
+	done
+}
+
 unlock() {
 	local timeout=$1
 	[[ -e /dev/disk/by-uuid/$VAULT76_UUID ]] || die "the vault76 drive (LUKS UUID $VAULT76_UUID) is not attached"
@@ -171,7 +206,8 @@ unlock() {
 }
 
 lock() {
-	local out rc=0
+	local force=$1 out rc=0
+	((force == 0)) || ! mountpoint -q "$mnt" || evict_holders
 	out=$(lock_volume) || rc=$?
 	case $rc in
 	0)
@@ -208,7 +244,7 @@ status() {
 		fi
 		systemctl is-active --quiet "$autolock_unit" || echo "warning: $autolock_unit is not running, so nothing locks vault76 on idle"
 	elif [[ -e $mapper ]]; then
-		echo "vault76 is unlocked but not mounted; lock it with: sudo vault76 lock"
+		echo "vault76 is unlocked but not mounted; lock it with: vault76 lock"
 	else
 		echo "vault76 is locked"
 	fi
@@ -238,7 +274,7 @@ EOF
 		[[ $answer == vault76 ]] || die "not confirmed; nothing was erased"
 	fi
 	take_lock
-	lock
+	lock 0
 	echo "erasing $slots key slots of $dev"
 	cryptsetup luksErase -q "$dev" || die "luksErase failed; the key slots may be intact"
 	slots=$(keyslot_count "$dev")
@@ -440,6 +476,7 @@ autolock() {
 	esac
 }
 
+argv=("$@")
 opts=$(getopt -o t:fh -l timeout:,force,help -n vault76 -- "$@") || {
 	usage >&2
 	exit 2
@@ -472,26 +509,26 @@ cmd=$1
 shift
 (($# == 0)) || die "unexpected argument: $1"
 [[ -z $timeout || $cmd == unlock ]] || die "--timeout goes with unlock"
-((force == 0)) || [[ $cmd == wipe ]] || die "--force goes with wipe"
+((force == 0)) || [[ $cmd == lock || $cmd == wipe ]] || die "--force goes with lock or wipe"
 case $cmd in
 unlock)
-	need_root unlock
+	need_root
 	unlock "$timeout"
 	;;
 lock)
-	need_root lock
+	need_root
 	take_lock
-	lock
+	lock "$force"
 	;;
 wipe)
-	need_root wipe
+	need_root
 	wipe "$force"
 	;;
 status) status ;;
 help) usage ;;
 # The loop vault76-autolock.service runs.
 autolock-daemon)
-	need_root autolock-daemon
+	need_root
 	autolock
 	;;
 *)

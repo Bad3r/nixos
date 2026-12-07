@@ -148,6 +148,7 @@ in
           '';
           environment.systemPackages = [
             pkgs.cryptsetup
+            pkgs.psmisc
             pkgs.xfsprogs
           ];
           boot.supportedFilesystems = [ "xfs" ];
@@ -160,6 +161,18 @@ in
             # A user manager, and so the session bus, without a login.
             linger = true;
           };
+          # Lets the owner's vault76 run through sudo without a password prompt.
+          security.sudo.extraRules = [
+            {
+              users = [ metaOwner.username ];
+              commands = [
+                {
+                  command = "ALL";
+                  options = [ "NOPASSWD" ];
+                }
+              ];
+            }
+          ];
           systemd.services = {
             vault76-autolock.path = lib.mkBefore [ notifyStub ];
             # Holds each lock's stop job open after the mapping is gone, the window
@@ -214,10 +227,10 @@ in
 
           with subtest("arguments"):
               assert "vault76 is locked" in machine.succeed("vault76 status")
-              for bad in ["", "unlock --timeout=1m", "unlock --timeout=90", "unlock --timeout=abc", "lock --timeout=1h", "--timeout=1h", "status --force", "unlock lock", "unlock --bogus", "--unlock", "extra"]:
+              for bad in ["", "unlock --timeout=1m", "unlock --timeout=90", "unlock --timeout=abc", "lock --timeout=1h", "--timeout=1h", "status --force", "unlock --force", "unlock lock", "unlock --bogus", "--unlock", "extra"]:
                   machine.fail(f"vault76 {bad}")
-              rc, out = machine.execute("setpriv --reuid=1000 --regid=100 --clear-groups vault76 unlock 2>&1")
-              assert rc != 0 and "run it as root" in out, out
+              out = machine.succeed("setpriv --reuid=1000 --regid=100 --clear-groups vault76 lock 2>&1")
+              assert "vault76 is locked" in out, out
 
           with subtest("mount point stays immutable when locked and writable when mounted"):
               assert "i" in machine.succeed("lsattr -d /srv/vault76").split()[0]
@@ -229,6 +242,24 @@ in
               machine.succeed("touch /srv/vault76/probe && rm /srv/vault76/probe")
               machine.succeed("vault76 lock")
               assert "i" in machine.succeed("lsattr -d /srv/vault76").split()[0]
+
+          with subtest("lock --force ends the processes that use it"):
+              machine.succeed("vault76 unlock")
+              machine.succeed("systemd-run --unit=holder-term --property=WorkingDirectory=/srv/vault76 sleep infinity")
+              # Ignores SIGTERM, as an interactive shell does, so only SIGKILL ends it.
+              machine.succeed("systemd-run --unit=holder-kill --property=WorkingDirectory=/srv/vault76 bash -c 'trap \"\" TERM; while :; do ${pkgs.coreutils}/bin/sleep 1; done'")
+              machine.wait_until_succeeds("test $(fuser -m /srv/vault76 2>/dev/null | wc -w) -ge 3", timeout=10)
+              rc, out = machine.execute("vault76 lock --force 2>&1")
+              assert rc == 0 and "SIGTERM" in out and "SIGKILL" in out and "vault76 is locked" in out, out
+              assert locked()
+              machine.wait_until_fails("systemctl is-active vault76-autolock.service")
+              assert "vault76 is locked" in machine.succeed("vault76 lock --force")
+
+          with subtest("lock --force from a user shell on the volume ends that shell too"):
+              machine.succeed("vault76 unlock")
+              machine.execute("cd /srv/vault76 && setpriv --reuid=1000 --regid=100 --clear-groups bash -c 'trap \"\" TERM; vault76 lock --force'")
+              wait_locked(30)
+              assert "vault76 is locked" in machine.succeed("vault76 status")
 
           with subtest("an idle volume locks a minute after the warning"):
               reset_notes()
