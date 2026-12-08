@@ -37,14 +37,12 @@ SEQUENCE = frozenset({"&&", ";", "\n"})
 # Characters of a special or positional parameter name.
 PARAMETER_CHARS = frozenset("_@*#?!-")
 REASON = (
-    "`{shell} -c` wraps commands that this tool already runs in bash, and the "
-    "permission checks cannot read inside the quoted script. Run the commands "
-    "directly: `cd dir && cmd`, loops, pipes and `$VAR` work unwrapped, and "
-    "`( ... )` keeps a `cd`, a `set -e`, a redirection or a pipe applying to all "
-    "of them. Unrelated steps go in separate calls."
+    "`{shell} -c` hides its script from the permission checks. Send the same "
+    "command text unwrapped in one call, inside `( ... )` when a redirection "
+    "or pipe must cover all of it."
 )
 # Claude Code's REPL scripts reach the shell through a `$` template.
-REPL_HINT = " In a REPL script, put the command text in the `$` template itself."
+REPL_HINT = " In a REPL script, put it in the `$` template."
 
 
 class UnmodelledError(Exception):
