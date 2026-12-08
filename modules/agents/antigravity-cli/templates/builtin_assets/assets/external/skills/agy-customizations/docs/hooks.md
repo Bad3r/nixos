@@ -147,7 +147,15 @@ Hook commands receive context as a JSON object on **stdin** and must output
 their result as a JSON object on **stdout**.
 
 > [!IMPORTANT] All JSON keys in the hook payloads use **camelCase** (protojson
-> encoding), e.g., `conversationId` and `stepIdx`.
+> encoding), e.g., `conversationId` and `stepIdx`. Hook output on `stdout` is
+> parsed strictly with protojson; unrecognized keys or malformed structures
+> cause deserialization to fail. `SessionStart`, `PreInvocation`,
+> `PostInvocation`, `PostToolUse`, `Stop`, and user or workspace `PreToolUse`
+> hooks log the error and fail open (user and workspace `PreToolUse` still
+> honor an explicit valid `decision` — `"allow"`, `"deny"`, `"ask"`, or
+> `"force_ask"` — while ignoring unknown keys). Organization-required
+> `PreToolUse` hooks, sandbox host-execution refusals, and MCP/SDK policy hooks
+> remain fail-closed and fail the tool call.
 
 ### Common Input Fields
 
@@ -322,6 +330,25 @@ runs.
     }
     ```
 
+    *   **`invocationNum`** (integer): Index of the model call within the
+        current turn. `PreInvocation` fires before **every** model call, not
+        once per user message: `0` at the start of the turn, then `1`, `2`, ...
+        before each follow-up call after tool results are returned. A turn
+        with ten rounds of tool calls runs the hook eleven times.
+    *   **`initialNumSteps`** (integer): Number of steps in the trajectory at
+        the start of the current model call, just before `PreInvocation` hooks
+        run. Steps at or after this index belong to the current model call.
+
+*   **Firing cadence and debouncing**: Because the hook runs before every model
+    call, a hook that unconditionally returns `injectSteps` injects the same
+    reminder after every tool call in the turn. Gate turn-level notices on
+    `invocationNum == 0`, and make threshold or state-change notices idempotent
+    by recording what was already injected in a small state file under
+    `artifactDirectoryPath/scratch/` (for example `scratch/.hook_state.json`
+    keyed by `conversationId` and threshold bucket), clearing the record once
+    the condition no longer holds. Keep the hook fast; it runs on the critical
+    path of every model call.
+
 *   **Output (stdout)**:
 
     ```json
@@ -336,6 +363,11 @@ runs.
       "terminationBehavior": ""
     }
     ```
+
+    Return exactly this shape. The output is parsed as the strict
+    `PreInvocationHookResult` schema, so an unknown top-level key (for example
+    `additionalContext`) makes the whole output invalid: the hook fails open,
+    the error is logged, and nothing is injected.
 
     *   **`injectSteps`** (array of objects, optional): Steps to inject.
         Supported step types:
