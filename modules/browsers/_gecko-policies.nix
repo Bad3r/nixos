@@ -54,7 +54,10 @@ in
       "https://raindrop.io"
     ];
 
-    # DNSOverHTTPS comes from modules/hosts/common/browser-gateway-doh.nix.
+    # DNSOverHTTPS comes from modules/hosts/common/browser-gateway-doh.nix,
+    # which only templates /etc/librewolf/policies/policies.json. Firefox is
+    # deliberately excluded there (the firefoxpwa runtime shares the firefox
+    # app name), so Firefox uses the system resolver.
     SkipTermsOfUse = true;
   }
   // geckoSearch.policies;
