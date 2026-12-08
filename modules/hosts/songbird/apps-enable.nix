@@ -25,7 +25,7 @@ let
     "protonmail-bridge" = true;
     lact = true;
     "scx-loader" = true;
-    babashka = true;
+    babashka = false;
     bibimbap = true;
     camoufox = true;
     capstone = true;
