@@ -8,11 +8,11 @@
   Chromium-family browsers merge every file in their managed policy directory
   and get a file holding the two DoH keys. Gecko reads
   /etc/<app>/policies/policies.json instead of the wrapper's
-  distribution/policies.json whenever the former exists, so LibreWolf's
-  template is the wrapper's full policy set plus DNSOverHTTPS. On a host
-  without the sops runtime or the secrets file, no template exists and every
-  browser uses the system resolver. Firefox gets no template: the firefoxpwa runtime also names itself
-  Firefox, and an /etc/firefox file would replace its policies too.
+  distribution/policies.json whenever the former exists, so the LibreWolf and
+  Firefox templates are each wrapper's full policy set plus DNSOverHTTPS. The
+  firefoxpwa runtime also names itself Firefox, so it reads the Firefox
+  template too. On a host without the sops runtime or the secrets file, no
+  template exists and every browser uses the system resolver.
 */
 { config, ... }:
 let
@@ -48,21 +48,26 @@ let
       };
       chromiumTemplate = name: "browsers/${name}-dns-over-https";
 
-      librewolf = lib.attrByPath [
-        "home-manager"
-        "users"
-        metaOwner.username
-        "programs"
-        "librewolf"
-      ] { enable = false; } config;
-      librewolfTemplate = "browsers/librewolf-policies";
-      librewolfPolicies =
-        pkgs.runCommand "librewolf-policies-template.json" { nativeBuildInputs = [ pkgs.jq ]; }
-          ''
-            jq --arg url ${lib.escapeShellArg url} \
-              '.policies.DNSOverHTTPS = { Enabled: true, ProviderURL: $url, Fallback: false }' \
-              ${librewolf.finalPackage}/lib/librewolf/distribution/policies.json > "$out"
-          '';
+      geckoApps = lib.filterAttrs (_: app: app.enable) (
+        lib.genAttrs [ "firefox" "librewolf" ] (
+          name:
+          lib.attrByPath [
+            "home-manager"
+            "users"
+            metaOwner.username
+            "programs"
+            name
+          ] { enable = false; } config
+        )
+      );
+      geckoTemplate = name: "browsers/${name}-policies";
+      geckoPolicies =
+        name: app:
+        pkgs.runCommand "${name}-policies-template.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
+          jq --arg url ${lib.escapeShellArg url} \
+            '.policies.DNSOverHTTPS = { Enabled: true, ProviderURL: $url, Fallback: false }' \
+            ${app.finalPackage}/lib/${name}/distribution/policies.json > "$out"
+        '';
       # Browsers read policies as the user; the values are not secret on the host.
       readable = {
         owner = "root";
@@ -72,7 +77,7 @@ let
     in
     lib.mkIf ready (
       lib.mkMerge [
-        (lib.mkIf (chromiumPolicyDirs != { } || librewolf.enable) {
+        (lib.mkIf (chromiumPolicyDirs != { } || geckoApps != { }) {
           sops.secrets.${secretName} = {
             sopsFile = secretFile;
             format = "yaml";
@@ -103,13 +108,18 @@ let
           ) chromiumPolicyDirs;
         }
 
-        (lib.mkIf librewolf.enable {
-          sops.templates.${librewolfTemplate} = readable // {
-            file = librewolfPolicies;
-          };
-          environment.etc."librewolf/policies/policies.json".source =
-            config.sops.templates.${librewolfTemplate}.path;
-        })
+        {
+          sops.templates = lib.mapAttrs' (
+            name: app: lib.nameValuePair (geckoTemplate name) (readable // { file = geckoPolicies name app; })
+          ) geckoApps;
+
+          environment.etc = lib.mapAttrs' (
+            name: _:
+            lib.nameValuePair "${name}/policies/policies.json" {
+              source = config.sops.templates.${geckoTemplate name}.path;
+            }
+          ) geckoApps;
+        }
       ]
     );
 in
