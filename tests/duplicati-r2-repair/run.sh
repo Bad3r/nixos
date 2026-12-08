@@ -184,9 +184,9 @@ for env_case in account account-url explicit-all; do
 			TEST_CALLS="$test_root/calls" DUPLICATI_R2_TEST_CLI="$test_root/bin/duplicati-cli" \
 			DUPLICATI_R2_CONFIG="$test_root/config.json" DUPLICATI_R2_TARGET=photos \
 			bash "$test_root/backup.sh" >"$test_root/stdout" 2>"$test_root/stderr" || {
-			cat "$test_root/stdout" "$test_root/stderr" >&2
-			fail 'producer fixture failed'
-		}
+				cat "$test_root/stdout" "$test_root/stderr" >&2
+				fail 'producer fixture failed'
+			}
 		jq -se --slurpfile repair "$test_root/repair-calls" '
       length == 1 and .[0][0] == "backup"
       and .[0][1] == $repair[0][1]
@@ -203,9 +203,9 @@ env -i PATH="$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
 	"$real_cli" backup "file://$test_root/remote" "$test_root/source" \
 	"--dbpath=$test_root/state/duplicati-r2-photos.sqlite" --no-encryption=true \
 	--disable-module=console-password-input --console-log-level=Warning >"$test_root/real-backup.log" 2>&1 || {
-	cat "$test_root/real-backup.log" >&2
-	fail 'real CLI synthetic backup failed'
-}
+		cat "$test_root/real-backup.log" >&2
+		fail 'real CLI synthetic backup failed'
+	}
 write_env R2_ACCOUNT_ID=test-account
 write_manifest '{"extraArgs":["--exclude=*.tmp","--INCLUDE=*.txt","--no-encryption=true","--disable-module=console-password-input"]}'
 run_subject 0 --purge-broken-files photos -- --dry-run
@@ -216,9 +216,9 @@ for call in "${calls[@]}"; do
 	args[1]="file://$test_root/remote"
 	env -i PATH="$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
 		"$real_cli" "${args[@]}" >"$test_root/real-maintenance.log" 2>&1 || {
-		cat "$test_root/real-maintenance.log" >&2
-		fail "real CLI ${args[0]} rejected wrapper arguments"
-	}
+			cat "$test_root/real-maintenance.log" >&2
+			fail "real CLI ${args[0]} rejected wrapper arguments"
+		}
 	status=0
 	env -i PATH="$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
 		"$real_cli" "${args[@]}" '--exclude=*.tmp' >"$test_root/filter-control.log" 2>&1 || status=$?

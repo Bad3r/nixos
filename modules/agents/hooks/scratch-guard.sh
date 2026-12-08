@@ -483,7 +483,7 @@ flushSegment() {
 		sbx) checkSbx ;;
 		ssh) checkSsh ;;
 		*) false ;;
-		esac then
+		esac; then
 		elided+=" ${words[*]:0:cmdAt} ${words[cmdAt]}$redirs "
 	else
 		elided+="$raw"
