@@ -63,7 +63,7 @@ on `PATH`:
 | --- | --- |
 | `log(*args)` | Adds a line to the workflow output and the UI. |
 | `phase(name)` | Starts a named phase; later logs and agents group under it. |
-| `agent(prompt=None, schema=None, role=None, type_name="self", workspace="inherit", model=None)` | Defines an agent; nothing runs yet. `await agent(prompt, schema)` runs it once and returns its result. `a = agent(...)` then `await a(prompt, schema)` runs one turn in a conversation kept across calls. |
+| `agent(prompt=None, schema=None, role=None, type_name="self", workspace="inherit", model=None)` | Defines an agent; nothing runs yet. `await agent(prompt, schema)` runs it once and returns its result. `a = agent(...)` then `await a(prompt, schema)` runs one turn in a conversation kept across calls. After an awaited run finishes (or fails after creating a conversation), `a.conversation_id` holds its ID (`None` before, while in-flight, or if cancelled/timed out). |
 | `parallel(items, fn)` | Promise that calls `fn(item)` for each item and awaits all results concurrently; results are in item order. If one fails, the rest are cancelled. |
 | `pipeline(items, fn)` | Promise that calls and awaits `fn(item)` one item at a time; results are in item order. |
 | `trajectory(last=None, types=None, tools=None, min_index=None, max_index=None)` | `await trajectory()` returns steps before this `run_workflow` call started, oldest first. `min_index` and `max_index` bound `step.index` (inclusive); `types` and `tools` filter by step type or tool name; `last` keeps the last N matching steps. |
