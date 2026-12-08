@@ -16,7 +16,6 @@
 _:
 let
   geckoSearch = import ./_gecko-search.nix { };
-  mullvadDohUrl = import ./_mullvad-doh-url.nix;
 in
 {
   policies = {
@@ -55,14 +54,7 @@ in
       "https://raindrop.io"
     ];
 
-    # Fallback = false turns an SNI reset into a total DNS outage; see
-    # _mullvad-doh-url.nix for why the URL itself cannot revert to the
-    # documented dns. name.
-    DNSOverHTTPS = {
-      Enabled = true;
-      ProviderURL = mullvadDohUrl;
-      Fallback = false;
-    };
+    # DNSOverHTTPS comes from modules/hosts/common/browser-gateway-doh.nix.
     SkipTermsOfUse = true;
   }
   // geckoSearch.policies;

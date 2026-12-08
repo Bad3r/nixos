@@ -33,7 +33,6 @@ let
       cfg = config.programs."ungoogled-chromium".extended;
 
       inherit (import ../_chromium-policies.nix)
-        managedDnsOverHttps
         managedExtensionSettings
         managedDefaultSearchProvider
         ;
@@ -140,7 +139,6 @@ let
             };
             "chromium/policies/managed/default-search-provider.json".text =
               builtins.toJSON managedDefaultSearchProvider;
-            "chromium/policies/managed/dns-over-https.json".text = builtins.toJSON managedDnsOverHttps;
           };
         };
       };
