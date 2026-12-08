@@ -7,7 +7,7 @@
 
   Summary:
     * Installs Brave Origin, a separate Brave product with rewards, wallet, and AI features removed.
-    * Writes the DNS-over-HTTPS managed policy file.
+    * DNS-over-HTTPS comes from modules/hosts/common/browser-gateway-doh.nix.
 
   Options:
     --incognito: Launch Brave Origin directly in a private browsing session.
@@ -32,8 +32,6 @@ let
     }:
     let
       cfg = config.programs."brave-origin".extended;
-
-      inherit (import ../_chromium-policies.nix) managedDnsOverHttps;
     in
     {
       options.programs."brave-origin".extended = {
@@ -44,21 +42,10 @@ let
         };
 
         package = lib.mkPackageOption pkgs "brave-origin" { };
-
-        enableManagedPolicies = lib.mkOption {
-          type = lib.types.bool;
-          default = true;
-          description = "Whether to install the DNS-over-HTTPS managed policy.";
-        };
       };
 
       config = lib.mkIf cfg.enable {
-        environment = {
-          systemPackages = [ cfg.package ];
-          etc = lib.mkIf cfg.enableManagedPolicies {
-            "brave/policies/managed/dns-over-https.json".text = builtins.toJSON managedDnsOverHttps;
-          };
-        };
+        environment.systemPackages = [ cfg.package ];
       };
     };
 in

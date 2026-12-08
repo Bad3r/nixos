@@ -1,9 +1,9 @@
 /*
   Internal: shared managed-policy payloads for Chromium-family browsers
   Description: Managed extensions and the default-search provider apply to
-  Google Chrome and ungoogled Chromium; DNS-over-HTTPS also applies to Brave
-  Origin. Imported via a relative path; the leading underscore keeps this file
-  out of module auto-discovery.
+  Google Chrome and ungoogled Chromium. DNS-over-HTTPS comes from
+  modules/hosts/common/browser-gateway-doh.nix. Imported via a relative path;
+  the leading underscore keeps this file out of module auto-discovery.
 
   `StandardManagementPolicyProvider::MustRemainInstalled` covers
   INSTALLATION_RECOMMENDED (`normal_installed`) as well as INSTALLATION_FORCED,
@@ -11,17 +11,7 @@
   `normal_installed` adds back is Disable. Gecko behaves the same way, see
   modules/browsers/_gecko-extension-data.nix.
 */
-let
-  # Secure mode has no system-resolver fallback; see _mullvad-doh-url.nix for
-  # why the URL itself cannot revert to the documented dns. name.
-  managedDnsOverHttps = {
-    DnsOverHttpsMode = "secure";
-    DnsOverHttpsTemplates = import ./_mullvad-doh-url.nix;
-  };
-in
 {
-  inherit managedDnsOverHttps;
-
   managedExtensionSettings = {
     # uBlock Origin Lite
     "ddkjiahejlhfcafbddmgiahcphecmpfh" = {
