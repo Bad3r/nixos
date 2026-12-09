@@ -44,6 +44,7 @@ let
           pkgs.cryptsetup
           pkgs.gawk
           pkgs.gnused
+          pkgs.lvm2
           pkgs.procps
           pkgs.psmisc
           pkgs.util-linux
@@ -319,14 +320,17 @@ in
               time.sleep(minute * 7 / 6)
               assert not locked()
 
-          with subtest("Keep unlocked restarts the clock"):
+          with subtest("Keep unlocked restarts the clock and spares the holders"):
               reset_notes()
               machine.succeed("echo default > /tmp/notify-click")
               # The previous subtest's warning may already be out; start over.
               machine.succeed("vault76 unlock --timeout=2m")
+              machine.succeed("systemd-run --unit=holder-keep --property=WorkingDirectory=/srv/vault76 sleep infinity")
               machine.wait_until_succeeds("grep -qs 'stays unlocked.*locks after 2m' /tmp/notify.log", timeout=200)
               time.sleep(minute * 7 / 6)
               assert not locked()
+              machine.succeed("systemctl is-active holder-keep")
+              machine.succeed("systemctl stop holder-keep")
 
           with subtest("plain unlock after the warning restarts the clock"):
               reset_notes()
@@ -365,20 +369,70 @@ in
               machine.succeed("vault76 unlock")
               machine.succeed("vault76 lock")
 
-          with subtest("a busy volume stays unlocked until released"):
+          with subtest("the auto-lock ends idle holders"):
               reset_notes()
               machine.succeed("vault76 unlock --timeout=2m")
               machine.succeed("systemd-run --unit=holder --property=WorkingDirectory=/srv/vault76 sleep infinity")
+              machine.succeed("systemd-run --unit=holder-stubborn --property=WorkingDirectory=/srv/vault76 bash -c 'trap \"\" TERM; while :; do ${pkgs.coreutils}/bin/sleep 1; done'")
+              # Comes back at once after each end, as a supervised program does.
+              machine.succeed("systemd-run --unit=holder-respawn --property=Restart=always --property=RestartSec=100ms --property=WorkingDirectory=/srv/vault76 sleep infinity")
               machine.wait_until_succeeds("tr '\\0' ' ' < /proc/$(systemctl show -P MainPID holder)/cmdline | grep -q '/sleep infinity'", timeout=10)
               rc, out = machine.execute("vault76 lock 2>&1")
               assert rc != 0 and "sleep" in out, out
-              machine.wait_until_succeeds("grep -qs 'In use by: sleep' /tmp/notify.log", timeout=200)
+              machine.wait_until_succeeds("grep -qs 'locks in 1 minute.*Locking ends: bash sleep' /tmp/notify.log", timeout=150)
+              # A stopped auto-lock wakes to a clock jump past the warning minute, as after a suspend.
+              daemon = machine.succeed("systemctl show -P MainPID vault76-autolock.service").strip()
+              machine.succeed(f"kill -STOP {daemon}")
+              time.sleep(minute * 3 / 2)
+              machine.succeed(f"kill -CONT {daemon}")
+              machine.wait_until_succeeds("test $(grep -c 'locks in 1 minute.*Locking ends: bash sleep' /tmp/notify.log) -eq 2", timeout=30)
               assert not locked()
-              machine.succeed("systemctl stop holder")
-              wait_locked(30)
+              machine.succeed("systemctl is-active holder holder-stubborn")
+              # A holder that comes during the warning minute gets a warning that names it.
+              machine.succeed("systemd-run --unit=holder-late --property=WorkingDirectory=/srv/vault76 tail -f /dev/null")
+              machine.wait_until_succeeds("grep -qs 'locks in 1 minute.*Locking ends: bash sleep tail' /tmp/notify.log", timeout=30)
+              assert not locked()
+              # A second newcomer in the same period no longer holds the lock off.
+              machine.succeed("systemd-run --unit=holder-later --property=WorkingDirectory=/srv/vault76 ${pkgs.util-linux}/bin/flock /tmp/holder-later ${pkgs.coreutils}/bin/sleep infinity")
+              wait_locked(120)
+              assert machine.succeed("grep -c 'locks in 1 minute' /tmp/notify.log").strip() == "3", notes()
+              machine.wait_until_succeeds("grep -qs 'vault76 locked.*It ended: bash flock sleep tail' /tmp/notify.log", timeout=30)
+              machine.fail("systemctl is-active holder-late")
+              machine.fail("systemctl is-active holder-later")
+              machine.fail("systemctl is-active holder")
+              machine.fail("systemctl is-active holder-stubborn")
+              # Its restart could not mount the volume again, and the mask holds until the next unlock.
+              assert machine.succeed("systemctl is-enabled srv-vault76.mount || true").strip() == "masked-runtime"
+              machine.fail("systemctl is-active holder-respawn")
+              assert machine.succeed("systemctl show -P Result holder-respawn").strip() == "resources"
+              machine.fail("systemctl start srv-vault76.mount")
+              assert locked()
+              machine.succeed("systemctl reset-failed holder-respawn")
+              out = machine.succeed("journalctl -u vault76-autolock.service")
+              assert "SIGTERM" in out and "SIGKILL" in out, out
+
+          with subtest("a holder the auto-lock cannot end leaves vault76 unmounted, open and masked"):
+              reset_notes()
+              machine.succeed("vault76 unlock --timeout=2m")
+              machine.succeed("systemd-run --unit=holder-cwd --property=WorkingDirectory=/srv/vault76 sleep infinity")
+              # The lazy unmount does not reach a private namespace, and fuser finds no file of its own on the volume.
+              machine.succeed("systemd-run --unit=holder-ns ${pkgs.util-linux}/bin/unshare --mount --propagation=private ${pkgs.coreutils}/bin/sleep infinity")
+              machine.wait_until_succeeds("grep -qs 'unmounted, but /dev/mapper/vault76 is still open' /tmp/notify.log", timeout=200)
+              machine.fail("systemctl is-active holder-cwd")
+              machine.fail("mountpoint -q /srv/vault76")
+              assert not locked()
+              assert machine.succeed("systemctl is-enabled srv-vault76.mount || true").strip() == "masked-runtime"
+              machine.succeed("systemctl stop holder-ns")
+              # The namespace lets go of the volume a moment after its last process.
+              machine.wait_until_succeeds("vault76 lock", timeout=30)
+              assert locked()
+              machine.fail("systemctl is-failed systemd-cryptsetup@vault76.service")
+              # The mask holds until the next unlock.
+              assert machine.succeed("systemctl is-enabled srv-vault76.mount || true").strip() == "masked-runtime"
 
           with subtest("a killed auto-lock comes back and still locks"):
               machine.succeed("vault76 unlock --timeout=2m")
+              assert machine.succeed("systemctl is-enabled srv-vault76.mount || true").strip() != "masked-runtime"
               machine.wait_for_unit("vault76-autolock.service")
               # Seed a leftover action file during RestartSec=10s to ensure a restarted daemon clears it.
               machine.succeed("systemctl kill --signal=KILL vault76-autolock.service && printf 'default\\n' > /run/vault76/action")

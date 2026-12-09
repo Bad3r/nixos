@@ -27,7 +27,7 @@ Precondition: `vault76 status` reports vault76 locked.
 2. Enter the YubiKey's FIDO2 PIN at the prompt and touch the key when it blinks.
 
 `vault76 unlock`, `lock`, and `wipe` rerun themselves through `sudo` when a user starts them.
-`vault76 unlock` starts `srv-vault76.mount`, which pulls in `systemd-cryptsetup@vault76.service`.
+`vault76 unlock` starts `srv-vault76.mount`, which pulls in `systemd-cryptsetup@vault76.service` and closes it again when the mount stops.
 With no enrolled YubiKey plugged in, it asks for the passphrase after 30 seconds.
 The command refuses when the drive is not attached.
 
@@ -47,15 +47,15 @@ Verification: `vault76 status` reports vault76 locked, and `/dev/mapper/vault76`
 
 ## Auto-lock
 
-`vault76-autolock.service` starts with every mount of `/srv/vault76`.
-It locks the volume after 90 minutes without a read or write on `/dev/mapper/vault76`.
+`vault76-autolock.service` starts with every mount and locks the volume after 90 minutes without a read or write on `/dev/mapper/vault76`.
 It counts the device's completed reads and writes, so a file served from the page cache is no activity.
-One minute before the lock, a critical notification appears on the owner's desktop.
-Middle-click it, or read or write the drive, to keep vault76 unlocked for another full period.
-Closing the notification any other way keeps the lock.
-While a process holds the volume, the lock waits, a notification names the holders, and the volume locks once they let go.
-When nobody is logged in to a desktop, the lock goes ahead without a notice.
-Stopping `srv-vault76.mount` alone also closes `/dev/mapper/vault76`.
+One minute before the lock, a critical notification on the owner's desktop names the processes that hold a file or their working directory on the volume.
+Middle-click it, or read or write the drive, to keep vault76 unlocked for another full period; closing it any other way keeps the lock.
+A process that starts holding the volume during that minute brings one more warning, once per period.
+The lock unmounts the volume, then ends those processes with `SIGTERM` and `SIGKILL` 5 seconds later, and unsaved work in them is lost.
+Such a lock leaves `srv-vault76.mount` masked until the next `vault76 unlock`, which keeps a restarting service from mounting the volume again or asking for a YubiKey.
+A holder beyond `SIGKILL`'s reach leaves the volume unmounted but open with a critical notification, and `vault76 lock` closes it once that holder is gone.
+When nobody is logged in to a desktop, the lock goes ahead and ends the processes without a notice.
 
 Change the period for the open session; it holds until the next lock:
 
