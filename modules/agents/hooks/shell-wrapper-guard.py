@@ -8,12 +8,13 @@ commands from the permission rules, which match only the command text they can
 split. The deny reason tells the agent to run the commands directly.
 
 A wrapper is refused only as the leading command of the call, after any `cd`
-or bare assignment, and only in its plain form: the shell, `-c`, and one inline
-script. Everything that makes a second shell deliberate passes: a shell that
+or bare assignment, and only in its plain form: the shell, `-c` with an
+optional login flag (`-lc`, `-l -c`, `--login -c`), and one inline script.
+Everything that makes a second shell deliberate passes: a shell that
 another program runs (timeout, xargs, find -exec, nix develop -c, ssh,
-sbx exec), a login or interactive shell, zsh, a shell named by path, an
-environment prefix, any other option, positional arguments after the script,
-a script held in a variable, and a script that starts by sourcing a file.
+sbx exec), an interactive shell, zsh, a shell named by path, an environment
+prefix, any other option, positional arguments after the script, a script
+held in a variable, and a script that starts by sourcing a file.
 
 The reader models plain words, quotes, simple expansions and redirections. A
 call that uses anything else before its leading command ends (a substitution,
@@ -28,7 +29,8 @@ import sys
 from typing import cast
 
 SHELLS = ("bash", "sh")
-WRAPPER_WORDS = 3
+# Option letters a plain wrapper may carry: the -c itself and a login flag.
+WRAPPER_LETTERS = ({"c"}, {"c", "l"})
 OPERATOR = re.compile(r"&&|\|\||;;|\|&|[;&|\n]")
 SIMPLE_BRACES = re.compile(r"\$\{\w+\}")
 REDIRECTION = re.compile(r"&>>?|<>|>>|>\||[<>]&?")
@@ -37,7 +39,7 @@ SEQUENCE = frozenset({"&&", ";", "\n"})
 # Characters of a special or positional parameter name.
 PARAMETER_CHARS = frozenset("_@*#?!-")
 REASON = (
-    "`{shell} -c` hides its script from the permission checks. Send the same "
+    "`{wrapper}` hides its script from the permission checks. Send the same "
     "command text unwrapped in one call, inside `( ... )` when a redirection "
     "or pipe must cover all of it."
 )
@@ -252,20 +254,34 @@ def is_deliberate(script: str) -> bool:
     return not first or re.split(r"[\s<>]", first, maxsplit=1)[0] in {"source", "."}
 
 
-def wrapper_shell(words: list[str]) -> str | None:
-    """Return the shell name when a simple command is a needless -c wrapper."""
-    plain = len(words) == WRAPPER_WORDS and words[0] in SHELLS and words[1] == "-c"
-    return words[0] if plain and not is_deliberate(words[2]) else None
+def option_letters(option: str) -> str | None:
+    """The short option letters an option word sets, or None for any other word."""
+    if option in {"--login", "-login"}:
+        return "l"
+    letters = option.removeprefix("-")
+    plain = option.startswith("-") and letters and not letters.startswith("-")
+    return letters if plain else None
+
+
+def wrapper_spelling(words: list[str]) -> str | None:
+    """Return the shell and its options when a simple command is a needless -c wrapper."""
+    *options, script = words
+    if not options or options[0] not in SHELLS:
+        return None
+    letters = [option_letters(option) for option in options[1:]]
+    known = [letter for letter in letters if letter is not None]
+    plain = len(known) == len(letters) and set("".join(known)) in WRAPPER_LETTERS
+    return " ".join(options) if plain and not is_deliberate(script) else None
 
 
 def needless_wrapper(command: str) -> str | None:
-    """Return the shell name when the call's leading command is a needless wrapper."""
+    """Return the wrapper's spelling when the call's leading command is a needless wrapper."""
     reader = Reader(command)
     try:
         while True:
             words, assignable, redirected, terminator = reader.command()
             if words and not is_prefix(words, assignable):
-                return wrapper_shell(words)
+                return wrapper_spelling(words)
             blank = not words and not redirected
             if terminator not in (SEQUENCE if words else {"\n"} if blank else ()):
                 return None
@@ -309,17 +325,17 @@ def main() -> None:
     # An Antigravity "allow" can auto-approve, so only a deny is printed.
     if "toolCall" in payload_dict:
         command = antigravity_command(payload_dict)
-        shell = needless_wrapper(command) if command is not None else None
-        if shell:
-            json.dump({"decision": "deny", "reason": REASON.format(shell=shell)}, sys.stdout)
+        wrapper = needless_wrapper(command) if command is not None else None
+        if wrapper:
+            json.dump({"decision": "deny", "reason": REASON.format(wrapper=wrapper)}, sys.stdout)
         return
     command = claude_command(payload_dict)
-    shell = needless_wrapper(command) if command is not None else None
-    if shell:
+    wrapper = needless_wrapper(command) if command is not None else None
+    if wrapper:
         decision = {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": REASON.format(shell=shell) + REPL_HINT,
+            "permissionDecisionReason": REASON.format(wrapper=wrapper) + REPL_HINT,
         }
         json.dump({"hookSpecificOutput": decision}, sys.stdout)
 

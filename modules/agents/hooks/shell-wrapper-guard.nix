@@ -58,10 +58,22 @@
             "# list the tree\nbash -c 'ls'"
             "bash -c '>out ls'"
             "bash -c 'if [ -L '\\''/a b'\\'' ]; then readlink '\\''/a b'\\''; fi'"
+            "bash -lc 'env | grep OTEL'"
+            "bash -cl 'ls'"
+            "bash -l -c 'ls'"
+            "bash -c -l 'ls'"
+            "bash --login -c env"
+            "bash -login -c env"
+            "bash -llc 'ls'"
+            "bash -lcc 'ls'"
+            "bash -cl -l 'ls'"
+            "sh -lc 'ls'"
+            "cd /repo && bash -lc 'git status'"
           ]
           ++ map agyBash [
             "bash -c 'echo hi-from-wrapper'"
             "cd /repo && sh -c 'git status --short'"
+            "bash -lc 'env | grep OTEL'"
           ];
         allow = [
           "not json"
@@ -86,9 +98,17 @@
           "bash script.sh"
           "bash -x script.sh -c release"
           "bash -n -c 'if'"
-          "bash -lc 'env | grep OTEL'"
           "bash -ic 'type ll'"
-          "bash --login -c env"
+          "bash -lic 'type ll'"
+          "bash -l script.sh"
+          "bash -l -c -i"
+          "bash -lc 'echo \"$1\"' _ value"
+          "bash -lc \"$script\""
+          "bash -lc 'source ./helpers.sh; run'"
+          "bash - -c 'ls'"
+          "bash -- -c 'ls'"
+          "timeout 5 bash -lc 'ls'"
+          "zsh -lc 'ls'"
           "bash --norc -c 'echo x'"
           "bash -c -i"
           "bash -euc 'make; make test'"
@@ -151,7 +171,6 @@
           (agyCall "run_command" { })
           (agyCall "run_command" { CommandLine = [ "bash" ]; })
           (agyBash "git show no-such-ref-xyz")
-          (agyBash "bash -lc 'env | grep OTEL'")
           (agyBash "timeout 30 bash -c 'make; make test'")
         ];
       };
