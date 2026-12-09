@@ -26,14 +26,10 @@ let
           repos = [
             # NixOS
             "NixOS/nix"
+            "NixOS/nix-installer"
             "NixOS/nixos-hardware"
             "NixOS/nixpkgs"
             "NixOS/rfcs"
-
-            # Lix
-            "https://git.lix.systems/lix-project/lix.git"
-            "https://git.lix.systems/lix-project/lix-installer.git"
-            "https://git.lix.systems/lix-project/nixos-module.git"
 
             # Determinate Nix (DeterminateSystems)
             "DeterminateSystems/nix-installer"
