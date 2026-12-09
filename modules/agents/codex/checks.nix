@@ -246,6 +246,10 @@ in
                       leaks = settings.features.guardianv2_decisions_comparison or true;
                       why = "features.guardianv2_decisions_comparison is not false, so Guardian evidence goes to api.openai.com";
                     }
+                    {
+                      leaks = settings.features.statsig_gates or true;
+                      why = "features.statsig_gates is not false; a build with a Statsig client key would fetch gates from OpenAI";
+                    }
                   ]
                   # Codex reads an unset metrics_exporter as Statsig.
                   ++
@@ -274,6 +278,7 @@ in
               "ext/guardian-v2/src/async_scorer/startup.rs"
               "feedback/src/lib.rs"
               "otel/src/config.rs"
+              "statsig/src/evaluations.rs"
             ];
           in
           if problems != [ ] then

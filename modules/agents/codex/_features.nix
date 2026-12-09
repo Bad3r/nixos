@@ -574,6 +574,10 @@
   # answers it (home.nix).
   standalone_web_search = true; # UnderDevelopment; upstream: false
 
+  # Fetch Statsig decisions for this harness.
+  # Sends the installation ID and OS details to OpenAI's Statsig; codex/no-openai-telemetry requires it off.
+  statsig_gates = false; # UnderDevelopment; upstream: false
+
   # Enable explicitly requested model changes for later step captures.
   # step_model_switching = false; # UnderDevelopment; upstream: false
 
