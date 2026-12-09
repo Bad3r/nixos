@@ -388,8 +388,17 @@ in
               machine.wait_until_succeeds("test $(grep -c 'locks in 1 minute.*Locking ends: bash sleep' /tmp/notify.log) -eq 2", timeout=30)
               assert not locked()
               machine.succeed("systemctl is-active holder holder-stubborn")
+              # A holder that comes during the warning minute gets a warning that names it.
+              machine.succeed("systemd-run --unit=holder-late --property=WorkingDirectory=/srv/vault76 tail -f /dev/null")
+              machine.wait_until_succeeds("grep -qs 'locks in 1 minute.*Locking ends: bash sleep tail' /tmp/notify.log", timeout=30)
+              assert not locked()
+              # A second newcomer in the same period no longer holds the lock off.
+              machine.succeed("systemd-run --unit=holder-later --property=WorkingDirectory=/srv/vault76 ${pkgs.util-linux}/bin/flock /tmp/holder-later ${pkgs.coreutils}/bin/sleep infinity")
               wait_locked(120)
-              machine.wait_until_succeeds("grep -qs 'vault76 locked.*It ended: bash sleep' /tmp/notify.log", timeout=30)
+              assert machine.succeed("grep -c 'locks in 1 minute' /tmp/notify.log").strip() == "3", notes()
+              machine.wait_until_succeeds("grep -qs 'vault76 locked.*It ended: bash flock sleep tail' /tmp/notify.log", timeout=30)
+              machine.fail("systemctl is-active holder-late")
+              machine.fail("systemctl is-active holder-later")
               machine.fail("systemctl is-active holder")
               machine.fail("systemctl is-active holder-stubborn")
               # Its restart could not mount the volume again, and the mask holds until the next unlock.

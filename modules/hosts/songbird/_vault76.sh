@@ -386,7 +386,7 @@ autolock() {
 	install -d -m 0755 "$state"
 	# Drop any action file left behind by a killed daemon before the poll loop reads it.
 	rm -f "$state/action"
-	local last_io=$EPOCHSECONDS prev="" cur timeout idle warned_at=0 warn_pid=0 wait_pid=0 failed_noted=0 ending body last_poll=$EPOCHSECONDS rc action
+	local last_io=$EPOCHSECONDS prev="" cur timeout idle warned_at=0 warn_pid=0 wait_pid=0 failed_noted=0 rewarned=0 ending warned_names="" names=() name body last_poll=$EPOCHSECONDS rc action
 	kill_warning() {
 		if ((warn_pid > 0)); then
 			kill "$warn_pid" 2>/dev/null || true
@@ -421,6 +421,7 @@ autolock() {
 	restart_clock() {
 		last_io=$EPOCHSECONDS
 		failed_noted=0
+		rewarned=0
 		if ((warned_at > 0)); then
 			stop_warning
 			notify normal "vault76 stays unlocked" "$1"
@@ -462,6 +463,7 @@ autolock() {
 				echo "idle for $(fmt_duration "$idle"): warning before the lock" >&2
 				body="No read or write for $(fmt_duration "$idle"). Middle-click this notification, or use the drive, to keep it unlocked."
 				ending=$(holder_names)
+				warned_names=$ending
 				[[ -z $ending ]] || body+=" Locking ends: $ending."
 				local notify_argv
 				if notify_cmd; then
@@ -476,7 +478,12 @@ autolock() {
 			if ((warned_at > 0 && idle >= timeout && EPOCHSECONDS - warned_at >= warn_s)); then
 				rc=0
 				ending=$(holder_names)
-				(
+				read -ra names <<<"$ending"
+				for name in "${names[@]}"; do
+					# A holder the warning did not name gets one more warning per idle period.
+					((rewarned == 1)) || [[ " $warned_names " == *" $name "* ]] || rc=unwarned
+				done
+				[[ $rc == unwarned ]] || (
 					exec 9>"$state/lock"
 					flock -n 9 || exit 3
 					if [[ -n $(holder_pids) ]]; then
@@ -499,6 +506,10 @@ autolock() {
 				2) ;;
 				# A vault76 command is running; it decides.
 				3) ;;
+				unwarned)
+					rewarned=1
+					stop_warning
+					;;
 				# Detached but still open: the loop ends, and its close attempt reports.
 				*)
 					if mountpoint -q "$mnt" && ((failed_noted == 0)); then
