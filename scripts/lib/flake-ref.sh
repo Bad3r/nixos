@@ -17,8 +17,8 @@
 #
 # Prints "allow-dirty" or "linked worktree" when DIR needs a path: reference,
 # and nothing when the bare ref stays. DIR must already be absolute: a relative
-# one reaches Nix as `path:relative/dir`, whose fetcher throws when it writes
-# flake.lock back, so both callers resolve their directory argument first.
+# one with no slash reaches Nix as an indirect flakeref, so both callers
+# resolve their directory argument first.
 #
 # path: is what makes untracked files reachable, which git+file ignores, and it
 # is the form this repo uses in a linked worktree, where .git is a file.

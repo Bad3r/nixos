@@ -18,9 +18,8 @@ runs:
         INSTALLER_SHA256: 60f39200fc2690bcf4da7ba3f8b2e4dee0118f487bc9f41cd4e153d1a02dce77
         # The installer enables only nix-command, and this flake's
         # nixConfig is not trusted before accept-flake-config, so flakes and
-        # pipe-operators must be ambient. extra- appends: the installer
-        # rewrites this payload from a parsed key map with unspecified order,
-        # so a plain experimental-features line could drop its own base list.
+        # pipe-operators must be ambient. extra- appends to the installer's
+        # own list.
         # abort-on-warn = false records the decision that third-party
         # evaluation warnings stay non-fatal in CI.
         NIX_INSTALLER_EXTRA_CONF: |
