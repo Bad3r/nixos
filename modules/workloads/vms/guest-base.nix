@@ -1,6 +1,7 @@
 { config, ... }:
 let
   inherit (config.flake.nixosModules) ssh;
+  inherit (config.nix.settings) experimental-features;
 in
 {
   flake.nixosModules."workloads-guest-base" =
@@ -117,10 +118,7 @@ in
 
         nix = {
           package = lib.mkDefault pkgs.nixVersions.latest;
-          settings.experimental-features = [
-            "nix-command"
-            "flakes"
-          ];
+          settings = { inherit experimental-features; };
         };
       };
     };
