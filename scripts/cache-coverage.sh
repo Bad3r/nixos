@@ -423,7 +423,7 @@ for host in "${HOSTS[@]}"; do
 	fi
 
 	# A fresh machine substitutes from substituters plus extra-substituters;
-	# app modules (doom-emacs, logseq, logseq-cli) append their caches through
+	# app modules such as doom-emacs append their caches through
 	# extra-substituters, so probe the union or their served outputs are
 	# walked and misreported as local builds.
 	mapfile -t substituters < <(nix_cmd eval --json \

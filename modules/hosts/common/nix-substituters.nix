@@ -75,7 +75,7 @@ let
             + "nproc - 1, floored at 1, in modules/hosts/${hostName}/nix-settings.nix next to "
             + "max-jobs; the setting has no \"auto\", so an unset host silently falls back to "
             + "the compiled-in default, and 0 is not \"unlimited\": Nix clamps it "
-            + "to 1 and serialize every download.";
+            + "to 1 and serializes every download.";
         }
       ];
     };

@@ -16,10 +16,9 @@ runs:
         # The sha256 is the release's SHA256SUMS entry.
         INSTALLER_URL: https://github.com/NixOS/nix-installer/releases/download/2.35.4/nix-installer-x86_64-linux
         INSTALLER_SHA256: 60f39200fc2690bcf4da7ba3f8b2e4dee0118f487bc9f41cd4e153d1a02dce77
-        # The installer enables only nix-command, and this flake's
-        # nixConfig is not trusted before accept-flake-config, so flakes and
-        # pipe-operators must be ambient. extra- appends to the installer's
-        # own list.
+        # Flakes and pipe-operators must be ambient. The installer enables only
+        # nix-command, and this flake's nixConfig is not trusted before
+        # accept-flake-config. extra- appends to the installer's own list.
         # abort-on-warn = false records the decision that third-party
         # evaluation warnings stay non-fatal in CI.
         NIX_INSTALLER_EXTRA_CONF: |
@@ -83,10 +82,10 @@ runs:
         profile=/nix/var/nix/profiles/default
         nix=$(nix build --no-link --print-out-paths --inputs-from path:. \
           'nixpkgs#nixVersions.latest^out')
-        # The installer links the daemon units through this profile, so one
-        # --install swaps the client and the units within a single
-        # generation. nix upgrade-nix uninstalls first, which leaves the
-        # units dangling for its own install step.
+        # One --install swaps the client and the daemon units within a single
+        # generation, because the installer links the units through this
+        # profile. nix upgrade-nix uninstalls first, which leaves the units
+        # dangling for its own install step.
         sudo "$nix/bin/nix-env" --profile "$profile" --install "$nix"
         # The daemon is a long-running service that keeps the bootstrap
         # binary until restarted.

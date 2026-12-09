@@ -177,7 +177,7 @@ test_a_dot_git_symlink_to_a_file_takes_path() {
 }
 
 # Following it the other way lands on a directory, which is the primary-checkout
-# answer, so the bare ref stays.
+# answer. The bare ref stays.
 # secrets_guard_enforce classifies the same marker with -e || -L, and that is
 # not this question: it runs only after git has already refused to open the
 # tree, to tell a broken repository from a foreign one. Pinned so the two are
