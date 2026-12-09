@@ -132,6 +132,10 @@ in
             # Whole expressions in core/src/tools/spec_plan.rs, whitespace squeezed.
             expressions = [
               {
+                expr = ''let standalone_web_search_available = standalone_web_search_enabled(turn_context, model_info) && registered_extension_tool_names.contains(&ToolName::namespaced("web", "run"));'';
+                what = "when web.run counts as registered, which keeps hosted web_search off";
+              }
+              {
                 expr = "let web_search_mode = (!suppress_native && !standalone_web_search_available && turn_context.provider.capabilities().web_search) .then_some(turn_context.config.web_search_mode.value());";
                 what = "when Codex offers OpenAI's hosted web_search";
               }
@@ -178,7 +182,8 @@ in
                   || fail "${file} no longer has '${needle}'; Codex may now offer OpenAI's hosted web_search beside or instead of web.run"
               ''
             ) required}
-            plan=$(tr -s ' \n' ' ' < ${src}/core/src/tools/spec_plan.rs)
+            plan=$(tr -s ' \n' ' ' < ${src}/core/src/tools/spec_plan.rs || true)
+            [ -n "$plan" ] || fail "core/src/tools/spec_plan.rs is missing or empty; find where Codex now decides between hosted web_search and web.run"
             ${lib.concatMapStrings (
               { expr, what }:
               ''
@@ -293,7 +298,7 @@ in
             problems = lib.concatMap leaks telemetryStates;
             src = "${codexPkg.src}/codex-rs";
             # Every non-test source file that names an OpenAI telemetry endpoint.
-            endpointPattern = "ab\\.chatgpt\\.com|analytics-events|sentry\\.io|turn-costs|thread-estimates|/v1/decisions";
+            endpointPattern = "ab\\.chatgpt\\.com|analytics-events|sentry\\.io|statsig/bootstrap|turn-costs|thread-estimates|/v1/decisions";
             # core/src/statsig.rs's statsig_key, whitespace squeezed: the Statsig client starts
             # only with features.statsig_gates on and a build-time client key.
             statsigKey = ''fn statsig_key(&self) -> Option<String> { if !self.features.enabled(Feature::StatsigGates) { return None; } option_env!("CODEX_BUNDLED_STATSIG_CLIENT_KEY") .filter(|key| !key.is_empty()) .map(str::to_owned) }'';
@@ -301,6 +306,7 @@ in
               "analytics/src/client.rs"
               "app-server/src/turn_cost_worker.rs"
               "backend-client/src/client/chatgpt_turn_cost.rs"
+              "backend-client/src/client/statsig.rs"
               "backend-client/src/client/turn_usage.rs"
               "ext/guardian-v2/src/async_scorer/decisions.rs"
               "ext/guardian-v2/src/async_scorer/startup.rs"
@@ -320,7 +326,9 @@ in
               }
               grep -qF '(analytics_enabled != Some(false)).then(' ${src}/analytics/src/client.rs \
                 || fail "analytics/src/client.rs no longer gates analytics events on analytics.enabled"
-              tr -s ' \n' ' ' < ${src}/core/src/statsig.rs | grep -qF -- ${lib.escapeShellArg statsigKey} \
+              statsig=$(tr -s ' \n' ' ' < ${src}/core/src/statsig.rs || true)
+              [ -n "$statsig" ] || fail "core/src/statsig.rs is missing or empty; find what now gates the Statsig client"
+              grep -qF -- ${lib.escapeShellArg statsigKey} <<<"$statsig" \
                 || fail "core/src/statsig.rs changed statsig_key; recheck what keeps the Statsig client from starting, then update statsigKey"
               found=$(cd ${src} && grep -rlE --include='*.rs' ${lib.escapeShellArg endpointPattern} . \
                 | sed 's|^\./||' | grep -vE '(^|/)tests?(/|\.rs$)|_tests?\.rs$' | LC_ALL=C sort || true)
