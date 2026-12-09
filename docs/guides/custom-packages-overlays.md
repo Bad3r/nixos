@@ -53,7 +53,7 @@ Overlay-backed packages are not top-level flake outputs, so `nix build .#my-pack
 Build through a host's `pkgs`, which applies the host overlays:
 
 ```sh
-nix build "path:.#nixosConfigurations.<host>.pkgs.my-package"
+nix build ".#nixosConfigurations.<host>.pkgs.my-package"
 ```
 
 New package and app files must be tracked before a `git+file` evaluation:

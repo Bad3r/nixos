@@ -112,9 +112,9 @@ journalctl -fu "home-manager-$USER.service"
 Inspect this repository's NixOS-integrated Home Manager tree through a host:
 
 ```bash
-nix eval "path:.#nixosConfigurations.<host>.config.home-manager.users.vx.home.packages" --apply builtins.length
-nix build "path:.#nixosConfigurations.<host>.config.system.build.toplevel"
-nix eval --accept-flake-config --json "path:.#nixosConfigurations" --apply builtins.attrNames
+nix eval ".#nixosConfigurations.<host>.config.home-manager.users.vx.home.packages" --apply builtins.length
+nix build ".#nixosConfigurations.<host>.config.system.build.toplevel"
+nix eval --accept-flake-config --json ".#nixosConfigurations" --apply builtins.attrNames
 ```
 
 Add `home-manager` to `modules/meta/devshell.nix` if a standalone CLI is needed for ad hoc diagnostics.

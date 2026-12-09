@@ -1,6 +1,6 @@
 # NixOS VM test for workload egress enforcement. CI only forces its drvPath;
 # run it with
-#   nix build "path:.#checks.x86_64-linux.workloads-egress"
+#   nix build ".#checks.x86_64-linux.workloads-egress"
 { config, ... }:
 let
   inherit (config.flake) nixosModules;

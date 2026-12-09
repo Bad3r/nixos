@@ -30,7 +30,7 @@
   - Docs.: <https://cutter.re/>
   - Desc.: Rizin-powered reverse engineering GUI with decompiler, graph view, and integrated debugger.
 - ddisasm
-  - run..: `nix run path:.#ddisasm -- "$binary" --asm output.s --ir output.gtirb` (from the repository root).
+  - run..: `nix run .#ddisasm -- "$binary" --asm output.s --ir output.gtirb` (from the repository root).
   - Repo.: <https://github.com/GrammaTech/ddisasm>
   - Docs.: <https://grammatech.github.io/ddisasm/>
   - Desc.: Datalog-based disassembler producing reassemblable assembly and GTIRB for binary analysis and rewriting.

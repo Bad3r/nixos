@@ -168,8 +168,8 @@ matches nothing.
 
 ```bash
 cd "$HOME/trees/nixos/fix-build-time-shell"
-nix run path:.#treefmt -- .
-nix flake check path:. --accept-flake-config --no-build --offline
+nix run .#treefmt -- .
+nix flake check --accept-flake-config --no-build --offline
 ```
 
 Expected: exit 0.
@@ -214,12 +214,12 @@ command position, including negated and compound positions, and it no longer rea
 statix reached only staged files, so checks.statix-tree runs hook-statix with no arguments and plants a lint so a
 clean \$out cannot mean a run that walked nothing.
 
-Validation: nix run path:.#treefmt -- .;
-nix flake check path:. --accept-flake-config --no-build --offline"
+Validation: nix run .#treefmt -- .;
+nix flake check --accept-flake-config --no-build --offline"
 git fetch origin main
 git rebase origin/main
-nix run path:.#treefmt -- .
-nix flake check path:. --accept-flake-config --no-build --offline
+nix run .#treefmt -- .
+nix flake check --accept-flake-config --no-build --offline
 git push -u origin fix/build-time-shell
 gh pr create --title "fix(checks): stop trusting compgen in build-time shell text" --body "$(cat <<'EOF'
 ## Summary
@@ -234,7 +234,7 @@ Rescued from #435, which is being closed unmerged.
 
 ## Test plan
 
-- `nix flake check path:. --accept-flake-config --no-build --offline`
+- `nix flake check --accept-flake-config --no-build --offline`
 - Planted-lint proof: the statix check reports a planted lint before scanning the tree.
 EOF
 )"

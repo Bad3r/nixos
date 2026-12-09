@@ -68,5 +68,5 @@ and a host actually installs it. License does not determine inclusion; see the
   silently dead glob later.
 
 - Confirm derivation parity with
-  `nix build --dry-run "path:.#cache-roots"` on a recently switched host:
+  `nix build --dry-run ".#cache-roots"` on a recently switched host:
   the new entry must not introduce rebuilds of paths the host already has.

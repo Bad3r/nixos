@@ -103,15 +103,15 @@ Build the Antigravity activation, shim, binary patch, proxy, shell wrapper, and 
 
 ```sh
 nix build --accept-flake-config --no-link \
-  'path:.#checks.x86_64-linux."antigravity-cli/activation-merge"' \
-  'path:.#checks.x86_64-linux."antigravity-cli/agentapi-shims"' \
-  'path:.#checks.x86_64-linux."antigravity-cli/binary-patches"' \
-  'path:.#checks.x86_64-linux."antigravity-cli/proxy-overrides"' \
-  'path:.#checks.x86_64-linux."antigravity-cli/shell-wrapper"' \
-  'path:.#checks.x86_64-linux."agents/hooks/scratch-guard"' \
-  'path:.#checks.x86_64-linux."agents/hooks/shell-wrapper-guard"' \
-  'path:.#checks.x86_64-linux."agents/hooks/round-report"' \
-  'path:.#checks.x86_64-linux."agents/hooks/antigravity-notify"'
+  '.#checks.x86_64-linux."antigravity-cli/activation-merge"' \
+  '.#checks.x86_64-linux."antigravity-cli/agentapi-shims"' \
+  '.#checks.x86_64-linux."antigravity-cli/binary-patches"' \
+  '.#checks.x86_64-linux."antigravity-cli/proxy-overrides"' \
+  '.#checks.x86_64-linux."antigravity-cli/shell-wrapper"' \
+  '.#checks.x86_64-linux."agents/hooks/scratch-guard"' \
+  '.#checks.x86_64-linux."agents/hooks/shell-wrapper-guard"' \
+  '.#checks.x86_64-linux."agents/hooks/round-report"' \
+  '.#checks.x86_64-linux."agents/hooks/antigravity-notify"'
 ```
 
 <https://antigravity.google/docs>

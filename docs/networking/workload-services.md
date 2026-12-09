@@ -111,7 +111,7 @@ The `workloads-services` flake check boots a VM that declares one network and on
 Build it from the repository root on a host with KVM:
 
 ```sh
-nix build "path:.#checks.x86_64-linux.workloads-services"
+nix build ".#checks.x86_64-linux.workloads-services"
 ```
 
 ## Network unit fails with a missing label

@@ -76,9 +76,9 @@ follow-ups, not part of this plan.
 
 ### Verified facts this plan depends on
 
-- `brave-origin` binary contains the string `/etc/brave/policies`. The binary is under `opt/brave.com/brave-origin/`, the stable channel `packages/brave-origin/default.nix` ships. nixpkgs no longer has `brave-origin`, so every probe builds it from a host's `pkgs`, where the `packages/brave-origin` overlay applies. Reproduce: `strings -a "$(nix build --no-link --print-out-paths "path:.#nixosConfigurations.songbird.pkgs.brave-origin")/opt/brave.com/brave-origin/brave" | rg '^/etc/brave'`. This fact and the next three were last confirmed against 1.98.63.
+- `brave-origin` binary contains the string `/etc/brave/policies`. The binary is under `opt/brave.com/brave-origin/`, the stable channel `packages/brave-origin/default.nix` ships. nixpkgs no longer has `brave-origin`, so every probe builds it from a host's `pkgs`, where the `packages/brave-origin` overlay applies. Reproduce: `strings -a "$(nix build --no-link --print-out-paths ".#nixosConfigurations.songbird.pkgs.brave-origin")/opt/brave.com/brave-origin/brave" | rg '^/etc/brave'`. This fact and the next three were last confirmed against 1.98.63.
 
-- `--load-extension` is refused only under `BUILDFLAG(GOOGLE_CHROME_BRANDING)` and under Enhanced Safe Browsing. The hardened policy set pins `SafeBrowsingProtectionLevel = 1` (standard), so it stays available. Reproduce against the pinned build: `B="$(nix build --no-link --print-out-paths "path:.#nixosConfigurations.songbird.pkgs.brave-origin")/opt/brave.com/brave-origin/brave"; strings -a "$B" | rg -x 'load-extension|disable-extensions-except'; strings -a "$B" | rg -i 'via the command line is not supported'`. Expected: both switches present, and no output from the second probe, because the branding-gated refusal message is compiled out of a build where `GOOGLE_CHROME_BRANDING` is unset. That settles the branding half. The Enhanced Safe Browsing half is a runtime check no string probe can reach, so Task 17 Step 3 is where it is confirmed on a real host; if it fails there, the fallback is `ExtensionSettings` with a `file://` update URL rather than a command-line load, and Task 10's extension design changes with it.
+- `--load-extension` is refused only under `BUILDFLAG(GOOGLE_CHROME_BRANDING)` and under Enhanced Safe Browsing. The hardened policy set pins `SafeBrowsingProtectionLevel = 1` (standard), so it stays available. Reproduce against the pinned build: `B="$(nix build --no-link --print-out-paths ".#nixosConfigurations.songbird.pkgs.brave-origin")/opt/brave.com/brave-origin/brave"; strings -a "$B" | rg -x 'load-extension|disable-extensions-except'; strings -a "$B" | rg -i 'via the command line is not supported'`. Expected: both switches present, and no output from the second probe, because the branding-gated refusal message is compiled out of a build where `GOOGLE_CHROME_BRANDING` is unset. That settles the branding half. The Enhanced Safe Browsing half is a runtime check no string probe can reach, so Task 17 Step 3 is where it is confirmed on a real host; if it fails there, the fallback is `ExtensionSettings` with a `file://` update URL rather than a command-line load, and Task 10's extension design changes with it.
 
 - Policy names and types confirmed against the Chromium policy registry: `AudioCaptureAllowed` (bool), `VideoCaptureAllowed` (bool), `ScreenCaptureAllowed` (bool), `DefaultNotificationsSetting` (int), `DefaultClipboardSetting` (int), `DefaultSensorsSetting` (int), `DefaultWindowManagementSetting` (int), `DefaultLocalFontsSetting` (int), `ExtensionSettings` (dict), `BackgroundModeEnabled` (bool).
 
@@ -87,7 +87,7 @@ follow-ups, not part of this plan.
 - **Every policy name this plan writes is registered in the build the repo pins.** All twenty names, the ten and eight in the two bullets above plus `URLAllowlist` and `SafeBrowsingProtectionLevel`, appear as an exact standalone string in the `brave-origin` binary's string table. This is what rules out a removed or renamed key. It is a property of whatever version `packages/brave-origin/default.nix` currently pins, so re-run it after a bump rather than trusting this line:
 
   ```bash
-  bin="$(nix build --no-link --print-out-paths "path:.#nixosConfigurations.songbird.pkgs.brave-origin")/opt/brave.com/brave-origin/brave"
+  bin="$(nix build --no-link --print-out-paths ".#nixosConfigurations.songbird.pkgs.brave-origin")/opt/brave.com/brave-origin/brave"
   strings -a "$bin" > /tmp/brave-strings.txt
   for p in AudioCaptureAllowed VideoCaptureAllowed ScreenCaptureAllowed \
     DefaultNotificationsSetting DefaultClipboardSetting DefaultSensorsSetting \
@@ -242,7 +242,7 @@ HEADER
   printf '  };\n}\n'
 } > modules/browsers/_chromium-hardening.nix
 
-nix run path:.#treefmt -- modules/browsers/_chromium-hardening.nix
+nix run .#treefmt -- modules/browsers/_chromium-hardening.nix
 ```
 
 Confirm the boundaries were right before continuing:
@@ -399,15 +399,15 @@ refused that with an assertion (`a12e5ddc^:modules/browsers/brave/apps.nix`, `re
 - [ ] **Step 4: Verify the policy files land**
 
 ```bash
-nix run path:.#treefmt -- .
-nix eval --raw "path:.#nixosConfigurations.songbird.config.environment.etc.\"brave/policies/managed/extended.json\".text" \
+nix run .#treefmt -- .
+nix eval --raw ".#nixosConfigurations.songbird.config.environment.etc.\"brave/policies/managed/extended.json\".text" \
   --accept-flake-config | jq -r 'keys | length'
 
 # The same number, derived from the two sources the value is built from.
 echo $(( $(rg -c '=' modules/browsers/_chromium-hardening.nix) - 1 \
        + $(rg -c '^    DefaultSearchProvider' modules/browsers/_chromium-policies.nix) ))
 
-nix eval --raw "path:.#nixosConfigurations.songbird.config.environment.etc.\"brave/policies/managed/dns-over-https.json\".text" \
+nix eval --raw ".#nixosConfigurations.songbird.config.environment.etc.\"brave/policies/managed/dns-over-https.json\".text" \
   --accept-flake-config | jq -r 'keys[]'
 ```
 
@@ -1426,13 +1426,13 @@ paste. Create `modules/browsers/webapps/keepalive-id-check.nix`:
 Prove it can fail before trusting a pass:
 
 ```bash
-nix build "path:.#checks.x86_64-linux.\"browsers/webapps-keepalive-id\"" --accept-flake-config --no-link \
+nix build ".#checks.x86_64-linux.\"browsers/webapps-keepalive-id\"" --accept-flake-config --no-link \
   && echo ID-MATCHES
 sed -i 's/keepAliveExtensionId = "\(.\)/keepAliveExtensionId = "z\1/' modules/browsers/webapps/_keepalive-key.nix
-nix build "path:.#checks.x86_64-linux.\"browsers/webapps-keepalive-id\"" --accept-flake-config 2>&1 \
+nix build ".#checks.x86_64-linux.\"browsers/webapps-keepalive-id\"" --accept-flake-config 2>&1 \
   | rg -q 'but the public key derives' && echo ID-CHECK-REACHABLE
 sed -i 's/keepAliveExtensionId = "z/keepAliveExtensionId = "/' modules/browsers/webapps/_keepalive-key.nix
-nix build "path:.#checks.x86_64-linux.\"browsers/webapps-keepalive-id\"" --accept-flake-config --no-link
+nix build ".#checks.x86_64-linux.\"browsers/webapps-keepalive-id\"" --accept-flake-config --no-link
 ```
 
 Expected: `ID-MATCHES`, then `ID-CHECK-REACHABLE`, then a clean exit 0.
@@ -1606,7 +1606,7 @@ orphaned registration per rebuild. Nix cannot decode base64, so the ID is transc
 checks.\"browsers/webapps-keepalive-id\" recomputes it from the key rather than trusting the paste.
 
 Validation: nix build of the extension for teams, asserting the manifest shape and the baked interval;
-nix build path:.#checks.x86_64-linux.\"browsers/webapps-keepalive-id\", proven reachable by corrupting the ID"
+nix build .#checks.x86_64-linux.\"browsers/webapps-keepalive-id\", proven reachable by corrupting the ID"
 ```
 
 ### Task 12: Build the launchers and desktop entries
@@ -1866,8 +1866,8 @@ in
 - [ ] **Step 4: Verify the launchers exist**
 
 ```bash
-nix run path:.#treefmt -- .
-nix eval --raw "path:.#nixosConfigurations.songbird.config.home-manager.users.vx.home.packages" \
+nix run .#treefmt -- .
+nix eval --raw ".#nixosConfigurations.songbird.config.home-manager.users.vx.home.packages" \
   --accept-flake-config --apply 'ps: builtins.concatStringsSep "\n" (map (p: p.name) ps)' \
   | rg '^webapp-'
 ```
@@ -1889,7 +1889,7 @@ every app without `reload.enable` and both tray wrappers, which is most of the
 catalog.
 
 ```bash
-nix build "path:.#nixosConfigurations.songbird.config.home-manager.users.vx.home.packages" \
+nix build ".#nixosConfigurations.songbird.config.home-manager.users.vx.home.packages" \
   --accept-flake-config --no-link
 ```
 
@@ -1900,12 +1900,12 @@ Then read the two shapes that differ, the no-reload app and a tray wrapper:
 
 ```bash
 outdir="$(nix eval --raw --accept-flake-config \
-  "path:.#nixosConfigurations.songbird.config.home-manager.users.vx.home.packages" \
+  ".#nixosConfigurations.songbird.config.home-manager.users.vx.home.packages" \
   --apply 'ps: (builtins.head (builtins.filter (p: p.name == "webapp-word") ps)).outPath')"
 cat "$outdir/bin/webapp-word"
 
 traydir="$(nix eval --raw --accept-flake-config \
-  "path:.#nixosConfigurations.songbird.config.home-manager.users.vx.home.packages" \
+  ".#nixosConfigurations.songbird.config.home-manager.users.vx.home.packages" \
   --apply 'ps: (builtins.head (builtins.filter (p: p.name == "webapp-teams-tray") ps)).outPath')"
 cat "$traydir/bin/webapp-teams-tray"
 ```
@@ -1995,10 +1995,10 @@ which is the state this step exists to prevent.
 - [ ] **Step 2: Validate the full configuration evaluates**
 
 ```bash
-nix run path:.#treefmt -- .
-nix develop path:. -c pre-commit run --all-files --hook-stage manual apps-catalog-sync
-nix flake check path:. --accept-flake-config --no-build --offline
-nix build "path:.#nixosConfigurations.songbird.config.system.build.toplevel" --no-link
+nix run .#treefmt -- .
+nix develop -c pre-commit run --all-files --hook-stage manual apps-catalog-sync
+nix flake check --accept-flake-config --no-build --offline
+nix build ".#nixosConfigurations.songbird.config.system.build.toplevel" --no-link
 ```
 
 Expected: all three succeed. The catalog hook runs here rather than only in
@@ -2018,8 +2018,8 @@ inventory in docs/reference/binary-cache-coverage.md is hand-maintained and name
 header, so the row goes in the same commit.
 
 Validation: comm over hostPackageNames against the inventory table, no cache root without a row;
-nix flake check path:. --accept-flake-config --no-build --offline;
-nix build path:.#nixosConfigurations.songbird.config.system.build.toplevel"
+nix flake check --accept-flake-config --no-build --offline;
+nix build .#nixosConfigurations.songbird.config.system.build.toplevel"
 ```
 
 ### Task 14: Add the policy regression check
@@ -2186,7 +2186,7 @@ jq '.VideoCaptureAllowedUrls += ["https://word.cloud.microsoft"]' \
   modules/browsers/webapps/check-fixtures/policy.json > /tmp/policy-bad.json
 cp modules/browsers/webapps/check-fixtures/policy.json /tmp/policy-good.json
 cp /tmp/policy-bad.json modules/browsers/webapps/check-fixtures/policy.json
-nix build "path:.#checks.x86_64-linux.\"browsers/webapps-policy\"" --accept-flake-config 2>&1 | rg -q 'differs from the fixture' && echo FIXTURE-DETECTS-DRIFT
+nix build ".#checks.x86_64-linux.\"browsers/webapps-policy\"" --accept-flake-config 2>&1 | rg -q 'differs from the fixture' && echo FIXTURE-DETECTS-DRIFT
 cp /tmp/policy-good.json modules/browsers/webapps/check-fixtures/policy.json
 ```
 
@@ -2195,7 +2195,7 @@ Expected: `FIXTURE-DETECTS-DRIFT`.
 - [ ] **Step 5: Run the check clean**
 
 ```bash
-nix build "path:.#checks.x86_64-linux.\"browsers/webapps-policy\"" --accept-flake-config --no-link
+nix build ".#checks.x86_64-linux.\"browsers/webapps-policy\"" --accept-flake-config --no-link
 ```
 
 Expected: exit 0.
@@ -2364,7 +2364,7 @@ Temporarily change the tray assertion to expect `webapp-plain-tray`, run the che
 ```bash
 sed -i 's/(lib.elem "webapp-trayed-tray" packageNames)/(lib.elem "webapp-plain-tray" packageNames)/' \
   modules/browsers/webapps/module-check.nix
-nix build "path:.#checks.x86_64-linux.\"browsers/webapps-module-eval\"" --accept-flake-config 2>&1 \
+nix build ".#checks.x86_64-linux.\"browsers/webapps-module-eval\"" --accept-flake-config 2>&1 \
   | rg -q 'must install a kdocker wrapper' && echo ASSERTIONS-REACHABLE
 sed -i 's/(lib.elem "webapp-plain-tray" packageNames)/(lib.elem "webapp-trayed-tray" packageNames)/' \
   modules/browsers/webapps/module-check.nix
@@ -2381,7 +2381,7 @@ is no `git checkout` to fall back on.
 - [ ] **Step 3: Run the check clean**
 
 ```bash
-nix build "path:.#checks.x86_64-linux.\"browsers/webapps-module-eval\"" --accept-flake-config --no-link
+nix build ".#checks.x86_64-linux.\"browsers/webapps-module-eval\"" --accept-flake-config --no-link
 ```
 
 Expected: exit 0.
@@ -2396,7 +2396,7 @@ Fixture apps drive home.nix's mkIf guard, so the launcher text, the tray wrapper
 by nix flake check whatever the catalog holds. Assertions proven reachable by inverting the tray expectation before
 the clean run is trusted.
 
-Validation: nix build path:.#checks.x86_64-linux.\"browsers/webapps-module-eval\""
+Validation: nix build .#checks.x86_64-linux.\"browsers/webapps-module-eval\""
 ```
 
 ### Task 16: Document the module and open the PR
@@ -2628,10 +2628,10 @@ git diff --stat
 - [ ] **Step 4: Full validation**
 
 ```bash
-nix run path:.#treefmt -- .
-nix develop path:. -c pre-commit run --all-files --hook-stage manual
-nix flake check path:. --accept-flake-config --no-build --offline
-nix build "path:.#nixosConfigurations.songbird.config.system.build.toplevel" --no-link
+nix run .#treefmt -- .
+nix develop -c pre-commit run --all-files --hook-stage manual
+nix flake check --accept-flake-config --no-build --offline
+nix build ".#nixosConfigurations.songbird.config.system.build.toplevel" --no-link
 ```
 
 Expected: all succeed.
@@ -2642,8 +2642,8 @@ Expected: all succeed.
 git add docs/reference/webapps.md docs/architecture/04-home-manager.md docs/index.md README.md
 git commit -m "docs(webapps): document the web app module
 
-Validation: nix flake check path:. --accept-flake-config --no-build --offline;
-nix build path:.#nixosConfigurations.songbird.config.system.build.toplevel"
+Validation: nix flake check --accept-flake-config --no-build --offline;
+nix build .#nixosConfigurations.songbird.config.system.build.toplevel"
 git push -u origin feat/chromium-webapps
 gh pr create --title "feat(browsers): declarative Chromium web apps on brave-origin" --body "$(cat <<'EOF'
 ## Summary
@@ -2681,9 +2681,9 @@ Plan: `docs/drafts/chromium-webapps-plan-3-implement.md`. Operator docs: `docs/r
 
 ## Test plan
 
-- `nix flake check path:. --accept-flake-config --no-build --offline`
-- `nix build path:.#nixosConfigurations.songbird.config.system.build.toplevel`
-- `nix build path:.#nixosConfigurations.songbird.config.home-manager.users.vx.home.packages`: builds every launcher, so
+- `nix flake check --accept-flake-config --no-build --offline`
+- `nix build .#nixosConfigurations.songbird.config.system.build.toplevel`
+- `nix build .#nixosConfigurations.songbird.config.home-manager.users.vx.home.packages`: builds every launcher, so
   `shellcheck` runs over each one. Eval alone does not reach the launcher body.
 - `checks."browsers/webapps-policy"`: generated policy against a fixture, recomputed grants against the catalog, and
   the disjoint-key invariant against `_chromium-hardening.nix`. Drift proven detected by planting an extra origin in

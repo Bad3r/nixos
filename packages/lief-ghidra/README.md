@@ -11,8 +11,8 @@ whose headers are not included in LIEF's public source distribution.
 Build the extension and run its headless check:
 
 ```sh
-nix build path:.#lief-ghidra
-nix build path:.#lief-ghidra.tests.headless
+nix build .#lief-ghidra
+nix build .#lief-ghidra.tests.headless
 ```
 
 Songbird selects the extension through `programs.ghidra.extended.extensions`.

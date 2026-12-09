@@ -190,7 +190,7 @@ full check at its Step 8. Running it here reports Task 4's outstanding work as a
 operator into the `_gecko-*.nix` files for an error that is not there.
 
 ```bash
-nix run path:.#treefmt -- .
+nix run .#treefmt -- .
 nix-instantiate --parse modules/browsers/_gecko-extension-data.nix \
   modules/browsers/_gecko-extensions.nix modules/browsers/_gecko-mk-profile.nix \
   modules/browsers/firefox/home.nix modules/browsers/librewolf/home.nix > /dev/null
@@ -293,8 +293,8 @@ task's `refactor(hosts)!` commit would misstate that commit's scope.
 - [ ] **Step 8: Validate and commit**
 
 ```bash
-nix run path:.#treefmt -- .
-nix flake check path:. --accept-flake-config --no-build --offline
+nix run .#treefmt -- .
+nix flake check --accept-flake-config --no-build --offline
 git add modules/hosts/common/apps-enable.nix \
   modules/meta/cache-roots.nix .github/workflows/update-flake.yml pyproject.toml
 git commit -m "refactor(hosts)!: drop firefoxpwa from the app catalog and CI
@@ -303,7 +303,7 @@ Removes the common baseline, the cache root that existed
 only because the deleted overlay forced a firefoxpwa-unwrapped rebuild, the update-flake pin sync step and the ruff
 target for the deleted script.
 
-Validation: nix flake check path:. --accept-flake-config --no-build --offline"
+Validation: nix flake check --accept-flake-config --no-build --offline"
 ```
 
 ### Task 5: Update documentation and README.md
@@ -364,8 +364,8 @@ explained at Task 2 Step 2.
 - [ ] **Step 5: Validate the host closure still builds**
 
 ```bash
-nix flake check path:. --accept-flake-config --no-build --offline
-nix build "path:.#nixosConfigurations.songbird.config.system.build.toplevel" --no-link
+nix flake check --accept-flake-config --no-build --offline
+nix build ".#nixosConfigurations.songbird.config.system.build.toplevel" --no-link
 ```
 
 Expected: both succeed.
@@ -380,8 +380,8 @@ Drops the policy-injection parenthetical and cache-root row from the coverage re
 modules/browsers/firefoxpwa/module-check.nix citation from proton-drive-check.nix's header. Neither is repointed at
 the webapps files, which do not exist until phase 3.
 
-Validation: nix flake check path:. --accept-flake-config --no-build --offline;
-nix build path:.#nixosConfigurations.songbird.config.system.build.toplevel"
+Validation: nix flake check --accept-flake-config --no-build --offline;
+nix build .#nixosConfigurations.songbird.config.system.build.toplevel"
 git push -u origin refactor/drop-firefoxpwa
 gh pr create --title "refactor(browsers)!: remove the firefoxpwa subsystem" --body "$(cat <<'EOF'
 ## Summary
@@ -394,8 +394,8 @@ Replaced in the following PR by a Chromium web-app module on brave-origin. Plan:
 
 ## Test plan
 
-- `nix flake check path:. --accept-flake-config --no-build --offline`
-- `nix build path:.#nixosConfigurations.songbird.config.system.build.toplevel`
+- `nix flake check --accept-flake-config --no-build --offline`
+- `nix build .#nixosConfigurations.songbird.config.system.build.toplevel`
 - `rg -i 'firefoxpwa|PWAsForFirefox'` returns nothing outside `docs/drafts/` and the `docs/index.md` rows that link
   them: this migration plan and the index entry `docs/AGENTS.md` requires for it
 EOF

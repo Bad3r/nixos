@@ -1,5 +1,5 @@
 # Needs /dev/kvm with nested virtualization, so CI only forces its drvPath.
-#   nix build "path:.#checks.x86_64-linux.sbx-vsock"
+#   nix build ".#checks.x86_64-linux.sbx-vsock"
 {
   config,
   metaOwner,

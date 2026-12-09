@@ -90,11 +90,11 @@ Before committing a new package, confirm that:
 These commands pass from the repository root, the updater ones only when an updater exists:
 
 ```sh
-nix build "path:.#nixosConfigurations.<host>.pkgs.<name>"
+nix build ".#nixosConfigurations.<host>.pkgs.<name>"
 ./packages/<name>/update.py --force
-script=$(nix eval --accept-flake-config --raw "path:.#nixosConfigurations.<host>.pkgs.<name>.passthru.updateScript"); "$script" --force
-nix develop path:. --no-write-lock-file -c hook-apps-catalog-sync
-nix flake check path:. --accept-flake-config
+script=$(nix eval --accept-flake-config --raw ".#nixosConfigurations.<host>.pkgs.<name>.passthru.updateScript"); "$script" --force
+nix develop --no-write-lock-file -c hook-apps-catalog-sync
+nix flake check --accept-flake-config
 ```
 
 `hook-apps-catalog-sync` matters when app catalog files changed, and the full flake check for structural package or module changes.

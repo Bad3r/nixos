@@ -138,7 +138,7 @@
           "env -i bash -c env"
           "xargs -I{} sh -c 'echo {}'"
           "find . -name x -exec sh -c 'echo \"$1\"' _ {} \\;"
-          "nix develop path:. -c bash -c 'ruff check'"
+          "nix develop . -c bash -c 'ruff check'"
           "sbx exec n -- sh -c 'echo x > /root/a'"
           "ssh host 'bash -c \"uptime\"'"
           "podman run --rm alpine sh -c 'ls /'"

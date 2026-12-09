@@ -67,11 +67,11 @@ The module shape is identical with `services` in the option paths, as in `module
 6. Format, check, and confirm the row from the repository root, expecting `bool`, `true`, and `true` for a row that is on:
 
    ```sh
-   nix run path:.#treefmt -- .
-   nix flake check path:. --accept-flake-config --no-build --offline
-   nix eval --raw "path:.#nixosConfigurations.<host>.options.programs.<tool>.extended.enable.type.name"
-   nix eval "path:.#nixosConfigurations.<host>.config.programs.<tool>.extended.enable"
-   nix eval "path:.#nixosConfigurations.<host>.config.environment.systemPackages" --apply 'pkgs: builtins.any (p: p.pname or "" == "<tool>") pkgs'
+   nix run .#treefmt -- .
+   nix flake check --accept-flake-config --no-build --offline
+   nix eval --raw ".#nixosConfigurations.<host>.options.programs.<tool>.extended.enable.type.name"
+   nix eval ".#nixosConfigurations.<host>.config.programs.<tool>.extended.enable"
+   nix eval ".#nixosConfigurations.<host>.config.environment.systemPackages" --apply 'pkgs: builtins.any (p: p.pname or "" == "<tool>") pkgs'
    ```
 
 Before pushing, run the validation suite in [Reference](../architecture/06-reference.md#validation).
