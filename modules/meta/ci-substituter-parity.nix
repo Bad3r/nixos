@@ -1,8 +1,8 @@
 /*
   CI substituter parity (issue #382)
 
-  The Lix installer writes no substituters, so a runner reads cache.nixos.org
-  alone unless .github/actions/install-lix appends its
+  The Nix installer writes no substituters, so a runner reads cache.nixos.org
+  alone unless .github/actions/install-nix appends its
   substituters.conf to NIX_INSTALLER_EXTRA_CONF. Without it cache-push
   rebuilds every cache root on each push, including the closure it pushed an
   hour earlier. Hosts read the same file through
@@ -13,8 +13,8 @@
 */
 { lib, ... }:
 let
-  substituterConfPath = ".github/actions/install-lix/substituters.conf";
-  actionFile = ../../.github/actions/install-lix/action.yml;
+  substituterConfPath = ".github/actions/install-nix/substituters.conf";
+  actionFile = ../../.github/actions/install-nix/action.yml;
 
   # Uncommented lines only: commenting the append out is how it gets disabled,
   # and every infix below survives inside a comment. Same hazard
@@ -42,6 +42,6 @@ in
         if appendsConf then
           pkgs.runCommandLocal "ci-substituter-parity" { } "touch $out"
         else
-          throw "ci-substituter-parity: .github/actions/install-lix/action.yml no longer appends ${substituterConfPath} to NIX_INSTALLER_EXTRA_CONF on an uncommented line, or dropped the step that verifies the installed substituters; CI would rebuild every cache root on each push";
+          throw "ci-substituter-parity: .github/actions/install-nix/action.yml no longer appends ${substituterConfPath} to NIX_INSTALLER_EXTRA_CONF on an uncommented line, or dropped the step that verifies the installed substituters; CI would rebuild every cache root on each push";
     };
 }

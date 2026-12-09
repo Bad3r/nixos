@@ -11,9 +11,8 @@
 # entry: disabledRules silences a rule across the whole repo and
 # useDefault = false drops the default ruleset outright.
 # throw, not a failing derivation: nothing builds check outputs. Every run that
-# evaluates this forces drvPaths only (`nix eval --apply ... .drvPath`, used in
-# place of `nix flake check --no-build` because Lix forces read-only store mode
-# there), so an eval-time failure is the only thing that gates them: check.yml's
+# evaluates this forces drvPaths only (`nix eval --apply ... .drvPath`), so an
+# eval-time failure is the only thing that gates them: check.yml's
 # check-compliance job, which the workflow-level pull_request trigger runs on
 # every pull request and not only on dispatch.
 { lib, ... }:

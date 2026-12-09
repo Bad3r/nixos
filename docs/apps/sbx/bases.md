@@ -56,6 +56,6 @@ Debian publishes no signature for cloud builds, so the check rests on HTTPS to `
 build=https://cloud.debian.org/images/cloud/trixie/<build>
 image=debian-13-genericcloud-amd64-<build>.qcow2
 sum=$(curl -fsSL "$build/SHA512SUMS" | awk -v f="$image" '$2 == f { print $1 }')
-path=$(nix store prefetch-file --json --hash-type sha512 --expected-hash "$(nix hash to-sri --type sha512 "$sum")" "$build/$image" | jq -r .storePath)
+path=$(nix store prefetch-file --json --hash-type sha512 --expected-hash "$(nix hash convert --hash-algo sha512 --to sri "$sum")" "$build/$image" | jq -r .storePath)
 nix hash file --type sha256 --sri "$path"
 ```

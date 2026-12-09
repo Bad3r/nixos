@@ -379,7 +379,7 @@ let
       obsidian.extended.enable = lib.mkOverride 1100 true;
       ocrmypdf.extended.enable = lib.mkOverride 1100 true;
       # Off: unused on current hosts, and the llm-agents bun2nix packaging
-      # breaks Lix eval-only CI until nix-community/bun2nix#97 lands.
+      # broke eval-only CI under Lix (nix-community/bun2nix#97).
       "oh-my-opencode".extended.enable = lib.mkOverride 1100 false;
       okular.extended.enable = lib.mkOverride 1100 false;
       onlyoffice-desktopeditors.extended.enable = lib.mkOverride 1100 true;

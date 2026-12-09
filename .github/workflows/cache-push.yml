@@ -42,15 +42,15 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet \
             /opt/ghc /usr/local/.ghcup
           df -h /
-      - name: Install Lix
-        uses: ./.github/actions/install-lix
+      - name: Install Nix
+        uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
       # path:. bypasses the git fetcher: self.submodules = true would make
       # a git-based self fetch pull the private secrets submodule that CI
       # cannot read. cache-roots only references package sets, so the
       # secretless evaluation yields the same derivations hosts build.
-      # install-lix put the host substituters in nix.conf, so only roots no
+      # install-nix put the host substituters in nix.conf, so only roots no
       # configured cache serves are built here.
       - name: Build cache roots
         run: |

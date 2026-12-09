@@ -43,7 +43,7 @@ It refuses to run on a dirty worktree by default; use `--allow-dirty` to overrid
 | `nix run path:.#treefmt -- .`                                          | Format files    |
 | `nix develop path:. -c pre-commit run --all-files --hook-stage manual` | Run all hooks   |
 
-These carry the explicit `path:.` installable because the branch workflow in [`AGENTS.md`](AGENTS.md) puts the work in a linked worktree, where Lix cannot fetch a clean checkout as a `git+file` flake: `.git` is a file there, not a directory. Dropping `path:.` gives the primary-checkout form, where `nix fmt` also works. Two cases `path:.` cannot fix: `nix fmt`, because Lix hardcodes the `.` installable in `lix/nix/fmt.cc`; and any command that writes `flake.lock` back, such as `nix flake metadata --refresh` and `nix flake update`, which need an absolute ref like `"path:$PWD"`.
+These carry the explicit `path:.` installable that the branch workflow in [`AGENTS.md`](AGENTS.md) uses in a linked worktree. Dropping `path:.` gives the primary-checkout form, where `nix fmt` also works. Two cases take another form: `nix fmt`, because Nix hardcodes the `.` installable in [`src/nix/formatter.cc`](https://github.com/NixOS/nix/blob/2.36.0/src/nix/formatter.cc); and any command that writes `flake.lock` back, such as `nix flake metadata --refresh` and `nix flake update`, which takes an absolute ref like `"path:$PWD"`.
 
 ## Home Manager Package Pattern
 

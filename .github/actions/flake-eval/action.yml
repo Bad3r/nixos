@@ -1,6 +1,6 @@
 name: Install flake-eval
 description: >-
-  Install flake-eval, a pure flake evaluation for a review agent, after Lix.
+  Install flake-eval, a pure flake evaluation for a review agent, after Nix.
 inputs:
   flake:
     description: Directory of the flake that flake-eval evaluates.

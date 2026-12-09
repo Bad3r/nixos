@@ -31,10 +31,10 @@ a goal: remove legacy support instead of carrying both paths.
   than installing it, and `host-<host>-apps-match-registry` fails when a row
   evaluates to anything else or another module installs the package of an app
   whose row is off.
-- Everything runs Lix from the nixpkgs pin. `flake.nix#nixConfig` carries only
-  what Lix needs before the module graph loads, `modules/base/nix-settings.nix`
-  owns the rest, and cache topology sits in
-  `.github/actions/install-lix/substituters.conf` and
+- Everything runs CppNix from the nixpkgs pin (`modules/base/nix-package.nix`).
+  `flake.nix#nixConfig` carries only what Nix needs before the module graph
+  loads, `modules/base/nix-settings.nix` owns the rest, and cache topology sits
+  in `.github/actions/install-nix/substituters.conf` and
   `modules/meta/cache-roots.nix`. Adding a cache is a policy decision for the
   user.
 - The nixpkgs, home-manager, stylix, and llm-agents.nix inputs track Bad3r's
@@ -58,12 +58,10 @@ a goal: remove legacy support instead of carrying both paths.
   and `## Test plan`. Commits land on `main` directly only when the user says
   so in the session for that commit or push.
 - In a linked worktree, flake commands take an explicit `path:.` installable
-  (`nix develop path:.`, `nix flake check path:.`, `nix eval "path:.#..."`),
-  since Lix cannot fetch a linked worktree as a `git+file` flake. Two commands
-  cannot take it: `nix fmt` (use `nix run path:.#treefmt -- .`) and anything
-  that writes `flake.lock` (use `nix flake update --flake "path:$PWD"`). A
-  dirty tree hides the problem, because Lix then copies the tree instead of
-  fetching it.
+  (`nix develop path:.`, `nix flake check path:.`, `nix eval "path:.#..."`).
+  `nix fmt` cannot take it (use `nix run path:.#treefmt -- .`), and anything
+  that writes `flake.lock` takes an absolute ref
+  (`nix flake update --flake "path:$PWD"`).
 - Hooks run through
   `nix develop path:. -c prek run --all-files --hook-stage manual`.
   Hand-written Markdown follows `docs/technical-writing/style-guide.md`,

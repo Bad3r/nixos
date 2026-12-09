@@ -79,9 +79,8 @@ def nix_command(
     """
     cmd = [
         "nix",
-        # flake-self-attrs is required for this flake's `self.submodules = true`.
         "--experimental-features",
-        "nix-command flakes pipe-operator flake-self-attrs",
+        "nix-command flakes pipe-operators",
     ]
     flake_aware = {"build", "eval", "run", "develop", "shell", "flake"}
     flake_mutating = (
@@ -221,7 +220,6 @@ def nix_prefetch_url(url: str, *, unpack: bool = False) -> str:
     # nix-prefetch-url returns base32-encoded hash, convert to SRI
     hash_b32 = result.stdout.strip()
 
-    # `nix hash convert` is CppNix-only; Lix spells this `nix hash to-sri`.
-    convert_args = ["hash", "to-sri", "--type", "sha256", hash_b32]
+    convert_args = ["hash", "convert", "--hash-algo", "sha256", "--to", "sri", hash_b32]
     convert_result = nix_command(convert_args)
     return convert_result.stdout.strip()

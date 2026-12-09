@@ -27,7 +27,7 @@ let
       dir = ../../tests/nh-thin-generations;
       subjects = [ ];
       packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
-      extraInputs = pkgs: [ pkgs.lixPackageSets.latest.lix ];
+      extraInputs = pkgs: [ pkgs.nixVersions.latest ];
     };
     i3-window-rules = {
       dir = ../../tests/i3-window-rules;

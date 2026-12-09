@@ -9,7 +9,7 @@ _: {
       packages.cache-coverage = pkgs.writeShellApplication {
         name = "cache-coverage";
         runtimeInputs = [
-          pkgs.lixPackageSets.latest.lix
+          pkgs.nixVersions.latest
           pkgs.curl
           pkgs.jq
           pkgs.gitMinimal
@@ -25,7 +25,7 @@ _: {
         # lines: nothing sits beside the script here, and this route reaches the
         # same unfiltered path: ref the guard exists to catch whenever the
         # script resolves one. It cannot cover the installable the operator
-        # typed: `nix run path:.#cache-coverage` has Lix copy the tree to build
+        # typed: `nix run path:.#cache-coverage` has Nix copy the tree to build
         # this wrapper, before its first statement.
         # The script skips each source when the functions are already defined,
         # so the checkout and the wrapper run identical logic.

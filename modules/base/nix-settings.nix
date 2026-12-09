@@ -16,10 +16,7 @@ let
     experimental-features = [
       "nix-command"
       "flakes"
-      # `pipe-operator` gates `|>`; `flake-self-attrs` gates
-      # `self.submodules = true` in flake.nix.
-      "pipe-operator"
-      "flake-self-attrs"
+      "pipe-operators"
     ];
   };
   settings = clientSettings // {

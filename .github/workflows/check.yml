@@ -11,7 +11,7 @@ name: Dendritic Pattern Compliance Check
       - main
   workflow_dispatch:
 concurrency:
-  # Three of these jobs install Lix and run a full flake evaluation, so a
+  # Three of these jobs install Nix and run a full flake evaluation, so a
   # superseded run is pure waste. gitleaks-scan also builds (the hook and its
   # fixture suite), but those are small and cheap to redo; cache-push.yml opts
   # out because its long builds are worth preserving.
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   # No job here writes. The trigger above mints this token for every pull
-  # request, and it reaches ./.github/actions/install-lix, which resolves
+  # request, and it reaches ./.github/actions/install-nix, which resolves
   # from the pull request head.
   contents: read
 jobs:
@@ -33,7 +33,7 @@ jobs:
   # own .git is absent, so this covers the superproject only.
   gitleaks-scan:
     runs-on: ubuntu-latest
-    # Installs Lix and builds the hook from the branch's flake. Nothing on the
+    # Installs Nix and builds the hook from the branch's flake. Nothing on the
     # runner sets stalled-download-timeout, so a stuck substituter fetch would
     # otherwise hold a runner, and this workflow's shared concurrency slot, for
     # the six hour job default.
@@ -44,8 +44,8 @@ jobs:
           # Full history: the hook scans commits, not the worktree.
           fetch-depth: 0
           persist-credentials: false
-      - name: Install Lix
-        uses: ./.github/actions/install-lix
+      - name: Install Nix
+        uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
       # Before the scan, because the scan's green result only means anything if
@@ -77,7 +77,7 @@ jobs:
             supportedRefs.contains(gitRef) && numDaysOld < 30 && owner == 'Bad3r'
   check-compliance:
     runs-on: ubuntu-latest
-    # Installs Lix and evaluates the whole flake. Nothing on the runner
+    # Installs Nix and evaluates the whole flake. Nothing on the runner
     # sets stalled-download-timeout, so a stuck substituter fetch would
     # otherwise hold a runner and this concurrency slot for the 6 hour
     # job default.
@@ -86,8 +86,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Lix
-        uses: ./.github/actions/install-lix
+      - name: Install Nix
+        uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
       - name: Prefer HTTPS for GitHub
@@ -95,11 +95,10 @@ jobs:
           URL="https://github.com/"
           git config --global url."$URL".insteadOf git@github.com:
           git config --global url."$URL".insteadOf ssh://git@github.com/
-      # "path:." avoids fetching the private secrets submodule. nix eval
-      # allows the eval-time store writes that Lix's flake check --no-build
-      # rejects on a fresh runner. Force every check, including the host
-      # toplevels, packages and dev shells, in one evaluation; save runtime
-      # build targets so the next step does not evaluate the flake again.
+      # "path:." avoids fetching the private secrets submodule. Force every
+      # check, including the host toplevels, packages and dev shells, in one
+      # evaluation; save runtime build targets so the next step does not
+      # evaluate the flake again.
       - name: Check flake
         run: |
           nix eval --json --file .github/tests/check-compliance.nix
@@ -127,8 +126,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Lix
-        uses: ./.github/actions/install-lix
+      - name: Install Nix
+        uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
       # nix fmt resolves .#formatter through the git fetcher, which would

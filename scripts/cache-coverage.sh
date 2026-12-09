@@ -63,7 +63,7 @@ CURL_PARALLEL=40
 # hold the entire uncached subgraph (tens of thousands of .drv paths), so
 # the frontier is chunked to stay under ARG_MAX in exactly that scenario.
 DRV_SHOW_BATCH=512
-EXPERIMENTAL_FEATURES="nix-command flakes pipe-operator flake-self-attrs"
+EXPERIMENTAL_FEATURES="nix-command flakes pipe-operators"
 
 usage() {
 	cat <<EOF
@@ -190,7 +190,7 @@ fi
 }
 # Absolute from here on, as build.sh resolves -p before selecting a reference.
 # A relative --flake-dir with no slash is a directory to this script and an
-# indirect flakeref to Lix, which resolves `nixos#...` as `flake:nixos` and
+# indirect flakeref to Nix, which resolves `nixos#...` as `flake:nixos` and
 # fails in the registries; the unconditional path: form never exposed that.
 # Checked, because -d above answers stat and this needs search: a directory at
 # mode 444 stats as one and cannot be entered, so the bare form died on bash's
@@ -423,7 +423,7 @@ for host in "${HOSTS[@]}"; do
 	fi
 
 	# A fresh machine substitutes from substituters plus extra-substituters;
-	# app modules (doom-emacs, logseq, logseq-cli) append their caches through
+	# app modules such as doom-emacs append their caches through
 	# extra-substituters, so probe the union or their served outputs are
 	# walked and misreported as local builds.
 	mapfile -t substituters < <(nix_cmd eval --json \
@@ -464,21 +464,24 @@ for host in "${HOSTS[@]}"; do
 			nix_cmd derivation show "${frontier[@]:_i:DRV_SHOW_BATCH}" \
 				>>"${tmp}/level.json.parts"
 		done
-		jq -s 'add' "${tmp}/level.json.parts" >"${tmp}/level.json"
+		jq -s '[.[].derivations] | add' "${tmp}/level.json.parts" >"${tmp}/level.json"
 		# drv, name, pname, version, fixed-output flag, system, space-joined
-		# output paths, space-joined inputDrvs. Pipe-delimited: a tab in IFS is
-		# IFS whitespace, so bash read would collapse empty fields; the store
-		# name charset cannot contain a pipe.
-		jq -r '
+		# output paths, space-joined input derivations. Pipe-delimited: a tab in
+		# IFS is IFS whitespace, so bash read would collapse empty fields; the
+		# store name charset cannot contain a pipe. The JSON names store paths
+		# without the store directory and gives no path for a fixed output,
+		# whose path env carries under the output's name.
+		jq -r --arg sd "${toplevel_drv%/*}" '
+      def abs: if startswith("/") then . else "\($sd)/\(.)" end;
       to_entries[] | .key as $drv | .value as $d |
-      [$drv,
+      [($drv | abs),
        ($d.name // ""),
-       ($d.env.pname // ""),
-       ($d.env.version // ""),
-       (if ($d.env.outputHash // "") != "" then "1" else "0" end),
+       ($d.env.pname // $d.structuredAttrs.pname // ""),
+       ($d.env.version // $d.structuredAttrs.version // ""),
+       (if any($d.outputs[]; has("hash")) then "1" else "0" end),
        ($d.system // ""),
-       ([$d.outputs[].path // empty] | join(" ")),
-       (($d.inputDrvs // {}) | keys | join(" "))
+       ([$d.outputs | to_entries[] | (.value.path // $d.env[.key] // empty) | abs] | join(" ")),
+       (($d.inputs.drvs // {}) | keys | map(abs) | join(" "))
       ] | join("|")' "${tmp}/level.json" >"${tmp}/level.tsv"
 
 		while IFS='|' read -r _drv _name _pname _version _fod _system outpaths _inputs; do
@@ -600,8 +603,8 @@ for host in "${HOSTS[@]}"; do
 	done <"${tmp}/meta"
 
 	# One batched evaluation of the raw nixpkgs input for every candidate.
-	# Lix `nix eval` does not auto-call functions with --argstr, so the
-	# values are spliced in. Every spliced value stays inside the nix store
+	# The values are spliced into the expression rather than passed through
+	# --argstr. Every spliced value stays inside the nix store
 	# name charset (no quotes, no dollar signs), so the quoting is safe.
 	names_nix="$(printf '%s\n' "${all_candidates[@]}" | sort -u | jq -R -r '@json' | paste -sd' ' -)"
 	# shellcheck disable=SC2016 # ${n} is nix antiquotation, not shell

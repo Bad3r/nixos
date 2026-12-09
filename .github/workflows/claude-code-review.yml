@@ -10,7 +10,7 @@ concurrency:
 jobs:
   review-with-tracking:
     runs-on: ubuntu-latest
-    # Local addition: the Lix install and the input fetch precede the review.
+    # Local addition: the Nix install and the input fetch precede the review.
     timeout-minutes: 30
     # Local policy (not from the upstream mirror): trusted authors and dependabot.
     if: >-
@@ -31,8 +31,8 @@ jobs:
           persist-credentials: false
       # Local addition (not from the upstream mirror): the agent evaluates the
       # flake through flake-eval and gets no other Nix command.
-      - name: Install Lix
-        uses: ./.github/actions/install-lix
+      - name: Install Nix
+        uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
       - name: Install flake-eval

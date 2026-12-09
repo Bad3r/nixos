@@ -42,7 +42,7 @@ BUILD_FLAGS=()
 NH_CMD=()
 LOG_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/nixos-build"
 LOG_FILE=""
-BOOTSTRAP_EXPERIMENTAL_FEATURES="nix-command flakes pipe-operator flake-self-attrs"
+BOOTSTRAP_EXPERIMENTAL_FEATURES="nix-command flakes pipe-operators"
 # Colors for output (readonly constants)
 readonly RED='\033[0;31m'
 readonly GREEN='\033[0;32m'
@@ -165,30 +165,36 @@ print_builder_failure_summary() {
 			}
 		}
 
-		/^error: builder for / {
+		/^error: Cannot build / {
 			flush_block()
 			in_block = 1
 			cur_nlines = 0
 			cur_cmd = ""
+			cur_reason = ""
 			cur_name = $0
-			sub(/^error: builder for \047/, "", cur_name)
+			sub(/^error: Cannot build \047/, "", cur_name)
 			sub(/\047.*/, "", cur_name)
 			sub(/^\/nix\/store\/[0-9a-z]+-/, "", cur_name)
 			sub(/\.drv$/, "", cur_name)
-
-			cur_reason = $0
-			if (match(cur_reason, /failed [^;]+/)) {
-				cur_reason = substr(cur_reason, RSTART + 7, RLENGTH - 7)
-				sub(/^with exit code /, "exit ", cur_reason)
-			} else {
-				cur_reason = ""
-			}
 			next
 		}
 		in_block && /^[[:space:]]/ {
 			line = $0
 			sub(/^[[:space:]]+/, "", line)
-			if (line ~ /^last [0-9]+ log lines?:$/ || line == "For full logs, run:") {
+			if (line ~ /^Reason: /) {
+				# A dependency failure names a derivation whose builder never
+				# ran. The failed builder has its own block.
+				if (line ~ /^Reason: [0-9]+ dependenc(y|ies) failed/) {
+					in_block = 0
+					next
+				}
+				if (match(line, /failed [^.;]+/)) {
+					cur_reason = substr(line, RSTART + 7, RLENGTH - 7)
+					sub(/^with exit code /, "exit ", cur_reason)
+				}
+				next
+			}
+			if (line ~ /^Last [0-9]+ log lines?:$/ || line == "Output paths:" || line == "For full logs, run:") {
 				next
 			}
 			if (line ~ /^> ?/) {
@@ -386,10 +392,8 @@ if [[ ! -d ${FLAKE_DIR} ]]; then
 	exit 1
 fi
 
-# Absolute from here on. A relative -p argument would reach Lix as
-# `path:relative/dir`, and its path fetcher throws
-# "cannot fetch input ... because it uses a relative path" when it writes
-# flake.lock back.
+# Absolute from here on: a relative -p argument with no slash would reach Nix
+# as an indirect flakeref, which it looks up in the registries.
 # Checked for the reason scripts/cache-coverage.sh checks its own: a directory
 # at mode 444 stats as one and cannot be entered, and the bare form reached the
 # ERR trap as "Command '...' failed with exit code 1" plus a call stack, which
@@ -521,8 +525,8 @@ configure_nix_config() {
 		append_nix_config_line "trusted-public-keys = ${BOOTSTRAP_TRUSTED_KEYS[*]}"
 		append_nix_config_line "download-attempts = 3"
 		append_nix_config_line "stalled-download-timeout = 300"
-		# Parallel substitutions: nproc - 1, floored at 1. Both Lix and CppNix
-		# clamp values below 1 to 1, so 0 would serialize every download rather
+		# Parallel substitutions: nproc - 1, floored at 1. Nix clamps values
+		# below 1 to 1, so 0 would serialize every download rather
 		# than lift the limit; http-connections = 0 is the genuine "no limit" value.
 		local substitution_jobs
 		substitution_jobs="$(($(nproc) - 1))"
@@ -541,7 +545,7 @@ configure_nix_config() {
 
 resolve_installable() {
 	# PATH_REF_REASON is non-empty for exactly the cases that need a path:
-	# reference rather than the git+file one Lix infers from a bare directory;
+	# reference rather than the git+file one Nix infers from a bare directory;
 	# scripts/lib/flake-ref.sh carries which ones and why. Reading it rather than
 	# repeating the test is what keeps this in step with ensure_no_ignored_secrets,
 	# which skips the guard on the same value: a reference that took path: while
