@@ -32,13 +32,11 @@ nix eval --accept-flake-config --offline --json --impure \
   --expr 'let flake = builtins.getFlake (toString ./.); in flake.lib.nixos._cacheRootsInventory flake.nixosConfigurations'
 ```
 
-In a linked worktree this resolves through the unfiltered `path:` fetcher
-(`.git` is a file there, so Lix cannot fetch it as `git+file`), which copies
-every untracked path into the world-readable store, secrets included; this
-hand-typed `nix eval` does not run through the guard in
-`scripts/lib/secrets-guard.sh`. Sweep first with
-`git status --porcelain --ignored=matching`, or run this from a primary
-checkout instead.
+`builtins.getFlake` on a bare directory path resolves through the unfiltered
+`path:` fetcher in any checkout, which copies every untracked path into the
+world-readable store, secrets included. This hand-typed `nix eval` does not
+run through the guard in `scripts/lib/secrets-guard.sh`. Sweep first with
+`git status --porcelain --ignored=matching`.
 
 The result contains `hostPackages` and `optionPackages` for each configured
 host. It reports names only, so package versions and derivation paths continue

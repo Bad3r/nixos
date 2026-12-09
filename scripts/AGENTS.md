@@ -28,8 +28,8 @@ Additions to the root `AGENTS.md` for `scripts/`.
 - Inline dependencies go in a PEP 723 block under a `uv run --script` shebang,
   as in `url-catalog-add.py`.
 - `packages/*/update.py` uses the `nix-shell -i python3 --packages ...`
-  shebang, since Lix has no `nix` shebang; `--packages` lists every command the
-  updater invokes, such as `yq-go` in `packages/webcrack/update.py`.
+  shebang; `--packages` lists every command the updater invokes, such as
+  `yq-go` in `packages/webcrack/update.py`.
 - A new `#!/usr/bin/env python3` script needs a `py312` entry in
   `[tool.ruff.per-file-target-version]` in `pyproject.toml`: it runs on the
   invoker's `python3`, and at the repository's `py314` target `ruff format`

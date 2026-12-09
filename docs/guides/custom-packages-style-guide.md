@@ -32,14 +32,12 @@ A replaced package is deleted, never kept as an underscore-prefixed copy.
 #! nix-shell -i python3 --packages python3
 ```
 
-Lix implements no `#!/usr/bin/env nix` shebang, so the CppNix `#! nix shell ...` form fails with `is not a recognised command`.
-The shebang requests `python3`, while `nix` and `nix-prefetch-url` come from the ambient Lix that runs it.
+The shebang requests `python3`, while `nix` and `nix-prefetch-url` come from the ambient Nix that runs it.
 An updater that invokes another command directly adds its package to `--packages`, such as `yq-go` for `packages/webcrack/update.py`; otherwise it depends on the caller's `PATH`.
 
 `--packages` resolves `<nixpkgs>` from the Nix search path rather than from this flake's inputs.
 Hosts configured by this repository set that path through `nix.nixPath` in `modules/base/nixpkgs.nix`, which also disables channels.
 On an unconfigured machine the updaters fail with `file 'nixpkgs' was not found in the Nix search path`.
-Pinning the flake input instead does not work, because Lix `nix-shell` rejects the CppNix `--inputs-from` flag.
 
 ## Required meta fields
 

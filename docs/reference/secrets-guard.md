@@ -49,7 +49,7 @@ Dubious ownership arrives as an unopenable `.git` on a tree git otherwise reads,
 ## Unguarded References
 
 The guard covers the reference a script evaluates, not the one that delivered the script.
-`nix run path:.#cache-coverage` copies the tree while Lix resolves the installable, before the wrapper starts, so nothing guards that copy.
+`nix run path:.#cache-coverage` copies the tree while Nix resolves the installable, before the wrapper starts, so nothing guards that copy.
 In a primary checkout the script then keeps the bare reference and scans nothing.
 A hand-typed `nix` command on a `path:` reference is unguarded the same way.
 Run `scripts/cache-coverage.sh` from the checkout, or `./build.sh --cache-coverage`, when an untracked secret may be present.

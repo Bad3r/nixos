@@ -3,7 +3,7 @@
 Operator surface for serving custom derivations from a binary cache instead
 of rebuilding them on every host switch (issue
 <https://github.com/Bad3r/nixos/issues/382>). Cache topology lives in
-`.github/actions/install-lix/substituters.conf` and substituter wiring in
+`.github/actions/install-nix/substituters.conf` and substituter wiring in
 `modules/hosts/common/nix-substituters.nix`; the build surface lives in
 `modules/meta/cache-roots.nix`; the CI publisher is
 `.github/workflows/cache-push.yml`.
@@ -21,7 +21,7 @@ answer HTTP 502. It never covered this repository in any case: the GitHub app
 was never installed, and `self.submodules = true` in `flake.nix` makes any
 git-based fetch of the flake pull the private `secrets/` submodule that
 external CI cannot read. The substituter and its trusted key are gone from
-`.github/actions/install-lix/substituters.conf` and the `build.sh` bootstrap
+`.github/actions/install-nix/substituters.conf` and the `build.sh` bootstrap
 lists. Do not re-add them, and do not stand up a self-hosted instance: what it
 would have contributed here is output enumeration, not hosting, and the
 "Coverage gaps" section below tracks that.
@@ -34,7 +34,7 @@ substituter. The `nix-logseq-git-flake` input already used this shape, so the
 trust and wiring pattern was proven in this configuration before being
 generalized.
 
-CI reads from the same caches hosts trust. `.github/actions/install-lix`
+CI reads from the same caches hosts trust. `.github/actions/install-nix`
 appends the `substituters.conf` beside it to the runner's
 `nix.conf`, so a run builds only the roots no configured cache serves and
 `cachix push` uploads only what `bad3r-nixos` lacks. The
@@ -53,7 +53,7 @@ pushes it to `bad3r-nixos`. A host on a codex path no run built compiles it.
 
 Alternatives were considered and rejected. Attic and Harmonia reintroduce a
 server to operate, which is the dependency this design removed. FlakeHub Cache
-is paid and pairs with Determinate Nix while hosts here run Lix. Cachix is
+is paid and pairs with Determinate Nix while hosts here run CppNix. Cachix is
 already trusted, already wired, and already publishing, so the remaining work
 is coverage, not a change of service.
 

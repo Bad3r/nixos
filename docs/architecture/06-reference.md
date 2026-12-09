@@ -13,12 +13,12 @@ nix develop path:. -c prek run --all-files --hook-stage manual
 nix flake check path:. --accept-flake-config --no-build --offline
 ```
 
-The branch workflow in `AGENTS.md` puts work in a linked worktree, where Lix cannot fetch a clean checkout as a `git+file` flake, since `.git` is a file there and not a directory.
+The branch workflow in `AGENTS.md` puts work in a linked worktree.
 Flake commands in a linked worktree take an explicit `path:.` installable; the primary checkout takes the bare form.
-Two cases `path:.` cannot fix.
-`nix fmt` resolves the hardcoded `.` installable from `lix/nix/fmt.cc`, so a linked worktree reaches the formatter as `nix run path:.#treefmt -- .`, or `-- <file>` for a targeted run.
-A command that writes `flake.lock` back needs an absolute ref such as `"path:$PWD"`, because the write goes through Lix's `getAbsPath`; that covers `nix flake metadata --refresh` and `nix flake update`.
-A dirty worktree masks all of it, because Lix copies the working tree instead of fetching the revision, so a command that passes with uncommitted changes present can still exit 1 once the tree is clean.
+Two cases take another form.
+`nix fmt` resolves the hardcoded `.` installable in [`src/nix/formatter.cc`](https://github.com/NixOS/nix/blob/2.36.0/src/nix/formatter.cc).
+A linked worktree reaches the formatter as `nix run path:.#treefmt -- .`, or `-- <file>` for a targeted run.
+A command that writes `flake.lock` back takes an absolute ref such as `"path:$PWD"`; that covers `nix flake metadata --refresh` and `nix flake update`.
 
 ### Credential Scanning
 
