@@ -165,30 +165,30 @@ print_builder_failure_summary() {
 			}
 		}
 
-		/^error: builder for / {
+		/^error: Cannot build / {
 			flush_block()
 			in_block = 1
 			cur_nlines = 0
 			cur_cmd = ""
+			cur_reason = ""
 			cur_name = $0
-			sub(/^error: builder for \047/, "", cur_name)
+			sub(/^error: Cannot build \047/, "", cur_name)
 			sub(/\047.*/, "", cur_name)
 			sub(/^\/nix\/store\/[0-9a-z]+-/, "", cur_name)
 			sub(/\.drv$/, "", cur_name)
-
-			cur_reason = $0
-			if (match(cur_reason, /failed [^;]+/)) {
-				cur_reason = substr(cur_reason, RSTART + 7, RLENGTH - 7)
-				sub(/^with exit code /, "exit ", cur_reason)
-			} else {
-				cur_reason = ""
-			}
 			next
 		}
 		in_block && /^[[:space:]]/ {
 			line = $0
 			sub(/^[[:space:]]+/, "", line)
-			if (line ~ /^last [0-9]+ log lines?:$/ || line == "For full logs, run:") {
+			if (line ~ /^Reason: /) {
+				if (match(line, /failed [^.;]+/)) {
+					cur_reason = substr(line, RSTART + 7, RLENGTH - 7)
+					sub(/^with exit code /, "exit ", cur_reason)
+				}
+				next
+			}
+			if (line ~ /^Last [0-9]+ log lines?:$/ || line == "Output paths:" || line == "For full logs, run:") {
 				next
 			}
 			if (line ~ /^> ?/) {
@@ -386,10 +386,8 @@ if [[ ! -d ${FLAKE_DIR} ]]; then
 	exit 1
 fi
 
-# Absolute from here on. A relative -p argument would reach Nix as
-# `path:relative/dir`, and its path fetcher throws
-# "cannot fetch input ... because it uses a relative path" when it writes
-# flake.lock back.
+# Absolute from here on: a relative -p argument with no slash would reach Nix
+# as an indirect flakeref, which it looks up in the registries.
 # Checked for the reason scripts/cache-coverage.sh checks its own: a directory
 # at mode 444 stats as one and cannot be entered, and the bare form reached the
 # ERR trap as "Command '...' failed with exit code 1" plus a call stack, which
