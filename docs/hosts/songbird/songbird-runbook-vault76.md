@@ -54,7 +54,7 @@ Middle-click it, or read or write the drive, to keep vault76 unlocked for anothe
 A process that starts holding the volume during that minute brings one more warning, once per period.
 The lock unmounts the volume, then ends those processes with `SIGTERM` and `SIGKILL` 5 seconds later, and unsaved work in them is lost.
 Such a lock leaves `srv-vault76.mount` masked until the next `vault76 unlock`, which keeps a restarting service from mounting the volume again or asking for a YubiKey.
-A process stuck in the kernel past `SIGKILL` leaves the volume unmounted but open, and a critical notification says so.
+A holder beyond `SIGKILL`'s reach leaves the volume unmounted but open with a critical notification, and `vault76 lock` closes it once that holder is gone.
 When nobody is logged in to a desktop, the lock goes ahead and ends the processes without a notice.
 
 Change the period for the open session; it holds until the next lock:

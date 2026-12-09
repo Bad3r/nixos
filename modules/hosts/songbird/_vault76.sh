@@ -176,6 +176,10 @@ lock_volume() {
 		systemctl stop "$mount_unit" || return 1
 	fi
 	systemctl stop "$crypt_unit" || return 1
+	# After a failed close the unit is already stopped, and its stop closes nothing.
+	if [[ -e $mapper ]] && cryptsetup close vault76; then
+		systemctl reset-failed "$crypt_unit" || echo "vault76: resetting $crypt_unit failed" >&2
+	fi
 	if [[ -e $mapper ]]; then
 		echo "vault76: $mapper is still open after $crypt_unit stopped" >&2
 		return 1

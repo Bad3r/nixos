@@ -411,6 +411,25 @@ in
               out = machine.succeed("journalctl -u vault76-autolock.service")
               assert "SIGTERM" in out and "SIGKILL" in out, out
 
+          with subtest("a holder the auto-lock cannot end leaves vault76 unmounted, open and masked"):
+              reset_notes()
+              machine.succeed("vault76 unlock --timeout=2m")
+              machine.succeed("systemd-run --unit=holder-cwd --property=WorkingDirectory=/srv/vault76 sleep infinity")
+              # The lazy unmount does not reach a private namespace, and fuser finds no file of its own on the volume.
+              machine.succeed("systemd-run --unit=holder-ns ${pkgs.util-linux}/bin/unshare --mount --propagation=private ${pkgs.coreutils}/bin/sleep infinity")
+              machine.wait_until_succeeds("grep -qs 'unmounted, but /dev/mapper/vault76 is still open' /tmp/notify.log", timeout=200)
+              machine.fail("systemctl is-active holder-cwd")
+              machine.fail("mountpoint -q /srv/vault76")
+              assert not locked()
+              assert machine.succeed("systemctl is-enabled srv-vault76.mount || true").strip() == "masked-runtime"
+              machine.succeed("systemctl stop holder-ns")
+              # The namespace lets go of the volume a moment after its last process.
+              machine.wait_until_succeeds("vault76 lock", timeout=30)
+              assert locked()
+              machine.fail("systemctl is-failed systemd-cryptsetup@vault76.service")
+              # The mask holds until the next unlock.
+              assert machine.succeed("systemctl is-enabled srv-vault76.mount || true").strip() == "masked-runtime"
+
           with subtest("a killed auto-lock comes back and still locks"):
               machine.succeed("vault76 unlock --timeout=2m")
               assert machine.succeed("systemctl is-enabled srv-vault76.mount || true").strip() != "masked-runtime"
