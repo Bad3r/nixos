@@ -380,7 +380,14 @@ in
               rc, out = machine.execute("vault76 lock 2>&1")
               assert rc != 0 and "sleep" in out, out
               machine.wait_until_succeeds("grep -qs 'locks in 1 minute.*Locking ends: bash sleep' /tmp/notify.log", timeout=150)
+              # A stopped auto-lock wakes to a clock jump past the warning minute, as after a suspend.
+              daemon = machine.succeed("systemctl show -P MainPID vault76-autolock.service").strip()
+              machine.succeed(f"kill -STOP {daemon}")
+              time.sleep(minute * 3 / 2)
+              machine.succeed(f"kill -CONT {daemon}")
+              machine.wait_until_succeeds("test $(grep -c 'locks in 1 minute.*Locking ends: bash sleep' /tmp/notify.log) -eq 2", timeout=30)
               assert not locked()
+              machine.succeed("systemctl is-active holder holder-stubborn")
               wait_locked(120)
               machine.wait_until_succeeds("grep -qs 'vault76 locked.*It ended: bash sleep' /tmp/notify.log", timeout=30)
               machine.fail("systemctl is-active holder")
