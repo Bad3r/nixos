@@ -63,7 +63,7 @@ in
       disableSkills = [ ];
       disableAgents = [ ];
       disableSections = [ ];
-      nativeSwarmCoordination = "upstream";
+      nativeSwarmVariant = "upstream";
       internalUrlPolicy = "disable";
       templateOverrides = "local-first";
       wrapTemplates = false;
