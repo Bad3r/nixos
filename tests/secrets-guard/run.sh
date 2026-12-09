@@ -873,11 +873,11 @@ test_enforce_keeps_the_empty_hit_list_a_clean_tree() {
 	pass
 }
 
-# rev-parse answers 128 for a repository git declines to open as well as for a
-# directory that is not one, and collapsing both to the skip was a fail-open:
-# --allow-dirty selects path: whatever git makes of the tree, so a linked
-# worktree that outlived its gitdir was copied unscanned and told it was not a
-# worktree. A dangling .git symlink is the same marker, which -e alone drops.
+# A .git marker that git cannot open aborts the guard instead of skipping it.
+# rev-parse answers 128 there as it does for a directory that is no repository.
+# --allow-dirty selects path: for such a tree, a linked worktree that outlived
+# its gitdir included. Without the guard, path: would copy it unscanned. A
+# dangling .git symlink is the same marker, which -e alone drops.
 test_enforce_fails_closed_on_an_unopenable_repository() {
 	local repo wt dangling
 	repo="$(make_repo enforce-unopenable)"

@@ -59,6 +59,7 @@ _: {
                 echo "If updated inputs or tools are missing from the local store, realize them once with network access:"
                 echo "  nix develop --accept-flake-config -c true"
                 echo "then retry the commit."
+                echo "If Nix failed to fetch the secrets submodule, run: git submodule update --init secrets"
                 echo "--- nix output (tail; full log: $sync_log) ---"
                 tail -n 40 "$sync_log"
               } >&2

@@ -17,7 +17,8 @@ The bare reference fetches through git, which carries only the tracked tree, so 
 
 A hit lists the paths and aborts: the guard returns 1, `build.sh` exits 1, and `scripts/cache-coverage.sh` exits 2.
 Move the paths outside the worktree, or pass `--allow-secret-copy` (`ALLOW_SECRET_COPY=1`) to copy them anyway.
-A primary checkout on the default path evaluates the bare reference, so it copies nothing and has nothing to override.
+Without `--allow-dirty`, every checkout evaluates the bare reference.
+It copies nothing and has nothing to override.
 
 ## Ownership
 

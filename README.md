@@ -43,7 +43,7 @@ It refuses to run on a dirty worktree by default; use `--allow-dirty` to overrid
 | `nix run .#treefmt -- .`                                        | Format files    |
 | `nix develop -c pre-commit run --all-files --hook-stage manual` | Run all hooks   |
 
-The `git+file` fetcher behind the bare ref reads tracked files only. Stage a new file, or mark it with `git add -N`, before these commands evaluate it.
+The `git+file` fetcher behind the bare ref reads tracked files only. Stage a new file, or mark it with `git add -N`, before these commands evaluate it. A flake command on a dirty tree needs `secrets/` initialized, which the `post-checkout` hook normally does. Otherwise Nix fails with `Failed to fetch git repository '…/secrets'`; run `git submodule update --init secrets` to recover.
 
 ## Home Manager Package Pattern
 

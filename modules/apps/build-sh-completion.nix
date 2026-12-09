@@ -47,12 +47,9 @@ let
             flake_dir="."
           fi
           # Absolute before it reaches Nix, as build.sh resolves -p and
-          # scripts/cache-coverage.sh resolves --flake-dir. A relative
-          # value with no slash is a directory to the -f test below and an
-          # indirect flakeref to Nix, so `-p nixos` is looked up as
-          # flake:nixos in the registries: it fails into the hostname
-          # fallback this retry exists to avoid, or offers the hosts of
-          # whatever flake that registry entry names.
+          # scripts/cache-coverage.sh resolves --flake-dir. Nix reads a
+          # relative value with no slash as an indirect flakeref: `-p nixos`
+          # becomes flake:nixos from the registries.
           flake_dir="''${flake_dir:A}"
 
           host_output="$(

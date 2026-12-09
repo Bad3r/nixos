@@ -2,11 +2,10 @@
 # Sourced by build.sh, scripts/cache-coverage.sh, and documented direct path
 # preflights. Not executable on its own.
 #
-# The bare `.` form fetches through git, so .gitignore kept ignored files out of
-# the store. path: dumps the tree, so the secrets block stops protecting
-# anything the moment a caller switches refs. Both callers reach that copy on
-# the same condition, --allow-dirty, so the scan lives here rather than in
-# either one.
+# The bare `.` form fetches through git, which carries tracked files only. An
+# ignored secret stays out of the store because it is untracked; a tracked one
+# is copied whatever .gitignore says. path: dumps every untracked file too.
+# Both callers select path: under --allow-dirty alone and share this scan.
 #
 # Colours are read from the caller when it defines them, so build.sh keeps its
 # formatting and a caller without a palette gets the same text unstyled.

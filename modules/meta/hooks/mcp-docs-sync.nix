@@ -30,6 +30,7 @@ _: {
               --raw ".#lib.agents.mcp.docs.referenceMarkdown" > "$tmp_expected"; then
               echo "✗ Failed to generate expected MCP docs markdown." >&2
               echo "Run the regeneration command manually and retry." >&2
+              echo "If Nix failed to fetch the secrets submodule, run: git submodule update --init secrets" >&2
               exit 1
             fi
 

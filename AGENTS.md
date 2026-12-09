@@ -60,6 +60,10 @@ a goal: remove legacy support instead of carrying both paths.
 - Flake commands take the bare `.` ref in every checkout, linked worktrees
   included. The `git+file` fetcher reads tracked files only: stage a new file,
   or mark it with `git add -N`, before a flake command evaluates it.
+  A flake command on a dirty tree needs `secrets/` initialized, which the
+  `post-checkout` hook normally does. Otherwise Nix fails with
+  `Failed to fetch git repository '…/secrets'`; run
+  `git submodule update --init secrets` to recover.
 - Hooks run through
   `nix develop -c prek run --all-files --hook-stage manual`.
   Hand-written Markdown follows `docs/technical-writing/style-guide.md`,

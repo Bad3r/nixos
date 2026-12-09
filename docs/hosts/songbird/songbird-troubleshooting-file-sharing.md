@@ -20,9 +20,10 @@ sudo systemctl start samba.target
 
 The share is skipped with a warning when `secrets/songbird.yaml` is absent or `sopsRuntimeReady` in `modules/hosts/songbird/policy.nix` is false.
 
-Run the checks in the worktree that built the running generation, not the primary checkout at `$HOME/nixos`.
-A `git+file:` evaluation of the primary checkout fetches the recorded `secrets` gitlink itself, so it cannot reveal an empty worktree submodule.
-`path:` copies the worktree and submodule unfiltered into the world-readable Nix store, so the evaluation runs only when the secrets guard passes.
+Run the checks in the worktree that built the running generation.
+The `path:` evaluation below reads that worktree's `secrets/` as it stands.
+It copies the worktree and submodule unfiltered into the world-readable Nix store.
+The secrets guard has to pass first.
 
 ```sh
 ls secrets/songbird.yaml

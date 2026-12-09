@@ -16,6 +16,8 @@ nix flake check --accept-flake-config --no-build --offline
 Flake commands take the bare `.` ref in every checkout, linked worktrees included.
 The `git+file` fetcher reads tracked files only.
 Stage a new file, or mark it with `git add -N`, before a flake command evaluates it.
+A flake command on a dirty tree needs `secrets/` initialized, which the `post-checkout` hook normally does.
+Otherwise Nix fails with `Failed to fetch git repository '…/secrets'`; run `git submodule update --init secrets` to recover.
 `nix run .#treefmt -- <file>` formats a single file.
 
 ### Credential Scanning
