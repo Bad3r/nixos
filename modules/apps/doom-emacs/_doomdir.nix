@@ -42,7 +42,7 @@ let
     );
 
   nixdHostLetBindings = [
-    "  flake = builtins.getFlake (toString ./.);"
+    "  flake = ${import ../_nixd-flake.nix};"
     "  hosts = flake.nixosConfigurations or {};"
     "  hostName = builtins.getEnv \"HOSTNAME\";"
     "  host ="

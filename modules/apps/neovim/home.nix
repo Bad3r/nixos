@@ -38,6 +38,7 @@ _: {
       inherit (lib) mkDefault;
       colors = config.lib.stylix.colors.withHashtag;
       vscode = import ../../stylix/_vscode-dark-2026.nix;
+      nixdFlake = import ../_nixd-flake.nix;
       nvimEnabled = lib.attrByPath [ "programs" "neovim" "extended" "enable" ] false osConfig;
       nvimPkg = lib.attrByPath [
         "programs"
@@ -547,7 +548,7 @@ _: {
                           # NixOS options - works in any flake with nixosConfigurations
                           nixos.expr = /* nix */ ''
                             let
-                              flake = builtins.getFlake (toString ./.);
+                              flake = ${nixdFlake};
                               hosts = flake.nixosConfigurations or {};
                               # Try current hostname first, then first available, then empty.
                               # A chained `or` after a parenthesized call is the "cursed or"
@@ -566,7 +567,7 @@ _: {
                           # Home-manager options - standalone homeConfigurations
                           home-manager.expr = /* nix */ ''
                             let
-                              flake = builtins.getFlake (toString ./.);
+                              flake = ${nixdFlake};
                               configs = flake.homeConfigurations or {};
                               first = if configs != {} then builtins.head (builtins.attrValues configs) else null;
                             in
@@ -576,7 +577,7 @@ _: {
                           # Flake-parts options - requires debug = true in the flake
                           flake-parts.expr = /* nix */ ''
                             let
-                              flake = builtins.getFlake (toString ./.);
+                              flake = ${nixdFlake};
                             in
                               flake.debug.options or flake.currentSystem.options or {}
                           '';
