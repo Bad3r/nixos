@@ -117,7 +117,9 @@ jobs:
             echo "no runtime checks found" >&2
             exit 1
           fi
-          nix build --accept-flake-config --no-link \
+          # --keep-going reports every failing check in one run; nix still
+          # exits non-zero when any of them fails.
+          nix build --accept-flake-config --no-link --keep-going \
             --print-build-logs "${installables[@]}"
   format-check:
     runs-on: ubuntu-latest
