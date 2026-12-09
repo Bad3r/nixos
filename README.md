@@ -37,13 +37,13 @@ It refuses to run on a dirty worktree by default; use `--allow-dirty` to overrid
 
 **Development commands:**
 
-| Command                                                                | Description     |
-| ---------------------------------------------------------------------- | --------------- |
-| `nix develop path:.`                                                   | Enter dev shell |
-| `nix run path:.#treefmt -- .`                                          | Format files    |
-| `nix develop path:. -c pre-commit run --all-files --hook-stage manual` | Run all hooks   |
+| Command                                                         | Description     |
+| --------------------------------------------------------------- | --------------- |
+| `nix develop`                                                   | Enter dev shell |
+| `nix run .#treefmt -- .`                                        | Format files    |
+| `nix develop -c pre-commit run --all-files --hook-stage manual` | Run all hooks   |
 
-These carry the explicit `path:.` installable that the branch workflow in [`AGENTS.md`](AGENTS.md) uses in a linked worktree. Dropping `path:.` gives the primary-checkout form, where `nix fmt` also works. Two cases take another form: `nix fmt`, because Nix hardcodes the `.` installable in [`src/nix/formatter.cc`](https://github.com/NixOS/nix/blob/2.36.0/src/nix/formatter.cc); and any command that writes `flake.lock` back, such as `nix flake metadata --refresh` and `nix flake update`, which takes an absolute ref like `"path:$PWD"`.
+The `git+file` fetcher behind the bare ref reads tracked files only. Stage a new file, or mark it with `git add -N`, before these commands evaluate it.
 
 ## Home Manager Package Pattern
 

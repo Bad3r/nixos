@@ -7,18 +7,16 @@ Quick reference for validation, introspection, tooling, and terminology.
 Run the following before every push:
 
 ```bash
-nix run path:.#treefmt -- .
-nix develop path:. -c bash scripts/hooks/sync-pre-commit-hooks.sh
-nix develop path:. -c prek run --all-files --hook-stage manual
-nix flake check path:. --accept-flake-config --no-build --offline
+nix run .#treefmt -- .
+nix develop -c bash scripts/hooks/sync-pre-commit-hooks.sh
+nix develop -c prek run --all-files --hook-stage manual
+nix flake check --accept-flake-config --no-build --offline
 ```
 
-The branch workflow in `AGENTS.md` puts work in a linked worktree.
-Flake commands in a linked worktree take an explicit `path:.` installable; the primary checkout takes the bare form.
-Two cases take another form.
-`nix fmt` resolves the hardcoded `.` installable in [`src/nix/formatter.cc`](https://github.com/NixOS/nix/blob/2.36.0/src/nix/formatter.cc).
-A linked worktree reaches the formatter as `nix run path:.#treefmt -- .`, or `-- <file>` for a targeted run.
-A command that writes `flake.lock` back takes an absolute ref such as `"path:$PWD"`; that covers `nix flake metadata --refresh` and `nix flake update`.
+Flake commands take the bare `.` ref in every checkout, linked worktrees included.
+The `git+file` fetcher reads tracked files only.
+Stage a new file, or mark it with `git add -N`, before a flake command evaluates it.
+`nix run .#treefmt -- <file>` formats a single file.
 
 ### Credential Scanning
 
@@ -40,7 +38,7 @@ The full-history audit also disables Git's text conversion and forced text diffs
 The full sweep runs without `--changed` or push variables, as invoked by `.github/workflows/check.yml` and this command:
 
 ```bash
-nix run path:.#hook-gitleaks
+nix run .#hook-gitleaks
 ```
 
 A shallow clone is refused rather than reported clean, so run this against a
@@ -51,39 +49,39 @@ review and cannot be turned off.
 
 ### Individual Commands
 
-| Command                                                             | Purpose                                                            |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `nix run path:.#treefmt -- .`                                       | Format all Nix files                                               |
-| `nix develop path:. -c bash scripts/hooks/sync-pre-commit-hooks.sh` | Sync shared git hooks and absolute config for all linked worktrees |
-| `nix develop path:. -c prek run --all-files --hook-stage manual`    | Run git hooks (treefmt, deadnix, statix, typos, rumdl, gitleaks)   |
-| `nix run path:.#hook-gitleaks`                                      | Sweep the full history for credentials, the scan CI runs           |
-| `nix flake check path:. --accept-flake-config`                      | Full flake validation (with builds/checks)                         |
-| `nix flake check path:. --accept-flake-config --no-build --offline` | Fast offline evaluation-only check                                 |
+| Command                                                      | Purpose                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `nix run .#treefmt -- .`                                     | Format all Nix files                                               |
+| `nix develop -c bash scripts/hooks/sync-pre-commit-hooks.sh` | Sync shared git hooks and absolute config for all linked worktrees |
+| `nix develop -c prek run --all-files --hook-stage manual`    | Run git hooks (treefmt, deadnix, statix, typos, rumdl, gitleaks)   |
+| `nix run .#hook-gitleaks`                                    | Sweep the full history for credentials, the scan CI runs           |
+| `nix flake check --accept-flake-config`                      | Full flake validation (with builds/checks)                         |
+| `nix flake check --accept-flake-config --no-build --offline` | Fast offline evaluation-only check                                 |
 
 ### Build Commands
 
-| Command                                                                                         | Purpose                                               |
-| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `nix build "path:.#nixosConfigurations.<host>.config.system.build.toplevel"`                    | Build any host closure (substitute `<host>`)          |
-| `nix eval --accept-flake-config --json "path:.#nixosConfigurations" --apply builtins.attrNames` | List the host names available in the current checkout |
-| `./build.sh`                                                                                    | Full validation + deployment                          |
-| `./build.sh --host <name>`                                                                      | Target a specific host                                |
-| `./build.sh --skip-all`                                                                         | Skip validation (emergency only)                      |
+| Command                                                                                    | Purpose                                               |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| `nix build ".#nixosConfigurations.<host>.config.system.build.toplevel"`                    | Build any host closure (substitute `<host>`)          |
+| `nix eval --accept-flake-config --json ".#nixosConfigurations" --apply builtins.attrNames` | List the host names available in the current checkout |
+| `./build.sh`                                                                               | Full validation + deployment                          |
+| `./build.sh --host <name>`                                                                 | Target a specific host                                |
+| `./build.sh --skip-all`                                                                    | Skip validation (emergency only)                      |
 
 ## Introspection
 
 ```bash
 # Show high-level flake outputs
-nix flake show path:. --accept-flake-config --all-systems
+nix flake show --accept-flake-config --all-systems
 
 # Inspect aggregator keys
-nix eval --accept-flake-config --json "path:.#nixosModules" --apply builtins.attrNames
-nix eval --accept-flake-config --json "path:.#homeManagerModules" --apply builtins.attrNames
-nix eval --accept-flake-config --json "path:.#homeManagerModules.apps" --apply builtins.attrNames
+nix eval --accept-flake-config --json ".#nixosModules" --apply builtins.attrNames
+nix eval --accept-flake-config --json ".#homeManagerModules" --apply builtins.attrNames
+nix eval --accept-flake-config --json ".#homeManagerModules.apps" --apply builtins.attrNames
 
 # Evaluate specific host options (substitute the host name)
-nix eval "path:.#nixosConfigurations.<host>.config.boot.loader"
-nix eval "path:.#nixosConfigurations.<host>.config.system.build.toplevel"
+nix eval ".#nixosConfigurations.<host>.config.boot.loader"
+nix eval ".#nixosConfigurations.<host>.config.system.build.toplevel"
 ```
 
 ## External Tooling
@@ -93,11 +91,11 @@ nix eval "path:.#nixosConfigurations.<host>.config.system.build.toplevel"
 | Context7 MCP               | Documentation lookups   | Configured via `flake.lib.agents.mcp`       |
 | DeepWiki MCP               | GitHub repo exploration | Pass `owner/repo` to the DeepWiki MCP tools |
 | `nix-index` / `nix-locate` | Find packaged binaries  | `nix-locate 'bin/act'`                      |
-| `gh-actions-run`           | Local GitHub Actions    | `nix develop path:. -c gh-actions-run -n`   |
+| `gh-actions-run`           | Local GitHub Actions    | `nix develop -c gh-actions-run -n`          |
 
 ## Dev Shell Helpers
 
-Available after `nix develop path:.`:
+Available after `nix develop`:
 
 | Command             | Purpose                            |
 | ------------------- | ---------------------------------- |

@@ -40,11 +40,11 @@ Additions to the root `AGENTS.md` for `scripts/`.
 
 - Shell: `bash -n scripts/<file>.sh` and `shellcheck scripts/<file>.sh`.
 - Any script:
-  `nix develop path:. -c prek run --hook-stage manual --files scripts/<file>`
+  `nix develop -c prek run --hook-stage manual --files scripts/<file>`
   runs shellcheck, ruff, and pyright with the hooks' pinned environments;
   pyright skips the default `pre-commit` stage.
 - A script with a suite:
-  `nix build "path:.#checks.x86_64-linux.script-tests-<name>"`, which supplies
+  `nix build ".#checks.x86_64-linux.script-tests-<name>"`, which supplies
   the suite's Nix-built test subjects; `nix flake check --no-build` only
   evaluates it. A new suite is registered in `modules/meta/script-tests.nix`.
 
