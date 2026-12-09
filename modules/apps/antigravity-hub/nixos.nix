@@ -113,11 +113,11 @@ let
               renderAntigravityIcon ${trayIcon} 256 "$asarRoot/app/tray.png"
               substituteInPlace "$asarRoot/app/dist/tray.js" \
                 --replace-fail \
-                  "const iconFile = (0, utils_1.isMacOS)() ? 'trayTemplate.png' : 'icon.png';" \
-                  "const iconFile = (0, utils_1.isMacOS)() ? 'trayTemplate.png' : 'tray.png';"
+                  ": (0, utils_1.getAppIconPath)();" \
+                  ": path.join(__dirname, '..', 'tray.png');"
 
               ${pkgs.asar}/bin/asar pack \
-                --unpack-dir node_modules/chrome-devtools-mcp \
+                --unpack "$asarRoot/app/{icon.ico,node_modules/chrome-devtools-mcp/**}" \
                 "$asarRoot/app" \
                 "$asarRoot/app.asar"
               # A changed unpacked set would leave the header pointing at missing files.
