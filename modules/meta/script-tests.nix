@@ -232,8 +232,7 @@ let
           dest = "scripts/lib/flake-ref.sh";
         }
       ];
-      # The subject runs no external at all, and the suite reaches git only to
-      # let `git worktree add` produce the marker its branch turns on.
+      # Neither the subject nor the suite runs an external.
       extraInputs = _: [ ];
     };
     secrets-guard = {

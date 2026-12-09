@@ -10,8 +10,8 @@
 # 65e8afbe the report hardcoded path: and copied unguarded on every run).
 #
 # The subject is sourced rather than executed. It has no shebang and defines one
-# function for both callers to share, and that function runs no external at all,
-# so every case here is a checkout shape plus an argument.
+# function for both callers to share. That function reads only its argument, so
+# every case here is an argument and the reason it should print.
 set -euo pipefail
 export LC_ALL=C
 
@@ -24,23 +24,6 @@ if [[ ! -f ${SUT} ]]; then
 fi
 # shellcheck source-path=SCRIPTDIR source=../../scripts/lib/flake-ref.sh disable=SC1091
 source "${SUT}"
-
-tmpdir="$(mktemp -d)"
-cleanup() {
-	if [[ -d ${tmpdir} ]]; then
-		rm -r "${tmpdir}"
-	fi
-}
-trap cleanup EXIT
-
-# git runs only to build the fixtures. Isolated anyway, since a worktree
-# inherits whatever the operator's configuration says about hooks and
-# templates.
-export HOME="${tmpdir}/home"
-mkdir -p "${HOME}"
-export GIT_CONFIG_GLOBAL=/dev/null
-export GIT_CONFIG_SYSTEM=/dev/null
-export GIT_TERMINAL_PROMPT=0
 
 tests_passed=0
 tests_ran=()
@@ -62,75 +45,16 @@ fail() {
 # operator-visible and has to stay stable.
 assert_reason() {
 	local label="$1"
-	local dir="$2"
-	local allow_dirty="$3"
-	local want="$4"
+	local allow_dirty="$2"
+	local want="$3"
 	local got
 	got="$(flake_path_ref_reason "${allow_dirty}")"
 	[[ ${got} == "${want}" ]] || fail "${label}: expected [${want}], got [${got}]"
 }
 
-# A primary checkout with the real thing: git writes .git as a directory here,
-# which is the shape that must not take path:, since path: would copy the whole
-# history into the store and lose self.rev with it.
-make_primary() {
-	local repo="${tmpdir}/$1"
-
-	mkdir -p "${repo}"
-	git init -q -b main "${repo}"
-	git -C "${repo}" config user.email tests@example.invalid
-	git -C "${repo}" config user.name "flake-ref tests"
-	printf '%s\n' readme >"${repo}/README.md"
-	git -C "${repo}" add README.md
-	git -C "${repo}" commit -q -m "initial commit"
-	printf '%s\n' "${repo}"
-}
-
-# --- which checkouts keep the bare ref ------------------------------------
-
-# A linked worktree used to take path:, because Lix could not fetch one as
-# git+file. CppNix fetches it with its submodules, so it keeps the bare ref and
-# with it self.rev. The marker comes from git rather than by hand, since this
-# pins the shape `git worktree add` leaves behind: a plain .git file.
-test_a_linked_worktree_keeps_the_bare_ref() {
-	local primary linked
-	primary="$(make_primary linked-primary)"
-	linked="${tmpdir}/linked-worktree"
-	git -C "${primary}" worktree add -q -b feature "${linked}"
-
-	[[ -f "${linked}/.git" && ! -L "${linked}/.git" ]] ||
-		fail "linked worktree: git did not write .git as a plain file"
-	assert_reason "linked worktree" "${linked}" false ""
-	assert_reason "linked worktree under allow-dirty" "${linked}" true "allow-dirty"
-	pass
-}
-
-test_a_primary_checkout_keeps_the_bare_ref() {
-	local primary
-	primary="$(make_primary primary-bare)"
-
-	[[ -d "${primary}/.git" ]] || fail "primary checkout: git did not write .git as a directory"
-	assert_reason "primary checkout" "${primary}" false ""
-	pass
-}
-
-# No git worktree at all, which is what --flake-dir can point at. Nothing is
-# tracked there, so the bare ref has nothing to filter and path: would only add
-# the copy.
-test_a_non_git_directory_keeps_the_bare_ref() {
-	local dir="${tmpdir}/plain"
-	mkdir -p "${dir}"
-
-	assert_reason "non-git directory" "${dir}" false ""
-	pass
-}
-
-test_allow_dirty_takes_path_in_a_primary_checkout() {
-	local primary
-	primary="$(make_primary primary-dirty)"
-
-	assert_reason "allow-dirty as true" "${primary}" true "allow-dirty"
-	assert_reason "allow-dirty as 1" "${primary}" 1 "allow-dirty"
+test_allow_dirty_takes_path() {
+	assert_reason "allow-dirty as true" true "allow-dirty"
+	assert_reason "allow-dirty as 1" 1 "allow-dirty"
 	pass
 }
 
@@ -138,22 +62,17 @@ test_allow_dirty_takes_path_in_a_primary_checkout() {
 # environment, so an operator can spell it anything; build.sh's own message
 # names --allow-dirty and ALLOW_DIRTY=1, and ensure_clean_git_tree gates on the
 # same two literals, so a third spelling is refused consistently rather than
-# half-honoured by whichever check is more generous.
+# half-honoured by whichever check is more generous. Every other value keeps
+# the bare ref, linked worktrees included.
 test_allow_dirty_accepts_only_the_two_documented_spellings() {
-	local dir="${tmpdir}/spellings"
 	local value
-	mkdir -p "${dir}"
-
 	for value in yes TRUE True on 0 false ""; do
-		assert_reason "allow-dirty as ${value:-empty}" "${dir}" "${value}" ""
+		assert_reason "allow-dirty as ${value:-empty}" "${value}" ""
 	done
 	pass
 }
 
-test_a_linked_worktree_keeps_the_bare_ref
-test_a_primary_checkout_keeps_the_bare_ref
-test_a_non_git_directory_keeps_the_bare_ref
-test_allow_dirty_takes_path_in_a_primary_checkout
+test_allow_dirty_takes_path
 test_allow_dirty_accepts_only_the_two_documented_spellings
 
 # Asserted, not merely reported, for the reason tests/secrets-guard/run.sh
