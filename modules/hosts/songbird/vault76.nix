@@ -44,6 +44,7 @@ let
           pkgs.cryptsetup
           pkgs.gawk
           pkgs.gnused
+          pkgs.lvm2
           pkgs.procps
           pkgs.psmisc
           pkgs.util-linux
@@ -373,6 +374,8 @@ in
               machine.succeed("vault76 unlock --timeout=2m")
               machine.succeed("systemd-run --unit=holder --property=WorkingDirectory=/srv/vault76 sleep infinity")
               machine.succeed("systemd-run --unit=holder-stubborn --property=WorkingDirectory=/srv/vault76 bash -c 'trap \"\" TERM; while :; do ${pkgs.coreutils}/bin/sleep 1; done'")
+              # Comes back at once after each end, as a supervised program does.
+              machine.succeed("systemd-run --unit=holder-respawn --property=Restart=always --property=RestartSec=100ms --property=WorkingDirectory=/srv/vault76 sleep infinity")
               machine.wait_until_succeeds("tr '\\0' ' ' < /proc/$(systemctl show -P MainPID holder)/cmdline | grep -q '/sleep infinity'", timeout=10)
               rc, out = machine.execute("vault76 lock 2>&1")
               assert rc != 0 and "sleep" in out, out
@@ -382,11 +385,19 @@ in
               machine.wait_until_succeeds("grep -qs 'vault76 locked.*It ended: bash sleep' /tmp/notify.log", timeout=30)
               machine.fail("systemctl is-active holder")
               machine.fail("systemctl is-active holder-stubborn")
+              # Its restart could not mount the volume again, and the mask holds until the next unlock.
+              assert machine.succeed("systemctl is-enabled srv-vault76.mount || true").strip() == "masked-runtime"
+              machine.fail("systemctl is-active holder-respawn")
+              assert machine.succeed("systemctl show -P Result holder-respawn").strip() == "resources"
+              machine.fail("systemctl start srv-vault76.mount")
+              assert locked()
+              machine.succeed("systemctl reset-failed holder-respawn")
               out = machine.succeed("journalctl -u vault76-autolock.service")
               assert "SIGTERM" in out and "SIGKILL" in out, out
 
           with subtest("a killed auto-lock comes back and still locks"):
               machine.succeed("vault76 unlock --timeout=2m")
+              assert machine.succeed("systemctl is-enabled srv-vault76.mount || true").strip() != "masked-runtime"
               machine.wait_for_unit("vault76-autolock.service")
               # Seed a leftover action file during RestartSec=10s to ensure a restarted daemon clears it.
               machine.succeed("systemctl kill --signal=KILL vault76-autolock.service && printf 'default\\n' > /run/vault76/action")

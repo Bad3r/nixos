@@ -47,13 +47,13 @@ Verification: `vault76 status` reports vault76 locked, and `/dev/mapper/vault76`
 
 ## Auto-lock
 
-`vault76-autolock.service` starts with every mount of `/srv/vault76`.
-It locks the volume after 90 minutes without a read or write on `/dev/mapper/vault76`.
+`vault76-autolock.service` starts with every mount and locks the volume after 90 minutes without a read or write on `/dev/mapper/vault76`.
 It counts the device's completed reads and writes, so a file served from the page cache is no activity.
 One minute before the lock, a critical notification on the owner's desktop names the processes that hold a file or their working directory on the volume.
 Middle-click it, or read or write the drive, to keep vault76 unlocked for another full period; closing it any other way keeps the lock.
-The lock ends those processes as `vault76 lock --force` does, and unsaved work in them is lost.
-A process that outlives `SIGKILL`, or starts again on the volume, keeps it open: a notification names it, and the volume locks once it lets go.
+The lock unmounts the volume, then ends those processes with `SIGTERM` and `SIGKILL` 5 seconds later, and unsaved work in them is lost.
+Such a lock leaves `srv-vault76.mount` masked until the next `vault76 unlock`, which keeps a restarting service from mounting the volume again or asking for a YubiKey.
+A process stuck in the kernel past `SIGKILL` leaves the volume unmounted but open, and a critical notification says so.
 When nobody is logged in to a desktop, the lock goes ahead and ends the processes without a notice.
 Stopping `srv-vault76.mount` alone also closes `/dev/mapper/vault76`.
 

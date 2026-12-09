@@ -39,7 +39,8 @@ Options:
             With unlock: lock after DURATION without a read or write on the
             drive: off, or minutes and hours such as 45m, 1h or 1h30m, at
             least 2m. A notification comes 1m before the lock and names the
-            processes that use vault76; the lock ends them as --force does.
+            processes that use vault76; the lock unmounts vault76, then
+            ends them with SIGTERM and SIGKILL 5s later.
             The value holds until the next lock; the default is $(fmt_duration "$VAULT76_DEFAULT_TIMEOUT").
   -f, --force
             With lock: end every process that uses vault76, with SIGTERM and
@@ -188,32 +189,74 @@ lock_volume() {
 # stdout, makes it refuse too, so then it ends nothing. Under lock --force,
 # the invoking shell and sudo may be holders: ignoring SIGTERM and SIGHUP
 # keeps this process alive when sudo relays its SIGTERM or the terminal goes.
-# The auto-lock runs it in a subshell.
+# The auto-lock runs it in a subshell. $1 names the function that lists the
+# holders, holder_pids by default.
 evict_holders() {
-	local sig i busy pid pids
+	local list=${1:-holder_pids} sig i busy pid pids
 	cd /
-	for pid in $(holder_pids); do
+	for pid in $("$list"); do
 		[[ $pid != "$$" ]] || return 0
 	done
 	trap '' TERM HUP
 	for sig in TERM KILL; do
-		read -ra pids <<<"$(holder_pids)"
+		read -ra pids <<<"$("$list")"
 		((${#pids[@]} > 0)) || return 0
 		busy=$(holders "${pids[@]}")
 		printf 'vault76: sending SIG%s to these processes on %s:\n%s\n' "$sig" "$mnt" "$busy" >&2
 		# A holder that exited after the listing makes kill fail for its pid alone.
 		kill -s "$sig" "${pids[@]}" 2>/dev/null || true
 		for ((i = 0; i < 50; i++)); do
-			[[ -n $(holder_pids) ]] || return 0
+			[[ -n $("$list") ]] || return 0
 			sleep 0.1
 		done
 	done
+}
+
+# Once the volume is detached, its path leads to the empty mount point, while
+# the device still matches every file, working directory and mapping on it.
+device_holder_pids() {
+	fuser -m "$mapper" 2>/dev/null || true
+}
+
+# The auto-lock's lock of a volume in use. Detaching first leaves a holder
+# that restarts only the empty, immutable mount point. The holders still
+# inside are ended, and the mapping closes once nothing holds it.
+# The mount unit stays masked until vault76 unlock: a restarted unit with a
+# path on the volume can neither mount it again meanwhile nor ask for a
+# YubiKey afterwards.
+# 0: locked. 1: a step failed; after the detach, the volume stays open.
+detach_volume() {
+	local i open=""
+	systemctl mask --runtime --quiet "$mount_unit" || return 1
+	if ! umount --lazy "$mnt"; then
+		systemctl unmask --runtime --quiet "$mount_unit" || echo "vault76: unmasking $mount_unit failed" >&2
+		return 1
+	fi
+	evict_holders device_holder_pids
+	# The last holder's exit unmounts XFS. The drive saw no write for the whole timeout, so little is left to write back.
+	for ((i = 0; i < 150; i++)); do
+		[[ -e $mapper ]] || break
+		open=$(dmsetup info -c --noheadings -o open vault76 2>/dev/null) || open=""
+		[[ ${open// /} != 0 ]] || break
+		sleep 0.2
+	done
+	if [[ -e $mapper && ${open// /} != 0 ]]; then
+		echo "vault76: $mapper is still open 30 s after its holders were ended" >&2
+		return 1
+	fi
+	systemctl stop "$crypt_unit" || return 1
+	[[ ! -e $mapper ]] || return 1
+	clear_session_state
 }
 
 unlock() {
 	local timeout=$1
 	[[ -e /dev/disk/by-uuid/$VAULT76_UUID ]] || die "the vault76 drive (LUKS UUID $VAULT76_UUID) is not attached"
 	take_lock
+	# Masked by an auto-lock that ended processes.
+	if [[ $(systemctl is-enabled "$mount_unit" 2>/dev/null || true) == masked-runtime ]]; then
+		systemctl unmask --runtime --quiet "$mount_unit"
+	fi
 	if mountpoint -q "$mnt"; then
 		echo "vault76 is already unlocked at $mnt"
 		[[ -n $timeout ]] || touch "$state/reset"
@@ -343,7 +386,7 @@ autolock() {
 	install -d -m 0755 "$state"
 	# Drop any action file left behind by a killed daemon before the poll loop reads it.
 	rm -f "$state/action"
-	local last_io=$EPOCHSECONDS prev="" cur timeout idle warned_at=0 warn_pid=0 wait_pid=0 busy_noted=0 failed_noted=0 evicted=0 evict ending body last_poll=$EPOCHSECONDS out rc action
+	local last_io=$EPOCHSECONDS prev="" cur timeout idle warned_at=0 warn_pid=0 wait_pid=0 failed_noted=0 ending body last_poll=$EPOCHSECONDS rc action
 	kill_warning() {
 		if ((warn_pid > 0)); then
 			kill "$warn_pid" 2>/dev/null || true
@@ -377,9 +420,7 @@ autolock() {
 	# A read or write, the Keep unlocked action, or vault76 unlock restarts the clock.
 	restart_clock() {
 		last_io=$EPOCHSECONDS
-		busy_noted=0
 		failed_noted=0
-		evicted=0
 		if ((warned_at > 0)); then
 			stop_warning
 			notify normal "vault76 stays unlocked" "$1"
@@ -420,10 +461,8 @@ autolock() {
 				warned_at=$EPOCHSECONDS
 				echo "idle for $(fmt_duration "$idle"): warning before the lock" >&2
 				body="No read or write for $(fmt_duration "$idle"). Middle-click this notification, or use the drive, to keep it unlocked."
-				if ((evicted == 0)); then
-					ending=$(holder_names)
-					[[ -z $ending ]] || body+=" Locking ends: $ending."
-				fi
+				ending=$(holder_names)
+				[[ -z $ending ]] || body+=" Locking ends: $ending."
 				local notify_argv
 				if notify_cmd; then
 					rm -f "$state/action"
@@ -435,21 +474,19 @@ autolock() {
 			fi
 			# The lock waits a full minute after the warning, also after a suspend.
 			if ((warned_at > 0 && idle >= timeout && EPOCHSECONDS - warned_at >= warn_s)); then
-				# Holders are ended once per idle period; one that survives
-				# or comes back holds the volume until it lets go.
-				rc=0 evict=$((1 - evicted)) ending=""
-				((evict == 0)) || ending=$(holder_names)
-				out=$(
+				rc=0
+				ending=$(holder_names)
+				(
 					exec 9>"$state/lock"
 					flock -n 9 || exit 3
-					if ((evict == 1)); then
+					if [[ -n $(holder_pids) ]]; then
 						# A clock restart since this poll began spares the holders; the next poll applies it.
 						[[ ! -e $state/reset && $(cat "$state/action" 2>/dev/null) != default && $(io_counters) == "$prev" ]] || exit 3
-						evict_holders
+						detach_volume
+						exit $?
 					fi
-					lock_volume
+					lock_volume >/dev/null
 				) || rc=$?
-				((rc == 3)) || evicted=1
 				case $rc in
 				0)
 					stop_warning
@@ -458,16 +495,13 @@ autolock() {
 					notify normal "vault76 locked" "$body"
 					exit 0
 					;;
-				2)
-					if ((busy_noted == 0)); then
-						busy_noted=1
-						notify critical "vault76 stays unlocked" "Still in use by: $(awk '{print $2}' <<<"$out" | sort -u | paste -sd' ' | sed 's/&/\&amp;/g; s/</\&lt;/g'). It locks once they release it."
-					fi
-					;;
+				# A holder came after the check; the next poll ends it.
+				2) ;;
 				# A vault76 command is running; it decides.
 				3) ;;
+				# Detached but still open: the loop ends, and its close attempt reports.
 				*)
-					if ((failed_noted == 0)); then
+					if mountpoint -q "$mnt" && ((failed_noted == 0)); then
 						failed_noted=1
 						notify critical "vault76 failed to lock" "It retries every $poll_s s. See: systemctl status $mount_unit $crypt_unit"
 					fi
