@@ -182,6 +182,12 @@ print_builder_failure_summary() {
 			line = $0
 			sub(/^[[:space:]]+/, "", line)
 			if (line ~ /^Reason: /) {
+				# A dependency failure names a derivation whose builder never
+				# ran. The failed builder has its own block.
+				if (line ~ /^Reason: [0-9]+ dependenc(y|ies) failed/) {
+					in_block = 0
+					next
+				}
 				if (match(line, /failed [^.;]+/)) {
 					cur_reason = substr(line, RSTART + 7, RLENGTH - 7)
 					sub(/^with exit code /, "exit ", cur_reason)
