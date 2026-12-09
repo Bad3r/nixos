@@ -38,8 +38,9 @@ Options:
   -t, --timeout=DURATION
             With unlock: lock after DURATION without a read or write on the
             drive: off, or minutes and hours such as 45m, 1h or 1h30m, at
-            least 2m. A notification comes 1m before the lock. The value
-            holds until the next lock; the default is $(fmt_duration "$VAULT76_DEFAULT_TIMEOUT").
+            least 2m. A notification comes 1m before the lock and names the
+            processes that use vault76; the lock ends them as --force does.
+            The value holds until the next lock; the default is $(fmt_duration "$VAULT76_DEFAULT_TIMEOUT").
   -f, --force
             With lock: end every process that uses vault76, with SIGTERM and
             SIGKILL 5s later, then lock it. Unsaved work in them is lost.
@@ -137,9 +138,10 @@ clear_session_state() {
 	rm -f "$state/timeout" "$state/reset" "$state/last-io" "$state/action"
 }
 
-# The processes holding files or a working directory on the volume.
+# The processes holding files or a working directory on the volume. -M
+# yields none when it is unmounted, instead of every process on root.
 holder_pids() {
-	fuser -m "$mnt" 2>/dev/null || true
+	fuser -M -m "$mnt" 2>/dev/null || true
 }
 
 # Named by argv[0]: a process systemd starts keeps the start of the command's
@@ -151,6 +153,13 @@ holders() {
 		[[ -n $name ]] || name=$(cat "/proc/$pid/comm" 2>/dev/null) || continue
 		printf '%7s %s\n' "$pid" "${name##*/}"
 	done
+}
+
+# The holders' distinct names on one line, escaped for notification markup.
+holder_names() {
+	local pids
+	read -ra pids <<<"$(holder_pids)"
+	holders "${pids[@]}" | awk '{print $2}' | sort -u | paste -sd' ' | sed 's/&/\&amp;/g; s/</\&lt;/g'
 }
 
 # 0: locked. 2: in use, the holders on stdout. 1: a step failed.
@@ -176,9 +185,10 @@ lock_volume() {
 # SIGTERM to every holder, then SIGKILL to those left after 5 s. A holder
 # that outlives both, such as one stuck in the kernel, makes lock_volume
 # refuse. A file of this process's own on the volume, such as a redirected
-# stdout, makes it refuse too, so then it ends nothing. The invoking shell
-# and sudo may be holders: ignoring SIGTERM and SIGHUP keeps this process
-# alive when sudo relays its SIGTERM or the terminal goes.
+# stdout, makes it refuse too, so then it ends nothing. Under lock --force,
+# the invoking shell and sudo may be holders: ignoring SIGTERM and SIGHUP
+# keeps this process alive when sudo relays its SIGTERM or the terminal goes.
+# The auto-lock runs it in a subshell.
 evict_holders() {
 	local sig i busy pid pids
 	cd /
@@ -333,7 +343,7 @@ autolock() {
 	install -d -m 0755 "$state"
 	# Drop any action file left behind by a killed daemon before the poll loop reads it.
 	rm -f "$state/action"
-	local last_io=$EPOCHSECONDS prev="" cur timeout idle warned_at=0 warn_pid=0 wait_pid=0 busy_noted=0 failed_noted=0 out rc action
+	local last_io=$EPOCHSECONDS prev="" cur timeout idle warned_at=0 warn_pid=0 wait_pid=0 busy_noted=0 failed_noted=0 evicted=0 evict ending body last_poll=$EPOCHSECONDS out rc action
 	kill_warning() {
 		if ((warn_pid > 0)); then
 			kill "$warn_pid" 2>/dev/null || true
@@ -369,6 +379,7 @@ autolock() {
 		last_io=$EPOCHSECONDS
 		busy_noted=0
 		failed_noted=0
+		evicted=0
 		if ((warned_at > 0)); then
 			stop_warning
 			notify normal "vault76 stays unlocked" "$1"
@@ -376,6 +387,11 @@ autolock() {
 	}
 	trap 'retract_warning; exit 0' TERM INT
 	while mountpoint -q "$mnt"; do
+		# A suspend past the warning minute gives a fresh warning before holders end.
+		if ((warned_at > 0 && EPOCHSECONDS - last_poll > warn_s)); then
+			stop_warning
+		fi
+		last_poll=$EPOCHSECONDS
 		timeout=$(current_timeout)
 		if cur=$(io_counters) && [[ $cur != "$prev" ]]; then
 			[[ -z $prev ]] || restart_clock "The drive was read or written."
@@ -403,34 +419,47 @@ autolock() {
 			if ((warned_at == 0 && idle >= timeout - warn_s)); then
 				warned_at=$EPOCHSECONDS
 				echo "idle for $(fmt_duration "$idle"): warning before the lock" >&2
+				body="No read or write for $(fmt_duration "$idle"). Middle-click this notification, or use the drive, to keep it unlocked."
+				ending=$(holder_names)
+				[[ -z $ending ]] || body+=" Locking ends: $ending."
 				local notify_argv
 				if notify_cmd; then
 					rm -f "$state/action"
 					# exec keeps notify-send's pid in warn_pid; it waits for the action.
-					(exec "${notify_argv[@]}" -u critical -A "default=Keep unlocked" -- "vault76 locks in 1 minute" \
-						"No read or write for $(fmt_duration "$idle"). Middle-click this notification, or use the drive, to keep it unlocked." \
+					(exec "${notify_argv[@]}" -u critical -A "default=Keep unlocked" -- "vault76 locks in 1 minute" "$body" \
 						>"$state/action") &
 					warn_pid=$!
 				fi
 			fi
 			# The lock waits a full minute after the warning, also after a suspend.
 			if ((warned_at > 0 && idle >= timeout && EPOCHSECONDS - warned_at >= warn_s)); then
-				rc=0
+				# Holders are ended once per idle period; one that survives
+				# or comes back holds the volume until it lets go.
+				rc=0 evict=$((1 - evicted)) ending=""
+				((evict == 0)) || ending=$(holder_names)
 				out=$(
 					exec 9>"$state/lock"
 					flock -n 9 || exit 3
+					if ((evict == 1)); then
+						# A clock restart since this poll began spares the holders; the next poll applies it.
+						[[ ! -e $state/reset && $(cat "$state/action" 2>/dev/null) != default && $(io_counters) == "$prev" ]] || exit 3
+						evict_holders
+					fi
 					lock_volume
 				) || rc=$?
+				((rc == 3)) || evicted=1
 				case $rc in
 				0)
 					stop_warning
-					notify normal "vault76 locked" "No read or write for $(fmt_duration "$idle")."
+					body="No read or write for $(fmt_duration "$idle")."
+					[[ -z $ending ]] || body+=" It ended: $ending."
+					notify normal "vault76 locked" "$body"
 					exit 0
 					;;
 				2)
 					if ((busy_noted == 0)); then
 						busy_noted=1
-						notify critical "vault76 stays unlocked" "In use by: $(awk '{print $2}' <<<"$out" | sort -u | paste -sd' ' | sed 's/&/\&amp;/g; s/</\&lt;/g'). It locks once they release it."
+						notify critical "vault76 stays unlocked" "Still in use by: $(awk '{print $2}' <<<"$out" | sort -u | paste -sd' ' | sed 's/&/\&amp;/g; s/</\&lt;/g'). It locks once they release it."
 					fi
 					;;
 				# A vault76 command is running; it decides.

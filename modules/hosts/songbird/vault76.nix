@@ -319,14 +319,17 @@ in
               time.sleep(minute * 7 / 6)
               assert not locked()
 
-          with subtest("Keep unlocked restarts the clock"):
+          with subtest("Keep unlocked restarts the clock and spares the holders"):
               reset_notes()
               machine.succeed("echo default > /tmp/notify-click")
               # The previous subtest's warning may already be out; start over.
               machine.succeed("vault76 unlock --timeout=2m")
+              machine.succeed("systemd-run --unit=holder-keep --property=WorkingDirectory=/srv/vault76 sleep infinity")
               machine.wait_until_succeeds("grep -qs 'stays unlocked.*locks after 2m' /tmp/notify.log", timeout=200)
               time.sleep(minute * 7 / 6)
               assert not locked()
+              machine.succeed("systemctl is-active holder-keep")
+              machine.succeed("systemctl stop holder-keep")
 
           with subtest("plain unlock after the warning restarts the clock"):
               reset_notes()
@@ -365,17 +368,22 @@ in
               machine.succeed("vault76 unlock")
               machine.succeed("vault76 lock")
 
-          with subtest("a busy volume stays unlocked until released"):
+          with subtest("the auto-lock ends idle holders"):
               reset_notes()
               machine.succeed("vault76 unlock --timeout=2m")
               machine.succeed("systemd-run --unit=holder --property=WorkingDirectory=/srv/vault76 sleep infinity")
+              machine.succeed("systemd-run --unit=holder-stubborn --property=WorkingDirectory=/srv/vault76 bash -c 'trap \"\" TERM; while :; do ${pkgs.coreutils}/bin/sleep 1; done'")
               machine.wait_until_succeeds("tr '\\0' ' ' < /proc/$(systemctl show -P MainPID holder)/cmdline | grep -q '/sleep infinity'", timeout=10)
               rc, out = machine.execute("vault76 lock 2>&1")
               assert rc != 0 and "sleep" in out, out
-              machine.wait_until_succeeds("grep -qs 'In use by: sleep' /tmp/notify.log", timeout=200)
+              machine.wait_until_succeeds("grep -qs 'locks in 1 minute.*Locking ends: bash sleep' /tmp/notify.log", timeout=150)
               assert not locked()
-              machine.succeed("systemctl stop holder")
-              wait_locked(30)
+              wait_locked(120)
+              machine.wait_until_succeeds("grep -qs 'vault76 locked.*It ended: bash sleep' /tmp/notify.log", timeout=30)
+              machine.fail("systemctl is-active holder")
+              machine.fail("systemctl is-active holder-stubborn")
+              out = machine.succeed("journalctl -u vault76-autolock.service")
+              assert "SIGTERM" in out and "SIGKILL" in out, out
 
           with subtest("a killed auto-lock comes back and still locks"):
               machine.succeed("vault76 unlock --timeout=2m")
