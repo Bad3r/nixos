@@ -1,6 +1,7 @@
 # Cloudflare Containers images
 
 A container's `image` key in the Wrangler configuration names either a local Dockerfile or a pre-built image in a supported registry.
+Images built by nixpkgs `dockerTools` run unchanged ([Nix images](./nix-images.md)).
 
 ## Distribution
 

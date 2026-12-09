@@ -415,6 +415,8 @@
   - Components, request flow, runtime isolation, and location selection for Cloudflare Containers.
 - [apps/cloudflare/containers/images.md](apps/cloudflare/containers/images.md)
   - Image distribution, registry sources, and Dockerfile examples for Cloudflare Containers.
+- [apps/cloudflare/containers/nix-images.md](apps/cloudflare/containers/nix-images.md)
+  - Building Cloudflare Containers images with nixpkgs dockerTools and pushing them with Podman.
 - [apps/cloudflare/containers/configuration.md](apps/cloudflare/containers/configuration.md)
   - Project setup, Wrangler configuration, container options, and TypeScript setup for Cloudflare Containers.
 - [apps/cloudflare/containers/deployment.md](apps/cloudflare/containers/deployment.md)

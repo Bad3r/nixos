@@ -18,6 +18,7 @@ Containers need the Workers Paid plan.
 | ----------------------------------------- | --------------------------------------- |
 | [Architecture](./architecture.md)         | Components, request flow, location      |
 | [Images](./images.md)                     | Registries, distribution, Dockerfiles   |
+| [Nix images](./nix-images.md)             | `dockerTools` build, Podman push        |
 | [Configuration](./configuration.md)       | Project setup, Wrangler, TypeScript     |
 | [Deployment](./deployment.md)             | Variables, secrets, deploy, local dev   |
 | [API reference](./api-reference.md)       | Container class and helper functions    |
@@ -60,7 +61,8 @@ npx wrangler deploy
 | `standard-3` | 2    | 8 GiB   | 16 GB | Heavy workloads       |
 | `standard-4` | 4    | 12 GiB  | 20 GB | Largest workloads     |
 
-Custom instance types go up to 4 vCPU, 12 GiB memory, and 20 GB disk, with a minimum of 1 vCPU.
+Custom instance types go up to 4 vCPU, 12 GiB memory, and 20 GB disk by default ([limitations](./limitations.md#resources)).
+Under the `durable_object` policy the minimums are 1/16 vCPU, 256 MiB, and 2 GB.
 Resources are fixed per instance type, and a process that exceeds its memory is killed ([Lifecycle](./lifecycle.md#out-of-memory)).
 
 ## Nix build suitability
@@ -104,7 +106,7 @@ CMD ["node", "server.js"]
 ## Official resources
 
 - [Cloudflare Containers Documentation](https://developers.cloudflare.com/containers/)
-- [Containers: Limits and Instance Types](https://developers.cloudflare.com/containers/platform-details/limits/)
+- [Containers: Limits and Instance Types](https://developers.cloudflare.com/containers/platform/limits/)
 - [Containers: Beta Info and Roadmap](https://developers.cloudflare.com/containers/beta-info/)
 - [Containers: Pricing](https://developers.cloudflare.com/containers/pricing/)
 - [Workers Builds: Limits and Pricing](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/)
