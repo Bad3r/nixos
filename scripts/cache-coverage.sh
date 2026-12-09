@@ -83,8 +83,7 @@ Options:
                         entries, bytes or iec like 50M (default: 0)
   -v, --verbose         Also list every substitutable derivation
       --allow-dirty     Evaluate path:PATH so untracked files are measured,
-                        which git+file cannot see (ALLOW_DIRTY=1). A linked
-                        worktree takes that reference either way
+                        which git+file cannot see (ALLOW_DIRTY=1)
       --allow-secret-copy
                         Report even when the secrets guard flags an untracked
                         path a path: ref would copy into the store
@@ -220,7 +219,7 @@ fi
 # The reference build.sh's resolve_installable would take, through the predicate
 # both read, so the report measures the tree the build would build rather than a
 # tree that agrees with it only while two hand-kept copies happen to match.
-PATH_REF_REASON="$(flake_path_ref_reason "${FLAKE_DIR}" "${ALLOW_DIRTY}")"
+PATH_REF_REASON="$(flake_path_ref_reason "${ALLOW_DIRTY}")"
 if [[ -n ${PATH_REF_REASON} ]]; then
 	FLAKE_REF="path:${FLAKE_DIR}"
 	# build.sh says this through announce_path_ref, naming the reason the same

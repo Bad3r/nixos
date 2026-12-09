@@ -875,7 +875,7 @@ test_enforce_keeps_the_empty_hit_list_a_clean_tree() {
 
 # rev-parse answers 128 for a repository git declines to open as well as for a
 # directory that is not one, and collapsing both to the skip was a fail-open:
-# flake_path_ref_reason selects path: off the .git file alone, so a linked
+# --allow-dirty selects path: whatever git makes of the tree, so a linked
 # worktree that outlived its gitdir was copied unscanned and told it was not a
 # worktree. A dangling .git symlink is the same marker, which -e alone drops.
 test_enforce_fails_closed_on_an_unopenable_repository() {

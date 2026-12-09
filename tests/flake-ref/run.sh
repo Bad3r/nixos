@@ -11,7 +11,7 @@
 #
 # The subject is sourced rather than executed. It has no shebang and defines one
 # function for both callers to share, and that function runs no external at all,
-# so every case here is a marker shape plus an argument.
+# so every case here is a checkout shape plus an argument.
 set -euo pipefail
 export LC_ALL=C
 
@@ -33,9 +33,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Only the linked-worktree case reaches git, and it does so to produce the
-# marker rather than to read one. Isolated anyway, since a worktree inherits
-# whatever the operator's configuration says about hooks and templates.
+# git runs only to build the fixtures. Isolated anyway, since a worktree
+# inherits whatever the operator's configuration says about hooks and
+# templates.
 export HOME="${tmpdir}/home"
 mkdir -p "${HOME}"
 export GIT_CONFIG_GLOBAL=/dev/null
@@ -58,15 +58,15 @@ fail() {
 }
 
 # The reason string is the assertion, not a boolean: build.sh prints it in the
-# notice that explains the missing system.configurationRevision, so which of the
-# two branches answered is operator-visible and has to stay distinguishable.
+# notice that explains the missing system.configurationRevision, so the text is
+# operator-visible and has to stay stable.
 assert_reason() {
 	local label="$1"
 	local dir="$2"
 	local allow_dirty="$3"
 	local want="$4"
 	local got
-	got="$(flake_path_ref_reason "${dir}" "${allow_dirty}")"
+	got="$(flake_path_ref_reason "${allow_dirty}")"
 	[[ ${got} == "${want}" ]] || fail "${label}: expected [${want}], got [${got}]"
 }
 
@@ -86,12 +86,13 @@ make_primary() {
 	printf '%s\n' "${repo}"
 }
 
-# --- the two reasons -------------------------------------------------------
+# --- which checkouts keep the bare ref ------------------------------------
 
-# The marker is produced by git rather than written by hand, because the whole
-# branch rests on which shape `git worktree add` leaves behind: a plain file
-# holding `gitdir: ...`, never a symlink and never a directory.
-test_a_linked_worktree_takes_path() {
+# A linked worktree used to take path:, because Lix could not fetch one as
+# git+file. CppNix fetches it with its submodules, so it keeps the bare ref and
+# with it self.rev. The marker comes from git rather than by hand, since this
+# pins the shape `git worktree add` leaves behind: a plain .git file.
+test_a_linked_worktree_keeps_the_bare_ref() {
 	local primary linked
 	primary="$(make_primary linked-primary)"
 	linked="${tmpdir}/linked-worktree"
@@ -99,7 +100,8 @@ test_a_linked_worktree_takes_path() {
 
 	[[ -f "${linked}/.git" && ! -L "${linked}/.git" ]] ||
 		fail "linked worktree: git did not write .git as a plain file"
-	assert_reason "linked worktree" "${linked}" false "linked worktree"
+	assert_reason "linked worktree" "${linked}" false ""
+	assert_reason "linked worktree under allow-dirty" "${linked}" true "allow-dirty"
 	pass
 }
 
@@ -132,19 +134,6 @@ test_allow_dirty_takes_path_in_a_primary_checkout() {
 	pass
 }
 
-# The flag is tested first, so it names itself even where the marker would have
-# selected path: anyway. build.sh reports one reason, and the one it reports is
-# the one that would still apply if the other went away.
-test_allow_dirty_outranks_the_worktree_marker() {
-	local primary linked
-	primary="$(make_primary outrank-primary)"
-	linked="${tmpdir}/outrank-worktree"
-	git -C "${primary}" worktree add -q -b outrank "${linked}"
-
-	assert_reason "allow-dirty over marker" "${linked}" true "allow-dirty"
-	pass
-}
-
 # Exact match, not truthiness. Both callers take ALLOW_DIRTY from the
 # environment, so an operator can spell it anything; build.sh's own message
 # names --allow-dirty and ALLOW_DIRTY=1, and ensure_clean_git_tree gates on the
@@ -161,54 +150,11 @@ test_allow_dirty_accepts_only_the_two_documented_spellings() {
 	pass
 }
 
-# --- what the marker test does and does not resolve ------------------------
-
-# -f follows the link, so a .git symlink pointing at a file reads as the linked
-# worktree it names. git never writes this, but a hand-relocated marker does,
-# and it is the shape where reading through is right.
-test_a_dot_git_symlink_to_a_file_takes_path() {
-	local dir="${tmpdir}/symlink-to-file"
-	mkdir -p "${dir}"
-	printf 'gitdir: %s/elsewhere\n' "${tmpdir}" >"${tmpdir}/relocated-gitfile"
-	ln -s "${tmpdir}/relocated-gitfile" "${dir}/.git"
-
-	assert_reason "symlink to a file" "${dir}" false "linked worktree"
-	pass
-}
-
-# Following it the other way lands on a directory, which is the primary-checkout
-# answer. The bare ref stays.
-# secrets_guard_enforce classifies the same marker with -e || -L, and that is
-# not this question: it runs only after git has already refused to open the
-# tree, to tell a broken repository from a foreign one. Pinned so the two are
-# read as separate answers rather than resynced by mistake.
-test_a_dot_git_symlink_to_a_directory_keeps_the_bare_ref() {
-	local dir="${tmpdir}/symlink-to-dir"
-	mkdir -p "${dir}" "${tmpdir}/relocated-gitdir"
-	ln -s "${tmpdir}/relocated-gitdir" "${dir}/.git"
-
-	assert_reason "symlink to a directory" "${dir}" false ""
-	pass
-}
-
-test_a_dangling_dot_git_symlink_keeps_the_bare_ref() {
-	local dir="${tmpdir}/symlink-dangling"
-	mkdir -p "${dir}"
-	ln -s "${tmpdir}/absent-gitdir" "${dir}/.git"
-
-	assert_reason "dangling symlink" "${dir}" false ""
-	pass
-}
-
-test_a_linked_worktree_takes_path
+test_a_linked_worktree_keeps_the_bare_ref
 test_a_primary_checkout_keeps_the_bare_ref
 test_a_non_git_directory_keeps_the_bare_ref
 test_allow_dirty_takes_path_in_a_primary_checkout
-test_allow_dirty_outranks_the_worktree_marker
 test_allow_dirty_accepts_only_the_two_documented_spellings
-test_a_dot_git_symlink_to_a_file_takes_path
-test_a_dot_git_symlink_to_a_directory_keeps_the_bare_ref
-test_a_dangling_dot_git_symlink_keeps_the_bare_ref
 
 # Asserted, not merely reported, for the reason tests/secrets-guard/run.sh
 # states at the same place: the invocation list is hand-maintained, so a dropped

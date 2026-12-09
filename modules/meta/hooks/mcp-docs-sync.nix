@@ -25,10 +25,9 @@ _: {
             trap 'rm -f "$tmp_expected" "$tmp_diff"' EXIT
 
             # Features are passed explicitly so the hook does not depend on
-            # the invoking host's nix.conf feature list. path:. matches the
-            # linked-worktree form scripts/lib/flake-ref.sh selects.
+            # the invoking host's nix.conf feature list.
             if ! nix eval --extra-experimental-features 'nix-command flakes pipe-operators' \
-              --raw "path:.#lib.agents.mcp.docs.referenceMarkdown" > "$tmp_expected"; then
+              --raw ".#lib.agents.mcp.docs.referenceMarkdown" > "$tmp_expected"; then
               echo "✗ Failed to generate expected MCP docs markdown." >&2
               echo "Run the regeneration command manually and retry." >&2
               exit 1
@@ -52,7 +51,7 @@ _: {
             echo "Regenerate with:" >&2
             # >| (POSIX clobber-override) instead of zsh-only >!: mktemp
             # pre-creates the file, so plain > breaks under noclobber.
-            echo "  tmp=\$(mktemp) && nix eval --raw \"path:.#lib.agents.mcp.docs.referenceMarkdown\" >| \"\$tmp\" && mv \"\$tmp\" docs/reference/mcp-tools.md" >&2
+            echo "  tmp=\$(mktemp) && nix eval --raw \".#lib.agents.mcp.docs.referenceMarkdown\" >| \"\$tmp\" && mv \"\$tmp\" docs/reference/mcp-tools.md" >&2
             echo "Then stage docs/reference/mcp-tools.md and commit normally." >&2
             exit 1
           '';
