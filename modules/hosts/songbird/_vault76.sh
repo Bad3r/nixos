@@ -387,11 +387,6 @@ autolock() {
 	}
 	trap 'retract_warning; exit 0' TERM INT
 	while mountpoint -q "$mnt"; do
-		# A suspend past the warning minute gives a fresh warning before holders end.
-		if ((warned_at > 0 && EPOCHSECONDS - last_poll > warn_s)); then
-			stop_warning
-		fi
-		last_poll=$EPOCHSECONDS
 		timeout=$(current_timeout)
 		if cur=$(io_counters) && [[ $cur != "$prev" ]]; then
 			[[ -z $prev ]] || restart_clock "The drive was read or written."
@@ -410,6 +405,11 @@ autolock() {
 			rm -f "$state/action"
 			restart_clock "$(timeout_notice "$timeout")"
 		fi
+		# A suspend past the warning minute gives a fresh warning before holders end.
+		if ((warned_at > 0 && EPOCHSECONDS - last_poll > warn_s)); then
+			stop_warning
+		fi
+		last_poll=$EPOCHSECONDS
 		printf '%s\n' "$last_io" >"$state/last-io.new"
 		mv "$state/last-io.new" "$state/last-io"
 		if [[ $timeout == off ]]; then
@@ -420,8 +420,10 @@ autolock() {
 				warned_at=$EPOCHSECONDS
 				echo "idle for $(fmt_duration "$idle"): warning before the lock" >&2
 				body="No read or write for $(fmt_duration "$idle"). Middle-click this notification, or use the drive, to keep it unlocked."
-				ending=$(holder_names)
-				[[ -z $ending ]] || body+=" Locking ends: $ending."
+				if ((evicted == 0)); then
+					ending=$(holder_names)
+					[[ -z $ending ]] || body+=" Locking ends: $ending."
+				fi
 				local notify_argv
 				if notify_cmd; then
 					rm -f "$state/action"
