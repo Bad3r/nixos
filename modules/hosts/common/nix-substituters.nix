@@ -1,10 +1,10 @@
 { lib, rootPath, ... }:
 let
-  # One substituter conf for the host daemon and for CI: .github/actions/install-lix
+  # One substituter conf for the host daemon and for CI: .github/actions/install-nix
   # appends this file to the runner's daemon conf, so a cache-roots build
   # substitutes every root a cache already serves instead of rebuilding the
   # whole set on each push.
-  confPath = ".github/actions/install-lix/substituters.conf";
+  confPath = ".github/actions/install-nix/substituters.conf";
   confValue =
     key:
     let
@@ -18,7 +18,7 @@ let
     else if builtins.length matches > 1 then
       throw (
         "${confPath} carries ${toString (builtins.length matches)} `${prefix}` lines; keep exactly "
-        + "one. nix.conf accepts repeats and the Lix installer keeps the last, so a host would read "
+        + "one. nix.conf accepts repeats and the Nix installer keeps the last, so a host would read "
         + "a different value than the CI daemon."
       )
     else
@@ -35,9 +35,8 @@ let
       nix.settings = {
         # The NixOS module default already contributes https://cache.nixos.org/
         # (trailing slash) and its trusted key. Re-adding the unslashed
-        # spelling is not deduplicated (Lix getDefaultSubstituters compares
-        # exact URI strings), so it opens a second store against the same host
-        # and doubles narinfo misses.
+        # spelling is not deduplicated, so it opens a second store against the
+        # same host and doubles narinfo misses.
         # nix-community.cachix.org / doom-emacs-unstraightened.cachix.org are
         # appended by modules/apps/doom-emacs/nixos.nix when the module is enabled.
         substituters = lib.mkAfter (lib.splitString " " (confValue "extra-substituters"));
@@ -47,7 +46,7 @@ let
         connect-timeout = lib.mkDefault (lib.toInt (confValue "connect-timeout"));
         # max-substitution-jobs has no "auto": each host pins nproc - 1 in its
         # nix-settings.nix next to max-jobs, required by the assertion below.
-        # Both Lix and CppNix clamp values below 1 to 1, so 0 would serialize
+        # Nix clamps values below 1 to 1, so 0 would serialize
         # every download rather than lift the limit; http-connections = 0 is
         # the genuine "no limit" value.
         http-connections = lib.mkDefault 0; # unlimited
@@ -59,7 +58,7 @@ let
 
       # Required rather than given a mkDefault floor: any floor is
       # indistinguishable from a host that chose that number, so a forgotten
-      # pin would build green on Lix's compiled-in 16 instead of nproc - 1.
+      # pin would build green on the compiled-in default instead of nproc - 1.
       # Bounds too, not just presence: 0 was this file's own value until this
       # branch, and it is what "unlimited" on the http-connections line above
       # invites. && is lazy, so the comparison is reached only once the key
@@ -75,7 +74,7 @@ let
             "${hostName}: nix.settings.max-substitution-jobs must be an integer >= 1. Pin "
             + "nproc - 1, floored at 1, in modules/hosts/${hostName}/nix-settings.nix next to "
             + "max-jobs; the setting has no \"auto\", so an unset host silently falls back to "
-            + "Lix's compiled-in 16, and 0 is not \"unlimited\": both Lix and CppNix clamp it "
+            + "the compiled-in default, and 0 is not \"unlimited\": Nix clamps it "
             + "to 1 and serialize every download.";
         }
       ];

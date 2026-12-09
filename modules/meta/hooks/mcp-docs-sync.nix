@@ -6,8 +6,8 @@ _: {
         name = "hook-mcp-docs-sync";
         runtimeInputs = [
           pkgs.git
-          # Lix: eval semantics must match what hosts run (RFC #282).
-          pkgs.lixPackageSets.latest.lix
+          # Eval semantics must match what hosts run.
+          pkgs.nixVersions.latest
           pkgs.coreutils
           pkgs.diffutils
           pkgs.gnused
@@ -25,10 +25,9 @@ _: {
             trap 'rm -f "$tmp_expected" "$tmp_diff"' EXIT
 
             # Features are passed explicitly so the hook does not depend on
-            # the invoking host's nix.conf feature list. path:. instead of .#
-            # because Lix cannot fetch a clean linked git worktree as a
-            # git+file flake (.git is a file there, not a directory).
-            if ! nix eval --extra-experimental-features 'nix-command flakes pipe-operator flake-self-attrs' \
+            # the invoking host's nix.conf feature list. path:. matches the
+            # linked-worktree form scripts/lib/flake-ref.sh selects.
+            if ! nix eval --extra-experimental-features 'nix-command flakes pipe-operators' \
               --raw "path:.#lib.agents.mcp.docs.referenceMarkdown" > "$tmp_expected"; then
               echo "✗ Failed to generate expected MCP docs markdown." >&2
               echo "Run the regeneration command manually and retry." >&2

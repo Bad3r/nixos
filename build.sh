@@ -42,7 +42,7 @@ BUILD_FLAGS=()
 NH_CMD=()
 LOG_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/nixos-build"
 LOG_FILE=""
-BOOTSTRAP_EXPERIMENTAL_FEATURES="nix-command flakes pipe-operator flake-self-attrs"
+BOOTSTRAP_EXPERIMENTAL_FEATURES="nix-command flakes pipe-operators"
 # Colors for output (readonly constants)
 readonly RED='\033[0;31m'
 readonly GREEN='\033[0;32m'
@@ -386,7 +386,7 @@ if [[ ! -d ${FLAKE_DIR} ]]; then
 	exit 1
 fi
 
-# Absolute from here on. A relative -p argument would reach Lix as
+# Absolute from here on. A relative -p argument would reach Nix as
 # `path:relative/dir`, and its path fetcher throws
 # "cannot fetch input ... because it uses a relative path" when it writes
 # flake.lock back.
@@ -521,8 +521,8 @@ configure_nix_config() {
 		append_nix_config_line "trusted-public-keys = ${BOOTSTRAP_TRUSTED_KEYS[*]}"
 		append_nix_config_line "download-attempts = 3"
 		append_nix_config_line "stalled-download-timeout = 300"
-		# Parallel substitutions: nproc - 1, floored at 1. Both Lix and CppNix
-		# clamp values below 1 to 1, so 0 would serialize every download rather
+		# Parallel substitutions: nproc - 1, floored at 1. Nix clamps values
+		# below 1 to 1, so 0 would serialize every download rather
 		# than lift the limit; http-connections = 0 is the genuine "no limit" value.
 		local substitution_jobs
 		substitution_jobs="$(($(nproc) - 1))"
@@ -541,7 +541,7 @@ configure_nix_config() {
 
 resolve_installable() {
 	# PATH_REF_REASON is non-empty for exactly the cases that need a path:
-	# reference rather than the git+file one Lix infers from a bare directory;
+	# reference rather than the git+file one Nix infers from a bare directory;
 	# scripts/lib/flake-ref.sh carries which ones and why. Reading it rather than
 	# repeating the test is what keeps this in step with ensure_no_ignored_secrets,
 	# which skips the guard on the same value: a reference that took path: while

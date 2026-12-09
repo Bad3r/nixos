@@ -6,8 +6,8 @@ _: {
         name = "hook-pre-commit-config-sync";
         runtimeInputs = [
           pkgs.git
-          # Lix: eval semantics must match what hosts run (RFC #282).
-          pkgs.lixPackageSets.latest.lix
+          # Eval semantics must match what hosts run.
+          pkgs.nixVersions.latest
           pkgs.coreutils
         ];
         text = # bash
@@ -51,10 +51,9 @@ _: {
             # scripts/hooks/install-git-hooks.sh from the shellHook.
             sync_log=$(mktemp -t pre-commit-config-sync.XXXXXX)
             # Features are passed explicitly so the hook does not depend on
-            # the invoking host's nix.conf feature list. path:. instead of the
-            # default git+file ref because Lix cannot fetch a clean linked git
-            # worktree (.git is a file there, not a directory).
-            if ! nix develop --extra-experimental-features 'nix-command flakes pipe-operator flake-self-attrs' \
+            # the invoking host's nix.conf feature list. path:. matches the
+            # linked-worktree form scripts/lib/flake-ref.sh selects.
+            if ! nix develop --extra-experimental-features 'nix-command flakes pipe-operators' \
               --accept-flake-config --offline path:. -c true >"$sync_log" 2>&1; then
               {
                 echo "pre-commit-config-sync: offline hook sync failed."

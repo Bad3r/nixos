@@ -1,6 +1,6 @@
-name: Install Lix
+name: Install Nix
 description: >-
-  Install the flake.lock-pinned Lix with this flake's nix.conf and caches.
+  Install the flake.lock-pinned Nix with this flake's nix.conf and caches.
 inputs:
   github-token:
     description: Token recorded as the github.com access-tokens conf entry.
@@ -8,34 +8,30 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Install bootstrap Lix
+    - name: Install bootstrap Nix
       shell: bash
       env:
-        # Bootstrap only: its bundled Lix runs just long enough to realise the
+        # Bootstrap only: its bundled Nix runs just long enough to realise the
         # pinned one in the switch step, so this pin never tracks nixpkgs.
-        # install.lix.systems publishes no digest sidecar, so the sha256 is
-        # pinned first-use.
-        INSTALLER_URL: https://install.lix.systems/lix/2.95.2/lix-installer-x86_64-linux
-        INSTALLER_SHA256: 57564e78a6d57126661fe5e793de70a72bacf9835ddb7c5c0cbfadf3db21545e
-        # flake-self-attrs is required for this flake's
-        # self.submodules = true and must be ambient: Lix enforces it
-        # before flake.nix#nixConfig applies. Append-only on purpose: the
-        # installer's own base conf already appends nix-command flakes,
-        # and this payload is rewritten from a parsed key map with
-        # unspecified order, so a plain experimental-features line here
-        # can be emitted after an extra- append and silently drop it
-        # (reproduced with Lix 2.95.2). abort-on-warn = false is the Lix
-        # default, restated to record the decision that third-party
+        # The sha256 is the release's SHA256SUMS entry.
+        INSTALLER_URL: https://github.com/NixOS/nix-installer/releases/download/2.35.4/nix-installer-x86_64-linux
+        INSTALLER_SHA256: 60f39200fc2690bcf4da7ba3f8b2e4dee0118f487bc9f41cd4e153d1a02dce77
+        # The installer enables only nix-command, and this flake's
+        # nixConfig is not trusted before accept-flake-config, so flakes and
+        # pipe-operators must be ambient. extra- appends: the installer
+        # rewrites this payload from a parsed key map with unspecified order,
+        # so a plain experimental-features line could drop its own base list.
+        # abort-on-warn = false records the decision that third-party
         # deprecated-syntax warnings stay non-fatal in CI.
         NIX_INSTALLER_EXTRA_CONF: |
-          extra-experimental-features = pipe-operator flake-self-attrs
+          extra-experimental-features = nix-command flakes pipe-operators
           abort-on-warn = false
           access-tokens = github.com=${{ inputs.github-token }}
       run: |-
-        curl --proto '=https' --tlsv1.2 -sSf -o /tmp/lix-installer \
+        curl --proto '=https' --tlsv1.2 -sSfL -o /tmp/nix-installer \
           "$INSTALLER_URL"
-        echo "$INSTALLER_SHA256  /tmp/lix-installer" | sha256sum -c -
-        chmod +x /tmp/lix-installer
+        echo "$INSTALLER_SHA256  /tmp/nix-installer" | sha256sum -c -
+        chmod +x /tmp/nix-installer
         # act containers have no systemd; fall back to a root-only install.
         extra_args=()
         if [ -n "${ACT:-}" ]; then extra_args+=(--init none); fi
@@ -58,7 +54,7 @@ runs:
         # conf from the environment. The variables are named because the
         # runner's sudo ignores -E.
         sudo --preserve-env=GITHUB_PATH,NIX_INSTALLER_EXTRA_CONF \
-          /tmp/lix-installer install linux --no-confirm "${extra_args[@]}"
+          /tmp/nix-installer install linux --no-confirm "${extra_args[@]}"
     - name: Verify substituters
       shell: bash
       # The installer rewrites the extra conf from a parsed key map, so the
@@ -79,27 +75,31 @@ runs:
             fi
           done
         done
-    - name: Switch to the pinned Lix
+    - name: Switch to the pinned Nix
       shell: bash
       # The attribute modules/base/nix-package.nix gives every host, read from
       # the nixpkgs node of this checkout's flake.lock, so the lock is the one
-      # place the Lix version is set. ^out: outputsToInstall adds man.
+      # place the Nix version is set. ^out: outputsToInstall adds man.
       run: |-
         profile=/nix/var/nix/profiles/default
-        lix=$(nix build --no-link --print-out-paths --inputs-from path:. \
-          'nixpkgs#lixPackageSets.latest.lix^out')
-        # The installer links the daemon units through this profile and the
-        # socket has Accept=yes, so every connection loads its unit from the
-        # profile. One --install swaps Lix within a single generation;
-        # nix upgrade-nix uninstalls first, which leaves the unit dangling
-        # for its own install step.
-        sudo "$lix/bin/nix-env" --profile "$profile" --install "$lix"
-        if [ -z "${ACT:-}" ]; then sudo systemctl daemon-reload; fi
+        nix=$(nix build --no-link --print-out-paths --inputs-from path:. \
+          'nixpkgs#nixVersions.latest^out')
+        # The installer links the daemon units through this profile, so one
+        # --install swaps the client and the units within a single
+        # generation. nix upgrade-nix uninstalls first, which leaves the
+        # units dangling for its own install step.
+        sudo "$nix/bin/nix-env" --profile "$profile" --install "$nix"
+        # The daemon is a long-running service that keeps the bootstrap
+        # binary until restarted.
+        if [ -z "${ACT:-}" ]; then
+          sudo systemctl daemon-reload
+          sudo systemctl restart nix-daemon.service
+        fi
         version=$(nix --version)
         version=${version%%$'\n'*}
-        daemon=$(nix store ping --json | jq -r .version)
-        if [ "$(readlink -f "$(command -v nix)")" != "$lix/bin/nix" ] \
+        daemon=$(nix store info --json | jq -r .version)
+        if [ "$(readlink -f "$(command -v nix)")" != "$nix/bin/nix" ] \
           || [[ "$version" != *" $daemon" ]]; then
-          echo "::error::expected $lix, got '$version' with daemon $daemon"
+          echo "::error::expected $nix, got '$version' with daemon $daemon"
           exit 1
         fi

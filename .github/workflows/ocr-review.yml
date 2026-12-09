@@ -65,8 +65,8 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - name: Install Lix
-        uses: ./.github/actions/install-lix
+      - name: Install Nix
+        uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
       # The delegation skill ships in the ocr package.
