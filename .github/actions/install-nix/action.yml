@@ -8,6 +8,33 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Allow user namespaces in builds
+      shell: bash
+      # Ubuntu's AppArmor strips capabilities from user namespaces that an
+      # unprivileged process creates. A sandboxed builder's own unshare --user
+      # then cannot write its uid_map.
+      run: |-
+        if [ -n "${ACT:-}" ]; then
+          echo "::notice::act container: the userns restriction is the host's"
+          exit 0
+        fi
+        key=kernel.apparmor_restrict_unprivileged_userns
+        knob=/proc/sys/${key//.//}
+        if [ ! -e "$knob" ]; then
+          echo "$key is absent; no restriction to lift"
+          exit 0
+        fi
+        value=$(<"$knob")
+        echo "$key = $value"
+        if [ "$value" = 0 ]; then
+          exit 0
+        fi
+        sudo sysctl -w "$key=0"
+        value=$(<"$knob")
+        if [ "$value" != 0 ]; then
+          echo "::error::$key is still $value"
+          exit 1
+        fi
     - name: Install bootstrap Nix
       shell: bash
       env:
