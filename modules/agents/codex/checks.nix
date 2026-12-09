@@ -119,8 +119,10 @@ in
                 "d16a5a257ea1f2e1e939ef4b48a315d44e25279a0f4249a7e7d63c31787546f5";
               "codex-api/src/search.rs" = "b93d58df19b0bc31773d16b326fb988176e9b0d2f80a82c727b847576ef2a5c4";
             };
-            # Hosted web_search stays off while web.run is registered; a thread that
-            # selects Search MCP gets neither.
+            # Hosted web_search stays off while web.run is registered. A thread that
+            # selects Search MCP gets neither while apps are enabled and
+            # requirements.toml does not require standalone_web_search. Otherwise it is
+            # treated like an ordinary thread and gets web.run.
             required = [
               {
                 file = "features/src/lib.rs";
@@ -128,13 +130,19 @@ in
               }
               {
                 file = "core/src/tools/spec_plan.rs";
-                needle = "let web_search_mode = (turn_context.config.use_search_mcp != Some(true)";
+                needle = "let web_search_mode = (!suppress_native";
+              }
+              {
+                file = "core/src/tools/spec_plan.rs";
+                needle = "!suppress_native && standalone_web_search_enabled(turn_context, model_info)";
               }
               {
                 file = "core/src/tools/spec_plan.rs";
                 needle = "&& !standalone_web_search_available";
               }
             ];
+            # core/src/tools/spec_plan.rs's suppress_native_search, whitespace squeezed.
+            suppressNative = "fn suppress_native_search(turn: &TurnContext, apps_enabled: bool) -> bool { turn.config.use_search_mcp == Some(true) && apps_enabled && turn .config .features .required_value(Feature::StandaloneWebSearch) != Some(true) }";
           in
           pkgs.runCommandLocal "codex-web-run-contract-check" { passthru.runtimeCheck = true; } ''
             failed=0
@@ -161,6 +169,9 @@ in
                   || fail "${file} no longer has '${needle}'; Codex may now offer OpenAI's hosted web_search beside or instead of web.run"
               ''
             ) required}
+            got=$(sed -n '/^fn suppress_native_search(/,/^}/p' ${src}/core/src/tools/spec_plan.rs | tr -s ' \n' ' ' | sed 's/ $//')
+            [ "$got" = ${lib.escapeShellArg suppressNative} ] \
+              || fail "core/src/tools/spec_plan.rs changed when a Search MCP thread loses web.run and hosted web_search; recheck both, then update suppressNative"
             [ "$failed" = 0 ]
             touch "$out"
           '';
