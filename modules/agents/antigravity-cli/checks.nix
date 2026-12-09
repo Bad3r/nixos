@@ -745,7 +745,7 @@ in
               # hooks discovers prehooks/posthooks constructors with upstream steer_framing.
               hk = m["discovered"]["hooks"]
               hook_keys = {h["key"] for h in hk["registered_hooks"]}
-              assert "content_filter_check" in hook_keys, sorted(hook_keys)
+              assert {"content_filter_check", "ambient_memory"} <= hook_keys, sorted(hook_keys)
               assert m["config"]["hooks"]["steer_framing"] == "upstream", m["config"]["hooks"]
 
               # builtins ungates all Mendel-gated built-in skills and plugins (both
@@ -824,7 +824,7 @@ in
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
               ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" >"$TMPDIR/extract.json"
-              [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 181 ] || fail "extract-templates count too low"
+              [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 183 ] || fail "extract-templates count too low"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
               [ -s "$TMPDIR/extracted/extracted/browser_webview_identity.tmpl" ] || fail "missing browser_webview_identity.tmpl"
@@ -832,6 +832,7 @@ in
               [ -s "$TMPDIR/extracted/builtin_agents/explorer.tmpl" ] || fail "missing builtin_agents/explorer.tmpl"
               [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm/SKILL.md" ] || fail "missing native_swarm/SKILL.md"
               [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm_coordination/SKILL.md" ] || fail "missing native_swarm_coordination/SKILL.md"
+              [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm_sizing/SKILL.md" ] || fail "missing native_swarm_sizing/SKILL.md"
               [ -s "$TMPDIR/extracted/raw_sections/model_overrides/MODEL_PLACEHOLDER_M432/guidelines.tmpl" ] || fail "missing MODEL_PLACEHOLDER_M432/guidelines.tmpl"
               [ -s "$TMPDIR/extracted/voice/mixed_tape_prompts/voice/voice_system_instruction.tmpl" ] || fail "missing voice_system_instruction.tmpl"
 
@@ -876,17 +877,17 @@ in
                 || fail "hooks/builtins disable overrides manifest"
               rm -f "$TMPDIR/disable-overrides" "$TMPDIR/disable-overrides.patch.json"
 
-              # Forcing native_swarm_coordination succeeds without a cave (3-byte return stub).
-              ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/nsc-enable" \
+              # Forcing native_swarm_variant succeeds without a cave (in-place stubs on rel_path + tool).
+              ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/nsv-coord" \
                 --patches builtins \
-                --native-swarm-coordination force-enable >/dev/null
-              [ "$(jq -r '(.discovered | has("cave") | not) and (.config.builtins.native_swarm_coordination == "force-enable") and (.edits | length == 1) and (.edits[0].new == "b001c3")' "$TMPDIR/nsc-enable.patch.json")" = "true" ] \
-                || fail "native_swarm_coordination force-enable manifest"
-              rm -f "$TMPDIR/nsc-enable" "$TMPDIR/nsc-enable.patch.json"
+                --native-swarm-variant coordination >/dev/null
+              [ "$(jq -r '(.discovered | has("cave") | not) and (.config.builtins.native_swarm_variant == "coordination") and (.edits | length == 2) and ((.discovered.builtins.native_swarm_variants | map(.name) | sort) == ["coordination", "sizing"])' "$TMPDIR/nsv-coord.patch.json")" = "true" ] \
+                || fail "native_swarm_variant coordination manifest"
+              rm -f "$TMPDIR/nsv-coord" "$TMPDIR/nsv-coord.patch.json"
 
               # Static inspection succeeds cleanly on unpatched agy.
               ${lib.getExe gravityFalls} agy inspect ${unpatched}/bin/agy --json >"$TMPDIR/inspect.json"
-              [ "$(jq -r '(.discovery_probes.all_ok == true) and ((.embed_fs_tables | map(.entries | length) | add) >= 151) and (.registered_hooks | length >= 42) and (.registered_builtins | length >= 17)' "$TMPDIR/inspect.json")" = "true" ] \
+              [ "$(jq -r '(.discovery_probes.all_ok == true) and ((.embed_fs_tables | map(.entries | length) | add) >= 153) and (.registered_hooks | length >= 43) and (.registered_builtins | length >= 17)' "$TMPDIR/inspect.json")" = "true" ] \
                 || fail "agy inspect check"
               rm -f "$TMPDIR/inspect.json"
 
