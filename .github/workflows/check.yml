@@ -90,6 +90,9 @@ jobs:
         uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
+          # Runtime checks such as antigravity-cli-shell-wrapper nest a user
+          # namespace inside the build sandbox.
+          allow-nested-userns: "true"
       - name: Prefer HTTPS for GitHub
         run: |
           URL="https://github.com/"
