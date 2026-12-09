@@ -22,7 +22,7 @@ runs:
         # rewrites this payload from a parsed key map with unspecified order,
         # so a plain experimental-features line could drop its own base list.
         # abort-on-warn = false records the decision that third-party
-        # deprecated-syntax warnings stay non-fatal in CI.
+        # evaluation warnings stay non-fatal in CI.
         NIX_INSTALLER_EXTRA_CONF: |
           extra-experimental-features = nix-command flakes pipe-operators
           abort-on-warn = false
@@ -97,8 +97,14 @@ runs:
         fi
         version=$(nix --version)
         version=${version%%$'\n'*}
-        daemon=$(nix store info --json | jq -r .version)
-        if [ "$(readlink -f "$(command -v nix)")" != "$nix/bin/nix" ] \
+        # The service itself, not whichever store the client defaults to; act
+        # runs as root with no daemon.
+        store=daemon
+        if [ -n "${ACT:-}" ]; then store=auto; fi
+        daemon=$(nix store info --store "$store" --json | jq -r .version)
+        # bin/nix of the nixVersions package links to its nix-cli component.
+        client=$(readlink -f "$(command -v nix)")
+        if [ "$client" != "$(readlink -f "$nix/bin/nix")" ] \
           || [[ "$version" != *" $daemon" ]]; then
           echo "::error::expected $nix, got '$version' with daemon $daemon"
           exit 1
