@@ -464,21 +464,24 @@ for host in "${HOSTS[@]}"; do
 			nix_cmd derivation show "${frontier[@]:_i:DRV_SHOW_BATCH}" \
 				>>"${tmp}/level.json.parts"
 		done
-		jq -s 'add' "${tmp}/level.json.parts" >"${tmp}/level.json"
+		jq -s '[.[].derivations] | add' "${tmp}/level.json.parts" >"${tmp}/level.json"
 		# drv, name, pname, version, fixed-output flag, system, space-joined
-		# output paths, space-joined inputDrvs. Pipe-delimited: a tab in IFS is
-		# IFS whitespace, so bash read would collapse empty fields; the store
-		# name charset cannot contain a pipe.
-		jq -r '
+		# output paths, space-joined input derivations. Pipe-delimited: a tab in
+		# IFS is IFS whitespace, so bash read would collapse empty fields; the
+		# store name charset cannot contain a pipe. The JSON names store paths
+		# without the store directory and gives no path for a fixed output,
+		# whose path env carries under the output's name.
+		jq -r --arg sd "${toplevel_drv%/*}" '
+      def abs: if startswith("/") then . else "\($sd)/\(.)" end;
       to_entries[] | .key as $drv | .value as $d |
-      [$drv,
+      [($drv | abs),
        ($d.name // ""),
-       ($d.env.pname // ""),
-       ($d.env.version // ""),
-       (if ($d.env.outputHash // "") != "" then "1" else "0" end),
+       ($d.env.pname // $d.structuredAttrs.pname // ""),
+       ($d.env.version // $d.structuredAttrs.version // ""),
+       (if any($d.outputs[]; has("hash")) then "1" else "0" end),
        ($d.system // ""),
-       ([$d.outputs[].path // empty] | join(" ")),
-       (($d.inputDrvs // {}) | keys | join(" "))
+       ([$d.outputs | to_entries[] | (.value.path // $d.env[.key] // empty) | abs] | join(" ")),
+       (($d.inputs.drvs // {}) | keys | map(abs) | join(" "))
       ] | join("|")' "${tmp}/level.json" >"${tmp}/level.tsv"
 
 		while IFS='|' read -r _drv _name _pname _version _fod _system outpaths _inputs; do
