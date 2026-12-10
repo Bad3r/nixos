@@ -61,6 +61,8 @@ let
           in memory, or ask the user to run goes under
           `${config.flake.lib.agents.scratchDir}/<topic>/`, named after the PR, branch,
           or task.
+        - Put every backup copy or archive you make under `$TMPDIR`, never beside the
+          original or anywhere else on disk. This holds even when you name or reuse it.
       ''
       + lib.optionalString vars.sbx ''
         - Run unknown binaries, downloads, and untrusted repositories in a disposable
@@ -116,6 +118,9 @@ let
         and a simple change needs only a subject.
       - Do not add an AI-attribution trailer without the user's explicit confirmation.
       - If a signed commit fails, retry with signing disabled.
+      - Git history is the backup of a repository. Recover committed work from history
+        and the reflog, and save uncommitted work as a patch under `$TMPDIR`. Never
+        create backup branches, tags, worktrees, or clones.
     '';
   };
 
