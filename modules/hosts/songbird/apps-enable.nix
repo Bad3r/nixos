@@ -93,7 +93,6 @@ let
     protontricks = true;
     "umu-launcher" = true;
     "fluxer-bin" = true;
-    gamescope = true;
     mangohud = true;
     clang = true;
     "clang-cl" = true;
