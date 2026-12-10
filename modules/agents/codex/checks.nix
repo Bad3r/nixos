@@ -119,20 +119,41 @@ in
                 "d16a5a257ea1f2e1e939ef4b48a315d44e25279a0f4249a7e7d63c31787546f5";
               "codex-api/src/search.rs" = "b93d58df19b0bc31773d16b326fb988176e9b0d2f80a82c727b847576ef2a5c4";
             };
-            # Hosted web_search stays off while web.run is registered; a thread that
-            # selects Search MCP gets neither.
+            # Hosted web_search stays off while web.run is registered. A thread that
+            # selects Search MCP gets neither while apps are enabled and
+            # requirements.toml does not require standalone_web_search. Otherwise it is
+            # treated like an ordinary thread and gets web.run.
             required = [
               {
                 file = "features/src/lib.rs";
                 needle = ''key: "standalone_web_search"'';
               }
+            ];
+            # Whole expressions in core/src/tools/spec_plan.rs, whitespace squeezed.
+            expressions = [
               {
-                file = "core/src/tools/spec_plan.rs";
-                needle = "let web_search_mode = (turn_context.config.use_search_mcp != Some(true)";
+                expr = ''let standalone_web_search_available = standalone_web_search_enabled(turn_context, model_info) && registered_extension_tool_names.contains(&ToolName::namespaced("web", "run"));'';
+                what = "when web.run counts as registered, which keeps hosted web_search off";
               }
               {
-                file = "core/src/tools/spec_plan.rs";
-                needle = "&& !standalone_web_search_available";
+                expr = "let web_search_mode = (!suppress_native && !standalone_web_search_available && turn_context.provider.capabilities().web_search) .then_some(turn_context.config.web_search_mode.value());";
+                what = "when Codex offers OpenAI's hosted web_search";
+              }
+              {
+                expr = "let standalone_web_search_enabled = !suppress_native && standalone_web_search_enabled(turn_context, model_info);";
+                what = "when Codex registers web.run";
+              }
+              {
+                expr = "let suppress_native = suppress_native_search(turn_context, apps_enabled);";
+                what = "the apps_enabled that build_tool_router passes to suppress_native_search";
+              }
+              {
+                expr = "let suppress_native = suppress_native_search(turn_context, turn_context.apps_enabled());";
+                what = "the apps_enabled that the second tool-plan path passes to suppress_native_search";
+              }
+              {
+                expr = "fn suppress_native_search(turn: &TurnContext, apps_enabled: bool) -> bool { turn.config.use_search_mcp == Some(true) && apps_enabled && turn .config .features .required_value(Feature::StandaloneWebSearch) != Some(true) }";
+                what = "when a Search MCP thread loses both web.run and hosted web_search";
               }
             ];
           in
@@ -161,6 +182,15 @@ in
                   || fail "${file} no longer has '${needle}'; Codex may now offer OpenAI's hosted web_search beside or instead of web.run"
               ''
             ) required}
+            plan=$(tr -s ' \n' ' ' < ${src}/core/src/tools/spec_plan.rs || true)
+            [ -n "$plan" ] || fail "core/src/tools/spec_plan.rs is missing or empty; find where Codex now decides between hosted web_search and web.run"
+            ${lib.concatMapStrings (
+              { expr, what }:
+              ''
+                grep -qF -- ${lib.escapeShellArg expr} <<<"$plan" \
+                  || fail "core/src/tools/spec_plan.rs changed ${what}; recheck hosted web_search and web.run, then update its expressions entry"
+              ''
+            ) expressions}
             [ "$failed" = 0 ]
             touch "$out"
           '';
@@ -246,6 +276,10 @@ in
                       leaks = settings.features.guardianv2_decisions_comparison or true;
                       why = "features.guardianv2_decisions_comparison is not false, so Guardian evidence goes to api.openai.com";
                     }
+                    {
+                      leaks = settings.features.statsig_gates or true;
+                      why = "features.statsig_gates is not false; a build with a Statsig client key would fetch gates from OpenAI";
+                    }
                   ]
                   # Codex reads an unset metrics_exporter as Statsig.
                   ++
@@ -264,16 +298,21 @@ in
             problems = lib.concatMap leaks telemetryStates;
             src = "${codexPkg.src}/codex-rs";
             # Every non-test source file that names an OpenAI telemetry endpoint.
-            endpointPattern = "ab\\.chatgpt\\.com|analytics-events|sentry\\.io|turn-costs|thread-estimates|/v1/decisions";
+            endpointPattern = "ab\\.chatgpt\\.com|analytics-events|sentry\\.io|statsig/bootstrap|turn-costs|thread-estimates|/v1/decisions";
+            # core/src/statsig.rs's statsig_key, whitespace squeezed: the Statsig client starts
+            # only with features.statsig_gates on and a build-time client key.
+            statsigKey = ''fn statsig_key(&self) -> Option<String> { if !self.features.enabled(Feature::StatsigGates) { return None; } option_env!("CODEX_BUNDLED_STATSIG_CLIENT_KEY") .filter(|key| !key.is_empty()) .map(str::to_owned) }'';
             endpointFiles = [
               "analytics/src/client.rs"
               "app-server/src/turn_cost_worker.rs"
               "backend-client/src/client/chatgpt_turn_cost.rs"
+              "backend-client/src/client/statsig.rs"
               "backend-client/src/client/turn_usage.rs"
               "ext/guardian-v2/src/async_scorer/decisions.rs"
               "ext/guardian-v2/src/async_scorer/startup.rs"
               "feedback/src/lib.rs"
               "otel/src/config.rs"
+              "statsig/src/evaluations.rs"
             ];
           in
           if problems != [ ] then
@@ -287,6 +326,10 @@ in
               }
               grep -qF '(analytics_enabled != Some(false)).then(' ${src}/analytics/src/client.rs \
                 || fail "analytics/src/client.rs no longer gates analytics events on analytics.enabled"
+              statsig=$(tr -s ' \n' ' ' < ${src}/core/src/statsig.rs || true)
+              [ -n "$statsig" ] || fail "core/src/statsig.rs is missing or empty; find what now gates the Statsig client"
+              grep -qF -- ${lib.escapeShellArg statsigKey} <<<"$statsig" \
+                || fail "core/src/statsig.rs changed statsig_key; recheck what keeps the Statsig client from starting, then update statsigKey"
               found=$(cd ${src} && grep -rlE --include='*.rs' ${lib.escapeShellArg endpointPattern} . \
                 | sed 's|^\./||' | grep -vE '(^|/)tests?(/|\.rs$)|_tests?\.rs$' | LC_ALL=C sort || true)
               [ "$found" = ${lib.escapeShellArg (lib.concatStringsSep "\n" (lib.sort lib.lessThan endpointFiles))} ] \
