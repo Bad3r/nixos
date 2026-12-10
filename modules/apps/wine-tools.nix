@@ -244,8 +244,8 @@ let
 
         package = lib.mkOption {
           type = lib.types.package;
-          default = pkgs.wineWow64Packages.staging;
-          description = "The Wine package to use.";
+          default = pkgs.wineWow64Packages.staging.override { embedInstallers = true; };
+          description = "The Wine package to use, with the wine-mono and wine-gecko installers embedded.";
         };
       };
 
