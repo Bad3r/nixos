@@ -110,6 +110,10 @@ in
           "make && cd build && cp a a.bak"
           "cat > a <<'EOF' && cp b b.bak\nx\nEOF"
           "perl -lpi.bak -e 's/a/b/' f"
+          "rsync -a -T /var/tmp/rs config.nix backups/"
+          "timeout 30 bash -c 'cp foo.nix foo.nix.bak'"
+          "git worktree add /home/vx/trees/nixos-backup main"
+          "make && cd build; cp config.nix config.nix.bak"
         ]
         ++ [
           (write "/repo/x.nix.bak")
@@ -167,6 +171,8 @@ in
         "git branch -l 'fix/*'"
         "cp libfoo.so libfoo.so.1"
         "perl -l -pe 1 f"
+        "git push --dry-run origin HEAD:refs/heads/backup/x"
+        "git worktree add /home/vx/trees/nixos/fix-restic-backup -b fix/restic-backup"
         "git -C ${tmp}/clone branch scratch"
         "git switch -c feat/backup-guard"
         "git worktree add -b fix/getflake-untracked-copy /home/vx/trees/fix-x origin/main"

@@ -777,7 +777,7 @@ def check_copy_command(args: list[str], ctx: Context, tool: str) -> None:
         (tool != "rsync" and has(options, "-t", "--target-directory"))
         or len(sources) > 1
         or (
-            not has(options, "-T", "--no-target-directory")
+            not (tool != "rsync" and has(options, "-T", "--no-target-directory"))
             and (destination.endswith("/") or ctx.is_dir(resolved))
         )
     )
@@ -1199,7 +1199,7 @@ def check_git(args: list[str], ctx: Context, redirects: list[str]) -> None:
         "archive": lambda: check_git_archive(rest, repo, redirects),
     }
     if not in_scratch:
-        # In a repo the hook cannot locate, only the ref name decides.
+        # Refs are judged by name; a branch copy is denied only in a located repo.
         rules |= {
             "branch": lambda: check_git_branch(rest, copies=refs_at is not None),
             "tag": lambda: check_git_tag(rest),
@@ -1276,7 +1276,10 @@ def check_new_branch(args: list[str], letters: str, *long_names: str) -> None:
 def snapshot_worktree(name: str) -> bool:
     """Tell whether a worktree name reads as a snapshot (backup-main, pre-x-20261210)."""
     parts = tokens(name)
-    return dated_word(name, DIR_WORDS) or bool(parts and parts[0] in SNAPSHOT_DIRS)
+    # fix-restic-backup follows the <type>-<name> worktree convention; nixos-backup does not.
+    if not parts or parts[0] in WORK_PREFIXES:
+        return dated_word(name, DIR_WORDS)
+    return dated_word(name, DIR_WORDS) or parts[0] in SNAPSHOT_DIRS or parts[-1] in SNAPSHOT_DIRS
 
 
 def check_worktree_add(args: list[str], ctx: Context, *, check_refs: bool) -> None:
@@ -1401,17 +1404,30 @@ def walk_list(node: Node, ctx: Context) -> None:
         walk(node, ctx)
         return
     walk_nodes([items[0][1]], ctx)
+    start = ctx.cwd
     moved = False
     for operator, element in items[1:]:
         if operator == "||" and moved:
-            ctx.cwd = None
+            ctx.cwd = settle(start, ctx.cwd)
         before = ctx.cwd
         walk_nodes([element], ctx)
         moved = moved or ctx.cwd != before
     if moved:
-        ctx.cwd = None
+        ctx.cwd = settle(start, ctx.cwd)
 
 
+def settle(start: str | None, end: str | None) -> str | None:
+    """The directory after a cd that may not have run.
+
+    When both candidates are known and outside scratch, either gives the same
+    decisions on names, so the later one stands; otherwise it is unknown.
+    """
+    if start is None or end is None or allowed(start) or allowed(end):
+        return None
+    return end
+
+
+SHELLS = frozenset({"sh", "bash", "dash", "zsh", "ksh"})
 HEREDOC_PARTS = frozenset({"heredoc_start", "heredoc_body", "heredoc_end", "file_redirect"})
 
 
@@ -1557,6 +1573,9 @@ def run(argv: list[str], redirects: list[str], ctx: Context, heredocs: list[str]
     if name == "cat":
         check_cat(args, redirects, local)
         return
+    if name in SHELLS and "-c" in args[:-1]:
+        # bash -c 'cp a a.bak' runs its script in the same directory.
+        check_shell(args[args.index("-c") + 1], local)
     for target in redirects:
         check_created(target, local)
     rules: dict[str, Callable[[], None]] = {
@@ -1670,9 +1689,10 @@ def check_claude_codex(payload: dict[str, object]) -> None:
     text = text_field(tool_input, "command")
     if tool not in {"Bash", "apply_patch"} or text is None:
         return
-    if text.startswith("*** Begin Patch"):
+    # check_patch reads header lines wherever they sit, so leading space changes nothing.
+    if tool == "apply_patch" or text.startswith("*** Begin Patch"):
         check_patch(text, ctx)
-    elif tool == "Bash":
+    else:
         check_shell(text, ctx)
 
 
