@@ -192,6 +192,11 @@ class BackupGuardProperties(unittest.TestCase):
         clone = Path(sessions, "clone")
         Path(clone, ".git").mkdir(parents=True)
         self.assertFalse(denied(bash("git branch snapshot", cwd=str(clone)), guard))
+        # A push lands in the receiving repo's refs; an empty .git above scratch is no repo.
+        Path(root, "scratch", ".git").mkdir()
+        push = "git push {} HEAD:refs/heads/backup/x"
+        self.assertTrue(denied(bash(push.format(linked)), guard))
+        self.assertFalse(denied(bash(push.format(Path(sessions, "plain.git"))), guard))
 
     def test_hostile_payloads_pass(self) -> None:
         """Malformed or unencodable payloads yield no decision rather than a crash."""
@@ -199,6 +204,8 @@ class BackupGuardProperties(unittest.TestCase):
         self.assertIsNone(GUARD.evaluate(bash("cat " + chr(0xD800))))
         self.assertIsNone(GUARD.evaluate(bash("true && " * 2000 + "touch out")))
         self.assertIsNone(GUARD.evaluate(bash("mkdir -p //tmp/build")))
+        nested = "for i in 1; do cd /repo/x; " * 40 + "touch out" + "; done" * 40
+        self.assertIsNone(GUARD.evaluate(bash(nested)))
 
     def test_process_output(self) -> None:
         """The script prints Claude and Antigravity deny shapes, and nothing on a pass."""

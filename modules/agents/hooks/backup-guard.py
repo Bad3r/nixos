@@ -142,15 +142,25 @@ class Context:
     stack: list[str | None] = field(default_factory=list[str | None])
     # Directories made earlier in the same call, which a later copy may enter.
     created: set[str] = field(default_factory=set[str])
+    # False inside a loop's second pass, so nested loops cannot double each other.
+    repeat: bool = True
 
     def at(self, cwd: str | None) -> Context:
         """The same context in another working directory."""
-        return Context(cwd, self.session, self.home, self.variables, self.stack, self.created)
+        return Context(
+            cwd, self.session, self.home, self.variables, self.stack, self.created, self.repeat
+        )
 
     def fork(self) -> Context:
         """A subshell's context: its cd and assignments stay inside it."""
         return Context(
-            self.cwd, self.session, self.home, dict(self.variables), list(self.stack), self.created
+            self.cwd,
+            self.session,
+            self.home,
+            dict(self.variables),
+            list(self.stack),
+            self.created,
+            self.repeat,
         )
 
     def is_dir(self, path: str) -> bool:
@@ -733,14 +743,17 @@ def backup_option_reason(where: str, ctx: Context) -> str:
     )
 
 
+def backup_enabled(options: Options) -> bool:
+    """Tell whether coreutils backup options are on; --backup=none wins over -S."""
+    if value_of(options, "--backup") in {"none", "off"}:
+        return False
+    return has(options, "-b", "--backup", "-S", "--suffix")
+
+
 def check_backup_option(options: Options, destination: str, tool: str, ctx: Context) -> None:
     """Deny a copy tool's backup option when the old copies land outside scratch."""
     if tool != "rsync":
-        control = value_of(options, "--backup")
-        enabled = has(options, "-b", "-S", "--suffix") or (
-            has(options, "--backup") and control not in {"none", "off"}
-        )
-        if enabled and not allowed(destination):
+        if backup_enabled(options) and not allowed(destination):
             raise DeniedError(backup_option_reason(destination, ctx))
         return
     backup_dir = value_of(options, "--backup-dir")
@@ -824,7 +837,7 @@ def check_copy_source(source: str, resolved: str, ctx: Context, *, tool: str, in
     if contents or (into and tool == "rsync" and REMOTE.match(source)):
         # rsync src/ dest/ fills dest with src's contents, and a remote source
         # has no local directory to compare: the destination's name decides.
-        if holds_copies(resolved, ctx, landing=True):
+        if not allowed(source_path) and holds_copies(resolved, ctx, landing=True):
             raise DeniedError(copy_reason(resolved, source_path, ctx))
         if contents:
             check_copy(resolved, source_path, ctx)
@@ -836,13 +849,20 @@ def check_copy_source(source: str, resolved: str, ctx: Context, *, tool: str, in
 def check_ln(args: list[str], ctx: Context) -> None:
     """Check ln for its backup options."""
     positionals, options = split_options(args, "St", frozenset({"--suffix", "--target-directory"}))
-    if not positionals or not has(options, "-b", "--backup", "-S", "--suffix"):
+    if not positionals or not backup_enabled(options):
         return
-    target = absolute(value_of(options, "-t", "--target-directory") or positionals[-1], ctx)
+    directory = value_of(options, "-t", "--target-directory")
+    # ln TARGET alone makes the link, and its backup, in the working directory.
+    if directory is None and len(positionals) == 1:
+        directory = "."
+    target = absolute(directory or positionals[-1], ctx)
     if target is not None and not allowed(target):
         raise DeniedError(
             f"The backup option keeps the old link beside `{target}`. Drop it." + ASK_HINT
         )
+
+
+PERL_DIGITS = {"0": re.compile(r"x[0-9A-Fa-f]*|[0-7]*"), "l": re.compile(r"[0-7]*")}
 
 
 @dataclass
@@ -869,10 +889,10 @@ class InPlace:
                 self.has_script = True
                 self.skip_next = position == len(letters)
                 return
-            if letter == "l" and "l" in self.attached_letters:
-                # perl -l takes optional octal digits, then more letters (-lpi.bak).
-                while position < len(letters) and letters[position].isdigit():
-                    position += 1
+            if letter in "0l" and letter in self.attached_letters:
+                # perl -0 and -l take optional digits, then more letters (-0777pi.bak).
+                digits = PERL_DIGITS[letter].match(letters, position)
+                position = digits.end() if digits else position
             elif letter in self.attached_letters:
                 return
 
@@ -970,11 +990,12 @@ def check_tar(args: list[str], ctx: Context, redirects: list[str]) -> None:
         check_archive(path, inputs, ctx)
 
 
-def check_zip(args: list[str], ctx: Context) -> None:
-    """Check zip archives; deleting entries creates nothing."""
+def check_zip(args: list[str], ctx: Context, redirects: list[str]) -> None:
+    """Check zip archives, including one written to stdout; deleting entries creates nothing."""
     positionals, options = split_options(args, "bntOP")
     if positionals and not has(options, "-d", "--delete"):
-        check_archive(positionals[0], positionals[1:], ctx)
+        for path in redirects if positionals[0] == "-" else positionals[:1]:
+            check_archive(path, positionals[1:], ctx)
 
 
 def check_7z(args: list[str], ctx: Context) -> None:
@@ -1156,7 +1177,8 @@ def ref_store(path: str) -> str:
     """The directory holding a repository's refs, following a linked worktree to its main repo."""
     for parent in (Path(path), *Path(path).parents):
         marker = parent / ".git"
-        if marker.is_dir():
+        # A stray empty .git directory, as /data/agents has, is not a repository.
+        if (marker / "HEAD").is_file():
             return str(marker)
         if marker.is_file():
             try:
@@ -1197,6 +1219,8 @@ def check_git(args: list[str], ctx: Context, redirects: list[str]) -> None:
         "clone": lambda: check_clone(rest, repo),
         "bundle": lambda: check_bundle(rest, repo, redirects),
         "archive": lambda: check_git_archive(rest, repo, redirects),
+        # A pushed ref lands in the remote, wherever the local refs live.
+        "push": lambda: check_pushed_refs(rest, repo),
     }
     if not in_scratch:
         # Refs are judged by name; a branch copy is denied only in a located repo.
@@ -1207,7 +1231,6 @@ def check_git(args: list[str], ctx: Context, redirects: list[str]) -> None:
                 rest, "cC", "--create", "--force-create", "--orphan"
             ),
             "checkout": lambda: check_new_branch(rest, "bB", "--orphan"),
-            "push": lambda: check_pushed_refs(rest),
             "update-ref": lambda: check_update_ref(rest),
         }
     rule = rules.get(sub)
@@ -1244,14 +1267,22 @@ def check_git_tag(args: list[str]) -> None:
         raise DeniedError(ref_reason(positionals[0]))
 
 
-def check_pushed_refs(args: list[str]) -> None:
+def check_pushed_refs(args: list[str], ctx: Context) -> None:
     """Deny a push that creates a backup-named ref on the remote; deleting one passes."""
     positionals, options = split_options(
         args, "o", frozenset({"--repo", "--push-option", "--receive-pack"})
     )
     if has(options, "-d", "--delete", "-n", "--dry-run"):
         return
-    for refspec in positionals[1:]:
+    repo_option = value_of(options, "--repo")
+    remote = repo_option or (positionals[0] if positionals else "")
+    remote = remote.removeprefix("file://")
+    if remote.startswith(("/", ".")):
+        # A local remote keeps its refs where its own repository does.
+        where = absolute(remote, ctx)
+        if where is None or allowed(ref_store(where)):
+            return
+    for refspec in positionals if repo_option else positionals[1:]:
         source, colon, destination = refspec.lstrip("+").partition(":")
         name = destination if colon else source
         if source and name and ref_backup_name(name):
@@ -1314,10 +1345,13 @@ def check_clone(args: list[str], ctx: Context) -> None:
     source = absolute(repo.removeprefix("file://"), ctx)
     if source is None:
         return
-    default = posixpath.basename(source.rstrip("/")).removesuffix(".git")
-    target = absolute(positionals[1] if len(positionals) > 1 else default, ctx)
+    # git names a clone of repo.git or repo/.git after repo.
+    named = source.rstrip("/").removesuffix("/.git").removesuffix(".git") or source
+    target = absolute(positionals[1] if len(positionals) > 1 else posixpath.basename(named), ctx)
     if target is not None:
         check_copy(target, source, ctx)
+        if named != source:
+            check_copy(target, named, ctx)
 
 
 def check_bundle(args: list[str], ctx: Context, redirects: list[str]) -> None:
@@ -1376,12 +1410,88 @@ def walk_nodes(nodes: Iterable[Node], ctx: Context) -> None:
             walk(child, ctx.fork())
         elif kind == "list":
             walk_list(child, ctx)
+        elif kind in BRANCHES:
+            walk_branch(child, ctx)
         elif kind == "pipeline":
-            # Bash runs each part of a pipeline in its own subshell.
-            for part in child.children:
-                walk_nodes([part], ctx.fork())
+            walk_pipeline(child, ctx)
         else:
             walk(child, ctx)
+
+
+BRANCHES = frozenset(
+    {"if_statement", "case_statement", "for_statement", "c_style_for_statement", "while_statement"}
+)
+
+
+ARMS = frozenset({"elif_clause", "else_clause", "case_item", "do_group"})
+LOOPS = frozenset({"for_statement", "c_style_for_statement", "while_statement"})
+ALWAYS_RUN = frozenset({"condition", "value", "initializer"})
+
+
+def branch_arms(node: Node, ctx: Context) -> list[list[Node]]:
+    """Walk the parts of a branch or loop that always run; return the arms that may not."""
+    arms: list[list[Node]] = []
+    current: list[Node] | None = None
+    loop_variable: str | None = None
+    for index, child in enumerate(node.children):
+        field = node.field_name_for_child(index)
+        if child.type == "then":
+            current = []
+            arms.append(current)
+        elif not child.is_named or child.type == "comment":
+            continue
+        elif field in ALWAYS_RUN:
+            walk_nodes([child], ctx)
+        elif field == "variable":
+            loop_variable = node_text(child)
+        elif current is not None and child.type not in ARMS:
+            current.append(child)
+        else:
+            current = None
+            arms.append([child])
+    if loop_variable is not None:
+        # The list is expanded first; the variable then holds an unknown item.
+        ctx.variables[loop_variable] = f"{UNKNOWN}{loop_variable}{UNKNOWN}"
+    return arms
+
+
+def walk_branch(node: Node, ctx: Context) -> None:
+    """Walk an if, case or loop; each arm may not run, and only one of if's arms does.
+
+    Each arm starts from the context after the condition. Afterwards a moved
+    directory is settled like one after &&, and what an arm changed is unknown.
+    """
+    ends: list[Context] = []
+    for arm in branch_arms(node, ctx):
+        inner = ctx.fork()
+        walk_nodes(arm, inner)
+        if node.type in LOOPS and ctx.repeat and inner.cwd != ctx.cwd:
+            # A second pass starts in the directory the first one left.
+            inner.repeat = False
+            walk_nodes(arm, inner)
+            inner.repeat = True
+        ends.append(inner)
+    cwd = ctx.cwd
+    changed: set[str] = set()
+    for inner in ends:
+        if inner.cwd != ctx.cwd:
+            cwd = settle(cwd, inner.cwd)
+        changed |= {
+            name
+            for name in inner.variables.keys() | ctx.variables.keys()
+            if inner.variables.get(name) != ctx.variables.get(name)
+        }
+    if any(inner.stack != ctx.stack for inner in ends):
+        ctx.stack[:] = [None] * max(len(inner.stack) for inner in [ctx, *ends])
+    ctx.cwd = cwd
+    for name in changed:
+        ctx.variables[name] = f"{UNKNOWN}{name}{UNKNOWN}"
+
+
+def walk_pipeline(node: Node, ctx: Context) -> None:
+    """Walk a pipeline; Bash runs each part in its own subshell."""
+    for part in node.children:
+        walk_nodes([part], ctx.fork())
 
 
 def chain(node: Node) -> list[tuple[str, Node]]:
@@ -1428,6 +1538,29 @@ def settle(start: str | None, end: str | None) -> str | None:
 
 
 SHELLS = frozenset({"sh", "bash", "dash", "zsh", "ksh"})
+SHELL_VALUES = frozenset({"--rcfile", "--init-file"})
+
+
+def shell_script(args: list[str]) -> str | None:
+    """The command string of sh -c, bash -lc, bash -euc and the like."""
+    script = False
+    index = 0
+    while index < len(args):
+        word = args[index]
+        index += 1
+        if word in {"--", "-"}:
+            return args[index] if script and index < len(args) else None
+        if not word.startswith(("-", "+")) or word == "+":
+            return word if script else None
+        if word in SHELL_VALUES:
+            index += 1
+        elif not word.startswith("--"):
+            # -o and -O take the next word, even inside a group such as -eo pipefail.
+            script = script or "c" in word[1:]
+            index += word.count("o") + word.count("O")
+    return None
+
+
 HEREDOC_PARTS = frozenset({"heredoc_start", "heredoc_body", "heredoc_end", "file_redirect"})
 
 
@@ -1453,7 +1586,8 @@ def statement(node: Node, ctx: Context) -> None:
                 )
         return
     if body is not None:
-        walk(body, ctx)
+        # (cd x) > log keeps its subshell's cd inside it.
+        walk_nodes([body], ctx)
     for target in targets:
         check_created(target, ctx)
 
@@ -1573,9 +1707,10 @@ def run(argv: list[str], redirects: list[str], ctx: Context, heredocs: list[str]
     if name == "cat":
         check_cat(args, redirects, local)
         return
-    if name in SHELLS and "-c" in args[:-1]:
-        # bash -c 'cp a a.bak' runs its script in the same directory.
-        check_shell(args[args.index("-c") + 1], local)
+    if name in SHELLS and (script := shell_script(args)) is not None:
+        # bash -c 'cp a a.bak' runs in the same directory; a new shell sees only
+        # exported variables, which the hook does not track.
+        check_shell(script, Context(local.cwd, local.session, local.home, created=local.created))
     for target in redirects:
         check_created(target, local)
     rules: dict[str, Callable[[], None]] = {
@@ -1586,7 +1721,7 @@ def run(argv: list[str], redirects: list[str], ctx: Context, heredocs: list[str]
         "ln": lambda: check_ln(args, local),
         "tar": lambda: check_tar(args, local, redirects),
         "bsdtar": lambda: check_tar(args, local, redirects),
-        "zip": lambda: check_zip(args, local),
+        "zip": lambda: check_zip(args, local, redirects),
         "7z": lambda: check_7z(args, local),
         "7za": lambda: check_7z(args, local),
         "7zz": lambda: check_7z(args, local),

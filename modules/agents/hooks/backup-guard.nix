@@ -114,8 +114,23 @@ in
           "timeout 30 bash -c 'cp foo.nix foo.nix.bak'"
           "git worktree add /home/vx/trees/nixos-backup main"
           "make && cd build; cp config.nix config.nix.bak"
+          "perl -0777pi.bak -e 's/a/b/' config"
+          "bash -euc 'cp foo.nix foo.nix.bak'"
+          "timeout 30 bash -lc 'cp foo.nix foo.nix.bak'"
+          "bash -c -x 'cp a a.bak'"
+          "(cd /tmp) > /dev/null; cp config config.bak"
+          "if false; then cd /data/x; fi; cp config config.bak"
+          "git clone project.git project-backup"
+          "ln -sb /tmp/source"
+          "zip -r - src > src-backup.zip"
+          "git push --repo=origin HEAD:refs/heads/backup/x"
+          "git clone /src/project.git /work/backups/project.git"
+          "bash -eo pipefail -c 'cp a a.bak'"
+          "if test -d x; then cd /tmp; else cp a a.bak; fi"
+          "case $x in a) cd /tmp;; b) cp a a.bak;; esac"
         ]
         ++ [
+          ((bash "git push origin HEAD:refs/heads/backup/x") // { cwd = "/tmp/clone"; })
           (write "/repo/x.nix.bak")
           (patch "*** Add File: notes.md.orig\n+x")
           (patch "*** Update File: a.nix\n*** Move to: a.nix.old\n@@\n-x\n+y")
@@ -208,6 +223,14 @@ in
         "false && cd /tmp; cp config config.bak"
         "sudo -D /tmp cp config config.bak"
         "mkdir -p //tmp/build"
+        "rsync -a ${tmp}/src/ /data/agents/topic/backups/"
+        "perl -0777 -pi -e 's/a/b/' config"
+        "bash script.sh -c 'cp a a.bak'"
+        "ln -s /tmp/source"
+        "ln -s --backup=none /tmp/source"
+        "D=/repo; for D in /tmp; do :; done; cp a \"$D/a.bak\""
+        "git -C /tmp/clone push /tmp/target.git HEAD:refs/heads/backup/x"
+        "git push /tmp/target.git HEAD:refs/heads/backup/x"
       ];
       # Antigravity calls the guard does not deny get no reply at all.
       abstain = [
