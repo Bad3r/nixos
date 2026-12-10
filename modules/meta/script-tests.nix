@@ -29,6 +29,22 @@ let
       packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
       extraInputs = pkgs: [ pkgs.nixVersions.latest ];
     };
+    backup-guard = {
+      dir = ../../tests/backup-guard;
+      subjects = [
+        {
+          src = ../../modules/agents/hooks/backup-guard.py;
+          dest = "modules/agents/hooks/backup-guard.py";
+        }
+      ];
+      extraInputs = pkgs: [
+        (pkgs.python3.withPackages (ps: [
+          ps.hypothesis
+          ps.tree-sitter
+          ps.tree-sitter-bash
+        ]))
+      ];
+    };
     i3-window-rules = {
       dir = ../../tests/i3-window-rules;
       subjects = [

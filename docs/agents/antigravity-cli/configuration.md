@@ -108,6 +108,7 @@ nix build --accept-flake-config --no-link \
   '.#checks.x86_64-linux."antigravity-cli/binary-patches"' \
   '.#checks.x86_64-linux."antigravity-cli/proxy-overrides"' \
   '.#checks.x86_64-linux."antigravity-cli/shell-wrapper"' \
+  '.#checks.x86_64-linux."agents/hooks/backup-guard"' \
   '.#checks.x86_64-linux."agents/hooks/scratch-guard"' \
   '.#checks.x86_64-linux."agents/hooks/shell-wrapper-guard"' \
   '.#checks.x86_64-linux."agents/hooks/round-report"' \
