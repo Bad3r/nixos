@@ -26,6 +26,7 @@ _: {
       nixosEnabled = lib.attrByPath [ "programs" "helix" "extended" "enable" ] false osConfig;
       colors = config.lib.stylix.colors.withHashtag;
       vscode = import ../../stylix/_vscode-dark-2026.nix;
+      nixdFlake = import ../_nixd-flake.nix;
       hostname = osConfig.networking.hostName;
 
       # Helix pipes the buffer over stdin and reads the result from stdout.
@@ -186,7 +187,7 @@ _: {
                   options = {
                     nixos.expr = ''
                       let
-                        flake = builtins.getFlake (toString ./.);
+                        flake = ${nixdFlake};
                         hosts = flake.nixosConfigurations or {};
                         # A chained `or` after a parenthesized call is the "cursed or"
                         # (application of the identifier `or`), so use explicit if/else.
@@ -202,7 +203,7 @@ _: {
                     '';
                     home-manager.expr = ''
                       let
-                        flake = builtins.getFlake (toString ./.);
+                        flake = ${nixdFlake};
                         configs = flake.homeConfigurations or {};
                         first = if configs != {} then builtins.head (builtins.attrValues configs) else null;
                       in
@@ -210,7 +211,7 @@ _: {
                     '';
                     flake-parts.expr = ''
                       let
-                        flake = builtins.getFlake (toString ./.);
+                        flake = ${nixdFlake};
                       in
                         flake.debug.options or flake.currentSystem.options or {}
                     '';
