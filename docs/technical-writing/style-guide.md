@@ -137,7 +137,7 @@ The hook's behavior is pinned by `tests/docs-style/run.sh`, which runs as the `s
 Run it by hand on chosen files from the repository root:
 
 ```sh
-nix develop path:. -c pre-commit run docs-style --files docs/technical-writing/style-guide.md
+nix develop -c pre-commit run docs-style --files docs/technical-writing/style-guide.md
 ```
 
 A page that fails the cap is split, not compressed into longer lines.

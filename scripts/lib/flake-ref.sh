@@ -8,29 +8,21 @@
 # the build would not build. Hand-kept copies already drifted once: before
 # 65e8afbe the report hardcoded path: and copied unguarded on every run, and the
 # repair was a special case in build.sh that a second repair then deleted.
-#
-# The two reasons are separate because they cost different things, but neither
-# caller branches on which: both are here so the notice can name the one that
-# applied.
 
-# flake_path_ref_reason DIR ALLOW_DIRTY
+# flake_path_ref_reason ALLOW_DIRTY
 #
-# Prints "allow-dirty" or "linked worktree" when DIR needs a path: reference,
-# and nothing when the bare ref stays. DIR must already be absolute, and both
-# callers resolve their directory argument first. A relative one with no slash
-# reaches Nix as an indirect flakeref.
+# Prints "allow-dirty" when the tree needs a path: reference, and nothing when
+# the bare ref stays. The reason is printed rather than returned as a status so
+# the notice can name it.
 #
-# path: is what makes untracked files reachable, which git+file ignores, and it
-# is the form this repo uses in a linked worktree, where .git is a file.
-# Elsewhere the bare ref stays: path: dumps the tree
-# unfiltered, so a primary checkout would copy the whole .git directory into the
-# store and lose self.rev with it.
+# path: is what makes untracked files reachable, which git+file ignores.
+# Elsewhere the bare ref stays, linked worktrees included: CppNix fetches those
+# as git+file with their submodules. path: dumps the tree unfiltered, so a
+# primary checkout would copy the whole .git directory into the store and lose
+# self.rev with it.
 flake_path_ref_reason() {
-	local dir="$1"
-	local allow_dirty="$2"
+	local allow_dirty="$1"
 	if [[ ${allow_dirty} == "true" || ${allow_dirty} == "1" ]]; then
 		printf 'allow-dirty'
-	elif [[ -f "${dir}/.git" ]]; then
-		printf 'linked worktree'
 	fi
 }

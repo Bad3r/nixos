@@ -89,7 +89,7 @@ Commit and push the font assets in the private repository, then update the paren
 Build and verify the packages:
 
 ```sh
-nix build --no-link path:.#monolisa path:.#windows-office-fonts
+nix build --no-link .#monolisa .#windows-office-fonts
 ```
 
 After switching the configuration, verify font selection:

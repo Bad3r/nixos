@@ -63,7 +63,7 @@ CI builds and checks the guest's system like a host's, and never builds its imag
 Precondition: the guest is declared, and the host runs a generation with the libvirt app.
 A switch before the image exists succeeds, and a guest that libvirt has not defined yet stays undefined until step 2.
 
-1. Build the image as the owner, from the repository root on the host, with `path:.#` in a linked worktree:
+1. Build the image as the owner, from the repository root on the host:
 
    ```sh
    nix build .#legacyPackages.x86_64-linux.workloads.<name> --out-link /var/lib/workloads/images/<name>
@@ -124,4 +124,4 @@ The unit then succeeds without defining the guest and logs a warning that names 
 journalctl -u workloads-vm-guest-<name>.service -b -p warning
 ```
 
-Fix: run the `nix build` command from the warning as the owner in the repository root, with `path:.#` in a linked worktree, then `sudo systemctl restart workloads-vm-guest-<name>.service`.
+Fix: run the `nix build` command from the warning as the owner in the repository root, then `sudo systemctl restart workloads-vm-guest-<name>.service`.

@@ -5,7 +5,7 @@ It requests the page through curl-impersonate's Firefox profile, which sets the 
 Once a render or login has drawn the fingerprint of the current Camoufox release, the User-Agent and Accept-Language are the fingerprint's instead, so cookies Camoufox earned hold for curl too; until then curl sends its profile's own ([Camoufox's state](#camoufoxs-state)).
 curl, Camoufox and [kagi-search](../kagi-search/README.md) share one cookie jar under the profile lock, the `cookies.sqlite` of Camoufox's profile, so what one earns, the others send.
 
-The standalone `camoufox` command, built with `nix build path:.#camoufox`, is enabled only on Songbird through `programs.camoufox.extended.enable` ([module](../../../modules/browsers/camoufox/apps.nix)).
+The standalone `camoufox` command, built with `nix build .#camoufox`, is enabled only on Songbird through `programs.camoufox.extended.enable` ([module](../../../modules/browsers/camoufox/apps.nix)).
 The [package](../../../packages/camoufox/default.nix) applies its bundled uninstall policy at build time and checks removal and saved profile data across restarts.
 
 ## Fetch a page

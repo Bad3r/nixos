@@ -47,12 +47,9 @@ let
             flake_dir="."
           fi
           # Absolute before it reaches Nix, as build.sh resolves -p and
-          # scripts/cache-coverage.sh resolves --flake-dir. A relative
-          # value with no slash is a directory to the -f test below and an
-          # indirect flakeref to Nix, so `-p nixos` is looked up as
-          # flake:nixos in the registries: it fails into the hostname
-          # fallback this retry exists to avoid, or offers the hosts of
-          # whatever flake that registry entry names.
+          # scripts/cache-coverage.sh resolves --flake-dir. Nix reads a
+          # relative value with no slash as an indirect flakeref: `-p nixos`
+          # becomes flake:nixos from the registries.
           flake_dir="''${flake_dir:A}"
 
           host_output="$(
@@ -60,35 +57,6 @@ let
               --apply "''${hosts_apply}" \
               2>/dev/null || true
           )"
-
-          # The bare ref cannot fetch a clean linked worktree, which is
-          # where the branch workflow puts every change, so completion
-          # would silently fall back to the local hostname there. Retried
-          # through the primary checkout backing the worktree rather than
-          # path: on the worktree itself: path: copies the tree
-          # unfiltered, so a Tab press would put the ignored set build.sh
-          # refuses to copy (.env, *.key, id_*, secrets/decrypted_*) into
-          # the world-readable store, with no notice and no override. The
-          # primary checkout shares the object store and fetches as
-          # git+file, which filters ignored files. Host names differing
-          # between branches only costs the hostname fallback below.
-          if [[ -z "''${host_output}" && -f "''${flake_dir}/.git" ]]; then
-            local main_checkout
-            main_checkout="$(git -C "''${flake_dir}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-            # :h is dirname, so it turns an empty value into ".", which
-            # would then resolve hosts from the completion shell's cwd
-            # instead of the -p directory that was asked for.
-            if [[ -n "''${main_checkout}" ]]; then
-              main_checkout="''${main_checkout:h}"
-            fi
-            if [[ -n "''${main_checkout}" && -f "''${main_checkout}/flake.nix" ]]; then
-              host_output="$(
-                nix eval --raw "''${main_checkout}#lib.nixos.hosts" \
-                  --apply "''${hosts_apply}" \
-                  2>/dev/null || true
-              )"
-            fi
-          fi
 
           if [[ -n "''${host_output}" ]]; then
             while IFS= read -r host; do

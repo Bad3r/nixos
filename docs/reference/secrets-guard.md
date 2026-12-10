@@ -1,7 +1,7 @@
 # Secrets Guard
 
 `scripts/lib/secrets-guard.sh` decides whether a `path:` reference may copy a working tree into the world-readable store.
-`build.sh` and `scripts/cache-coverage.sh` source it and run it on the two conditions that select `path:`: a linked worktree and `--allow-dirty`.
+`build.sh` and `scripts/cache-coverage.sh` source it and run it when `--allow-dirty` selects `path:`.
 Both scripts take that selection from `scripts/lib/flake-ref.sh`.
 The bare reference fetches through git, which carries only the tracked tree, so it needs no scan.
 
@@ -17,7 +17,8 @@ The bare reference fetches through git, which carries only the tracked tree, so 
 
 A hit lists the paths and aborts: the guard returns 1, `build.sh` exits 1, and `scripts/cache-coverage.sh` exits 2.
 Move the paths outside the worktree, or pass `--allow-secret-copy` (`ALLOW_SECRET_COPY=1`) to copy them anyway.
-A primary checkout on the default path evaluates the bare reference, so it copies nothing and has nothing to override.
+Without `--allow-dirty`, every checkout evaluates the bare reference.
+It copies nothing and has nothing to override.
 
 ## Ownership
 
@@ -43,13 +44,13 @@ The causes fall into five groups:
   A subdirectory without its own block counts too when its worktree root carries one or drifted from one.
 
 A missing `git` aborts rather than skips, because `--allow-dirty` selects `path:` without consulting git.
-An unopenable `.git` aborts for the same reason: a linked worktree that outlived its gitdir still selects `path:` through its `.git` file.
+An unopenable `.git` aborts for the same reason: `--allow-dirty` selects `path:` for a linked worktree that outlived its gitdir.
 Dubious ownership arrives as an unopenable `.git` on a tree git otherwise reads, so the abort names `safe.directory` beside repairing the repository.
 
 ## Unguarded References
 
 The guard covers the reference a script evaluates, not the one that delivered the script.
 `nix run path:.#cache-coverage` copies the tree while Nix resolves the installable, before the wrapper starts, so nothing guards that copy.
-In a primary checkout the script then keeps the bare reference and scans nothing.
+Without `--allow-dirty` the script then keeps the bare reference and scans nothing.
 A hand-typed `nix` command on a `path:` reference is unguarded the same way.
 Run `scripts/cache-coverage.sh` from the checkout, or `./build.sh --cache-coverage`, when an untracked secret may be present.

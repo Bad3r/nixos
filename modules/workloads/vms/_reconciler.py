@@ -310,10 +310,7 @@ def seed_problem(seed: dict[str, str]) -> str | None:
 
 def seed_fix(problem: str, seed: dict[str, str]) -> str:
     """Append the command that rebuilds a seed's out-link to its problem."""
-    return (
-        f"{problem}; build it from the repository root with `{seed['build']}` "
-        "(`path:.#` in a linked worktree)"
-    )
+    return f"{problem}; build it from the repository root with `{seed['build']}`"
 
 
 def pending_seeds(disks: list[dict]) -> list[str]:

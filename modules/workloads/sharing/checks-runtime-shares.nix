@@ -2,7 +2,7 @@
 # into a NixOS system guest through workload-grantd and a sandbox's shared
 # directory and a declared share into an sbx sandbox. Needs /dev/kvm with nested virtualization, so CI
 # only forces its drvPath; run it with
-#   nix build "path:.#checks.x86_64-linux.workloads-runtime-shares"
+#   nix build ".#checks.x86_64-linux.workloads-runtime-shares"
 {
   config,
   inputs,

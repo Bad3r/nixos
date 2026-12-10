@@ -51,15 +51,15 @@ _: {
             # scripts/hooks/install-git-hooks.sh from the shellHook.
             sync_log=$(mktemp -t pre-commit-config-sync.XXXXXX)
             # Features are passed explicitly so the hook does not depend on
-            # the invoking host's nix.conf feature list. path:. matches the
-            # linked-worktree form scripts/lib/flake-ref.sh selects.
+            # the invoking host's nix.conf feature list.
             if ! nix develop --extra-experimental-features 'nix-command flakes pipe-operators' \
-              --accept-flake-config --offline path:. -c true >"$sync_log" 2>&1; then
+              --accept-flake-config --offline . -c true >"$sync_log" 2>&1; then
               {
                 echo "pre-commit-config-sync: offline hook sync failed."
                 echo "If updated inputs or tools are missing from the local store, realize them once with network access:"
                 echo "  nix develop --accept-flake-config -c true"
                 echo "then retry the commit."
+                echo "If Nix failed to fetch the secrets submodule, run: git submodule update --init secrets"
                 echo "--- nix output (tail; full log: $sync_log) ---"
                 tail -n 40 "$sync_log"
               } >&2

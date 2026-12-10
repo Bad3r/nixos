@@ -65,7 +65,7 @@ Cause: the guest still runs a configuration from before the key was authorized.
 A Windows guest picks the key up at its next start; a NixOS guest needs a deploy, which itself logs in over SSH.
 
 Fix: deploy the NixOS guest once through the 1Password agent, since `-o` overrides the config file.
-From the repository root on the host, with `path:.#` in a linked worktree:
+From the repository root on the host:
 
 ```sh
 NIX_SSHOPTS="-o IdentityAgent=~/.1password/agent.sock" nixos-rebuild switch --flake .#<name> --target-host root@<name>

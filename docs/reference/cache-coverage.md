@@ -13,10 +13,10 @@ Report every host, fail on any unexpected divergence:
 scripts/cache-coverage.sh
 ```
 
-One host, through the flake wrapper (use `path:.` in linked worktrees):
+One host, through the flake wrapper:
 
 ```sh
-nix run path:.#cache-coverage -- --host songbird
+nix run .#cache-coverage -- --host songbird
 ```
 
 Gate a deploy on the report:
@@ -26,7 +26,7 @@ Gate a deploy on the report:
 ```
 
 Every form resolves its reference the way `build.sh` does, through `scripts/lib/flake-ref.sh`, so the report measures the tree the build would build.
-That reference is `path:` in a linked worktree or under `--allow-dirty`, and the bare reference everywhere else.
+That reference is `path:` under `--allow-dirty`, and the bare reference everywhere else.
 A `path:` reference copies every untracked path into the world-readable store, plus the whole `.git` directory in a primary checkout.
 The script says so on stderr, naming the condition that selected the reference.
 Before evaluating such a reference, the script runs the [secrets guard](secrets-guard.md) and exits 2 when the guard flags a path or cannot run.

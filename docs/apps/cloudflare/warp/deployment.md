@@ -57,7 +57,7 @@ Precondition: the shared host age key is in `.sops.yaml`; its catch-all `secrets
    git add secrets
    ```
 
-Verification: `nix flake check path:. --accept-flake-config --no-build --offline` passes, including the cleartext guard.
+Verification: `nix flake check --accept-flake-config --no-build --offline` passes, including the cleartext guard.
 
 ## Enroll the host
 
@@ -126,7 +126,7 @@ The Proton VPN WireGuard endpoint in [qbittorrent.nix](../../../../modules/hosts
 4. A base list change also goes to the default profile, which no host owns:
 
    ```sh
-   nix eval --json path:.#lib.nixos._cloudflareWarpBaseExcludes > exclude.json
+   nix eval --json .#lib.nixos._cloudflareWarpBaseExcludes > exclude.json
    curl -s -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/devices/policy/exclude" \
      -H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json" \
      --data @exclude.json

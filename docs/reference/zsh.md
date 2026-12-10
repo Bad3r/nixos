@@ -41,14 +41,14 @@ The `shell/zsh-startup` flake check in `modules/shell/zsh/checks.nix` parses eve
 It then starts one interactive shell against the generated home and fails on any startup diagnostic.
 
 ```sh
-nix build --no-link -L 'path:.#checks.x86_64-linux."shell/zsh-startup"'
+nix build --no-link -L '.#checks.x86_64-linux."shell/zsh-startup"'
 ```
 
 Build the generated `.zshrc` of a host without switching:
 
 ```sh
 nix build --no-link --print-out-paths \
-  'path:.#nixosConfigurations.<host>.config.home-manager.users.<owner>.home.file.".config/zsh/.zshrc".source'
+  '.#nixosConfigurations.<host>.config.home-manager.users.<owner>.home.file.".config/zsh/.zshrc".source'
 ```
 
 Setting `programs.zsh.zprof.enable` in `modules/shell/zsh/core.nix` prints a startup profile in every new shell.

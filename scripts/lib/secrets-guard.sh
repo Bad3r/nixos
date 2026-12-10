@@ -2,11 +2,10 @@
 # Sourced by build.sh, scripts/cache-coverage.sh, and documented direct path
 # preflights. Not executable on its own.
 #
-# The bare `.` form fetches through git, so .gitignore kept ignored files out of
-# the store. path: dumps the tree, so the secrets block stops protecting
-# anything the moment a caller switches refs. Both callers reach that copy on
-# the same two conditions, a linked worktree and --allow-dirty, so the scan
-# lives here rather than in either one.
+# The bare `.` form fetches through git, which carries tracked files only. An
+# ignored secret stays out of the store because it is untracked; a tracked one
+# is copied whatever .gitignore says. path: dumps every untracked file too.
+# Both callers select path: under --allow-dirty alone and share this scan.
 #
 # Colours are read from the caller when it defines them, so build.sh keeps its
 # formatting and a caller without a palette gets the same text unstyled.
@@ -373,10 +372,10 @@ secrets_guard_enforce() {
 	if ! git -C "${dir}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 		# rev-parse answers 128 for a repository git declines to open as well as for
 		# a directory that is not one, and only the second has no ignore set to
-		# smuggle anything past. A .git marker separates them, and it is the marker
-		# flake_path_ref_reason selects path: on, so reading both as "not a worktree"
-		# disables the guard on exactly the reference that makes the copy: a linked
-		# worktree outlives the gitdir its .git file points at. -L keeps a dangling
+		# smuggle anything past. A .git marker separates them, and reading both as
+		# "not a worktree" disables the guard on a tree that --allow-dirty still
+		# copies through path:, such as a linked worktree that outlived the gitdir
+		# its .git file points at. -L keeps a dangling
 		# symlink in the marker class, which -e alone drops. Dubious ownership
 		# arrives here on a tree git reads perfectly well, so safe.directory is named
 		# beside the other two remedies.

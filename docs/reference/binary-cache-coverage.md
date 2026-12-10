@@ -93,7 +93,7 @@ keyed `<host>/<package>/<output>`.
   Entries are gated per host on `programs.<name>.extended.enable`, so a host
   that turns an app off contributes nothing for it and the cache never carries
   a closure that host will not install (which is why wfuzz is not listed).
-  `nix build --dry-run "path:.#cache-roots"` on a host that has switched
+  `nix build --dry-run ".#cache-roots"` on a host that has switched
   recently should report no unexpected package rebuilds; that is the
   derivation-parity check.
 - Option-sourced entries (`hostOptionPackages`) resolve the package from the

@@ -16,7 +16,7 @@ For `fetchFromGitHub`, `fetchurl`, and `fetchzip`:
 2. Build the package through an overlay-aware host `pkgs`:
 
    ```sh
-   nix build "path:.#nixosConfigurations.<host>.pkgs.my-package"
+   nix build ".#nixosConfigurations.<host>.pkgs.my-package"
    ```
 
 3. Copy the `got:` hash from the error message into the file.

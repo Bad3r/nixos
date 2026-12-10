@@ -57,13 +57,15 @@ a goal: remove legacy support instead of carrying both paths.
   with Conventional Commits types) and open a PR whose body has `## Summary`
   and `## Test plan`. Commits land on `main` directly only when the user says
   so in the session for that commit or push.
-- In a linked worktree, flake commands take an explicit `path:.` installable
-  (`nix develop path:.`, `nix flake check path:.`, `nix eval "path:.#..."`).
-  `nix fmt` cannot take it (use `nix run path:.#treefmt -- .`), and anything
-  that writes `flake.lock` takes an absolute ref
-  (`nix flake update --flake "path:$PWD"`).
+- Flake commands take the bare `.` ref in every checkout, linked worktrees
+  included. The `git+file` fetcher reads tracked files only: stage a new file,
+  or mark it with `git add -N`, before a flake command evaluates it.
+  A flake command on a dirty tree needs `secrets/` initialized, which the
+  `post-checkout` hook normally does. Otherwise Nix fails with
+  `Failed to fetch git repository '…/secrets'`; run
+  `git submodule update --init secrets` to recover.
 - Hooks run through
-  `nix develop path:. -c prek run --all-files --hook-stage manual`.
+  `nix develop -c prek run --all-files --hook-stage manual`.
   Hand-written Markdown follows `docs/technical-writing/style-guide.md`,
   enforced by the `docs-style` hook.
 - Remove a finished worktree with `scripts/git-worktree-remove-safe.sh <path>`,
@@ -73,16 +75,16 @@ a goal: remove legacy support instead of carrying both paths.
 
 ## Validation
 
-- Value edits: `nix run path:.#treefmt -- .` plus a targeted `nix eval`.
+- Value edits: `nix run .#treefmt -- .` plus a targeted `nix eval`.
 - Structural changes (new modules, options, imports, argument shapes):
-  `nix flake check path:. --accept-flake-config --no-build --offline`.
+  `nix flake check --accept-flake-config --no-build --offline`.
 - Host closures:
-  `nix build "path:.#nixosConfigurations.$HOSTNAME.config.system.build.toplevel"`.
+  `nix build ".#nixosConfigurations.$HOSTNAME.config.system.build.toplevel"`.
 - Overlay or override changes that can affect cache coverage:
   `scripts/cache-coverage.sh --host $HOSTNAME`
   (`docs/reference/cache-coverage.md`).
-- Workflows: `nix develop path:. -c gh-actions-list`, then `gh-actions-run`
+- Workflows: `nix develop -c gh-actions-list`, then `gh-actions-run`
   (`-n` for a dry run) through `act`; static checks come first, and the full
   run is for workflow-path changes or an explicit request.
-- Credential sweep over the full history: `nix run path:.#hook-gitleaks` on a
+- Credential sweep over the full history: `nix run .#hook-gitleaks` on a
   complete clone.

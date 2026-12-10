@@ -415,11 +415,10 @@ fi
 # Resolved here, where FLAKE_DIR and ALLOW_DIRTY are final, but announced from
 # main() after setup_logging: the notice explains a missing
 # system.configurationRevision, so it has to reach the log the reader consults.
-# Both reasons cost the same stamp, so this does not track the worktree alone.
 # resolve_installable and ensure_no_ignored_secrets read this rather than
 # repeating the test, so the reference and the gate on the guard that protects
 # it cannot be edited apart.
-PATH_REF_REASON="$(flake_path_ref_reason "${FLAKE_DIR}" "${ALLOW_DIRTY}")"
+PATH_REF_REASON="$(flake_path_ref_reason "${ALLOW_DIRTY}")"
 readonly PATH_REF_REASON
 
 # Configure build settings
@@ -546,7 +545,7 @@ configure_nix_config() {
 resolve_installable() {
 	# PATH_REF_REASON is non-empty for exactly the cases that need a path:
 	# reference rather than the git+file one Nix infers from a bare directory;
-	# scripts/lib/flake-ref.sh carries which ones and why. Reading it rather than
+	# scripts/lib/flake-ref.sh carries when and why. Reading it rather than
 	# repeating the test is what keeps this in step with ensure_no_ignored_secrets,
 	# which skips the guard on the same value: a reference that took path: while
 	# that gate read empty would copy unguarded.

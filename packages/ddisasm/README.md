@@ -3,8 +3,8 @@
 Build GrammaTech's prebuilt stable package for x86_64 Linux:
 
 ```sh
-nix build path:.#ddisasm
-nix build path:.#ddisasm.tests.roundtrip
+nix build .#ddisasm
+nix build .#ddisasm.tests.roundtrip
 ```
 
 GitHub Releases stops at 1.8.0 from December 2023, but GrammaTech's stable

@@ -12,7 +12,8 @@
 ## Validate a host change
 
 Precondition: the change sits in a linked worktree whose `secrets/` submodule is initialized (`git submodule update --init --recursive`).
-A linked worktree always takes the `path:` reference, which copies the tree instead of fetching it, so `self.submodules = true` never applies.
+The validation ladder evaluates through `path:`, which reaches uncommitted files.
+`path:` also copies `secrets/` as the worktree holds it.
 An uninitialized `secrets/` then builds a generation with every `sops.secrets` declaration dropped.
 
 1. Run the format, check, and closure rungs of the [Validation ladder](../../guides/host-onboarding.md#validation-ladder) with `songbird` as the host.

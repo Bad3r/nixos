@@ -1,6 +1,6 @@
 # NixOS VM test for declared Podman networks and services. CI only forces its
 # drvPath; run it with
-#   nix build "path:.#checks.x86_64-linux.workloads-services"
+#   nix build ".#checks.x86_64-linux.workloads-services"
 {
   config,
   metaOwner,

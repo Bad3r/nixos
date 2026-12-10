@@ -29,14 +29,12 @@ Query the current inventory with:
 
 ```sh
 nix eval --accept-flake-config --offline --json --impure \
-  --expr 'let flake = builtins.getFlake (toString ./.); in flake.lib.nixos._cacheRootsInventory flake.nixosConfigurations'
+  --expr 'let flake = builtins.getFlake (builtins.unsafeDiscardStringContext (builtins.fetchGit (toString ./.)).outPath); in flake.lib.nixos._cacheRootsInventory flake.nixosConfigurations'
 ```
 
-`builtins.getFlake` on a bare directory path resolves through the unfiltered
-`path:` fetcher in any checkout, which copies every untracked path into the
-world-readable store, secrets included. This hand-typed `nix eval` does not
-run through the guard in `scripts/lib/secrets-guard.sh`. Sweep first with
-`git status --porcelain --ignored=matching`.
+`builtins.fetchGit` copies only tracked files and leaves the `secrets`
+submodule out. Nothing untracked reaches the store, and the command needs no
+secrets guard.
 
 The result contains `hostPackages` and `optionPackages` for each configured
 host. It reports names only, so package versions and derivation paths continue

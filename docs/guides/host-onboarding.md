@@ -2,6 +2,7 @@
 
 Procedure for adding a NixOS host to this repository; its composition model is in [Host Composition](../architecture/05-host-composition.md).
 Commands below assume a linked worktree at the repository root, per the branch workflow in `AGENTS.md`, except on the target machine: the validation ladder's boot step needs a clone made without `--recurse-submodules`, as that step explains.
+The commands below evaluate through `path:.`, which reaches the new host files before the validation ladder commits them.
 Define `guarded_nix` in every shell used below; each call inventories ignored paths and requires the shared guard from [Troubleshooting](../architecture/07-troubleshooting.md) to pass before Nix starts. Benign inventory output may appear.
 
 ```sh
@@ -100,7 +101,7 @@ Precondition: the host is registered, with a module directory and policy flags i
 
    A freshly installed target ships no `git`, which `--allow-dirty` needs for `build.sh`'s secrets guard, and enables no experimental features, so both landing that checkout and running this command need the `nix shell nixpkgs#git nixpkgs#nh` wrapper shown above; [Songbird runbook: reinstall](../hosts/songbird/songbird-runbook-reinstall.md) works through this exact case end to end.
    `--allow-dirty` returns early from `build.sh`'s clean-tree guard, so the commit is on the reader: `path:` builds the target's working tree, and an uncommitted host module activates here while reaching no other checkout.
-   A linked worktree selects `path:` on its own, and on a primary checkout `--allow-dirty` selects it in place of the bare `git+file` reference, which would pull the private submodule the target has no credentials for.
+   `--allow-dirty` selects `path:` in place of the bare `git+file` reference, which would pull the private submodule the target has no credentials for.
    `path:` copies `secrets/` as it finds it instead of excluding it; `git worktree add` does not initialize submodules on its own, but this repository's `post-checkout` hook (`scripts/hooks/git/post-checkout`) runs `git submodule update --init --recursive` on the checkout `git worktree add` performs.
    A linked worktree sharing this repository's `core.hooksPath` therefore carries `secrets/rclone_gdrive.env`; `modules/apps/rclone/nixos.nix` declares `sops.secrets."rclone/gdrive-env"` when that file exists, the rclone row is on, and `security.repoSecrets.enable` retains the common `lib.mkDefault true`, without consulting `sopsRuntimeReady`.
    A plain `security.repoSecrets.enable = false;` host override suppresses the repo-gated rclone declarations, but other common system and Home Manager secret modules have independent enables.

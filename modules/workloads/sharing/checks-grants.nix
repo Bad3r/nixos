@@ -1,7 +1,7 @@
 # NixOS VM test for runtime grants: namespaces on two workload bridges stand in
 # for a sandbox, its peer, and a declared guest. CI only forces its drvPath; run
 # it with
-#   nix build "path:.#checks.x86_64-linux.workloads-grants"
+#   nix build ".#checks.x86_64-linux.workloads-grants"
 {
   config,
   metaOwner,
