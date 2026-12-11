@@ -1,9 +1,0 @@
-## Top-Level Names
-
--   Iterations: `iteration_01`, `iteration_02`, ...
--   Exploration rounds: `exploration_round_01`, `exploration_round_02`, ...
--   Revision attempts: `revision_attempt_01`, `revision_attempt_02`, ...
--   Final proof: `final_proof.tex`
--   Pitfall memory: `pitfall_registry.json`
--   Carried feedback: `previous_feedback_latex`
-

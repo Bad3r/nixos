@@ -801,10 +801,10 @@ in
                       seen_map += 1
               assert seen_direct >= 1 and seen_map >= 1, (seen_direct, seen_map)
 
-              # internal_url_policy disables InternalURLPolicyDeniedHost, InternalURLPolicyHosts, and ApplyInternalURLPolicy.
+              # internal_url_policy disables InternalURLPolicyDeniedHost, InternalURLPolicyHosts, InternalURLPolicyDenialInText, and ApplyInternalURLPolicy.
               iup = m["discovered"]["internal_url_policy"]
               assert m["config"]["internal_url_policy"] == "disable", m["config"]
-              for fn_key in ("denied_host_fn", "policy_hosts_fn"):
+              for fn_key in ("denied_host_fn", "policy_hosts_fn", "denial_in_text_fn"):
                   f_off = edits_by_va[iup[fn_key]]
                   assert patched_b[f_off : f_off + 7] == b"\x31\xc0\x31\xdb\x31\xc9\xc3", fn_key
               ab_off = edits_by_va[iup["apply_policy_branch"]]
@@ -819,12 +819,33 @@ in
                   assert patched_b[h_off] == 0xE9, hook_key
                   target = h_va + 5 + struct.unpack_from("<i", patched_b, h_off + 1)[0]
                   assert cave_lo <= target < cave_hi, (hook_key, hex(target))
+
+              # browser_local_network allows loopback/LAN URLs and guestPolicyProxy port-denylist dials.
+              bln = m["discovered"]["browser_local_network"]
+              assert m["config"]["browser_local_network"] == "allow", m["config"]
+              lnb_off = edits_by_va[bln["local_network_blocked_fn"]]
+              assert patched_b[lnb_off : lnb_off + 7] == b"\x31\xc0\x31\xdb\x31\xc9\xc3", "local_network_blocked_fn"
+              for fn_key in ("local_port_denylist_check_url_fn", "local_port_denylist_check_addr_port_fn"):
+                  f_off = edits_by_va[bln[fn_key]]
+                  assert patched_b[f_off : f_off + 5] == b"\x31\xc0\x31\xdb\xc3", fn_key
+
+              # native_memory keeps upstream behavior (identity check on nativeMemoryActive).
+              nm = m["discovered"]["native_memory"]
+              assert m["config"]["native_memory"] == "upstream", m["config"]
+              nm_off = edits_by_va[nm["native_memory_active_fn"]]
+              assert patched_b[nm_off : nm_off + 3] == unpatched_b[nm_off : nm_off + 3], "native_memory_active_fn"
+
+              # gomaxprocs bypasses setUpGoMaxProcs 4-thread clamping.
+              gp = m["discovered"]["gomaxprocs"]
+              assert m["config"]["gomaxprocs"] == "uncapped", m["config"]
+              gp_off = edits_by_va[gp["setup_gomaxprocs_fn"]]
+              assert patched_b[gp_off : gp_off + 3] == b"\xc3\x90\x90", "setup_gomaxprocs_fn"
               ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "binary patch manifest check"
 
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
               ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" >"$TMPDIR/extract.json"
-              [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 183 ] || fail "extract-templates count too low"
+              [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 182 ] || fail "extract-templates count too low"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
               [ -s "$TMPDIR/extracted/extracted/browser_webview_identity.tmpl" ] || fail "missing browser_webview_identity.tmpl"
@@ -887,7 +908,7 @@ in
 
               # Static inspection succeeds cleanly on unpatched agy.
               ${lib.getExe gravityFalls} agy inspect ${unpatched}/bin/agy --json >"$TMPDIR/inspect.json"
-              [ "$(jq -r '(.discovery_probes.all_ok == true) and ((.embed_fs_tables | map(.entries | length) | add) >= 153) and (.registered_hooks | length >= 43) and (.registered_builtins | length >= 17)' "$TMPDIR/inspect.json")" = "true" ] \
+              [ "$(jq -r '(.discovery_probes.all_ok == true) and ((.embed_fs_tables | length) >= 9) and ((.embed_fs_tables | map(.entries | length) | add) >= 159) and (.registered_hooks | length >= 43) and (.registered_builtins | length >= 17)' "$TMPDIR/inspect.json")" = "true" ] \
                 || fail "agy inspect check"
               rm -f "$TMPDIR/inspect.json"
 

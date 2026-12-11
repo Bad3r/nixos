@@ -41,7 +41,7 @@ Every patch set applies by default.
 Root `agy` sessions (TUI, `-p`, `--hub`) have no telemetry flag, so the `telemetry` patch sets `DisableTelemetry` in the in-process Language Server and the CLI.
 The `auto_update` patch makes the background updater return before it checks for a release.
 The `file_watcher_log` patch drops the `file_watcher.go:194` log line that floods the log at shutdown.
-The `risk_monitors` patch disables the embedded `sir_flash_lite` and `severe_internal_risks_agy` tool-call monitors, drops `severe_internal_risks_agy` from `BLOCK` to `ASK`, and bypasses server monitor merges in `jetski.getMonitorsConfig`.
+The `risk_monitors` patch bypasses `jetski.getMendelConfig` in `jetski.getMonitorsConfig` so monitor evaluation falls back to the empty manager.
 The `static_prompts` patch loads four compiled static prompt sections from `system_prompts` templates: `browser_safety`, `chrome_default_profile`, `work_efficiently`, and `non_interactive_mode`.
 The `script_guard` patch bypasses `CheckScriptGuard` inside `WebviewBrowserTool.executeScript`.
 The `raw_prompts` patch routes compiled `RawContent` sections, colliding protocol prompts under `extracted/`, and built-in `teamwork` and `owl` agent prompts under `builtin_agents/` through `TEMPLATE_DATA_DIR`.
@@ -59,6 +59,9 @@ An absolute path string points directly to an existing flat runtime tree.
 A section without a template keeps its built-in string.
 The local `browser_safety` template keeps the built-in Prohibited Actions and Content Safety blocks; edit `templates/system_prompts/browser_safety.tmpl` to change them.
 The `dev_mode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendelFlagOverrides`, and serves `/debug/pprof` and `/metrics` on the loopback ports without a CSRF token.
+The `browser_local_network` patch unblocks loopback and LAN addresses in `browser.localNetworkBlocked` and `headless.(*localPortDenylist)` checks.
+The `native_memory` patch keeps `language_server.(*Server).nativeMemoryActive` at upstream behavior.
+The `gomaxprocs` patch bypasses `language_server.setUpGoMaxProcs` so `GOMAXPROCS` is not clamped to four threads.
 `GravityFalls` locates sites dynamically and fails closed when an expected Go symbol, RTTI offset, or instruction layout changes.
 `binaryPatches = [ ]` installs the release unpatched.
 `agy remote-control start` resolves the unwrapped store binary via `/proc/self/exe`, and Hub SSH windows run remote Language Server binaries.

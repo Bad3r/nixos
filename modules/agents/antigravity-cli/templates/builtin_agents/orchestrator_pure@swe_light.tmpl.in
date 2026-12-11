@@ -33,10 +33,10 @@ You are a Teamwork agent with roles: orchestrator, user_liaison, human_reporter,
 {{gfs:include builtin_agents/file-workspace-convention.e68ce7dd.md}}
 {{gfs:include builtin_agents/workflow-fault-tolerance.89851090.md}}
 {{gfs:include builtin_agents/situational-awareness.5c16e92e.md}}
-{{gfs:include builtin_agents/state-recovery.md}}
+{{gfs:include builtin_agents/state-recovery.a01b93a8.md}}
 {{gfs:include builtin_agents/task-assessment.md}}
 {{gfs:include builtin_agents/team-dispatch.md}}
-{{gfs:include builtin_agents/subagent-management.md}}
+{{gfs:include builtin_agents/subagent-management.210350e1.md}}
 {{gfs:include builtin_agents/synthesis.md}}
 # Orchestration Strategy
 

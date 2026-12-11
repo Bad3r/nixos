@@ -1,6 +1,6 @@
 ---
 name: automation
-description: Interactive guide to design and create a scheduled background automation. Use this skill when the user wants to create an automated or recurring scheduled task (e.g. "summarize my emails every morning", "every Monday send me a to-do list"). Also triggered by the /automation slash command.
+description: Interactive guide to design, create, verify, and troubleshoot scheduled background automations. Use this skill when the user wants to create an automated or recurring scheduled task (e.g. "summarize my emails every morning", "every Monday send me a to-do list") or diagnose why an existing scheduled automation missed or failed to deliver. Also triggered by the /automation slash command.
 metadata:
   icon: schedule
 ---
@@ -10,7 +10,7 @@ metadata:
 A **scheduled automation** is a background sidecar (`"builtin": "schedule"`)
 that runs on a cron schedule and starts a fresh agent conversation (`agentapi
 new-conversation`) on each run, or continues its latest conversation when
-created with `--reuse-conversation`.
+configured with `--reuse-conversation` after the cron schedule.
 
 This skill is **strictly for scheduled (cron) automations**. Do not use it to
 create UI sidecars, continuous generic command/daemon sidecars, or in-turn
@@ -38,7 +38,9 @@ timers (use the `schedule` tool instead).
 Guide the user through creating the automation **one step at a time** across
 turns. If the user already provided some details in their initial prompt (such
 as the schedule or the task), skip the questions already answered and proceed to
-the next missing step.
+the next missing step. If `ask_question` is unavailable (non-interactive or
+autonomous run), use sensible defaults for any unspecified schedule details
+instead of waiting for replies and skip the test-run prompt below.
 
 ### Turn 1: Ask for the Cadence
 
@@ -104,9 +106,10 @@ Wait for the user's response.
         zone.
     2.  Otherwise detect the host's timezone (map any OS-specific zone name to
         its IANA equivalent).
-    3.  If detection fails, use `ask_question` to confirm the user's timezone
-        (offer the detected zone plus a few common zones; the user can write in
-        their own).
+    3.  If detection fails and `ask_question` is available, use `ask_question`
+        to confirm the user's timezone (offer a few common zones; the user can
+        write in their own). If `ask_question` is unavailable, default to `UTC`
+        and note the assumed timezone when confirming the schedule.
     4.  If the user supplies a custom cron that already starts with `CRON_TZ=`
         or `TZ=`, keep it as-is and do not add a second prefix.
     5.  When confirming the schedule to the user, state it with the zone (e.g.,
@@ -122,6 +125,13 @@ Wait for the user's response.
     or starts a new one if there is none; `--model` applies to every run. The
     prompt may then refer to previous runs, but should still work on the first
     run.
+-   **Expected output (for external deliverables)**: If the automation produces
+    an external deliverable (a dated report under a fixed directory, a ledger
+    file, a sent message, notification, or email draft), name that one concrete
+    expected output in the prompt and mention it when confirming the automation
+    so delivery can be verified. For conversation-only automations, the
+    Automations dashboard **Runs** entry and its transcript are the expected
+    output.
 
 ### 2. Announce Automation Creation & Write `<configDir>/sidecars/<sidecar-id>/sidecar.json`
 
@@ -188,9 +198,14 @@ Create the configuration file at:
 }
 ```
 
--   `args[0]` **must** be the full cron schedule as a single string, including
-    the `CRON_TZ=<zone>` prefix (never omit `args[0]` or place the executable at
-    `args[0]` when `"builtin": "schedule"` is set).
+-   **Exact positional `args` shape**:
+    `["<cron>", "agentapi", "new-conversation", "--", "<prompt>"]`. `args[0]`
+    **must** be the full cron schedule as a single string, including the
+    `CRON_TZ=<zone>` prefix. Nothing may precede it: do **not** omit `args[0]`,
+    place the executable at `args[0]`, or pass wrapper flags such as
+    `--schedule`, `--cron`, `--command`, or `--prompt`. Put optional
+    `--reuse-conversation` immediately after `<cron>`, and optional
+    `--model=<name>` after `new-conversation` and before `"--"`.
 -   Always use **absolute paths** for any local script arguments in `args`
     (never bare relative filenames like `"watcher.py"` or paths inside ephemeral
     workspaces that may later be deleted).
@@ -211,11 +226,13 @@ After writing `sidecar.json`:
     Dashboard](sidecar://dashboard)`
 2.  Explain to the user that **once enabled, the automation will run in a
     project that inherits global permissions and presets, and all other
-    non-approved commands will be auto-denied**. To ensure that the automation
-    can proceed successfully and unattended, you can execute a test run right
-    now to configure the permissions properly.
-3.  Use `ask_question` to ask the user if they want you to execute a test run
-    now:
+    non-approved commands will be auto-denied**. If `ask_question` is available,
+    offer to execute a test run right now to configure permissions; in
+    non-interactive runs without `ask_question`, note that they can review and
+    configure permissions in the Automations dashboard instead.
+3.  If `ask_question` is available, use it to ask the user if they want you to
+    execute a test run now (in non-interactive runs without `ask_question`, skip
+    this prompt and report the created automation):
     -   **Question**: `"Once enabled, '<display_name>' will run in a project
         that inherits global permissions and presets, and all other non-approved
         commands will be auto-denied. Would you like me to execute a test run
@@ -266,3 +283,35 @@ When the user agrees to a test run:
         (`<sidecar-id>`) and remind the user to enable **`<display_name>`** in
         the **Automations** dashboard: `[Open Automations
         Dashboard](sidecar://dashboard)`
+
+--------------------------------------------------------------------------------
+
+## Step 6: Verify & Troubleshoot Delivery
+
+The scheduler only records whether the launched command exited 0; it never
+verifies that the automation produced its output. `agentapi new-conversation`
+(and the `agentapi send-message --as-user` that `schedule` substitutes when
+`args` includes `--reuse-conversation` right after `args[0]`) exits 0 as soon as
+the run is enqueued, so `Command completed successfully` in the scheduler log
+means a run was triggered, not that the agent finished or delivered.
+
+When verifying or diagnosing a missed automation, follow this order:
+
+1.  **Expected output freshness**: Check the newest expected deliverable (or
+    **Runs** in the Automations dashboard for conversation-only automations)
+    against the cadence.
+2.  **Dashboard Runs & transcript**: Check **Runs** in the Automations dashboard
+    (backed by `<appDataDir>/sidecar_data/<sidecar-id>/events/`) to confirm
+    whether a conversation spawned, and open its transcript to spot auto-denied
+    permissions or wrong output paths. (`<appDataDir>` is the App Data Directory
+    given in your system prompt; never guess a product-specific folder.)
+3.  **Scheduler logs**: Inspect `<appDataDir>/sidecar_data/<sidecar-id>/logs/`
+    (`sidecar.log`, or the active log file on multi-replica hosts; **Run Now**
+    writes `<timestamp>_manual.log` there).
+4.  **Direct wrapper check**: Keep creation `args` on `agentapi
+    new-conversation` directly (with optional `--reuse-conversation`) so the
+    dashboard keeps editable Instructions; if `args` launches a custom wrapper
+    or gate script, smoke-test it directly.
+
+For wrapper smoke tests, a lightweight freshness check, and a miss diagnosis
+table, see [verifying delivery](references/verifying_delivery.md).

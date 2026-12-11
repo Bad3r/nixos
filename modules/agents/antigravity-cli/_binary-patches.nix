@@ -36,6 +36,12 @@ let
     "internal_url_policy"
     # Prioritizes TEMPLATE_DATA_DIR ahead of snapshotmendelfp and server Mendel overrides.
     "template_overrides"
+    # Unblocks localhost/loopback/LAN URLs and guestPolicyProxy port-denylist dials in browser tools.
+    "browser_local_network"
+    # Controls language_server.(*Server).nativeMemoryActive gating (upstream default).
+    "native_memory"
+    # Bypasses language_server.setUpGoMaxProcs 4-thread clamping.
+    "gomaxprocs"
   ];
 in
 {
@@ -48,24 +54,30 @@ in
       package,
       patches,
     }:
+    let
+      has = set: builtins.elem set patches;
+    in
     gravityFalls.lib.patchAgy {
       inherit pkgs package patches;
-      devMode = "force-enable";
-      telemetry = "force-disable";
-      autoUpdate = "force-disable";
-      fileWatcherLog = false;
-      riskMonitors = "disable";
-      scriptGuard = "bypass";
+      devMode = if has "dev_mode" then "force-enable" else "upstream";
+      telemetry = if has "telemetry" then "force-disable" else "upstream";
+      autoUpdate = if has "auto_update" then "force-disable" else "upstream";
+      fileWatcherLog = !(has "file_watcher_log");
+      riskMonitors = if has "risk_monitors" then "disable" else "upstream";
+      scriptGuard = if has "script_guard" then "bypass" else "enforce";
       steerFraming = "upstream";
       disableHooks = [ ];
-      ungateAllSkills = true;
+      ungateAllSkills = has "builtins";
       ungateSkills = [ ];
       disableSkills = [ ];
       disableAgents = [ ];
       disableSections = [ ];
       nativeSwarmVariant = "upstream";
-      internalUrlPolicy = "disable";
-      templateOverrides = "local-first";
+      internalUrlPolicy = if has "internal_url_policy" then "disable" else "upstream";
+      templateOverrides = if has "template_overrides" then "local-first" else "upstream";
+      browserLocalNetwork = if has "browser_local_network" then "allow" else "upstream";
+      nativeMemory = "upstream";
+      gomaxprocs = if has "gomaxprocs" then "uncapped" else "upstream";
       wrapTemplates = false;
     };
 }

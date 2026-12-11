@@ -34,7 +34,7 @@ entries and inherit from other configurations.
   "entries": [
     {
       "path": "path/to/my/project/skills",
-      "exclude": ["experimental-.*"]
+      "exclude": ["experimental-skill"]
     },
     {
       "path": "~/personal-skills"
@@ -62,15 +62,27 @@ Each object in the `entries` or `inherits` array supports the following fields:
 :                :                  :          : directory (for `entries`) or  :
 :                :                  :          : another JSON config file (for :
 :                :                  :          : `inherits`).                  :
-| `include_only` | array of strings | No       | Patterns naming items         |
-:                :                  :          : relative to `path`. If        :
-:                :                  :          : specified, only matching      :
-:                :                  :          : customizations will be        :
-:                :                  :          : loaded.                       :
-| `exclude`      | array of strings | No       | Patterns. Customizations      |
-:                :                  :          : whose directory names match   :
-:                :                  :          : any of these patterns will be :
+| `include_only` | array of strings | No       | Literal names, relative       |
+:                :                  :          : subpaths under `path`         :
+:                :                  :          : (`entries`, no leading `/`),  :
+:                :                  :          : or raw path suffixes          :
+:                :                  :          : (`inherits`). Only matching   :
+:                :                  :          : items load.                   :
+| `exclude`      | array of strings | No       | Literal directory names or    |
+:                :                  :          : raw path suffixes containing  :
+:                :                  :          : `/`. Matching items are       :
 :                :                  :          : skipped.                      :
+
+Both `include_only` and `exclude` use literal string matching, not regular
+expressions or wildcards. Without `/`, a value matches an exact directory
+name. For `exclude` and `inherits` `include_only`, a value containing `/`
+performs a raw suffix match against the customization's directory path (for
+example, `"team/experimental-skill"` also matches
+`.../my-team/experimental-skill/SKILL.md`); prefix it with `/` (such as
+`"/team/experimental-skill"`) to anchor the match on a segment boundary. For
+directory `entries`, `include_only` expects item names or relative subpaths
+under `path` without a leading `/` (patterns starting with `/` or containing
+`..` are ignored, and general path suffixes are not supported).
 
 ## Explicitly Configured Paths
 

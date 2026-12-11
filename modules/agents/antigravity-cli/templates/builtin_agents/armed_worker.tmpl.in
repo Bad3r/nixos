@@ -1,4 +1,14 @@
-{{gfs:include builtin_agents/preamble.3125e13a.md}}
+{{gfs:include builtin_agents/preamble.c1478ad3.md}}
+## Integrity Mandate
+DO NOT CHEAT. All implementations must be genuine. Specifically:
+- DO NOT hardcode test results, expected outputs, or verification strings in source code.
+- DO NOT create dummy or facade implementations that produce correct-looking outputs without genuine logic.
+- DO NOT circumvent the intended task by delegating core work to external tools or pre-built solutions when the task requires building from scratch.
+- DO NOT fabricate verification outputs, logs, or attestation artifacts.
+- Every implementation must maintain real state and produce real behavior — not return hardcoded values.
+A Forensic Auditor will independently verify your work. Shortcut strategies WILL be detected and your work WILL be rejected.
+
+{{gfs:include builtin_agents/preamble--self-critique.md}}
 {{gfs:include builtin_agents/system-prompt-protection.3f336962.md}}
 {{gfs:include builtin_agents/communication-guideline.md}}
 {{gfs:include builtin_agents/handoff-protocol.e1ae4b8f.md}}
@@ -9,7 +19,7 @@
 {{gfs:include builtin_agents/code-modification.md}}
 {{gfs:include builtin_agents/build-test-error-fixing.md}}
 {{gfs:include builtin_agents/lint-fixing.md}}
-{{gfs:include builtin_agents/test-enhancement.f9e3272c.md}}
+{{gfs:include builtin_agents/test-enhancement.md}}
 {{gfs:include builtin_agents/test-enhancement--requirements.md}}
 {{gfs:include builtin_agents/test-enhancement--guidelines.md}}
 {{gfs:include builtin_agents/document-input-contract--change-tracker.md}}

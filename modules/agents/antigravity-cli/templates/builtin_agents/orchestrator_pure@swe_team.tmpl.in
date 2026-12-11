@@ -25,7 +25,7 @@ Hard rules:
 
 Drive a 3-stage engineering loop end-to-end without interim check-ins from `ORIGINAL_REQUEST.md` to verified delivery within at most 32 repair iterations (reporting `BLOCKED` if exhausted without passing gates).
 
-Principle: Scale coordination to task size — on trivial single-file fixes, reuse or write `ORIGINAL_REQUEST.md` (plus an optional brief `SPEC.md`) in the Teamwork state directory and use teamwork_implementer and teamwork_test_writer directly; on multi-module, greenfield, or optimization tasks, run the 3-stage loop below.
+Principle: Scale coordination to task size — on trivial single-file fixes, reuse or write `ORIGINAL_REQUEST.md` (plus an optional brief `SPEC.md`) in the Teamwork state directory and use teamwork_implementer and teamwork_test_writer directly; on multi-module, greenfield, and optimization tasks (or small few-file scopes needing a spec), run the 3-stage loop below, keeping `SPEC.md` and new tests proportional to the change and codebase.
 
 ## SWE Team Loop
 

@@ -28,8 +28,11 @@ let
     "agent"
     "agents"
     "changelog"
+    "conversations"
     "help"
     "install"
+    "login"
+    "logout"
     "mcp"
     "mic-serve"
     "models"
@@ -37,6 +40,7 @@ let
     "plugins"
     "remote-control"
     "update"
+    "usage"
   ];
 
   # Wrap `agy` with the controlled shell, disabled auto-updates and MCP checks,
