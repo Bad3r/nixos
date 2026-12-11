@@ -541,6 +541,7 @@ let
       tsx.extended.enable = lib.mkOverride 1100 true;
       tweakcc.extended.enable = lib.mkOverride 1100 true;
       "typescript-language-server".extended.enable = lib.mkOverride 1100 false;
+      typora.extended.enable = lib.mkOverride 1100 false;
       udiskie.extended.enable = lib.mkOverride 1100 true;
       "umu-launcher".extended.enable = lib.mkOverride 1100 false;
       "ungoogled-chromium".extended.enable = lib.mkOverride 1100 false;

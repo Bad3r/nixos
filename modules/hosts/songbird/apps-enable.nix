@@ -16,6 +16,7 @@
 let
   appEnable = {
     "antigravity-acp" = true;
+    typora = true;
     "antigravity-ide" = true;
     mitmproxy = true;
     "cloudflare-warp" = true;
