@@ -566,27 +566,76 @@ code.seq-ref-only { padding: 0; background: none; }
 .meta-item.source.error,
 .meta-item.source.stale { color: var(--sw-warning); }
 /* In-progress shimmer, matching agent_ui_toolkit's ShimmerText
-   (.animate-shimmer-text in agent_ui_toolkit/dev/tailwind_theme.css). */
-@keyframes shimmer-text {
-  0% { -webkit-mask-position: 100% 50%; mask-position: 100% 50%; }
-  68%, 100% { -webkit-mask-position: 0% 50%; mask-position: 0% 50%; }
+   (.animate-shimmer-text in agent_ui_toolkit/dev/tailwind_theme.css):
+   slide the mask via compositor transform instead of animating mask-position
+   on the main thread. Keep the wrapper width a power of two (400% with
+   max-width: 25% on .shimmer-text-content) and an equal-width counter-
+   translating .shimmer-text-track (-50% / +50%) so subpixel rounding never
+   shifts text or triggers premature ellipsis. */
+@keyframes shimmer-text-mask {
+  0% { transform: translateX(-50%); }
+  68.1818%, 100% { transform: translateX(0); }
+}
+@keyframes shimmer-text-content {
+  0% { transform: translateX(50%); }
+  68.1818%, 100% { transform: translateX(0); }
 }
 .animate-shimmer-text {
+  display: inline-block;
+  max-width: 100%;
+  overflow: clip;
+  vertical-align: top;
   color: var(--sw-fg);
+}
+.animate-shimmer-text > .shimmer-text-mask {
+  display: block;
+  width: 400%;
   -webkit-mask-image: linear-gradient(90deg,
-    rgb(0 0 0 / 0.45) 0%, rgb(0 0 0 / 0.45) 35%, rgb(0 0 0 / 0.8) 43%, rgb(0 0 0 / 1) 50%,
-    rgb(0 0 0 / 0.8) 57%, rgb(0 0 0 / 0.45) 65%, rgb(0 0 0 / 0.45) 100%);
+    rgb(0 0 0 / 0.45) 0%, rgb(0 0 0 / 0.45) 26.25%, rgb(0 0 0 / 0.8) 32.25%, rgb(0 0 0 / 1) 37.5%,
+    rgb(0 0 0 / 0.8) 42.75%, rgb(0 0 0 / 0.45) 48.75%, rgb(0 0 0 / 0.45) 100%);
   mask-image: linear-gradient(90deg,
-    rgb(0 0 0 / 0.45) 0%, rgb(0 0 0 / 0.45) 35%, rgb(0 0 0 / 0.8) 43%, rgb(0 0 0 / 1) 50%,
-    rgb(0 0 0 / 0.8) 57%, rgb(0 0 0 / 0.45) 65%, rgb(0 0 0 / 0.45) 100%);
-  -webkit-mask-size: 300% 100%;
-  mask-size: 300% 100%;
-  animation: shimmer-text var(--shimmer-ms, 1900ms) linear infinite;
+    rgb(0 0 0 / 0.45) 0%, rgb(0 0 0 / 0.45) 26.25%, rgb(0 0 0 / 0.8) 32.25%, rgb(0 0 0 / 1) 37.5%,
+    rgb(0 0 0 / 0.8) 42.75%, rgb(0 0 0 / 0.45) 48.75%, rgb(0 0 0 / 0.45) 100%);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: shimmer-text-mask var(--shimmer-ms, 1925ms) steps(30) infinite;
+  animation-delay: var(--shimmer-delay, 0ms);
+  will-change: transform;
+}
+.animate-shimmer-text > .shimmer-text-mask > .shimmer-text-track {
+  display: block;
+  width: 100%;
+  text-align: left;
+  animation: shimmer-text-content var(--shimmer-ms, 1925ms) steps(30) infinite;
+  animation-delay: var(--shimmer-delay, 0ms);
+  will-change: transform;
+}
+.animate-shimmer-text > .shimmer-text-mask > .shimmer-text-track > .shimmer-text-content {
+  display: inline-block;
+  max-width: 25%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
 }
 @media (prefers-reduced-motion: reduce) {
+  /* Flow the text inline again so the single-line parent's ellipsis applies. */
   .animate-shimmer-text {
-    animation: none; -webkit-mask-image: none; mask-image: none;
+    display: inline;
+    max-width: none;
+    overflow: visible;
+    vertical-align: baseline;
     color: var(--sw-fg-muted);
+  }
+  .animate-shimmer-text > .shimmer-text-mask,
+  .animate-shimmer-text > .shimmer-text-mask > .shimmer-text-track,
+  .animate-shimmer-text > .shimmer-text-mask > .shimmer-text-track > .shimmer-text-content {
+    display: contents;
+    animation: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+    will-change: auto;
   }
 }
 .icon-btn.sm { width: 26px; height: 26px; color: var(--sw-fg-faint); }

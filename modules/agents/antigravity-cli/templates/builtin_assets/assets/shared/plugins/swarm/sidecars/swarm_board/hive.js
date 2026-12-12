@@ -140,9 +140,10 @@
   // A working member's latest step (newest tool call or thinking heading in its
   // transcript), drawn with the in-progress shimmer. Views re-render on every
   // poll, so the shimmer is phased off the wall clock to keep sweeping.
-  const SHIMMER_MS = 1900;   // .animate-shimmer-text cycle (styles.css --shimmer-ms)
-  const liveText = (live, text) =>
-    `<span class="animate-shimmer-text" style="animation-delay:-${Date.now() % SHIMMER_MS}ms">${esc(text ?? live.text)}</span>`;
+  const SHIMMER_MS = 1925;   // .animate-shimmer-text cycle (styles.css --shimmer-ms)
+  const shimmerHtml = text =>
+    `<span class="animate-shimmer-text" style="--shimmer-delay:-${Date.now() % SHIMMER_MS}ms"><span class="shimmer-text-mask"><span class="shimmer-text-track"><span class="shimmer-text-content">${esc(text)}</span></span></span></span>`;
+  const liveText = (live, text) => shimmerHtml(text ?? live.text);
   const liveTip = live => `${live.kind==='thinking' ? 'Thinking' : 'Latest action'}: ${live.text}`;
   // Live activity beats the narrator's copy, which lags the board.
   function memberLine(n, x){ if(x && x.live) return clipWords(firstClause(x.live.text), 8); const c=copy().members||{}; if(c[n]) return c[n]; if(n==='coordinator'){ const l=(copy().lead||{}).doing; if(l) return l; } return clipWords(firstClause(x.now||''), 6); }
@@ -593,7 +594,7 @@
         <li>${icon(ws[0])}<div><b>Many workers</b><span>Each takes a task, and they run in parallel.</span></div></li>
         <li>${icon(ws[1])}<div><b>One board</b><span>Updates land here. You step in only when asked.</span></div></li>
       </ol>
-      <p class="o2-onb-wait"><span class="animate-shimmer-text">Waiting for the first update</span></p>
+      <p class="o2-onb-wait">${shimmerHtml('Waiting for the first update')}</p>
     </section>`;
   }
 
