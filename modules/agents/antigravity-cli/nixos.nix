@@ -6,7 +6,7 @@
   Repository: nil
 
   Summary:
-    * Provides the `agy` CLI byte-patched at build time (dev mode on, telemetry and the background updater off in every mode, quiet file watcher, embedded and server monitor overrides off, static, RawContent, and built-in agent prompts routed through TEMPLATE_DATA_DIR ahead of Mendel overrides, gated built-in skills ungated, InternalURLPolicy checks disabled, browser local-network blocks allowed, and GOMAXPROCS uncapped; see _binary-patches.nix), wrapped with `--disable_telemetry` on `acp`, disabled auto-updates across all invocations, the controlled agent shell, rm -> trash shim, and per-session TMPDIR.
+    * Provides the `agy` CLI byte-patched at build time (17 patch sets: dev mode on, telemetry and the background updater off in every mode, quiet file watcher, embedded and server monitor overrides off, static, RawContent, and built-in agent prompts routed through TEMPLATE_DATA_DIR ahead of Mendel overrides, gated built-in skills ungated, InternalURLPolicy checks disabled, browser local-network blocks allowed, GOMAXPROCS uncapped, and configurable upstream-default gates for native memory, `/config` AI ask, and remote plugin sync; see _binary-patches.nix), wrapped with `--disable_telemetry` on `acp`, disabled auto-updates across all invocations, the controlled agent shell, rm -> trash shim, and per-session TMPDIR.
     * Supports interactive sessions, non-interactive prompts, workspace directory additions, sandboxed execution, and plugin management.
 
   Options:
@@ -76,6 +76,46 @@ let
           '';
         };
 
+        nativeMemory = lib.mkOption {
+          type = lib.types.enum [
+            "upstream"
+            "force-enable"
+            "force-disable"
+          ];
+          default = "upstream";
+          description = ''
+            Override for the `native_memory` patch set across
+            `Server.nativeMemoryActive`, `Store.NativeMemoryAvailable`, and
+            `ServerBackend.nativeMemoryDefinitelyDisabled`.
+          '';
+        };
+
+        configAsk = lib.mkOption {
+          type = lib.types.enum [
+            "upstream"
+            "force-enable"
+            "force-disable"
+          ];
+          default = "upstream";
+          description = ''
+            Override for the `config_ask` patch set controlling
+            `SettingsModel.configAskEnabled` (`/config` AI ask mode).
+          '';
+        };
+
+        remotePluginSync = lib.mkOption {
+          type = lib.types.enum [
+            "upstream"
+            "force-enable"
+            "force-disable"
+          ];
+          default = "upstream";
+          description = ''
+            Override for the `remote_plugin_sync` patch set controlling
+            `language_server.remotePluginSyncEnabled`.
+          '';
+        };
+
         templatesDir = lib.mkOption {
           type = lib.types.nullOr (lib.types.either lib.types.path lib.types.package);
           inherit (templates) default;
@@ -114,7 +154,12 @@ let
               binaryPatches.patchAgy {
                 inherit pkgs;
                 gravityFalls = inputs."gravityfalls";
-                inherit (cfg) package;
+                inherit (cfg)
+                  package
+                  nativeMemory
+                  configAsk
+                  remotePluginSync
+                  ;
                 patches = cfg.binaryPatches;
               };
         };

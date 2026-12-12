@@ -38,10 +38,14 @@ let
     "template_overrides"
     # Unblocks localhost/loopback/LAN URLs and guestPolicyProxy port-denylist dials in browser tools.
     "browser_local_network"
-    # Controls language_server.(*Server).nativeMemoryActive gating (upstream default).
+    # Controls Server.nativeMemoryActive, Store.NativeMemoryAvailable, and ServerBackend.nativeMemoryDefinitelyDisabled gating (upstream default).
     "native_memory"
     # Bypasses language_server.setUpGoMaxProcs 4-thread clamping.
     "gomaxprocs"
+    # Controls SettingsModel.configAskEnabled gating for /config ask mode (upstream default).
+    "config_ask"
+    # Controls language_server.remotePluginSyncEnabled gating for remote plugin sync (upstream default).
+    "remote_plugin_sync"
   ];
 in
 {
@@ -53,12 +57,22 @@ in
       gravityFalls,
       package,
       patches,
+      nativeMemory ? "upstream",
+      configAsk ? "upstream",
+      remotePluginSync ? "upstream",
     }:
     let
       has = set: builtins.elem set patches;
     in
     gravityFalls.lib.patchAgy {
-      inherit pkgs package patches;
+      inherit
+        pkgs
+        package
+        patches
+        nativeMemory
+        configAsk
+        remotePluginSync
+        ;
       devMode = if has "dev_mode" then "force-enable" else "upstream";
       telemetry = if has "telemetry" then "force-disable" else "upstream";
       autoUpdate = if has "auto_update" then "force-disable" else "upstream";
@@ -76,7 +90,6 @@ in
       internalUrlPolicy = if has "internal_url_policy" then "disable" else "upstream";
       templateOverrides = if has "template_overrides" then "local-first" else "upstream";
       browserLocalNetwork = if has "browser_local_network" then "allow" else "upstream";
-      nativeMemory = "upstream";
       gomaxprocs = if has "gomaxprocs" then "uncapped" else "upstream";
       wrapTemplates = false;
     };
