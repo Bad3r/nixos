@@ -634,6 +634,19 @@ in
               package = unpatched;
               patches = binaryPatches.patchSets;
             };
+            patchedOverrides = binaryPatches.patchAgy {
+              inherit pkgs;
+              gravityFalls = gravityFallsFlake;
+              package = unpatched;
+              patches = [
+                "native_memory"
+                "config_ask"
+                "remote_plugin_sync"
+              ];
+              nativeMemory = "force-enable";
+              configAsk = "force-disable";
+              remotePluginSync = "force-disable";
+            };
             customTemplates = pkgs.runCommandLocal "custom-agy-templates" { } ''
               mkdir -p "$out/builtin_agents" "$out/fragments"
               printf '{{gfs:include custom.md}}\n' >"$out/builtin_agents/custom.tmpl.in"
@@ -829,11 +842,28 @@ in
                   f_off = edits_by_va[bln[fn_key]]
                   assert patched_b[f_off : f_off + 5] == b"\x31\xc0\x31\xdb\xc3", fn_key
 
-              # native_memory keeps upstream behavior (identity check on nativeMemoryActive).
+              # native_memory keeps upstream behavior (identity check across all 3 sites).
               nm = m["discovered"]["native_memory"]
               assert m["config"]["native_memory"] == "upstream", m["config"]
-              nm_off = edits_by_va[nm["native_memory_active_fn"]]
-              assert patched_b[nm_off : nm_off + 3] == unpatched_b[nm_off : nm_off + 3], "native_memory_active_fn"
+              for fn_key in (
+                  "native_memory_active_fn",
+                  "native_memory_available_fn",
+                  "native_memory_definitely_disabled_fn",
+              ):
+                  nm_off = edits_by_va[nm[fn_key]]
+                  assert patched_b[nm_off : nm_off + 3] == unpatched_b[nm_off : nm_off + 3], fn_key
+
+              # config_ask keeps upstream behavior (identity check on configAskEnabled).
+              ca = m["discovered"]["config_ask"]
+              assert m["config"]["config_ask"] == "upstream", m["config"]
+              ca_off = edits_by_va[ca["config_ask_enabled_fn"]]
+              assert patched_b[ca_off : ca_off + 3] == unpatched_b[ca_off : ca_off + 3], "config_ask_enabled_fn"
+
+              # remote_plugin_sync keeps upstream behavior (identity check on remotePluginSyncEnabled).
+              rps = m["discovered"]["remote_plugin_sync"]
+              assert m["config"]["remote_plugin_sync"] == "upstream", m["config"]
+              rps_off = edits_by_va[rps["remote_plugin_sync_enabled_fn"]]
+              assert patched_b[rps_off : rps_off + 3] == unpatched_b[rps_off : rps_off + 3], "remote_plugin_sync_enabled_fn"
 
               # gomaxprocs bypasses setUpGoMaxProcs 4-thread clamping.
               gp = m["discovered"]["gomaxprocs"]
@@ -842,10 +872,32 @@ in
               assert patched_b[gp_off : gp_off + 3] == b"\xc3\x90\x90", "setup_gomaxprocs_fn"
               ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "binary patch manifest check"
 
+              # Explicit overrides for native_memory, config_ask, and remote_plugin_sync emit 3-byte entry returns without a cave.
+              python3 -I -c '
+              import json, pathlib, sys
+              m = json.loads(pathlib.Path(sys.argv[1]).read_text())
+              patched_b = pathlib.Path(sys.argv[2]).read_bytes()
+              edits_by_va = {e["vaddr"]: int(e["offset"], 16) for e in m["edits"]}
+              assert "cave" not in m["discovered"], m["discovered"]
+              assert m["config"]["native_memory"] == "force-enable", m["config"]
+              assert m["config"]["config_ask"] == "force-disable", m["config"]
+              assert m["config"]["remote_plugin_sync"] == "force-disable", m["config"]
+              nm = m["discovered"]["native_memory"]
+              for fn_key in ("native_memory_active_fn", "native_memory_available_fn"):
+                  off = edits_by_va[nm[fn_key]]
+                  assert patched_b[off : off + 3] == b"\xb0\x01\xc3", (fn_key, patched_b[off : off + 3].hex())
+              dd_off = edits_by_va[nm["native_memory_definitely_disabled_fn"]]
+              assert patched_b[dd_off : dd_off + 3] == b"\x31\xc0\xc3", patched_b[dd_off : dd_off + 3].hex()
+              ca_off = edits_by_va[m["discovered"]["config_ask"]["config_ask_enabled_fn"]]
+              assert patched_b[ca_off : ca_off + 3] == b"\x31\xc0\xc3", patched_b[ca_off : ca_off + 3].hex()
+              rps_off = edits_by_va[m["discovered"]["remote_plugin_sync"]["remote_plugin_sync_enabled_fn"]]
+              assert patched_b[rps_off : rps_off + 3] == b"\x31\xc0\xc3", patched_b[rps_off : rps_off + 3].hex()
+              ' ${patchedOverrides}/share/antigravity-cli/agy.patch.json ${patchedOverrides}/bin/agy || fail "override binary patch check"
+
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
               ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" >"$TMPDIR/extract.json"
-              [ "$(jq -r .count "$TMPDIR/extract.json")" -ge 182 ] || fail "extract-templates count too low"
+              [ "$(jq -r .count "$TMPDIR/extract.json")" -eq 184 ] || fail "extract-templates count mismatch"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
               [ -s "$TMPDIR/extracted/extracted/browser_webview_identity.tmpl" ] || fail "missing browser_webview_identity.tmpl"

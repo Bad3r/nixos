@@ -218,7 +218,10 @@ Use to gate, block, or audit tool executions.
     }
     ```
 
-    *   **`decision`** (string, required):
+    *   **`decision`** (string, optional, defaults to `"allow"`; legacy
+        `allowTool: false` or `denyReason` without `allowTool: true` still
+        deny; organization-required hooks must state a decision, so non-empty
+        JSON without a decision denies):
         *   `"allow"`: Automatically allow the tool execution.
         *   `"deny"`: Hard block the execution immediately.
         *   `"ask"`: Prompt the user for permission (respects "Always Allow"

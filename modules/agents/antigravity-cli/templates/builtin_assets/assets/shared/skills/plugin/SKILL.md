@@ -20,26 +20,36 @@ skill does not restate that material.
 
 ## Quick Start
 
-After writing `/tmp/lsrpc.sh` in **Step 0**, prefix `lsrpc GetAllPlugins` with
-`source /tmp/lsrpc.sh &&` and key every `customization://<dir>` link on `<dir>`
-(the install directory name `(.path | split("/") | last)` from Step 0, never
-`plugin.json`'s `name`):
+In **Step 0**, query `GetAllPlugins` (using the Unix `bash`/`curl`/`jq` helper
+`/tmp/lsrpc.sh`, the Windows PowerShell snippet, or direct disk inspection if a
+strict terminal sandbox blocks localhost) and key every `customization://<dir>`
+link on `<dir>` (the install directory name, never `plugin.json`'s `name`):
 
 <!-- mdformat off -->
 | Operation | Command / Action | Key Guardrail |
 | :--- | :--- | :--- |
-| **Inventory installed plugins** (Step 0) | `source /tmp/lsrpc.sh && lsrpc GetAllPlugins '{"workspaceUris":["file:///path/to/workspace"]}' \| jq '[.plugins[] \| {name, dir: (.path \| split("/") \| last), disabled: (.disabled // false), isGlobal, skills: [.skills[]?.name], agents: [.agents[]?.name], rules: [.rules[]?.absolutePath], hooks: ((.hooksJson // "") \| length > 0), mcp: [.mcpServers[]?.name]}]'` | Never read `GetAllPlugins` unfiltered (inlines full `SKILL.md` text); always pipe through `jq` and use `dir` for links (`'{}'` if no workspace is active). |
-| **Enable / Disable plugin** (Step 2A) | Give the user `[<name>](customization://<dir>)` so they can toggle it on the Customizations page | Takes effect live (no restart). Never call `JetboxWriteState` (restricted in `run_command`) or hand-edit `~/.gemini/config/config.json`. |
-| **Uninstall user plugin** (Step 2A) | Give the user `[<name>](customization://<dir>)` so they can uninstall it on the Customizations page | If `.path` contains `/builtin/plugins/`, explain that built-in plugins cannot be uninstalled and can only be disabled on that page. Never call `DeletePlugin` (restricted in `run_command`). |
+| **Inventory installed plugins** (Step 0) | **Unix (unsandboxed):** `source /tmp/lsrpc.sh && lsrpc GetAllPlugins '{"workspaceUris":["file:///path/to/workspace"]}' \| jq '[.plugins[]? \| {name, dir: (.path \| split("/") \| last), disabled: (.disabled // false), isBuiltin: (.isBuiltin // false), isGlobal, skills: [.skills[]?.name], agents: [.agents[]?.agent.name], rules: [.rules[]?.absolutePath], hooks: ((.hooksJson // "") \| length > 0), mcp: [.mcpServers[]?.serverName]}]'` (see Step 0 for Windows PowerShell and sandboxed fallbacks) | Never read `GetAllPlugins` unfiltered (inlines full `SKILL.md` text); always project fields (e.g., via `jq` or PowerShell) and use `dir` for links (`'{}'` if no workspace is active). |
+| **Enable / Disable plugin** (Step 2A) | Give the user `[<name>](customization://<dir>)` so they can toggle it on its plugin page (**Customizations** / **Plugins**) | Toggling an already-listed plugin takes effect live (no restart). Never call `JetboxWriteState` (restricted in `run_command`) or hand-edit `~/.gemini/config/config.json`. |
+| **Uninstall user plugin** (Step 2A) | Give the user `[<name>](customization://<dir>)` so they can uninstall it on its plugin page (**Customizations** / **Plugins**) | If `isBuiltin` is `true` (or `.path` contains `/builtin/plugins/`), explain that built-in plugins cannot be uninstalled and can only be disabled on that page. Never call `DeletePlugin` (restricted in `run_command`). |
 | **Install Marketplace plugin** (Step 2A) | Call `search_marketplace` (if the ID is unknown) and emit `<plugin-card catalog-id="<marketplace-id>"></plugin-card>` on its own line | Never call `InstallCustomization` (restricted in `run_command`) or guess `<marketplace-id>` from `name`. Tell the user they can install it from the card. |
-| **Author / consolidate plugin** (Steps 2B–4) | Create `~/.gemini/config/plugins/<name>/plugin.json` (or in source repo if published) + used subdirectories (`skills/`, `agents/`, `rules/AGENTS.md`, `mcp_config.json`, `hooks.json`, `assets/logo.svg`) | Check Step 0 inventory for `name` collisions first; re-run Step 0 inventory and link as `[<name>](customization://<dir>)` (never `plugin://`). |
+| **Author / consolidate plugin** (Steps 2B–4) | Create `~/.gemini/config/plugins/<name>/plugin.json` (`%USERPROFILE%\.gemini\config\plugins\<name>\plugin.json` on Windows, or in source repo if published) + used subdirectories (`skills/`, `agents/`, `rules/AGENTS.md`, `mcp_config.json`, `hooks.json`, `assets/logo.svg`) | Check Step 0 inventory for `name` collisions first; re-run Step 0 inventory and link as `[<name>](customization://<dir>)` (never `plugin://`). Note that plugins needing setup/enablement start disabled and, if the desktop UI hasn't cached the new directory yet, may require an app restart (or UI refresh where available). |
 <!-- mdformat on -->
 
 ## Step 0: Preflight and inventory
 
-Every path needs to know what is already installed. Talk to the language server
-over its local Connect endpoint. The address and CSRF token are normally already
-in your shell environment; you do not need to hunt for a port file.
+Every path needs to know what is already installed. When the local language
+server endpoint is reachable, query `GetAllPlugins` over its local Connect
+endpoint. The address and CSRF token are normally already in your shell
+environment (`ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`); you do not
+need to hunt for a port file.
+
+> **Platform & sandbox note:** The `/tmp/lsrpc.sh` helper below uses Unix `bash`,
+> `curl`, and `jq` against localhost and will fail on Windows PowerShell or
+> under a strict terminal sandbox that blocks loopback HTTP or omits
+> `ANTIGRAVITY_LS_ADDRESS` / `ANTIGRAVITY_CSRF_TOKEN`. Use the matching section
+> below for your environment.
+
+### macOS / Linux (unsandboxed `bash` + `curl` + `jq`)
 
 ```bash
 : "${ANTIGRAVITY_LS_ADDRESS:=localhost:5387}"
@@ -69,22 +79,80 @@ workspace is active). Prefix every `lsrpc` snippet in this skill with
 `source /tmp/lsrpc.sh &&`:
 
 ```bash
-source /tmp/lsrpc.sh && lsrpc GetAllPlugins '{"workspaceUris":["file:///path/to/workspace"]}' | jq '[.plugins[] | {
+source /tmp/lsrpc.sh && lsrpc GetAllPlugins '{"workspaceUris":["file:///path/to/workspace"]}' | jq '[.plugins[]? | {
   name,
   dir: (.path | split("/") | last),
   disabled: (.disabled // false),
+  isBuiltin: (.isBuiltin // false),
   isGlobal,
   skills: [.skills[]?.name],
   agents: [.agents[]?.agent.name],
   rules: [.rules[]?.absolutePath],
   hooks: ((.hooksJson // "") | length > 0),
-  mcp: [.mcpServers[]?.name]
+  mcp: [.mcpServers[]?.serverName]
 }]'
 ```
 
+### Windows (unsandboxed PowerShell)
+
+On Windows PowerShell, call `GetAllPlugins` directly with `Invoke-RestMethod`
+instead of writing `/tmp/lsrpc.sh`, and project the fields before printing so
+bundled `SKILL.md` text does not flood your context (use `@{}` when no workspace
+is active):
+
+```powershell
+$addr = if ($env:ANTIGRAVITY_LS_ADDRESS) { $env:ANTIGRAVITY_LS_ADDRESS } else { 'localhost:5387' }
+$headers = @{}
+if ($env:ANTIGRAVITY_CSRF_TOKEN) { $headers['x-codeium-csrf-token'] = $env:ANTIGRAVITY_CSRF_TOKEN }
+$body = @{ workspaceUris = @('file:///C:/path/to/workspace') } | ConvertTo-Json -Compress
+$resp = Invoke-RestMethod -Method Post `
+  -Uri "http://$addr/exa.language_server_pb.LanguageServerService/GetAllPlugins" `
+  -ContentType 'application/json' `
+  -Headers $headers `
+  -Body $body
+$items = @(@($resp.plugins) | Where-Object { $_ } | ForEach-Object {
+  [pscustomobject]@{
+    name      = $_.name
+    dir       = if ($_.path) { ($_.path.TrimEnd('/', '\') -split '[/\\]')[-1] } else { '' }
+    disabled  = [bool]$_.disabled
+    isBuiltin = [bool]$_.isBuiltin
+    isGlobal  = [bool]$_.isGlobal
+    skills    = @($_.skills | Where-Object { $_ } | ForEach-Object { $_.name })
+    agents    = @($_.agents | Where-Object { $_ -and $_.agent } | ForEach-Object { $_.agent.name })
+    rules     = @($_.rules | Where-Object { $_ } | ForEach-Object { $_.absolutePath })
+    hooks     = [bool]($_.hooksJson -and $_.hooksJson.Length -gt 0)
+    mcp       = @($_.mcpServers | Where-Object { $_ } | ForEach-Object { $_.serverName })
+  }
+})
+ConvertTo-Json -InputObject $items -Depth 4
+```
+
+### Strict terminal sandbox or unreachable localhost fallback
+
+If the terminal sandbox blocks localhost HTTP (connection refused, HTTP 403 /
+`"Port ... not allowed for HTTP"`, or missing `ANTIGRAVITY_LS_ADDRESS` /
+`ANTIGRAVITY_CSRF_TOKEN`), or if `curl`/`jq` are unavailable, do not keep
+retrying `/tmp/lsrpc.sh`. Instead:
+
+-   Inspect the user's plugin directory directly with file-reading/listing tools
+    at `~/.gemini/config/plugins/` (`%USERPROFILE%\.gemini\config\plugins\` on
+    Windows) and any workspace `.agents/plugins/` or `_agents/plugins/`
+    directory to check directory names and `plugin.json` manifests. **Do not
+    read or edit `~/.gemini/config/config.json`** (direct agent access to
+    `config.json` is blocked because it holds user settings, permission grants,
+    and saved MCP configuration). Note that direct disk inspection does not show
+    `config.json` enablement overrides, built-in, policy-managed, or dynamically
+    resolved plugin state, so tell the user if your inventory is from disk
+    rather than the live language server.
+-   If you need the full live state (including built-in plugins and effective
+    enablement) and the environment supports running a single read-only command
+    outside the sandbox, you may rerun just the `GetAllPlugins` query outside
+    the sandbox (which may prompt the user for approval).
+
 > **Never read `GetAllPlugins` unfiltered.** The response inlines the *full
 > text* of every bundled `SKILL.md`. A single plugin can exceed 16KB and a
-> populated config will flood your context. Always pipe it through `jq`.
+> populated config will flood your context. Always project/filter it (via `jq`
+> on Unix or `ForEach-Object` in PowerShell).
 
 **`dir` is the identifier that matters.** It is the install directory name — the
 last path segment — and it is what every `customization://<dir>` link is keyed
@@ -119,7 +187,8 @@ plugins, ask which one rather than guessing.
     `~/.gemini/config/config.json`: writes that bypass the language server miss
     the live reload and risk clobbering concurrent `userSettings` or permission
     grants.
--   **Uninstall:** Check whether `.path` contains `/builtin/plugins/`:
+-   **Uninstall:** Check whether `isBuiltin` is `true` (or `.path` contains
+    `/builtin/plugins/`):
     -   **Built-in plugins (`/builtin/plugins/`) cannot be uninstalled** because
         they ship with the product. Explain this to the user and give them
         `[<name>](customization://<dir>)` so they can disable it instead.
@@ -272,17 +341,30 @@ of its own and center-crops anything non-square.
 
 ## Step 4: Verify and hand back
 
-Re-run the Step 0 inventory and confirm the plugin appears with the components
-you expect. Then tell the user:
+Re-run the Step 0 inventory (or, if localhost is unreachable in a sandbox,
+confirm the plugin directory and `plugin.json` parse cleanly on disk) and
+confirm the plugin appears with the components you expect. Then tell the user:
 
 -   What changed, and which plugin now owns it.
 -   Where to manage it, as a link: `[<name>](customization://<dir>)` opens the
     plugin's own page, which lists what it provides and can turn it on and off.
+-   **If the plugin requires UI setup or enablement** (for example, it sets
+    `"disabled": true`, includes an MCP server declaring secret/template
+    `variables`, or includes a sidecar that declares arguments or permissions,
+    which causes the plugin to start disabled): tell the user to open the link
+    to configure and enable it, and note that if clicking `customization://<dir>`
+    shows "No plugin found" (because the desktop UI cache has not picked up the
+    newly created directory yet), refreshing the UI (where available) or
+    restarting the desktop app will surface it.
 
 `<dir>` is the install directory from Step 0, never the manifest `name`.
 
-If the user asks how the plugin takes effect, tell them that it loads by itself,
-and its skills are available from the agent's next turn.
+For a newly created plugin that is **enabled by default and needs no UI setup**,
+do not tell the user a restart is required for the agent to use it: the language
+server discovers the new plugin directory automatically and its skills are
+available from the agent's next turn. (Only if the user opens
+`customization://<dir>` and the desktop UI cache has not yet caught up with the
+new directory on disk should they refresh or restart the app.)
 
 Do not emit `plugin://` or `plugins://` links; they are not handled and render
 as dead text.
