@@ -159,7 +159,7 @@
     const extra = Math.max(0, (owners||[]).length - list.length);
     return `<span class="o2-wchips">${list.map(n=>{
       const m = sc && sc.members && sc.members[n];
-      const st = (sc && !sc.finished && m && !m.killed && m.status==='working') ? 'working' : 'landed';
+      const st = (sc && !sc.finished && m && !m.killed && m.status==='working' && !m.trouble) ? 'working' : 'landed';
       return `<span class="o2-wchip bee" title="@${esc(n)}">${spriteTag(n, st)}<span>${esc(n)}</span></span>`;
     }).join('')}${extra>0?`<span class="o2-wchip more">+${extra}</span>`:''}</span>`;
   }
@@ -175,7 +175,7 @@
   }
 
   function ringSvg(tot){
-    const sum = tot.done + tot.running + tot.blocked + tot.queued;
+    const sum = tot.done + tot.running + tot.blocked + tot.queued + tot.stopped;
     if(sum > 0 && tot.done === sum){
       return `<span class="o2-ring full" aria-hidden="true">✓</span>`;
     }
@@ -194,7 +194,7 @@
 
   function miniBar(n){
     const sum = n.done + n.running + n.blocked + n.queued || 1;
-    return `<span class="o2-mbar" aria-hidden="true">${['done','running','blocked','queued'].map(k=>n[k]?`<i class="${k}" style="flex:${n[k]}"></i>`:'').join('')}</span>`;
+    return `<span class="o2-mbar" aria-hidden="true">${['done','running','blocked','queued','stopped'].map(k=>n[k]?`<i class="${k}" style="flex:${n[k]}"></i>`:'').join('')}</span>`;
   }
 
   function runningCard(sc, runningWs, summaryText, goalTitle, goalLine){
@@ -244,11 +244,12 @@
     if(stuck > 0) out.push(`<span class="o2-pchip bad"><i></i>${stuck} stuck</span>`);
     return out;
   }
-  const TSTATE = { done:'done', active:'running', review:'running', blocked:'blocked', failed:'blocked', queued:'queued' };
+  const TSTATE = { done:'done', active:'running', review:'running', blocked:'blocked', failed:'blocked', queued:'queued', stopped:'stopped' };
+  const ICON = {done:'✓', running:'', blocked:'', queued:'', stopped:'■'};
   const stOfWs = (sc, w) => { if(w.state!=='done' && w.state!=='blocked'){ const m=sc.members&&sc.members[w.owners[0]]; if(m && m.status==='waiting_on') return 'blocked'; } return TSTATE[w.state]||'queued'; };
 
   function progressCard(sc, tot, doneWs, queuedWs, openThreads, openAsks, extraChips){
-    const totalCount = tot.done + tot.running + tot.blocked + tot.queued;
+    const totalCount = tot.done + tot.running + tot.blocked + tot.queued + tot.stopped;
     const open = !!state.o2doneOpen;
     const revCount = (sc.workstreams||[]).filter(w=>w.rawState==='review' && stOfWs(sc, w)!=='blocked' && (!state.o2who || (w.owners||[]).includes(state.o2who))).length;
     const chips = [];
@@ -265,7 +266,7 @@
       ? `<ul class="o2-donelist">${visDone.map(w=>{
           const c = itemCopy(w.id, w.title, w.note);
           const sub = cleanNote(c.line || w.note, '');
-          return `<li><span class="o2-ti done" aria-label="done">✓</span><div class="o2-donem"><b>${esc(c.title)}</b>${sub?`<span>${esc(sub)}</span>`:''}</div>${workerBadges(w.owners, 2, sc)}</li>`;
+          return `<li><span class="o2-ti ${w.state}" aria-label="${w.state}">${ICON[w.state]}</span><div class="o2-donem"><b>${esc(c.title)}</b>${sub?`<span>${esc(sub)}</span>`:''}</div>${workerBadges(w.owners, 2, sc)}</li>`;
         }).join('')}</ul>${more>0?`<button class="o2-more" data-o2="doneAll">${ui('more').replace('{n}', more)}</button>`:''}`
       : `<p class="o2-doneempty">No tasks completed yet.</p>`;
     const queuedBody = queuedWs.length
@@ -277,7 +278,7 @@
     return `<section class="o2-prog ${open?'open':''}">
       <button type="button" class="o2-progh" data-o2="doneOpen" aria-expanded="${open}">
         ${ringSvg(tot)}
-        <span class="o2-progt"><b>${tot.done} of ${totalCount}</b> tasks done</span>
+        <span class="o2-progt"><b>${tot.done} of ${totalCount}</b> tasks done${tot.stopped ? ` · ${tot.stopped} stopped` : ''}</span>
         <span class="o2-progr">${chips.join('')}<span class="o2-chev" aria-hidden="true"></span></span>
       </button>
       ${open ? `<div class="o2-progb">${doneBody}${queuedBody}</div>` : ''}
@@ -319,6 +320,7 @@
     // Who a held-up task waits on: the narrator's blocked_on, or the member its
     // worker asked and has not heard back from.
     const waiterOf = w => { if(stOf(w)!=='blocked') return null; const m=sc.members[w.owners[0]]; return (w.state==='blocked' && w.blocked_on) || (m && m.waiting_on) || null; };
+    const broken = w => stOf(w)==='blocked' && !!(sc.members[w.owners[0]]||{}).trouble;
     const all = []; const used = new Set();
     const runningWs = [], doneWs = [], queuedWs = [];
     const seenWs = new Set();
@@ -328,7 +330,7 @@
       const s = stOf(w);
       all.push(s);
       if(s==='running' || s==='blocked') runningWs.push({w, st:s});
-      else if(s==='done') doneWs.push(w);
+      else if(s==='done' || s==='stopped') doneWs.push(w);
       else queuedWs.push(w);
     };
     const rows = TM.threads.map(t=>{
@@ -336,16 +338,16 @@
       ws.forEach(w=>{ used.add(w.id); collectWs(w); });
       const att = (t.attention||[]).map(id=>attById.get(id)).filter(a=>!who || (a && a.from===who));
       const you = att.filter(openYou), asks = [...you, ...att.filter(openAsk)], issues = att.filter(openIssue);
-      const n = {done:0, running:0, blocked:0, queued:0}; ws.forEach(w=>{ n[stOf(w)]++; });
+      const n = {done:0, running:0, blocked:0, queued:0, stopped:0}; ws.forEach(w=>{ n[stOf(w)]++; });
       const waiters = new Set([...(asks.some(openAsk) ? ['coordinator'] : []), ...ws.map(waiterOf).filter(Boolean)]);
-      const state = you.length ? 'needs' : (waiters.size || n.blocked) ? 'waiting' : issues.length ? 'stuck' : (n.running ? 'running' : (n.queued && !n.done ? 'queued' : (n.queued ? 'running' : 'done')));
+      const state = you.length ? 'needs' : (waiters.size || (n.blocked && !ws.some(broken))) ? 'waiting' : (issues.length || n.blocked) ? 'stuck' : (n.running ? 'running' : (n.queued && !n.done ? 'queued' : (n.queued ? 'running' : 'done')));
       return {t, ws, asks, issues, n, state, waiters};
     }).filter(r=>r.ws.length || r.asks.length || r.issues.length);
     // Tasks no thread lists, built before the loose asks below so an ask can
     // join its worker's task here too.
     const rest = sc.workstreams.filter(w=>!used.has(w.id) && (!who || w.owners.includes(who)));
-    if(rest.length){ const n={done:0,running:0,blocked:0,queued:0}; rest.forEach(w=>{ collectWs(w); n[stOf(w)]++; }); const waiters=new Set(rest.map(waiterOf).filter(Boolean));
-      rows.push({t:{id:'t-other', title: TM.threads.length ? 'Other' : 'Tasks', goal:'', now:''}, ws:rest, asks:[], issues:[], waiters, n, state: (waiters.size || n.blocked) ? 'waiting' : n.running ? 'running' : (n.queued ? 'queued' : 'done')}); }
+    if(rest.length){ const n={done:0,running:0,blocked:0,queued:0,stopped:0}; rest.forEach(w=>{ collectWs(w); n[stOf(w)]++; }); const waiters=new Set(rest.map(waiterOf).filter(Boolean));
+      rows.push({t:{id:'t-other', title: TM.threads.length ? 'Other' : 'Tasks', goal:'', now:''}, ws:rest, asks:[], issues:[], waiters, n, state: (waiters.size || (n.blocked && !rest.some(broken))) ? 'waiting' : n.blocked ? 'stuck' : n.running ? 'running' : (n.queued ? 'queued' : 'done')}); }
     // Asks no thread lists (system alerts included) still need to be seen.
     const listed = new Set(TM.threads.flatMap(t=>t.attention||[]));
     const loose = sc.attention.filter(a=>!a.id || !listed.has(a.id)).filter(a=>!who || a.from===who);
@@ -362,10 +364,9 @@
     const order = {needs:0, waiting:1, stuck:2, running:3, queued:4, done:5};
     rows.sort((a,b)=>order[a.state]-order[b.state]);
     runningWs.sort((a,b)=>(a.st==='blocked'?0:1)-(b.st==='blocked'?0:1));
-    const tot = {done:0,running:0,blocked:0,queued:0}; all.forEach(s=>tot[s]++);
+    const tot = {done:0,running:0,blocked:0,queued:0,stopped:0}; all.forEach(s=>tot[s]++);
     const LABEL = {needs:ui('needs'), stuck:ui('stuck'), running:'Moving', queued:'Not started', done:'Done'};
-    const labelOf = r => r.state!=='waiting' ? LABEL[r.state] : r.waiters.size===1 ? waitOn([...r.waiters][0]) : r.waiters.size>1 ? `Waiting on ${r.waiters.size}` : 'Waiting';
-    const ICON = {done:'✓', running:'', blocked:'', queued:''};
+    const labelOf = r => r.state==='done' && r.n.stopped ? `${r.n.stopped} stopped` : r.state!=='waiting' ? LABEL[r.state] : r.waiters.size===1 ? waitOn([...r.waiters][0]) : r.waiters.size>1 ? `Waiting on ${r.waiters.size}` : 'Waiting';
     const goalCopy = TM.goal || {};
     const goalTitle = goalCopy.title || clipWords(sc.headline, 9);
     const g = goalTitle ? `<section class="o2-goal">
@@ -386,11 +387,11 @@
     const runHtml = runningCard(sc, runningWs, threadSummaryFallback, goalTitle, goalCopy.line||'');
     const progHtml = progressCard(sc, tot, doneWs, queuedWs, openThreads, openAsks, waitChips(waits, stuckN));
     const thread = r => { const id=r.t.id; const open = r.ws.length>0 && (state['o2t:'+id] ?? (r.state==='needs' || r.state==='waiting' || r.state==='stuck'));
-      const sum = r.n.done+r.n.running+r.n.blocked+r.n.queued;
+      const sum = r.ws.length;
       const asks = [...r.asks, ...r.issues].map(a=>{ const c=itemCopy(a.id, a.title, a.why, a.full); const on = (a.wait==='coordinator' && r.t.id!=='t-waiting' && !r.ws.some(w=>w.owners.includes(a.from))) ? `<span class="o2-askon">${esc(waitOn('coordinator'))}</span>` : '';
         // Opens the cited post on the Board (app.js handles data-ov-seq), else the member it is from.
         return `<button type="button" class="o2-ask ${a.wait==='issue'?'issue':''}" ${a.post ? `data-ov-seq="${a.post}"` : `data-open-member="${esc(a.from)}"`}><span class="o2-askd" aria-hidden="true"></span><span class="o2-askb"><b>${esc(c.title)}</b><span class="o2-askl">${esc(c.line)}</span>${on}</span></button>`; }).join('');
-      const tasks = r.ws.slice().sort((a,b)=>({blocked:0,running:1,queued:2,done:3}[stOf(a)]-({blocked:0,running:1,queued:2,done:3}[stOf(b)]))).map(w=>{ const s=stOf(w); const c=itemCopy(w.id, w.title, w.note); return `<li class="${s}"><span class="o2-ti ${s}" aria-label="${s}">${ICON[s]}</span><span class="o2-tt">${esc(c.title)}${waiterOf(w) ? `<span class="o2-tw">${esc(waitOn(waiterOf(w)))}</span>` : ''}</span>${taskProgressPill(w)}${workerBadges(w.owners, 2, sc)}</li>`; }).join('');
+      const tasks = r.ws.slice().sort((a,b)=>({blocked:0,running:1,queued:2,stopped:3,done:4}[stOf(a)]-({blocked:0,running:1,queued:2,stopped:3,done:4}[stOf(b)]))).map(w=>{ const s=stOf(w); const c=itemCopy(w.id, w.title, w.note); return `<li class="${s}"><span class="o2-ti ${s}" aria-label="${s}">${ICON[s]}</span><span class="o2-tt">${esc(c.title)}${waiterOf(w) ? `<span class="o2-tw">${esc(waitOn(waiterOf(w)))}</span>` : ''}</span>${taskProgressPill(w)}${workerBadges(w.owners, 2, sc)}</li>`; }).join('');
       const head = `<span class="o2-thd ${r.state}" aria-hidden="true"></span>
           <span class="o2-tht"><b>${esc(r.t.title)}</b>${labelOf(r) !== r.t.title ? `<em>${esc(labelOf(r))}</em>` : ''}</span>
           <span class="o2-thc">${sum ? `${miniBar(r.n)}<span>${r.n.done}/${sum}</span>` : `<span>${r.asks.length + r.issues.length}</span>`}</span>`;
@@ -602,7 +603,7 @@
     state.style = 'bees';
     const att = k => sc.finished ? [] : sc.attention.filter(a=>a.wait===k);
     const you = att('you'), hot = att('coordinator'), issues = att('issue');
-    const open = sc.workstreams.filter(w=>w.state!=='done');
+    const open = sc.workstreams.filter(w=>w.state!=='done' && w.state!=='stopped');
     const items = [];
     open.forEach(w=>{
       let why=null;
@@ -617,7 +618,7 @@
     const running=G('running');
 
     const M = n => sc.members[n] || {status:'parked', now:''};
-    const art = (n) => { const x=M(n); return spriteTag(n, x.killed ? 'landed' : (sc.finished?'landed':x.status)); };
+    const art = (n) => { const x=M(n); return spriteTag(n, x.killed || (x.trouble && x.status!=='needs_you') ? 'landed' : (sc.finished?'landed':x.status)); };
     const tile = (n, cls) => `<span class="o2-tile ${cls||''} bees" style="${hexBG(n)}">${art(n)}</span>`;
 
     // The team (Bees only, no style picker)
@@ -633,7 +634,7 @@
     const team = `<section class="o2-team">
       <h3 class="o2-h">${ui('team')}</h3>
       <div class="o2-lead">${tile('coordinator','lg')}<div class="o2-lb"><b>${ui('lead')}</b>${lead.live && !sc.finished ? `<p class="o2-live" title="${esc(liveTip(lead.live))}">${liveText(lead.live, memberLine('coordinator', lead))}</p>` : `<p>${esc(memberLine('coordinator', lead))}</p>`}</div></div>
-      ${crew.length ? `<div class="o2-crew" role="group" aria-label="Filter by worker">${allTile}${shown.map(([n,x])=>`<button class="o2-m ${sc.finished?'':x.status} ${who===n?'on':''}" aria-pressed="${who===n}" title="${esc(n)}: ${esc(memberLine(n,x))}" data-o2who="${esc(n)}">${tile(n,'sm')}<i class="o2-st" aria-hidden="true"></i><span>@${esc(n)}</span></button>`).join('')}${extra>0?`<button class="o2-m more" id="o2More"><span class="o2-tile sm plus">+${extra}</span><span>&nbsp;</span></button>`:''}</div>` : ''}
+      ${crew.length ? `<div class="o2-crew" role="group" aria-label="Filter by worker">${allTile}${shown.map(([n,x])=>`<button class="o2-m ${sc.finished||(x.trouble&&x.status==='working')?'':x.status} ${who===n?'on':''}" aria-pressed="${who===n}" title="${esc(n)}: ${esc(memberLine(n,x))}" data-o2who="${esc(n)}">${tile(n,'sm')}<i class="o2-st" aria-hidden="true"></i><span>@${esc(n)}</span></button>`).join('')}${extra>0?`<button class="o2-m more" id="o2More"><span class="o2-tile sm plus">+${extra}</span><span>&nbsp;</span></button>`:''}</div>` : ''}
     </section>`;
 
     const card = it => { const c=itemCopy(it.id, it.title, it.line, it.full);
@@ -655,9 +656,9 @@
     const TM = threadModel(sc);
     if(!TM && !sc.builtin){
       const stOf = w => { if(w.state!=='done' && w.state!=='blocked'){ const m=sc.members[w.owners[0]]; if(m && m.status==='waiting_on') return 'blocked'; } return TSTATE[w.state]||'queued'; };
-      const tot = {done:0, running:0, blocked:0, queued:0};
+      const tot = {done:0, running:0, blocked:0, queued:0, stopped:0};
       const run = [], done = [], queued = [];
-      sc.workstreams.filter(w=>!who || w.owners.includes(who)).forEach(w=>{ const st=stOf(w); tot[st]++; if(st==='running'||st==='blocked') run.push({w, st}); else if(st==='done') done.push(w); else queued.push(w); });
+      sc.workstreams.filter(w=>!who || w.owners.includes(who)).forEach(w=>{ const st=stOf(w); tot[st]++; if(st==='running'||st==='blocked') run.push({w, st}); else if(st==='done' || st==='stopped') done.push(w); else queued.push(w); });
       const toItem = a=>({id:a.id||('ask-'+a.seq), title:a.title, full:a.full, line:a.why, owner:a.from, owners:[a.from]});
       const needs = mine(you.map(toItem)), waiting = mine(hot.map(toItem)), stuck = mine(issues.map(toItem));
       const waits = new Map(); const bump = n => waits.set(n, (waits.get(n)||0)+1);
@@ -972,6 +973,7 @@
     const closed = !team.some(m=>!m.killed && m.status==='working') && !attention.some(a=>a.sys) &&
       !!lastP && lastP.a==='coordinator' && /^(@[A-Za-z0-9_-]+[\s,:–—-]*)*(?:\*\*|\*|`|_)?\[done\]/i.test(lastP.x);
     const needsYou = new Set(closed ? [] : askByFrom.keys());
+    const stuck = new Set((Array.isArray(snap.systemAttention)?snap.systemAttention:[]).filter(s=>s && s.kind==='stuck').map(s=>s.member));
     const members = {};
     team.forEach(m=>{ const n=key(m.name); const lp=lastPostBy(n);
       let status = m.killed ? 'parked' : (m.status==='working' ? 'working' : 'parked'); let waiting_on=null, waiting_seq=null;
@@ -1002,21 +1004,24 @@
           : wake ? `#${wake.s} from @${wake.a}` + (wake.x ? `: ${wake.x}` : '')
           : (lp ? stripLead(lp.x) : 'No posts yet');
       const now = cleanPath(rawNow).replace(/`([^`]+)`/g,'$1').slice(0,180);
-      const live = (m.status==='working' && !m.killed && !m.failure && m.activity && (status==='working' || n==='coordinator'))
+      // A member whose last step failed, or that is stuck, still has status `working`.
+      const trouble = m.failure ? (m.failure.kind==='quota' ? 'Out of quota' : `Error: ${m.failure.text}`) : stuck.has(m.name) ? 'Stuck: no recent progress' : '';
+      const live = (m.status==='working' && !m.killed && !trouble && m.activity && (status==='working' || n==='coordinator'))
         ? {text: cleanPath(String(m.activity)).replace(/`([^`]+)`/g,'$1').slice(0,180), kind: m.activityKind==='thinking' ? 'thinking' : 'tool'}
         : null;
       const ask = !m.killed ? (askByFrom.get(n) || null) : null;
       const issue = !m.killed ? (issueByFrom.get(n) || null) : null;
-      members[n] = { rawName:m.name, role:m.role, title: n==='coordinator' ? 'Coordinator' : ((typeof planTasks[m.name]==='string' && planTasks[m.name].trim()) ? String(planTasks[m.name]).trim().slice(0,120) : (briefOf(m.name) || '')), model:m.model||'', status, waiting_on, waiting_seq, waiting_for:'', now, live, ask, issue, steps:m.steps||0, posts:m.posts||0, killed:!!m.killed, last: lp?{seq:lp.s,time:lp.t,text:cleanPath(lp.x)}:null,
+      members[n] = { rawName:m.name, role:m.role, title: n==='coordinator' ? 'Coordinator' : ((typeof planTasks[m.name]==='string' && planTasks[m.name].trim()) ? String(planTasks[m.name]).trim().slice(0,120) : (briefOf(m.name) || '')), model:m.model||'', status, waiting_on, waiting_seq, waiting_for:'', now, live, ask, issue, trouble, steps:m.steps||0, posts:m.posts||0, killed:!!m.killed, last: lp?{seq:lp.s,time:lp.t,text:cleanPath(lp.x)}:null,
         owner: m.owner && m.owner.label ? {label:String(m.owner.label), kind:String(m.owner.kind||'')} : null, local: m.local!==false,
         workspace: typeof m.workspace==='string' ? m.workspace.trim() : '', workspace_mode: typeof m.workspace_mode==='string' ? m.workspace_mode.trim() : '',
         last_seen: Number.isFinite(m.last_seen) ? m.last_seen : null, channels: Array.isArray(m.channels) ? m.channels.map(String) : [] }; });
     if(!members.coordinator) members.coordinator = { rawName:L, role:'coordinator', title:'Coordinator', model:'', status:'parked', now:'', ask:null, steps:0, posts:0, last:null };
     snap.members.filter(m=>m.roleWorker||m.narrator).forEach(m=>{ members['~'+m.name]={system:true, status:'parked', model:m.model||'', title:m.role||'role'}; });
-    // Without a narrator view: killed, or parked after posting [done] (or after any post
+    // Without a narrator view: killed after a failed step or before posting is
+    // stopped; otherwise killed, or parked after posting [done] (or after any post
     // once the coordinator closes the swarm with [done]), is done;
-    // parked after an interim post is in review; waiting on a peer is blocked;
-    // only a worker that has not started yet is up next.
+    // parked after an interim post is in review; failed, stuck or waiting on a
+    // peer is blocked; only a worker that has not started yet is up next.
     const isDonePost = lp => !!(lp && /^(@[A-Za-z0-9_-]+[\s,:–—-]*)*(?:\*\*|\*|`|_)?\[done\]/i.test(lp.x));
     const finished = closed;
     const STATES=['queued','active','blocked','review','done','failed'];
@@ -1035,9 +1040,9 @@
     let workstreams = (Array.isArray(vj.workstreams)?vj.workstreams:[]).filter(w=>w&&w.title).map((w,i)=>{ const seqs=(Array.isArray(w.refs)?w.refs:[]).map(r=>r&&r.seq).filter(Boolean); const rawState0=STATES.includes(w.state)?w.state:'active'; const rawState=(finished && rawState0!=='failed') ? 'done' : rawState0;
       return { id:w.id||('w'+i), title:String(w.title).slice(0,120), owners:(Array.isArray(w.owners)?w.owners:[]).filter(o=>byName.has(o)&&!isRole(o)).map(key), state: rawState==='failed'?'blocked':rawState, rawState, progress:parseProg(w), note:String(w.note||'').slice(0,200), seq: seqs.length?Math.max(...seqs):head }; });
     workstreams.forEach(w=>{ if(!w.owners.length) w.owners=['coordinator']; });
-    const fallbackState = (x, lp) => x.killed ? 'done' : x.status==='waiting_on' ? 'blocked' :
+    const fallbackState = (x, lp) => x.killed ? (x.trouble || !lp ? 'stopped' : 'done') : (x.trouble || x.status==='waiting_on') ? 'blocked' :
         (x.status==='working' || x.status==='needs_you') ? 'active' : lp ? ((finished || isDonePost(lp)) ? 'done' : 'review') : 'queued';
-    if(!workstreams.length) workstreams = team.filter(m=>m.role!=='coordinator').map(m=>{ const n=key(m.name); const lp=lastPostBy(n); const st=fallbackState(members[n], lp); return {id:n, title: (typeof planTasks[m.name]==='string' && planTasks[m.name].trim()) ? String(planTasks[m.name]).slice(0,120) : (members[n].title||'Task'), owners:[n], state: st, rawState: st, blocked_on: members[n].waiting_on||null, note: members[n].now, seq: lp?lp.s:head}; });
+    if(!workstreams.length) workstreams = team.filter(m=>m.role!=='coordinator').map(m=>{ const n=key(m.name); const lp=lastPostBy(n); const st=fallbackState(members[n], lp); return {id:n, title: (typeof planTasks[m.name]==='string' && planTasks[m.name].trim()) ? String(planTasks[m.name]).slice(0,120) : (members[n].title||'Task'), owners:[n], state: st, rawState: st, blocked_on: members[n].waiting_on||null, note: members[n].trouble || members[n].now, seq: lp?lp.s:head}; });
     Object.entries(members).forEach(([n,x])=>{
       if(!x.system && n!=='coordinator' && !x.title){
         const ow = workstreams.filter(w=>w.owners.includes(n));
@@ -1079,7 +1084,7 @@
     const nowIso = new Date().toISOString();
     // Plan threads have no narrator line: use what the first working member in
     // the thread last said, clipped.
-    const planNow = ids => { const x = ids.map(n=>members[n]).find(m=>m && !m.killed && m.status==='working'); return x ? clipW(x.now, 8) : ''; };
+    const planNow = ids => { const x = ids.map(n=>members[n]).find(m=>m && !m.killed && m.status==='working' && !m.trouble); return x ? clipW(x.now, 8) : ''; };
     return { title: snap.title||'Untitled swarm',
       headline: vj.headline ? String(vj.headline).slice(0,220) : (plan && vj.goal && vj.goal.line) ? String(vj.goal.line).slice(0,220) : '',
       phase: vj.phase && vj.phase.label ? {label:String(vj.phase.label).slice(0,40), index:Number(vj.phase.index)||1, total:Number(vj.phase.total)||1} : {label: finished?'Done':'In progress', index:1, total:1},
@@ -1156,7 +1161,9 @@
     const workers = Object.keys(sc.members).filter(n => !sc.members[n].system && n !== 'coordinator' && hs.st[n]);
     const wsById = new Map(sc.workstreams.map(w => [w.id, w]));
     const wsDone = w => hs.done ? w.owners.every(o => o === 'coordinator' || hs.done(o)) : w.state === 'done';
-    const settled = n => ['done', 'retired'].includes(hs.st[n].st);
+    const undone = hs.done ? null : new Set(sc.workstreams.filter(w => !wsDone(w)).flatMap(w => w.owners));
+    const stopped = n => hs.st[n].st === 'retired' && !!undone && undone.has(n);
+    const settled = n => ['done', 'retired'].includes(hs.st[n].st) && !stopped(n);
     const cells = [];
     const threads = sc.hiveThreads || sc.threads;
     if (threads.length) {
@@ -1170,7 +1177,7 @@
       if (rest.length) cells.push({id: '_other', title: 'Other', bees: rest, total: rest.length, done: rest.filter(settled).length});
     } else {
       [['Working', n => hs.st[n].st === 'working'], ['Waiting', n => ['wait', 'issue'].includes(hs.st[n].st)],
-       ['Resting', n => hs.st[n].st === 'idle'], ['Done', settled]].forEach(([title, pick]) => {
+       ['Resting', n => hs.st[n].st === 'idle'], ['Stopped', stopped], ['Done', settled]].forEach(([title, pick]) => {
         const bees = workers.filter(pick); if (bees.length) cells.push({id: '_' + title, title, bees, total: bees.length, done: title === 'Done' ? bees.length : 0, count: bees.length}); });
     }
     return cells.slice(0, 400);

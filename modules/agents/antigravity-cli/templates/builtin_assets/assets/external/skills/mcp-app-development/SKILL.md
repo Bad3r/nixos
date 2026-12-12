@@ -81,6 +81,11 @@ Rules the host enforces:
   sidebar entry. Without a `title`, the tool name is shown.
 - Entrypoint launches call the tool with **`{}`**. Make every argument optional
   and return a sensible default view for empty input.
+- An `aux_pane` entrypoint can set `"hideFloatingComposer": true` to hide the
+  floating conversation composer that otherwise overlays the bottom of the
+  maximized side pane while the app's tab is shown, e.g.
+  `{"type": "aux_pane", "hideFloatingComposer": true}`. Set it when the app has
+  its own controls along the bottom edge. Ignored on other entrypoint types.
 - In a conversation, a finished call to a tool with an `aux_pane` entrypoint
   can auto-open in the side pane (subject to the host's auto-open policy)
   instead of rendering inline. Calling the same tool again updates the open

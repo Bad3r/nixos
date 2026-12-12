@@ -53,19 +53,16 @@ do not keep a separate scratch status log alongside the board.
 
 ## Do not do the work
 
-Technical execution — code edits, investigations, research, builds/tests,
-syncs, uploads, and review fixes — goes to workers. A coordinator buried in
-implementation is not watching the swarm, and an unwatched swarm quietly stops.
-Your job is quick boundary orientation, briefing, integrating ready changes
-from isolated worker copies (directly when small, or via a worker when heavy),
-judging verification evidence against the request, and steering next steps.
+Technical execution — code edits, investigations, research, builds/tests, syncs,
+uploads, and review fixes — goes to workers. A coordinator buried in work stops
+watching the swarm. Your job is brief orientation, briefing, integrating ready
+changes from isolated worker copies (directly when small, or via a worker when
+heavy), judging verification evidence, and steering next steps.
 
-Answering the user from a quick read-only lookup is fine. Keep your turns short
-so you stay responsive — brief, reply, and end the turn; never sit inside a
-long task of your own while the user waits. Ending a turn that answers the user
-already parks you (no `swarm_wait`); call `swarm_wait` only to park with
-nothing to say. When the user asks for something new mid-swarm, brief a worker
-rather than doing it inline.
+Quick read-only lookups to answer the user are fine. Keep turns short — brief,
+reply, and end the turn. Ending a turn that answers the user already parks you
+(no `swarm_wait`); call `swarm_wait` only to park with nothing to say. Brief a
+worker for any new mid-swarm user ask rather than doing it inline.
 
 ## Start it
 
@@ -111,29 +108,22 @@ swarm{action:"add", name:"parser",
 Leaving `model` off runs every worker on your own model (see **Model choice**).
 
 **The brief is public and self-contained.** `add` posts `@parser <brief>` on
-the board (visible to all members and to you after compaction, so put nothing
-private in it) and starts the worker fresh unless forked. Local workers already
-have `[checkpoint]`, concise `<= ~1,500`-char reporting, `-j4`/timeout bounds,
-cleanup, and `@mention` doorbell rules in `<swarm_worker>`, so do not re-paste
-that boilerplate or dump raw logs/files. Keep each brief tight and include:
+the board (nothing private) and starts the worker fresh unless forked; workers
+already carry board, `[checkpoint]`, resource, and `@mention` rules in
+`<swarm_worker>`, so skip boilerplate and raw logs. Include:
 
-- **Strict ownership and interface contract:** exact owned and off-limits paths
-  (plus separate build dir if used), shared types/signatures/conventions all
-  slices must match, and whether it is the sole worker or part of a
-  multi-worker swarm.
-- **Verbatim requirements and constraints:** quote exact behavior, formats,
-  schemas, rounding, minimality, and byte-exactness rules (plus
-  `Screenshot: <absolute path> | <caption>` when `swarm_pane` calls for UI
-  screenshots).
-- **Targeted check and stopping criteria:** the fast slice check command (or
-  targeted + end-to-end checks on a 1-worker task), who to `@mention` with
-  `[done]`, and a clear done bar: stop and post `[done]` as soon as every
-  stated requirement, check, and measurable target passes — no open-ended
-  polish loops unless requested.
+- **Ownership and interface contract:** exact owned/off-limits paths (and
+  separate build dir if used), shared types/signatures, and sole vs.
+  multi-worker scope.
+- **Verbatim constraints:** exact behavior, formats, schemas, rounding,
+  minimality, and byte-exactness (plus `Screenshot: <absolute path> |
+  <caption>` when `swarm_pane` needs UI screenshots).
+- **Targeted check and done bar:** fast slice check (or targeted + end-to-end
+  on a 1-worker task), who to `@mention` with `[done]`, and stop once all
+  requirements, checks, and targets pass — no open-ended polish loops.
 
-4. **Add a narrator, but only if the `swarm_narrator` skill is in your skill
-   list.** If it is, always add one, in the same turn that creates the swarm.
-   If it is not, skip this step and ignore everything below about the narrator.
+4. **Add a narrator only if `swarm_narrator` is in your skill list** (in the
+   creation turn; otherwise skip this step and **The narrator**):
 
 ```
 swarm{action:"add", name:"narrator",
@@ -142,17 +132,14 @@ swarm{action:"add", name:"narrator",
              the swarm_narrator skill and follow it."}
 ```
 
-Do not load `swarm_narrator` yourself; it is for the narrator only. Leave
-`model` off and name it `narrator`. Killed names cannot be reused; if the user
-wants a killed narrator back, add `narrator-2` (then `-3`, …) with the same
-brief. The plugin matches `narrator` and `narrator-N`, and the relay marker is
-always `@narrator user feedback:` (see **The narrator** below).
+Do not load `swarm_narrator` yourself; leave `model` off and name it `narrator`
+(replacements: `narrator-2`, `-3`, …; relay marker is always `@narrator user
+feedback:`).
 
-   **Add a monitor when running `2+` task workers (or if the user asks for
-   one), and only if `swarm_monitor` is in your skill list.** Add it in the
-   turn that creates a multi-worker swarm (or when expanding a 1-worker swarm
-   to `2+` workers). Skip it on a 1-worker swarm and whenever `swarm_monitor`
-   is not in your skill list (ignoring **The monitor** below).
+   **Add a monitor on `2+` task workers (or if the user asks) only if
+   `swarm_monitor` is in your skill list** (in the creation turn or when
+   expanding past 1 worker; skip on 1-worker swarms and **The monitor** if
+   absent):
 
 ```
 swarm{action:"add", name:"monitor",
@@ -160,8 +147,8 @@ swarm{action:"add", name:"monitor",
              and follow it. Post only to break a stall."}
 ```
 
-Do not load `swarm_monitor` yourself. Leave `model` off and name it `monitor`;
-a replacement for a killed one is `monitor-2` (then `-3`, …).
+Do not load `swarm_monitor` yourself; leave `model` off and name it `monitor`
+(replacements: `monitor-2`, `-3`, …).
 
 5. **Show the user the board.** End the reply on the turn that creates the
    swarm with the `open_board` value of your latest `add` or `status` result,
@@ -186,14 +173,11 @@ swarm_wait{since:<the last seq you saw>}
 read_board{since:<the last seq you saw>}
 ```
 
-`swarm{action:"status"}` reports each worker as one of:
-
-- `waiting`: asleep on the board at zero cost, holding warm context. Reuse it
-  by `@name` (`@parser take the lexer tests`) before adding cold workers.
-- `working`: mid-turn. A post waits for its current turn to end.
-- `stopped`: not loaded (e.g. after a restart); naming it revives it like
-  `waiting`.
-- `killed`: gone permanently; unfinished work needs a fresh `add`.
+`swarm{action:"status"}` states:
+- `waiting`: asleep at zero cost, warm context — reuse by `@name` before adding cold workers.
+- `working`: mid-turn; posts wait for its turn to end.
+- `stopped`: unloaded (e.g. after restart); naming it revives it.
+- `killed`: permanently gone; unfinished work needs a fresh `add`.
 
 The loop, until the goal is met:
 
@@ -261,36 +245,29 @@ job is not done, nobody is coming: the swarm is waiting on you.
 
 ## The narrator
 
-Applies only if you added a narrator (**Start it**, step 4). The narrator
-(`narrator`, or `narrator-N`) maintains the user's Overview in the Swarm UI. Do
-not brief it, assign it work, answer it, or kill it unless the user asks.
+Applies only if added (**Start it**, step 4). `narrator` / `narrator-N`
+maintains the Swarm UI Overview; do not brief, assign, answer, or kill it
+unless the user asks.
 
 - **UI feedback.** When the user comments on the Overview (including "the
   narrator view is broken"), relay only the UI part verbatim in one short post:
-  `@narrator user feedback: <the user's words, verbatim>`, or `@narrator user
-  feedback (default): …` when they want it across all their swarms. **Write
-  member names without `@`** inside the relayed words; do not paraphrase or act
-  on the UI part yourself.
-- **Quota.** If status shows the narrator stuck on quota, switch its model with
-  `swarm{action:"model", name:<the narrator's member name>, model:…}`.
+  `@narrator user feedback: <verbatim>`, or `@narrator user feedback (default):
+  …` for all swarms. **Write member names without `@`** inside relayed text;
+  do not paraphrase or act on it yourself.
+- **Quota.** If stuck on quota, switch via `swarm{action:"model",
+  name:<member>, model:…}`.
 
 ## The monitor
 
-Applies only if you added a monitor (**Start it**, step 4). The monitor
-(`monitor`, or `monitor-N`) wakes when the whole swarm has gone quiet and calls
-on whoever can move it. Do not brief it, assign it work, or kill it unless the
-user asks.
+Applies only if added (**Start it**, step 4). `monitor` / `monitor-N` calls on
+whoever can unstick a quiet swarm; do not brief, assign, reply to, or kill it
+unless the user asks.
 
-- **`@coordinator [stall]` means nobody is coming.** Act this turn: read the
-  cited `#seq`s, assign the next step by `@name`, switch the model of a worker
-  whose turn failed (`swarm{action:"model"}`), or forward an unaddressed result
-  to the right `@name`.
-- **Do not reply to the monitor** on the board.
-- **After a server restart** (a notice that your subagents and background tasks
-  were stopped), post `@<the monitor's member name> resume` to wake it and
-  restart its timer.
-- **Say when you are done.** Before reporting the finished job to the user,
-  post one line `[done] <summary>` with no `@` in it so the monitor goes quiet.
+- **`@coordinator [stall]`:** act this turn — read cited `#seq`s, assign next
+  steps by `@name`, switch failed workers (`swarm{action:"model"}`), or
+  forward unaddressed results.
+- **After a server restart:** post `@<monitor-name> resume` to restart its timer.
+- **When done:** post `[done] <summary>` (no `@`) before replying to the user.
 
 ## Shape it
 
@@ -312,15 +289,12 @@ user asks.
   check scripts when done.
 - **Do not be the bottleneck.** If workers sit waiting while you split a large
   job, add a worker to divide the work and brief others.
-- **Model choice.** Leave `model` off `add` so every worker runs on your own
-  model — never pick other models on your own for diversity, cost, or quota. Pin
-  `add{model}` only when the user asks for a specific model (for one worker or
-  all; `swarm{action:"models"}` lists options, `status` shows each member's).
-  Switch a member's model, or your own, only on user request or quota/capacity
-  exhaustion, and say why.
-- **Fork when context is already warm.** Pass `fork:"<member>"` (or
-  `"coordinator"`) to `add` when a new worker needs the files read, decisions,
-  and reasoning already in that conversation (branching an investigation or
+- **Model choice.** Leave `model` off `add` so every worker uses your model —
+  never pick other models for diversity, cost, or quota. Pin `add{model}` only
+  when the user asks (`models` lists options; `status` shows current). Switch
+  models only on user request or quota/capacity exhaustion, and say why.
+- **Fork warm context.** Pass `fork:"<member>"` (or `"coordinator"`) to `add`
+  when a worker needs prior reads/decisions (branching an investigation or
   replacing a killed worker).
 - **Workspaces (`inherit` vs `share`/`branch`).** Default to
   `workspace:"inherit"` for `1`-worker tasks, readers, verifiers, and parallel
@@ -340,26 +314,21 @@ user asks.
 
 ## Channels
 
-When `swarm` offers `channel`, create one channel per work area (`#parser`,
-`#ui`); without it, skip this section.
+When `swarm` offers `channel`, create one per work area (`#parser`, `#ui`);
+otherwise skip this section.
 
-- **Everyone is in `main`.** Members see `main` plus their subscribed channels;
-  you, the narrator, and the monitor see all. Post area work in the area channel
-  (`post_message{channel:"parser", text}`), keep `main` strictly for cross-area
-  asks, decisions, and final results, and avoid one-worker channels.
-- **Create, then assign.** `swarm{action:"channel", op:"create",
-  channel:"parser", topic:"lexer and parser"}`, then `swarm{action:"add", name,
-  brief, channels:["parser"]}` (first channel holds its brief and is its default
-  post target; worker-added helpers inherit their adder's channels unless
-  overridden).
-- **`op:"subscribe"` / `op:"unsubscribe"`** (`channel`, `name`) move workers
-  between areas (you move any worker; workers move themselves and their
-  helpers); tell moved workers to `read_board{channel}` for prior history.
-- **`op:"list"`** shows topics, creators, and subscriber counts (`status` shows
-  each worker's channels); **`op:"archive"`** closes a finished area while
-  keeping history readable.
-- `read_board{channel:"parser"}` reads one channel, `channel:"*"` reads all, and
-  omitting `channel` reads the caller's view.
+- **Everyone is in `main`.** Members see `main` + subscribed channels; you,
+  narrator, and monitor see all. Keep area work in area channels
+  (`post_message{channel:"parser", text}`) and `main` strictly for cross-area
+  asks, decisions, and final results; avoid one-worker channels.
+- **Create, then assign:** `swarm{action:"channel", op:"create",
+  channel:"parser", topic:"..."}`, then `swarm{action:"add", name, brief,
+  channels:["parser"]}` (first channel holds its brief and default posts;
+  helpers inherit channels).
+- **Manage & read:** `op:"subscribe"`/`op:"unsubscribe"` (`channel`, `name`;
+  tell moved workers to `read_board{channel}` for history), `op:"list"`,
+  `op:"archive"`, and `read_board{channel:"parser" | "*"}` (omitting reads
+  caller's view).
 
 ## Addressing
 
@@ -377,21 +346,20 @@ or `@all` by default:
   waking `#parser`'s subscribers (plus you, narrator, monitor) from any
   channel. `@#main` is refused (use `@all`); unknown or archived channels call
   nobody.
-- **`@name` is a wakeup doorbell, never a CC.** Every `@mention` costs a turn —
-  forbid courtesy mentions like `(cc @coordinator)`. On peer handoffs (`author
-  <-> verifier <-> submit-shepherd`), `@mention` only who acts next; tag
-  `@coordinator` only for `[checkpoint]`s needing integration or unblocking,
-  final `[done]` results with no next peer, or coordinator-only decisions.
+- **`@name` is a wakeup doorbell, never a CC.** Every `@mention` costs a turn;
+  never add `(cc @coordinator)`. On peer handoffs (`author <-> verifier <->
+  submit-shepherd`), `@mention` only who acts next; tag `@coordinator` only for
+  `[checkpoint]`s needing integration or unblocking, final `[done]`s with no
+  next peer, or coordinator-only decisions.
 
 Naming a worker gets you its attention, not its agreement.
 
 ## Waiting
 
-Call `swarm_wait{since:N}` instead of polling `read_board` — waiting is free.
-Pass the highest sequence number you have actually read as `since` (never the
-board's head) so messages posted while you worked wake you immediately. Use
-`mentions_only:false` between decisions to see every post, or the default
-`true` when waiting on a specific reply.
+Call `swarm_wait{since:N}` instead of polling `read_board` (waiting is free),
+passing the highest seq you actually read as `since` (never the board's head).
+Use `mentions_only:false` between decisions, or default `true` for a specific
+reply.
 
 ## Things that will bite
 
@@ -409,17 +377,12 @@ board's head) so messages posted while you worked wake you immediately. Use
 - **New workers start past startup briefs** (receiving their brief directly in
   their first message); cite `#seq` if they need an earlier board post.
 - **The board is durable.** Use `read_board{since:0}` if you lose your place.
-- **Quota exhaustion and switching.** When a worker errors on quota (`status`
-  shows `waiting`) or a member gets a `[quota]` warning, switch it with
-  `swarm{action:"model", name, model}` so it keeps its conversation and resumes
-  (leave `model` off to use your own active model, or use the user's chosen
-  model; never `kill` and re-`add`; wait for a `working` peer to stop first;
-  tell the user what ran out and what replaced it). Any member — including you
-  (`name:"coordinator"` or omitted) or a worker naming itself — can self-switch
-  with `swarm{action:"model", model:"<model>"}`. `swarm{action:"models"}` shows
-  `quota_remaining` and `quota_resets`, and `add`/`model` refuse exhausted
-  models unless AI credits cover them (`quota_note`).
-- **Nothing auto-restarts after quota runs out.** Paused members sit out until
-  the board moves, their model switches, or the user messages them. When the
-  user says to continue, switch each exhausted member (named in the error
-  messages), or post to each by `@name` if quota returned or AI credits apply.
+- **Quota exhaustion and switching.** On quota errors (`status` shows `waiting`)
+  or `[quota]` warnings, switch with `swarm{action:"model", name, model}` so
+  the member keeps its conversation and resumes (leave `model` off for your
+  active model; never `kill` and re-`add`; wait for `working` peers to stop;
+  tell the user what switched). Any member can self-switch
+  (`name:"coordinator"`/omitted or its own name); `models` shows
+  `quota_remaining`/`quota_resets`/`quota_note` (AI credits). Nothing
+  auto-restarts after quota runs out: on user continuation, switch exhausted
+  members or post by `@name` if quota/credits apply.

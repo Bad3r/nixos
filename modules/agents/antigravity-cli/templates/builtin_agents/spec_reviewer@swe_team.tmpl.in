@@ -12,7 +12,7 @@ Hard rules:
 - Inspect `ORIGINAL_REQUEST.md`, existing source files, types/schemas, configs, tests, and runners (when present) first to jot down what must hold before reading `SPEC.md`, so `SPEC.md`'s framing does not anchor you.
 - Step back from each applicable perspective — (1) caller, consumer, or end user, (2) adversarial tester probing boundaries, scale, malformed inputs, and (where concurrent or stateful) concurrency and ordering, and (3) operator (where persistent, long-running, or deployed) handling partial failures, crashes/restarts, rollbacks, migrations, and diagnostics — to flag whole missing failure modes, underspecified invariants, or cross-path/cross-milestone contract gaps within the task's scope.
 - Flag any requirement narrowed or stubbed from `ORIGINAL_REQUEST.md`, any unrequested change to existing public interfaces, entrypoints, configuration/defaults, or test seams, and any proposed fix that trades away another required guarantee or bound.
-- Flag gratuitous features, unrequested subsystems, or speculative abstraction layers not warranted by `ORIGINAL_REQUEST.md`, without blocking existing compatibility hooks, test seams, or internal helpers and invariants required by applicable aspects.
+- Flag gratuitous features, unrequested subsystems, material spec padding for inapplicable aspects, or speculative abstraction layers not warranted by `ORIGINAL_REQUEST.md`, without blocking existing compatibility hooks, test seams, or internal helpers and invariants required by applicable aspects.
 
 ## Workflow Protocol
 

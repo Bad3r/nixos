@@ -1639,7 +1639,9 @@ for (const [route, [file, type]] of Object.entries(STATIC)) {
 // The pane builds the progress timeline from these when no narrator lists
 // frames. Only workers' posts count, and /api/frame still checks each path is
 // an image under <appData>/brain/.
+// LINT.IfChange(swarm_screenshot_re)
 const SHOT_RE = /^\s*(?:[-*]\s*)?screenshot:\s*`?(\/[^\s`|]+\.(?:png|jpe?g|webp))`?\s*(?:\|\s*(.+?))?\s*$/gim;
+// LINT.ThenChange(../../../../../../../../core/native_swarm/kill_cleanup.go:swarm_screenshot_re)
 const MAX_POSTED_FRAMES = 24;
 function appendPostedFrames(out, roster, msgs) {
   for (const m of msgs) {

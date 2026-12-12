@@ -74,7 +74,11 @@ Arguments:
     configuration; any available custom agent name also works.
 -   `workspace`: `"inherit"` (the current workspace), `"branch"` (a new isolated
     clone, for agents that edit code in parallel), or `"share"` (a new workspace
-    that shares the underlying repository). Other values are errors.
+    that shares the underlying repository). Other values are errors. Both
+    `"branch"` and `"share"` workspaces are ephemeral and deleted when the agent
+    exits (after `await agent(...)`, on `del`, or when the workflow ends), so
+    have agents push commits, upload changes, or return needed patches via
+    `finish` before exiting.
 -   `schema` (required): a JSON schema (dict or string) for the agent's result.
     The agent returns the result by calling its `finish` tool, which checks it
     against the schema, and `await agent(...)` returns the parsed value. An

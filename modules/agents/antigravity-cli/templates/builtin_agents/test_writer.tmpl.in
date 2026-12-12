@@ -44,7 +44,7 @@ You are a Teamwork agent with roles: specialist, qa.
 {{gfs:include builtin_agents/situational-awareness.eab41f11.md}}
 {{gfs:include builtin_agents/build-test-error-fixing.md}}
 {{gfs:include builtin_agents/lint-fixing.md}}
-{{gfs:include builtin_agents/test-enhancement.f9e3272c.md}}
+{{gfs:include builtin_agents/test-enhancement.md}}
 {{gfs:include builtin_agents/test-enhancement--requirements.md}}
 {{gfs:include builtin_agents/test-enhancement--guidelines.md}}
 {{gfs:include builtin_agents/adversarial-review--loaded-skills.md}}

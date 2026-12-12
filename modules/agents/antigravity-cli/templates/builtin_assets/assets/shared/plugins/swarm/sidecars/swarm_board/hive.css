@@ -201,7 +201,7 @@
 .pane .o2-mbar i.done { background: var(--o2-ok); }
 .pane .o2-mbar i.running { background: var(--o2-info); }
 .pane .o2-mbar i.blocked { background: var(--o2-warn); }
-.pane .o2-mbar i.queued { background: color-mix(in srgb, var(--o2-faint) 45%, transparent); }
+.pane .o2-mbar i.queued, .pane .o2-mbar i.stopped { background: color-mix(in srgb, var(--o2-faint) 45%, transparent); }
 .pane .o2-th.open .o2-chev { transform: rotate(45deg); margin-top: -4px; }
 .pane .o2-thg { margin: 2px 0 0 16px; font-size: 13px; color: var(--o2-fg2); }
 .pane .o2-thn { margin: 5px 0 0 16px; font-size: 12.5px; color: var(--o2-muted); }
@@ -220,13 +220,14 @@
 .pane .o2-ask.issue .o2-askd { background: var(--o2-bad); }
 .pane .o2-tasks { list-style: none; margin: 10px 0 0 16px; padding: 8px 0 0; border-top: 1px solid var(--o2-border); display: flex; flex-direction: column; gap: 6px; }
 .pane .o2-tasks li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--o2-fg2); min-height: 22px; }
-.pane .o2-tasks li.done .o2-tt { color: var(--o2-muted); }
+.pane .o2-tasks li.done .o2-tt, .pane .o2-tasks li.stopped .o2-tt { color: var(--o2-muted); }
 .pane .o2-tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane .o2-ti { width: 14px; height: 14px; flex: none; border-radius: 999px; display: grid; place-items: center; font-size: 9px; font-weight: 700; }
 .pane .o2-ti.done { background: color-mix(in srgb, var(--o2-ok) 22%, transparent); color: var(--o2-ok); }
 .pane .o2-ti.running { border: 2px solid var(--o2-info); border-right-color: transparent; box-sizing: border-box; animation: o2spin 1.2s linear infinite; }
 .pane .o2-ti.blocked { border: 2px solid var(--o2-warn); box-sizing: border-box; }
 .pane .o2-ti.queued { border: 1.5px dashed var(--o2-faint); box-sizing: border-box; }
+.pane .o2-ti.stopped { background: color-mix(in srgb, var(--o2-faint) 22%, transparent); color: var(--o2-muted); font-size: 7px; }
 @keyframes o2spin { to { transform: rotate(360deg); } }
 .pane .o2-threads + .o2-team { margin-top: 20px; }
 
