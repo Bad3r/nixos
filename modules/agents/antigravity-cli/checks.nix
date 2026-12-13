@@ -897,7 +897,7 @@ in
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
               ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" >"$TMPDIR/extract.json"
-              [ "$(jq -r .count "$TMPDIR/extract.json")" -eq 184 ] || fail "extract-templates count mismatch"
+              [ "$(jq -r .count "$TMPDIR/extract.json")" -eq 185 ] || fail "extract-templates count mismatch"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
               [ -s "$TMPDIR/extracted/extracted/browser_webview_identity.tmpl" ] || fail "missing browser_webview_identity.tmpl"
