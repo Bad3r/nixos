@@ -1,12 +1,13 @@
 # Round report: Claude and Antigravity log failed tool calls; each harness
 # snapshots the git tree when a user turn starts and, when the agent stops,
 # shows the files changed and calls failed that round and sends the agent
-# back once to name each file, account for each failure, and quote its test
-# results. Codex's PostToolUse carries no exit code, so its rounds report
-# files only. Antigravity's Stop reply has no display-only field, so its
-# report appears only when it sends the agent back, and a command still running
-# when run_command returns (past WaitMsBeforeAsync) reports no exit code, so
-# its failure goes unlogged. State lives under the session's scratch directory.
+# back once to lead with its change summary and append unmentioned files,
+# failure accounting, and test or check outcomes. Codex's PostToolUse carries
+# no exit code, so its rounds report files only. Antigravity's Stop reply has
+# no display-only field, so its report appears only when it sends the agent
+# back, and a command still running when run_command returns (past
+# WaitMsBeforeAsync) reports no exit code, so its failure goes unlogged. State
+# lives under the session's scratch directory.
 { config, lib, ... }:
 let
   inherit (config.flake.lib.agents) scratchDir;
@@ -119,6 +120,7 @@ in
             echo "$got" | jq -e '.reason | contains("changed.txt") and contains("ls /nope") and contains("find /nope") and contains("pytest tests") and contains("Explore Bash: ls /subagent-miss")' > /dev/null
             echo "$got" | jq -e '.reason | (contains("rg foo") or contains("grep foo x") or contains("sleep 9") or contains("observer-miss") or contains("dirty-before")) | not' > /dev/null
             echo "$got" | jq -e '.systemMessage | contains("changed.txt") and contains("ls /nope")' > /dev/null
+            echo "$got" | jq -e '.reason | contains("lead with your substantive summary of changes") and contains("quote result lines only for failures, skips, or caveats")' > /dev/null
 
             # Failures are reported once; a summary naming every file passes.
             got=$(stop 'Changed changed.txt')

@@ -498,7 +498,12 @@ def new_failures(log_path: Path, cursor: int) -> tuple[list[Json], int]:
 
 def block_reason(unmentioned: list[str], failure_lines: list[str]) -> str:
     """The instruction that sends the agent back to complete its summary."""
-    reason = ["Round report check: before ending, revise your summary so that it:"]
+    reason = [
+        (
+            "Round report check: before ending, lead with your substantive summary of "
+            "changes, then append a brief validation section that:"
+        ),
+    ]
     if unmentioned:
         reason.append(
             "- names each of these files that git shows changed this round, and says so "
@@ -507,12 +512,13 @@ def block_reason(unmentioned: list[str], failure_lines: list[str]) -> str:
         reason += [f"    {f}" for f in capped(unmentioned)]
     if failure_lines:
         reason.append(
-            "- accounts for each failed tool call below: what failed, why, and whether it "
-            "affects the result; call one unrelated only with the evidence:",
+            "- briefly accounts for each failed tool call below: what failed, why, and "
+            "whether it affects the result; call one unrelated only with the evidence:",
         )
         reason += [f"    {f}" for f in capped(failure_lines)]
     reason.append(
-        "- quotes the result lines of every test or check you ran, failures and skips included.",
+        "- summarizes each test or check you ran and its outcome, noting any failures "
+        "or skips (quote result lines only for failures, skips, or caveats).",
     )
     return "\n".join(reason)
 

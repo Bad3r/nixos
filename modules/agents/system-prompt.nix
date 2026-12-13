@@ -38,6 +38,9 @@ let
       - Explicit direction from the user in the session outranks this file, project
         instructions, memory, and runbooks; follow it without relitigating. If it
         conflicts with Safety, say so once and proceed on the user's confirmation.
+      - When the user halts further rounds mid-work, leave the in-flight edit clean
+        and run any explicitly requested commit or push without starting another
+        pass; discard unfinished edits only when asked.
     '';
 
     toolsAndEnvironment =
@@ -104,6 +107,17 @@ let
 
       - Check what is checkable, starting with the smallest check that can catch the
         likely failure; broaden only when the change surface justifies it.
+      - Validate external or automated review findings against the live code and the
+        task's primary goal (such as performance or scope) before editing; reject
+        false positives and regressions instead of applying suggestions blindly.
+      - Cap iterative review-fix loops (such as repeated `ocr review` passes) at 3
+        rounds unless the user sets another limit. Scope follow-up passes to the new
+        delta when possible, restrict passes after the first to critical or high
+        correctness and security defects, stop and report if finding counts plateau
+        or rise, and never put review round numbers in code or test names.
+      - Lead every final report with a substantive summary of the changes before any
+        validation appendix or failure accounting. Never let validation logs or
+        failure accounting replace or crowd out the change description.
       - Record the validation you ran in commits and final reports, and say when none
         ran.
     '';
@@ -111,6 +125,9 @@ let
     commitsAndGithub = _vars: ''
       ## Commits And GitHub
 
+      - Before creating a new branch or worktree for independent work, check the
+        current branch and base it on the updated default branch (for example
+        `main`), not a leftover feature branch.
       - Use the repo's commit format, or Conventional Commits (`type(scope): summary`)
         where it has none. Keep commits scoped and atomic; the body gives the reason,
         and a simple change needs only a subject.
