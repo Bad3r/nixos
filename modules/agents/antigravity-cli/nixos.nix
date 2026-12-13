@@ -139,6 +139,18 @@ let
       };
 
       config = lib.mkIf cfg.enable {
+        assertions =
+          lib.mapAttrsToList
+            (option: set: {
+              assertion = cfg.${option} == "upstream" || builtins.elem set cfg.binaryPatches;
+              message = "programs.\"antigravity-cli\".extended.${option} = \"${cfg.${option}}\" requires \"${set}\" in programs.\"antigravity-cli\".extended.binaryPatches.";
+            })
+            {
+              nativeMemory = "native_memory";
+              configAsk = "config_ask";
+              remotePluginSync = "remote_plugin_sync";
+            };
+
         programs."antigravity-cli".extended.finalPackage = telemetry.wrapAgy {
           inherit
             lib

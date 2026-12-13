@@ -65,6 +65,7 @@ The `gomaxprocs` patch bypasses `language_server.setUpGoMaxProcs` so `GOMAXPROCS
 The `config_ask` patch controls `SettingsModel.configAskEnabled` for `/config` AI ask mode at upstream behavior unless overridden.
 The `remote_plugin_sync` patch controls `language_server.remotePluginSyncEnabled` at upstream behavior unless overridden.
 Override those three gates through `programs."antigravity-cli".extended.{nativeMemory,configAsk,remotePluginSync}` in [the CLI module](../../../modules/agents/antigravity-cli/nixos.nix).
+A non-`upstream` value fails evaluation unless `binaryPatches` lists the matching patch set.
 `GravityFalls` locates sites dynamically and fails closed when an expected Go symbol, RTTI offset, or instruction layout changes.
 `binaryPatches = [ ]` installs the release unpatched.
 `agy remote-control start` resolves the unwrapped store binary via `/proc/self/exe`, and Hub SSH windows run remote Language Server binaries.
