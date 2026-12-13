@@ -13,8 +13,16 @@ activities independently of an IDE.
     repositories.
 -   **Scheduled Tasks**: Define, monitor, and run recurring background tasks
     (cron) and one-time delayed timers.
--   **Skills & Customizations**: View and manage active skills, rules, plugins,
-    and MCP servers.
+-   **Plugins** (labeled **Customizations** in earlier 2.x sidebar layouts):
+    Open the **Marketplace** and **Installed** tabs. On the **Installed** tab,
+    manage **Plugins**, **Skills & Rules**, **Custom Agents**, and **MCP
+    Servers**. Newly created local plugins that are enabled by default and need
+    no setup are picked up by the agent on the next turn; however, plugins that
+    start disabled or require UI setup (such as secret/variable configuration or
+    a sidecar that declares arguments or permissions) — as well as remote MCP
+    servers added directly to `mcp_config.json` that need sign-in — may require
+    a UI refresh (where available) or desktop app restart if they do not yet
+    appear in the UI or a `customization://<dir>` link shows "No plugin found".
 -   **Settings**: Configure application preferences, model selection, and
     permissions.
 
