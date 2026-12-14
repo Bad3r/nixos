@@ -6,8 +6,8 @@
   Repository: https://github.com/herdrdev/herdr-app
 
   Notes:
-    * The llm-agents package builds with updates and usage collection off.
     * The package wrapper appends its bundled herdr-core to PATH, so the app never runs the core installer.
+    * User-written mods can still load images and run commands.
 */
 { inputs, ... }:
 {

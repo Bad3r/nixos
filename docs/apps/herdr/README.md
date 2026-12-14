@@ -57,7 +57,7 @@ The system-wide `herdr-core` comes first on PATH; both come from the same llm-ag
 `hc` runs programs and coding agents in terminals that outlive their viewers.
 `herdr-core` contains no telemetry.
 It contacts `releases.herdr.dev` only for installs on machines added with `hc machine add`.
-Update it through the flake; the package makes `hc update` refuse.
+Update it through the flake.
 
 The core and each terminal run as systemd user services.
 The core asks logind to enable linger on each start.
