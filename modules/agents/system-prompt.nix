@@ -104,6 +104,9 @@ let
 
       - Check what is checkable, starting with the smallest check that can catch the
         likely failure; broaden only when the change surface justifies it.
+      - Lead every final report with a substantive summary of the changes before any
+        validation appendix or failure accounting. Never let validation logs or
+        failure accounting replace or crowd out the change description.
       - Record the validation you ran in commits and final reports, and say when none
         ran.
     '';
