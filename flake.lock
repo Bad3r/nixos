@@ -193,11 +193,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797174102,
-        "narHash": "sha256-siW4W/CPAuYZuKhMoW6C18AaGtcrBvfIGSCQqHPBu+A=",
+        "lastModified": 1797223573,
+        "narHash": "sha256-RT1nWXc34kE+7YF5ZHsar2XPExuCvj0FQoLxOj58EeU=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "4f07aef6a291b3425bae7b02ee466d2a3356917f",
+        "rev": "f6898f79a4ab5c335dd9cd3b0054990e22c08173",
         "type": "github"
       },
       "original": {
@@ -720,11 +720,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797169592,
-        "narHash": "sha256-YWICS+k2hTOu9d6GCeg50eWUTKjaRdVJIpiC8jo50AM=",
+        "lastModified": 1797225411,
+        "narHash": "sha256-ejfHK37B3YlGmhVCvs4Z8pWMSjHoo93YTU9pwf4eYAE=",
         "ref": "refs/heads/master",
-        "rev": "e68935ee8bf472222daf5508688dc2f6d059138f",
-        "revCount": 13245,
+        "rev": "fc235780d02c81c669de93b9af313b1c62fdb3c3",
+        "revCount": 13260,
         "type": "git",
         "url": "https://github.com/ggml-org/llama.cpp"
       },
@@ -743,11 +743,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1797168399,
-        "narHash": "sha256-aZXGEHg4ylJaNWI2Ibn8gpVbJoY6VRfctJv1DoARpU8=",
+        "lastModified": 1797225874,
+        "narHash": "sha256-2Kuq+c7p3ytlQk35YAtnbsBBLrE4uGuCDIXZo7L875g=",
         "owner": "Bad3r",
         "repo": "llm-agents.nix",
-        "rev": "05c45d4239dd7704c0af366fc32065d963b3c76f",
+        "rev": "f82bb0f168d660bd2e2752862a75bf67e1d2cefd",
         "type": "github"
       },
       "original": {
@@ -886,11 +886,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796554698,
-        "narHash": "sha256-HD+gzu9E9NDrh3T5CaZiCwP5JRKhu3PpNLgGcw9EtDk=",
+        "lastModified": 1797180189,
+        "narHash": "sha256-hhm/mu8BU4J3NYffSz8I7B/NChaKE8M5kbU0f/xFMGY=",
         "owner": "nix-community",
         "repo": "nix-index-database",
-        "rev": "8b44a868d76dad6f757029e918541b3803a3539d",
+        "rev": "994c41041a6b4f1e58d01fe07f69a881553678e7",
         "type": "github"
       },
       "original": {
