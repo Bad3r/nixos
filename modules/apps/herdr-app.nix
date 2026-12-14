@@ -4,10 +4,6 @@
   Homepage: https://github.com/herdrdev/herdr-app
   Documentation: https://github.com/herdrdev/herdr-app/tree/main/docs
   Repository: https://github.com/herdrdev/herdr-app
-
-  Notes:
-    * The package wrapper appends its bundled herdr-core to PATH, so the app never runs the core installer.
-    * User-written mods can still load images and run commands.
 */
 { inputs, ... }:
 {
