@@ -32,10 +32,9 @@ The managed configuration sets `onboarding = false`, because the first-run setup
 Preserve an existing unmanaged configuration before activating the module.
 Keep credentials out of module settings because generated files enter the Nix store.
 
-The llm-agents package builds Herdr with background release, announcement, and agent-detection manifest requests off, whatever the configuration says.
-Bundled agent detection remains available; detection fixes arrive with package updates.
-`herdr update` refuses a Nix-store binary.
-Remote attach and `herdr server update-agent-manifests` download from herdr.dev when run, and plugins, hooks, and coding agents keep their own network behavior.
+The llm-agents package builds Herdr with background release, announcement, and detection-manifest requests off.
+Remote attach and `herdr server update-agent-manifests` still download from herdr.dev when run.
+Plugins, hooks, and coding agents keep their own network behavior.
 
 The launcher disables diagnostic log events through `HERDR_LOG`.
 Herdr can still create empty log files and stores session state, including workspace and terminal information.
@@ -45,13 +44,10 @@ Recheck outbound request paths when updating the package.
 
 ## herdr-app privacy
 
-Upstream `herdr-app` keeps a daily usage report with an install id, the agents, layouts, mods, and commands used, and bucketed counts and durations.
-The llm-agents package builds it with usage collection and update checks off, whatever the environment or settings say.
-Each start deletes `~/.config/herdr-app/telemetry/`, and Settings states that `DO_NOT_TRACK` turned usage data off and `HERDR_APP_NO_UPDATE` turned updates off.
-Updates off also stops the release-note clip downloads from `media.herdr.dev`.
-
-Feedback sends nothing unless `HERDR_FEEDBACK_URL` names an endpoint, because the package builds from source.
-User-written mods can still open network connections, load images from URLs, and run commands.
+Upstream `herdr-app` keeps a daily usage report with an install id and the agents, layouts, mods, and commands used.
+The llm-agents package builds it with usage collection, update checks, and release-note downloads off.
+Each start deletes `~/.config/herdr-app/telemetry/`.
+User-written mods can still open network connections, load images, and run commands.
 
 The package appends its `herdr-core` to PATH, which keeps the app from running the core installer.
 The system-wide `herdr-core` comes first on PATH; both come from the same llm-agents pin.
@@ -61,7 +57,7 @@ The system-wide `herdr-core` comes first on PATH; both come from the same llm-ag
 `hc` runs programs and coding agents in terminals that outlive their viewers.
 `herdr-core` contains no telemetry.
 It contacts `releases.herdr.dev` only for installs on machines added with `hc machine add`.
-The llm-agents package makes `hc update` refuse a Nix-installed core before it downloads anything; update it through the flake.
+Update it through the flake; the package makes `hc update` refuse.
 
 The core and each terminal run as systemd user services.
 The core asks logind to enable linger on each start.

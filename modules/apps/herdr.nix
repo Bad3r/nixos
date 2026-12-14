@@ -7,7 +7,6 @@
 
   Notes:
     * No analytics uploader was found in the pinned source.
-    * The llm-agents package keeps background release, announcement, and detection-manifest checks off at build time.
     * The launcher disables Herdr diagnostic logging with HERDR_LOG=off.
     * Agents and user-installed plugins retain their own network behavior.
 */

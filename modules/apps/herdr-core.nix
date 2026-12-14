@@ -7,7 +7,6 @@
 
   Notes:
     * No telemetry; only remote machine installs contact releases.herdr.dev.
-    * The llm-agents package makes `hc update` refuse a Nix-installed core before it downloads anything.
     * Each core start asks logind for linger, which the polkit policy refuses.
 */
 { inputs, ... }:

@@ -6,10 +6,8 @@
   Repository: https://github.com/herdrdev/herdr-app
 
   Notes:
-    * The llm-agents package keeps update checks, release-note media downloads, and usage collection off at build time.
-    * Feedback sends nothing unless HERDR_FEEDBACK_URL names an endpoint, because this is a source build.
+    * The llm-agents package builds with updates and usage collection off.
     * The package wrapper appends its bundled herdr-core to PATH, so the app never runs the core installer.
-    * User-written mods can still open network connections, load images, and run commands.
 */
 { inputs, ... }:
 {
