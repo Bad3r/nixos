@@ -40,7 +40,9 @@ let
           enable = true;
           config = {
             default_sched = "scx_cosmos";
-            default_mode = "Auto";
+            # LowLatency passes -s 700 -m performance -w: it keeps tasks on the
+            # P-cores (CPUs 0-7 on the 285K) before spilling to E-cores.
+            default_mode = "LowLatency";
           };
         };
       };
