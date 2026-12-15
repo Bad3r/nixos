@@ -52,6 +52,27 @@ User-written mods can still open network connections, load images, and run comma
 The package appends its `herdr-core` to PATH, which keeps the app from running the core installer.
 The system-wide `herdr-core` comes first on PATH; both come from the same llm-agents pin.
 
+## herdr-app theme and fonts
+
+The app module links `~/.config/herdr-app/themes/vscode-dark-2026.json`.
+The theme maps every herdr-app color token to the Stylix scheme and the VS Code Dark 2026 colors in [the shared palette](../../../modules/stylix/_vscode-dark-2026.nix).
+Its terminal ANSI colors are the GitHub Dark palette that Kitty uses.
+
+herdr-app writes `settings.json` from its zoom keys, Settings screen, and first-run setup.
+Activation therefore merges the managed keys from [the app module](../../../modules/apps/herdr-app.nix) into that file instead of linking it.
+They set the theme, the appearance from the Stylix polarity, and the Stylix monospace and sans-serif fonts.
+Each activation restores these keys, so in-app changes to the theme, appearance, or fonts last until then.
+Other settings stay under the app's control.
+A `settings.json` that is not a JSON object moves aside to `settings.json.<timestamp>.hm.bk`.
+Activation creates a missing `settings.json`, which skips the app's first-start zoom.
+
+A theme picked in the app is saved per layout under `layouts/.state/` and overrides `settings.json`.
+Activation removes those picks from the saved files.
+An open window keeps the pick of its shown layout in memory, so activation sends it `herdr-app do app.theme` instead.
+That window then saves `vscode-dark-2026` as the dark half of its pick.
+Restart Herdr when activation reports that the window did not answer.
+The shipped Terminals and Herdr 98 layouts set their own themes in their layout files, which activation leaves alone.
+
 ## herdr-core
 
 `hc` runs programs and coding agents in terminals that outlive their viewers.
