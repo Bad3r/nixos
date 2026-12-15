@@ -147,7 +147,7 @@ checkPath() {
 			deny "$scratch/sessions/${rest%%/*} is not this session's dir; the shell wrappers create those. $hint"
 		fi
 	elif [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-		deny "$scratch/$top is not a findable name.${sessionDir:+ Write to $sessionDir/${path##*/} instead.} $hint $topicRule"
+		deny "$scratch/$top is not a findable name.${sessionDir:+ A log, build output, download, or intermediate goes in $sessionDir/${rest#*/} instead.} $topicRule $topicHint"
 	fi
 }
 
