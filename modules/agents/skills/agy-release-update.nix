@@ -58,7 +58,7 @@ let
        `crates/gfs/tests/go_synthetic/` for `<version>`.
     2. Delete obsolete patches, templates, and code paths that `<version>` no
        longer needs; record each deprecation and its reason for the PR body.
-    3. Review upstream changes between `<old>` and `<new>` for new configurable
+    3. Review upstream changes between `<old>` and `<version>` for new configurable
        patches that give the user useful control.
     4. Keep every new parameterized patch aligned with upstream `agy` behavior by
        default (`PatchConfig::default()`), expose it across library, CLI, and
