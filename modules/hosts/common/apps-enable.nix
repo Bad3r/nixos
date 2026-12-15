@@ -263,7 +263,7 @@ let
       "kagi-search".extended.enable = lib.mkOverride 1100 false;
       karere.extended.enable = lib.mkOverride 1100 false;
       katana.extended.enable = lib.mkOverride 1100 true;
-      kcolorchooser.extended.enable = lib.mkOverride 1100 true;
+      kcolorchooser.extended.enable = lib.mkOverride 1100 false;
       kdiskmark.extended.enable = lib.mkOverride 1100 true;
       keepassxc.extended.enable = lib.mkOverride 1100 false;
       keybase.extended.enable = lib.mkOverride 1100 false;

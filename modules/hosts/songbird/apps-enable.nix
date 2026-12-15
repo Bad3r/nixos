@@ -78,7 +78,7 @@ let
     jadx = true;
     "llama-cpp" = false;
     "qwen-code" = false;
-    "nextcloud-client" = true;
+    "nextcloud-client" = false;
     paperless = false;
     malimite = true;
     mono = true;
@@ -87,7 +87,7 @@ let
     rizin = true;
     pwntools = true;
     inkscape = true;
-    krita = true;
+    krita = false;
     heroic = true;
     innoextract = true;
     lutris = true;
