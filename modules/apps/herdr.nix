@@ -6,9 +6,8 @@
   Repository: https://github.com/herdrdev/herdr
 
   Notes:
-    * No analytics uploader was found in the pinned 0.9.5 source.
+    * No analytics uploader was found in the pinned source.
     * The launcher disables Herdr diagnostic logging with HERDR_LOG=off.
-    * Home Manager disables background release and detection-manifest checks.
     * Agents and user-installed plugins retain their own network behavior.
 */
 { inputs, ... }:
@@ -44,7 +43,7 @@
         settings = lib.mkOption {
           inherit (pkgs.formats.toml { }) type;
           default = { };
-          description = "Herdr configuration. The managed configuration always skips onboarding and disables background release and detection-manifest checks.";
+          description = "Herdr configuration. The managed configuration always skips onboarding.";
         };
       };
       config = lib.mkIf cfg.enable {
@@ -99,10 +98,6 @@
         // {
           # Completing onboarding writes this key into the read-only config.
           onboarding = false;
-          update = (cfg.settings.update or { }) // {
-            version_check = false;
-            manifest_check = false;
-          };
         };
     in
     {

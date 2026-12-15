@@ -81,6 +81,7 @@ let
             "virtio-win/kvm-guest-drivers-windows"
             "winfsp/winfsp"
             "farag2/Sophia-Script-for-Windows"
+            "HansKristian-Work/vkd3d-proton" # Direct3D 12 over Vulkan for Proton
 
             # Applications
             "https://codeberg.org/librewolf/settings.git"
