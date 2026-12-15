@@ -743,7 +743,7 @@ for pattern in "${writes[@]}" "TAR:${tarDir}${name}"; do
 	while IFS= read -r top; do
 		case "$top" in "" | sessions | *[*?[]*) continue ;; esac
 		if [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-			deny "$scratch/$top is not a findable name. $hint $topicRule"
+			deny "$scratch/$top is not a findable name.${sessionDir:+ A log, build output, download, or intermediate goes in \"\$TMPDIR\" instead.} $topicRule $topicHint"
 		fi
 	done < <(grep -oE -- "$pattern" <<<"$text" | grep -oE "${scratchRe}/[^/[:space:]\"';|&)<>\$\`]+" | sed "s#^$scratch/##")
 done
