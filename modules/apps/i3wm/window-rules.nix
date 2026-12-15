@@ -8,18 +8,11 @@ in
     {
       config,
       lib,
-      osConfig,
       ...
     }:
     let
       cfg = config.gui.i3;
       workspaceName = octicons.nameOf;
-      claudeDesktopEnabled = lib.attrByPath [
-        "programs"
-        "claude-desktop"
-        "extended"
-        "enable"
-      ] false osConfig;
       # Quarter-screen geometry calculations (all derived from config options)
       # Width:  screenWidth/2 - borderWidth*2  (gap on both sides of center split)
       # Height: screenHeight/2 - fontSize*2 - 1  (account for bar area)
@@ -113,11 +106,6 @@ in
                 # gsimplecal owns placement through mainwindow_position and mainwindow_yoffset.
                 criteria.class = "(?i)^gsimplecal$";
                 command = "floating enable, border none";
-              };
-              claude-desktop = {
-                condition = claudeDesktopEnabled;
-                criteria.class = "(?i)^com\\.anthropic\\.claude$";
-                command = "floating enable, border none, ${topRight}";
               };
               devtools = {
                 criteria.class = "(?i)^devtools$";
