@@ -63,11 +63,11 @@ deny() {
 	exit 0
 }
 
-topicHint="Create $scratch/<topic>/, named after the PR, branch, or task, only for a file another session reuses, memory cites, the user runs, or the user asked to keep."
+topicHint="Reports and plans written for the user, files reused across sessions or cited in memory, and files the user runs or keeps go in $scratch/<topic>/, named after the PR, branch, or task."
 if [ -n "$sessionDir" ]; then
 	hint="Logs, build output, downloads, and intermediates go in this session's $sessionDir (\$TMPDIR in the shell), even when a report names them. $topicHint"
 else
-	hint="Logs, build output, downloads, and intermediates go in \$TMPDIR, even when a report names them. $topicHint"
+	hint="$topicHint"
 fi
 
 # X11 and ICE sockets are the only /tmp paths agents legitimately touch.
@@ -113,7 +113,7 @@ checkPath() {
 	if isTmp "$path"; then
 		rest="${path#/tmp}"
 		case "$rest" in
-		/*/*) deny "$path is under /tmp. Write to $scratch$rest instead. $hint" ;;
+		/*/*) deny "$path is under /tmp. Write to ${sessionDir:-$scratch}$rest instead. $hint" ;;
 		*) deny "$path is under /tmp. Write to ${sessionDir:-$scratch/<topic>}$rest instead. $hint" ;;
 		esac
 	fi
@@ -147,7 +147,7 @@ checkPath() {
 			deny "$scratch/sessions/${rest%%/*} is not this session's dir; the shell wrappers create those. $hint"
 		fi
 	elif [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-		deny "$scratch/$top is not a findable name. $topicRule $hint"
+		deny "$scratch/$top is not a findable name.${sessionDir:+ Write to $sessionDir/${path##*/} instead.} $hint $topicRule"
 	fi
 }
 
@@ -711,11 +711,11 @@ patterns=(
 	"\bof=${leaf}"
 )
 if [ -n "$tarExtracting" ] && grep -qE -- "${tarDir}${rootEnd}" <<<"$tarExtracting"; then
-	deny "This command writes a file loose in $scratch. Write to \"\$TMPDIR/<name>\" instead. $hint"
+	deny "This command writes a file loose in $scratch.${sessionDir:+ Use \"\$TMPDIR\" or a path under it instead.} $hint"
 fi
 for pattern in "${patterns[@]}"; do
 	if grep -qE -- "$pattern" <<<"$command"; then
-		deny "This command writes a file loose in $scratch. Write to \"\$TMPDIR/<name>\" instead. $hint"
+		deny "This command writes a file loose in $scratch.${sessionDir:+ Use \"\$TMPDIR\" or a path under it instead.} $hint"
 	fi
 done
 
@@ -743,7 +743,7 @@ for pattern in "${writes[@]}" "TAR:${tarDir}${name}"; do
 	while IFS= read -r top; do
 		case "$top" in "" | sessions | *[*?[]*) continue ;; esac
 		if [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-			deny "$scratch/$top is not a findable name. $topicRule $hint"
+			deny "$scratch/$top is not a findable name. $hint $topicRule"
 		fi
 	done < <(grep -oE -- "$pattern" <<<"$text" | grep -oE "${scratchRe}/[^/[:space:]\"';|&)<>\$\`]+" | sed "s#^$scratch/##")
 done

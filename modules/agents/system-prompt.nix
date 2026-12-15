@@ -61,10 +61,10 @@ let
           `~/nixos/modules/hosts/common/mirrors.nix`.
         - `$TMPDIR` is this session's scratch dir, shared with subagents and swept
           after a week idle. Logs, build output, downloads, and intermediates go there,
-          even when a report names them. Create
-          `${config.flake.lib.agents.scratchDir}/<topic>/`, named after the PR, branch,
-          or task, only for a file another session reuses, memory cites, the user runs,
-          or the user asked to keep.
+          even when a report names them. Reports and plans written for the user, files
+          reused across sessions or cited in memory, and files the user runs or keeps go
+          in `${config.flake.lib.agents.scratchDir}/<topic>/`, named after the PR,
+          branch, or task.
       ''
       + lib.optionalString vars.sbx ''
         - Run unknown binaries, downloads, and untrusted repositories in a disposable
