@@ -1,5 +1,7 @@
 _:
 let
+  gravityFalls = "$HOME/trees/gravityFalls/feat-agy-<version>";
+  nixos = "$HOME/trees/nixos/feat-agy-<version>";
   skillBody = ''
     ## When To Use
 
@@ -16,36 +18,37 @@ let
 
     ## Step 1: Start From Updated `main` in GravityFalls
 
-    Set `version` to the target release. Use a linked worktree to preserve the
-    original branch and any local edits. Keep these variables for later steps.
+    Replace `<version>` with the target release throughout. Substitute absolute
+    paths for `<old-bin>` and `<new-bin>`. Run each block in a fresh shell.
     Stop on any setup failure.
+
+    Use a linked worktree to preserve the original branch and local edits.
 
     ```bash
     repo=/data/projects/igit/gravityFalls
-    branch="feat/agy-''${version:?set version first}"
-    gf="$HOME/trees/gravityFalls/feat-agy-$version"
     git -C "$repo" status --short --branch &&
       git -C "$repo" fetch origin main &&
-      git -C "$repo" worktree add -b "$branch" "$gf" FETCH_HEAD
+      git -C "$repo" worktree add -b "feat/agy-<version>" "${gravityFalls}" FETCH_HEAD
     ```
 
-    Run all GravityFalls edits, checks, commits, and PR commands in `$gf`.
-    Read `$gf/AGENTS.md` and the files under `$gf/docs/` before editing.
+    Run all GravityFalls edits, checks, commits, and PR commands in
+    `${gravityFalls}`. Read its `AGENTS.md` and `docs/` before editing.
 
     ## Step 2: Pin the New `agy` Release and Inspect Drift
 
     ```bash
-    cd "''${gf:?}" || exit 1
-    scripts/update-agy-input.py --version "$version"
-    cargo run -p gfs_cli -- agy diff <old-bin> <new-bin>
-    cargo run -p gfs_cli -- agy inspect <new-bin> --section all
+    cd "${gravityFalls}" || exit 1
+    scripts/update-agy-input.py --version "<version>"
+    cargo run -p gfs_cli -- agy diff "<old-bin>" "<new-bin>"
+    cargo run -p gfs_cli -- agy inspect "<new-bin>" --section all
     ```
 
     Extract modular templates into a temporary directory under `$TMPDIR` and diff
     against `templates/` to inspect prompt, fragment, and asset changes:
 
     ```bash
-    cargo run -p gfs_cli -- agy extract-templates <new-bin> "$TMPDIR/templates-new" --modular
+    cd "${gravityFalls}" || exit 1
+    cargo run -p gfs_cli -- agy extract-templates "<new-bin>" "$TMPDIR/templates-new" --modular
     diff -ru templates "$TMPDIR/templates-new"
     ```
 
@@ -66,7 +69,7 @@ let
     ## Step 4: Validate and Open the GravityFalls PR
 
     ```bash
-    cd "''${gf:?}" || exit 1
+    cd "${gravityFalls}" || exit 1
     cargo nextest run --workspace
     cargo clippy --workspace --all-targets
     nix flake check
@@ -88,12 +91,12 @@ let
     updated `main`):
 
     ```bash
-    downstream="$HOME/trees/nixos/feat-agy-$version"
     git -C ~/nixos status --short --branch &&
       git -C ~/nixos fetch origin main &&
-      git -C ~/nixos worktree add -b "$branch" "$downstream" FETCH_HEAD &&
-      cd "$downstream" || exit 1
+      git -C ~/nixos worktree add -b "feat/agy-<version>" "${nixos}" FETCH_HEAD
     ```
+
+    Run all remaining steps in `${nixos}`.
 
     1. If the GravityFalls PR is open, temporarily set the `gravityfalls` URL
        in `flake.nix` to `github:Bad3r/GravityFalls/<sha>`. Use the full pushed
@@ -108,6 +111,7 @@ let
        validate from the worktree root:
 
     ```bash
+    cd "${nixos}" || exit 1
     nix run .#treefmt -- .
     nix flake check --accept-flake-config --no-build --offline
     nix build ".#nixosConfigurations.''${HOSTNAME%%.*}.config.system.build.toplevel"
