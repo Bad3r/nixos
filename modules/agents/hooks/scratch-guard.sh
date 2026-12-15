@@ -63,11 +63,11 @@ deny() {
 	exit 0
 }
 
-topicHint="files you name to the user, reuse in another session, or cite in memory go in $scratch/<topic>/, named after the PR, branch, or task"
+topicHint="Create $scratch/<topic>/, named after the PR, branch, or task, only for a file another session reuses, memory cites, the user runs, or the user asked to keep."
 if [ -n "$sessionDir" ]; then
-	hint="Throwaway files go in this session's $sessionDir (\$TMPDIR in the shell, swept after a week idle); $topicHint."
+	hint="Logs, build output, downloads, and intermediates go in this session's $sessionDir (\$TMPDIR in the shell), even when a report names them. $topicHint"
 else
-	hint="${topicHint^}."
+	hint="Logs, build output, downloads, and intermediates go in \$TMPDIR, even when a report names them. $topicHint"
 fi
 
 # X11 and ICE sockets are the only /tmp paths agents legitimately touch.
@@ -136,12 +136,12 @@ checkPath() {
 	rest="${path#"$scratch"/}"
 	top="${rest%%/*}"
 	if [ "$top" = "$rest" ] && [ ! -e "$path" ]; then
-		deny "$path would sit loose in $scratch. $hint"
+		deny "$path would sit loose in $scratch.${sessionDir:+ Write to $sessionDir/${path##*/} instead.} $hint"
 	fi
 	if [ "$top" = sessions ]; then
 		rest="${rest#sessions/}"
 		if [ "${rest%%/*}" = "$rest" ]; then
-			deny "$path would sit loose in $scratch/sessions. $hint"
+			deny "$path would sit loose in $scratch/sessions.${sessionDir:+ Write to $sessionDir/${path##*/} instead.} $hint"
 		fi
 		if [ "$scratch/sessions/${rest%%/*}" != "$sessionDir" ] && [ ! -d "$scratch/sessions/${rest%%/*}" ]; then
 			deny "$scratch/sessions/${rest%%/*} is not this session's dir; the shell wrappers create those. $hint"
@@ -711,11 +711,11 @@ patterns=(
 	"\bof=${leaf}"
 )
 if [ -n "$tarExtracting" ] && grep -qE -- "${tarDir}${rootEnd}" <<<"$tarExtracting"; then
-	deny "This command writes a file loose in $scratch. $hint"
+	deny "This command writes a file loose in $scratch. Write to \"\$TMPDIR/<name>\" instead. $hint"
 fi
 for pattern in "${patterns[@]}"; do
 	if grep -qE -- "$pattern" <<<"$command"; then
-		deny "This command writes a file loose in $scratch. $hint"
+		deny "This command writes a file loose in $scratch. Write to \"\$TMPDIR/<name>\" instead. $hint"
 	fi
 done
 
