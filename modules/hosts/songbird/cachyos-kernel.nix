@@ -9,12 +9,24 @@
 { inputs, ... }:
 {
   configurations.nixos.songbird.module =
-    { pkgs, ... }:
+    { lib, pkgs, ... }:
     {
       nixpkgs.overlays = [ inputs.nix-cachyos-kernel.overlays.pinned ];
 
-      # The generic CachyOS kernel keeps the historical BORE/performance
-      # configuration while allowing this host to build it locally.
-      boot.kernelPackages = pkgs.cachyosKernels.linuxPackages-cachyos-latest;
+      # Clang ThinLTO build tuned for x86-64-v3, which the Core Ultra 9 285K
+      # supports. The latest variants schedule with EEVDF, not BORE; sched_ext
+      # (scx-loader) replaces it while a BPF scheduler is loaded.
+      boot.kernelPackages =
+        let
+          kernels = pkgs.cachyosKernels;
+          # The overlay ships -x86_64-v3 builds for only some flavours.
+          preferV3 =
+            base:
+            kernels."${base}-x86_64-v3"
+              or (lib.warn "cachyos-kernel: ${base} has no x86_64-v3 variant; using the generic build"
+                kernels.${base}
+              );
+        in
+        preferV3 "linuxPackages-cachyos-latest-lto";
     };
 }
