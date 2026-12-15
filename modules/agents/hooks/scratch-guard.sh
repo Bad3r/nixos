@@ -63,11 +63,11 @@ deny() {
 	exit 0
 }
 
-topicHint="files you name to the user, reuse in another session, or cite in memory go in $scratch/<topic>/, named after the PR, branch, or task"
+topicHint="Reports and plans written for the user, files reused across sessions or cited in memory, and files the user runs or keeps go in $scratch/<topic>/, named after the PR, branch, or task."
 if [ -n "$sessionDir" ]; then
-	hint="Throwaway files go in this session's $sessionDir (\$TMPDIR in the shell, swept after a week idle); $topicHint."
+	hint="Logs, build output, downloads, and intermediates go in this session's $sessionDir (\$TMPDIR in the shell), even when a report names them. $topicHint"
 else
-	hint="${topicHint^}."
+	hint="$topicHint"
 fi
 
 # X11 and ICE sockets are the only /tmp paths agents legitimately touch.
@@ -113,7 +113,7 @@ checkPath() {
 	if isTmp "$path"; then
 		rest="${path#/tmp}"
 		case "$rest" in
-		/*/*) deny "$path is under /tmp. Write to $scratch$rest instead. $hint" ;;
+		/*/*) deny "$path is under /tmp. Write to ${sessionDir:-$scratch}$rest instead. $hint" ;;
 		*) deny "$path is under /tmp. Write to ${sessionDir:-$scratch/<topic>}$rest instead. $hint" ;;
 		esac
 	fi
@@ -136,18 +136,18 @@ checkPath() {
 	rest="${path#"$scratch"/}"
 	top="${rest%%/*}"
 	if [ "$top" = "$rest" ] && [ ! -e "$path" ]; then
-		deny "$path would sit loose in $scratch. $hint"
+		deny "$path would sit loose in $scratch.${sessionDir:+ Write to $sessionDir/${path##*/} instead.} $hint"
 	fi
 	if [ "$top" = sessions ]; then
 		rest="${rest#sessions/}"
 		if [ "${rest%%/*}" = "$rest" ]; then
-			deny "$path would sit loose in $scratch/sessions. $hint"
+			deny "$path would sit loose in $scratch/sessions.${sessionDir:+ Write to $sessionDir/${path##*/} instead.} $hint"
 		fi
 		if [ "$scratch/sessions/${rest%%/*}" != "$sessionDir" ] && [ ! -d "$scratch/sessions/${rest%%/*}" ]; then
 			deny "$scratch/sessions/${rest%%/*} is not this session's dir; the shell wrappers create those. $hint"
 		fi
 	elif [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-		deny "$scratch/$top is not a findable name. $topicRule $hint"
+		deny "$scratch/$top is not a findable name.${sessionDir:+ A log, build output, download, or intermediate goes in $sessionDir/${rest#*/} instead.} $topicRule $topicHint"
 	fi
 }
 
@@ -711,11 +711,11 @@ patterns=(
 	"\bof=${leaf}"
 )
 if [ -n "$tarExtracting" ] && grep -qE -- "${tarDir}${rootEnd}" <<<"$tarExtracting"; then
-	deny "This command writes a file loose in $scratch. $hint"
+	deny "This command writes a file loose in $scratch.${sessionDir:+ Use \"\$TMPDIR\" or a path under it instead.} $hint"
 fi
 for pattern in "${patterns[@]}"; do
 	if grep -qE -- "$pattern" <<<"$command"; then
-		deny "This command writes a file loose in $scratch. $hint"
+		deny "This command writes a file loose in $scratch.${sessionDir:+ Use \"\$TMPDIR\" or a path under it instead.} $hint"
 	fi
 done
 
@@ -743,7 +743,7 @@ for pattern in "${writes[@]}" "TAR:${tarDir}${name}"; do
 	while IFS= read -r top; do
 		case "$top" in "" | sessions | *[*?[]*) continue ;; esac
 		if [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-			deny "$scratch/$top is not a findable name. $topicRule $hint"
+			deny "$scratch/$top is not a findable name.${sessionDir:+ A log, build output, download, or intermediate goes in \"\$TMPDIR\" instead.} $topicRule $topicHint"
 		fi
 	done < <(grep -oE -- "$pattern" <<<"$text" | grep -oE "${scratchRe}/[^/[:space:]\"';|&)<>\$\`]+" | sed "s#^$scratch/##")
 done

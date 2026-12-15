@@ -59,11 +59,12 @@ let
         - Local source and docs mirrors: `ls $LOCAL_MIRRORS`; check them before fetching
           upstream source. The list is in
           `~/nixos/modules/hosts/common/mirrors.nix`.
-        - `$TMPDIR` is this session's throwaway dir, shared with subagents and swept
-          after a week idle. Anything you name to the user, reuse across sessions, cite
-          in memory, or ask the user to run goes under
-          `${config.flake.lib.agents.scratchDir}/<topic>/`, named after the PR, branch,
-          or task.
+        - `$TMPDIR` is this session's scratch dir, shared with subagents and swept
+          after a week idle. Logs, build output, downloads, and intermediates go there,
+          even when a report names them. Reports and plans written for the user, files
+          reused across sessions or cited in memory, and files the user runs or keeps go
+          in `${config.flake.lib.agents.scratchDir}/<topic>/`, named after the PR,
+          branch, or task.
       ''
       + lib.optionalString vars.sbx ''
         - Run unknown binaries, downloads, and untrusted repositories in a disposable
