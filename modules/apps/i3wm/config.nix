@@ -587,7 +587,8 @@ in
 
               window = {
                 border = config.gui.i3.borderWidth;
-                hideEdgeBorders = "none";
+                # Drop the border while the window is alone on its workspace.
+                hideEdgeBorders = "smart";
                 titlebar = false;
               };
 
@@ -633,6 +634,8 @@ in
                 outer = 0;
                 top = 0;
                 bottom = 0;
+                # Drop gaps around a window that is alone on its workspace.
+                smartGaps = true;
               };
 
               bars = [
