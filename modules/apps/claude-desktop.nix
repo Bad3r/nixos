@@ -12,6 +12,7 @@
     * MCP servers run with the system PATH.
     * Cowork needs read-write /dev/kvm and /dev/vhost-vsock.
     * Stores secrets in GNOME Keyring.
+    * Draws the tray icon as the Claude spark in the bar's status text color.
 */
 { inputs, ... }:
 {
@@ -26,9 +27,39 @@
     let
       cfg = config.programs.claude-desktop.extended;
       owner = metaOwner.username;
+      # Tray glyph in the bar's status text color.
+      trayIcon = config.lib.stylix.colors {
+        template = builtins.replaceStrings [ "{{base05-hex}}" ] [ "{{base04-hex}}" ] (
+          builtins.readFile ../stylix/icons/claude-spark.svg.mustache
+        );
+        extension = ".svg";
+      };
+      themedPackage = cfg.package.override {
+        overrideUnwrapped =
+          unwrapped:
+          unwrapped.overrideAttrs (old: {
+            postInstall = (old.postInstall or "") + ''
+              resources="$out/lib/claude-desktop/resources"
+              size=256
+              glyphSize="$((size * 11 / 16))"
+              offset="$(((size - glyphSize) / 2))"
+              ${pkgs.librsvg}/bin/rsvg-convert \
+                --page-width "$size" \
+                --page-height "$size" \
+                --width "$glyphSize" \
+                --height "$glyphSize" \
+                --left "$offset" \
+                --top "$offset" \
+                --keep-aspect-ratio \
+                ${trayIcon} > "$resources/TrayIconLinux.png"
+              # The app picks one of the two by desktop theme.
+              cp "$resources/TrayIconLinux.png" "$resources/TrayIconLinux-Dark.png"
+            '';
+          });
+      };
       package = pkgs.symlinkJoin {
-        inherit (cfg.package) name;
-        paths = [ cfg.package ];
+        inherit (themedPackage) name;
+        paths = [ themedPackage ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
           wrapProgram $out/bin/claude-desktop \
