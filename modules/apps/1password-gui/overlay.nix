@@ -9,9 +9,9 @@ let
         template = onePasswordTemplate;
         extension = ".svg";
       };
-      # Tray glyph in the bar's status text color.
+      # Non-filled glyph in the bar's status text color.
       onePasswordTrayIcon = config.lib.stylix.colors {
-        template = builtins.replaceStrings [ "{{base05-hex}}" ] [ "{{base04-hex}}" ] onePasswordTemplate;
+        template = builtins.readFile ../../stylix/icons/1password-tray.svg.mustache;
         extension = ".svg";
       };
       iconSizes = [

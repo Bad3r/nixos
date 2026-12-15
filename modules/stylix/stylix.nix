@@ -624,6 +624,37 @@ in
               ++ map (iconDir: mkFile iconDir "${iconName}.png") (builtins.attrNames fixedIconSizes)
             ) names;
           themedIconOverrides = lib.listToAttrs (lib.concatMap themedIconFiles themedIconDefinitions);
+          # Theme panel icons kept as drawn, with the theme's white fill swapped for base04.
+          recoloredPanelIcons = [ "nm-device-wired" ];
+          # The tray loads the 24 px panel glyph.
+          recoloredPanelIconDirs = [
+            "24/panel"
+            "24@2x/panel"
+          ];
+          recoloredPanelIconSet =
+            pkgs.runCommand "recolored-panel-icons"
+              {
+                themeRoot = "${iconTheme.package}/share/icons/${iconTheme.name}";
+              }
+              ''
+                for iconName in ${lib.escapeShellArgs recoloredPanelIcons}; do
+                  for iconDir in ${lib.escapeShellArgs recoloredPanelIconDirs}; do
+                    mkdir -p "$out/$iconDir"
+                    install -m 644 "$themeRoot/$iconDir/$iconName.svg" "$out/$iconDir/$iconName.svg"
+                    substituteInPlace "$out/$iconDir/$iconName.svg" \
+                      --replace-fail 'fill="#fff"' 'fill="#${config.lib.stylix.colors.base04}"'
+                  done
+                done
+              '';
+          recoloredPanelIconOverrides = lib.listToAttrs (
+            lib.concatMap (
+              iconName:
+              map (iconDir: {
+                name = "icons/${iconTheme.name}/${iconDir}/${iconName}.svg";
+                value.source = "${recoloredPanelIconSet}/${iconDir}/${iconName}.svg";
+              }) recoloredPanelIconDirs
+            ) recoloredPanelIcons
+          );
         in
         {
           config = lib.mkIf graphicalDesktop {
@@ -689,7 +720,7 @@ in
               };
             };
 
-            xdg.dataFile = lib.mkIf (iconTheme != null) themedIconOverrides;
+            xdg.dataFile = lib.mkIf (iconTheme != null) (themedIconOverrides // recoloredPanelIconOverrides);
 
             programs = {
               firefox.profiles = lib.mkIf firefoxEnabled geckoProfiles;
