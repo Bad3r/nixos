@@ -13,9 +13,13 @@
     {
       nixpkgs.overlays = [ inputs.nix-cachyos-kernel.overlays.pinned ];
 
-      # Clang ThinLTO build tuned for x86-64-v3, which the Core Ultra 9 285K
-      # supports. The latest variants schedule with EEVDF, not BORE; sched_ext
-      # (scx-loader) replaces it while a BPF scheduler is loaded.
-      boot.kernelPackages = pkgs.cachyosKernels.linuxPackages-cachyos-latest-lto-x86_64-v3;
+      boot.kernelPackages = pkgs.cachyosKernels.linuxPackages-cachyos-latest-lto.extend (
+        _: prev: {
+          kernel = prev.kernel.override {
+            pname = "linux-cachyos-latest-lto-native";
+            processorOpt = "native";
+          };
+        }
+      );
     };
 }
