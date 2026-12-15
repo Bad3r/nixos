@@ -1,8 +1,8 @@
-# Antigravity 2.0 Reference
+# Antigravity App (Antigravity 2.0) Reference
 
-Antigravity 2.0 is a desktop Electron application that can launch and monitor
-agents on your machine. It provides a unified platform to orchestrate agent
-activities independently of an IDE.
+The Antigravity App (previously Antigravity 2.0) is a desktop Electron
+application that can launch and monitor agents on your machine. It provides a
+unified platform to orchestrate agent activities independently of an IDE.
 
 ## 1. Unified Interface Surfaces
 
@@ -49,8 +49,10 @@ behavior, security, and permissions.
 
 These settings apply across all projects and conversations:
 
--   **Model Selection**: Choose the active Gemini model (e.g., Gemini Flash,
-    Gemini Pro, Gemini Next).
+-   **Model Selection**: Choose the active reasoning model (such as Gemini 4
+    Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, Orchestrator, or partner models)
+    and thinking level; fetch `https://antigravity.google/docs/models.md` for
+    current model availability by plan.
 -   **Tool Execution Policy**: Controls whether terminal commands require
     approval before running (`always-proceed`, `request-review`, `strict`,
     `proceed-in-sandbox`).
@@ -68,6 +70,14 @@ These settings apply across all projects and conversations:
     navigate to.
 -   **Notifications**: Enable system notifications on task completion.
 -   **Appearance**: Theme mode and conversation width.
+-   **Models & Usage**: View your active plan and quota in **Settings > Models &
+    Usage** or **View Usage** in the model selector. Personal Google AI plans
+    show per-user 5-hour/weekly quota limits, whereas Google Workspace **Team**
+    (Gemini for business) and **Workspace Pay-As-You-Go** accounts show an
+    informational shared-quota or Workspace AI Credits summary (consumer 5-hour
+    and weekly resets and Google One credits do not apply to Workspace
+    accounts). See [plans-and-billing.md](plans-and-billing.md) for Workspace,
+    Team, and PAYG sign-in, quota, and billing details.
 -   **App Settings**: Keep computer awake, run in background, and auto-check
     for updates.
 
@@ -88,6 +98,10 @@ take priority over their global counterparts when a project is active:
 
 ## 3. Further Reading
 
-For all other questions, search the live documentation at
-`https://antigravity.google/llms.txt` (an index of every docs page; append
-`.md` to a docs page URL to fetch its Markdown version).
+For sign-in, plan tiers, Google Workspace, Team (Gemini for business),
+Pay-As-You-Go, quota, and billing, see
+[plans-and-billing.md](plans-and-billing.md). For all other questions, check the live documentation via
+`https://antigravity.google/api/learning-index.json` (doc catalog),
+`https://antigravity.google/api/releases.json` (latest releases and models), or
+`https://antigravity.google/llms.txt` (full index; append `.md` to any docs URL
+to fetch its Markdown version).

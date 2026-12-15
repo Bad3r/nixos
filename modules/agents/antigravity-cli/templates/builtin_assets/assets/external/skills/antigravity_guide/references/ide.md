@@ -4,11 +4,14 @@ Antigravity IDE is a standalone, AI-first integrated development environment
 (built on VS Code) that integrates agentic workflows directly into your coding
 environment.
 
-> [!NOTE] Antigravity IDE coexists with **Antigravity 2.0**. While the IDE
-> provides an in-editor integrated experience, Antigravity 2.0 offers a parallel
-> desktop application. Both are fully supported and share the same underlying
-> agentic capabilities. See [references/app.md](references/app.md) for details
-> on Antigravity 2.0.
+> [!NOTE] Antigravity IDE coexists with the **Antigravity App** (previously
+> Antigravity 2.0). While the IDE provides an in-editor integrated experience
+> for personal Google Accounts, the Antigravity App offers a parallel desktop
+> application. Google Workspace, Team (Gemini for business), Pay-As-You-Go, and
+> Gemini Enterprise accounts are not supported in the standalone Antigravity IDE and
+> should use the Antigravity App, Antigravity CLI, or Antigravity IDE extensions
+> instead. See [app.md](app.md) and [plans-and-billing.md](plans-and-billing.md)
+> for details.
 
 ## 1. Core AI Modalities
 
@@ -74,3 +77,11 @@ The most powerful modality for complex, multi-step tasks.
 -   **Workspace-Scoped Customizations**: The IDE automatically discovers and
     respects configurations in the `<project-root>/.agents/` folder, loading
     project-specific rules, custom skills, and plugins.
+
+## 4. Official IDE Extensions
+
+If the user is using another editor rather than the standalone Antigravity IDE,
+official Antigravity extensions are available for VS Code, JetBrains, Android
+Studio, Visual Studio, Zed, Xcode, and Eclipse. Fetch
+`https://antigravity.google/docs/ide/extensions.md` for current extension setup
+and capabilities.

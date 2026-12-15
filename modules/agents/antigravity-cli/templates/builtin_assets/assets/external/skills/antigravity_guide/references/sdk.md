@@ -6,16 +6,20 @@ testing suites.
 
 The SDK is publicly available on GitHub at
 [google-antigravity/antigravity-sdk-python](https://github.com/google-antigravity/antigravity-sdk-python)
-and can be installed via PyPI.
+and can be installed via PyPI. For full, up-to-date documentation (including
+authentication, sessions, policies, MCP, subagents, workflows, and local
+models), fetch `https://antigravity.google/docs/sdk/overview.md` or
+`https://antigravity.google/docs/sdk/quickstart.md`.
 
 --------------------------------------------------------------------------------
 
 ## 1. Installation
 
-To install the public Python SDK, run:
+To install the public Python SDK (Python 3.10+), run:
 
 ```sh
 pip install google-antigravity
+export GEMINI_API_KEY="your_api_key_here"
 ```
 
 > [!IMPORTANT] The SDK relies on a compiled runtime binary that is included in
