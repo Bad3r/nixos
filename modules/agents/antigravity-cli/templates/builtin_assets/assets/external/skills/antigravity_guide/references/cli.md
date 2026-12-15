@@ -19,8 +19,13 @@ authoritative, up-to-date information.
 
 -   **Launch**: Run `agy` to start the CLI.
 -   **Authentication**: On first run, follow the on-screen prompts to
-    authenticate. See `https://antigravity.google/docs/cli/reference.md` for
-    details.
+    authenticate with **Continue with Google** (personal Google Accounts and
+    Google Workspace accounts, including Team plans and Workspace PAYG), **Use
+    enterprise SSO** (Workforce Identity Federation), or a Google Cloud project
+    (**Gemini Enterprise** or **Pay As You Go**). See
+    [plans-and-billing.md](plans-and-billing.md) for plan, quota, and billing
+    details, and `https://antigravity.google/docs/cli/reference.md` for CLI auth
+    flags.
 -   **Exit**: `Ctrl+D Ctrl+D` (or `/exit` or `/quit`).
 
 --------------------------------------------------------------------------------
@@ -31,6 +36,13 @@ authoritative, up-to-date information.
     and subcommands.
 -   **Slash commands** (inside the TUI): Launch `agy` and run `/help` to see all
     available slash commands.
+-   **Quota & credits commands**: `/usage` shows your plan's quota summary
+    (per-user 5-hour/weekly limits on personal plans; informational Team quota
+    or **Workspace AI Credits** summaries on Google Workspace accounts).
+    `/credits` applies to **personal Google One AI credits only**; Google
+    Workspace prepaid AI credits and spending limits are managed by your
+    administrator in the **Gemini Admin Console** (`gemini.admin.google.com`).
+    See [plans-and-billing.md](plans-and-billing.md).
 -   **Full reference**: Fetch
     `https://antigravity.google/docs/cli/reference.md` for the authoritative
     list of all slash commands and CLI options.
