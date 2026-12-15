@@ -3,10 +3,11 @@
 # shows the files changed and calls failed that round and sends the agent
 # back once to lead with its change summary and append unmentioned files,
 # failure accounting, and test or check outcomes. Codex's PostToolUse carries
-# no exit code, so its rounds report files only. Antigravity's Stop reply has no display-only field, so its
-# report appears only when it sends the agent back, and a command still running
-# when run_command returns (past WaitMsBeforeAsync) reports no exit code, so
-# its failure goes unlogged. State lives under the session's scratch directory.
+# no exit code, so its rounds report files only. Antigravity's Stop reply has
+# no display-only field, so its report appears only when it sends the agent
+# back, and a command still running when run_command returns (past
+# WaitMsBeforeAsync) reports no exit code, so its failure goes unlogged. State
+# lives under the session's scratch directory.
 { config, lib, ... }:
 let
   inherit (config.flake.lib.agents) scratchDir;
