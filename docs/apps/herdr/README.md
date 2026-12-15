@@ -59,13 +59,8 @@ The theme maps every herdr-app color token to the Stylix scheme and the VS Code 
 Its terminal ANSI colors are the GitHub Dark palette that Kitty uses.
 
 herdr-app writes `settings.json` from its zoom keys, Settings screen, and first-run setup.
-Activation therefore merges four managed keys into that file instead of linking it:
-
-- `theme` selects `vscode-dark-2026`.
-- `appearance` follows the Stylix polarity.
-- `font` is the Stylix monospace font, MonoLisaCode.
-- `ui_font` is the Stylix sans-serif font, MonoLisaText.
-
+Activation therefore merges the managed keys from [the app module](../../../modules/apps/herdr-app.nix) into that file instead of linking it.
+They set the theme, the appearance from the Stylix polarity, and the Stylix monospace and sans-serif fonts.
 Each activation restores these keys, so in-app changes to the theme, appearance, or fonts last until then.
 Other settings stay under the app's control.
 A `settings.json` that is not a JSON object moves aside to `settings.json.<timestamp>.hm.bk`.

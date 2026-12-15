@@ -107,31 +107,36 @@
         name = "herdr-app-apply-settings";
         runtimeInputs = [
           pkgs.coreutils
+          pkgs.diffutils
           pkgs.jq
           osConfig.programs.herdr-app.extended.package
         ];
         text = ''
           dir=$1
           settings=$dir/settings.json
+          failed=0
 
           # Applies jq's output to $1's resolved target, keeping its mode. A
           # concurrent write by the app makes the next attempt start over.
           rewrite() {
             local target snapshot tmp attempt
-            target=$(realpath -m -- "$1")
+            target=$(realpath -m -- "$1") || return 1
             shift
             for attempt in 1 2 3; do
-              snapshot=$(mktemp "$target.XXXXXX")
-              tmp=$(mktemp "$target.XXXXXX")
-              cp -- "$target" "$snapshot"
-              if ! jq "$@" "$snapshot" >"$tmp"; then
+              snapshot=$(mktemp "$target.XXXXXX") || return 1
+              if ! tmp=$(mktemp "$target.XXXXXX"); then
+                rm -f -- "$snapshot"
+                return 1
+              fi
+              if ! cp -- "$target" "$snapshot" ||
+                ! jq "$@" "$snapshot" >"$tmp" ||
+                ! chmod --reference="$target" -- "$tmp"; then
                 rm -f -- "$snapshot" "$tmp"
                 return 1
               fi
-              chmod --reference="$target" -- "$tmp"
               if cmp -s -- "$snapshot" "$target"; then
-                mv -f -- "$tmp" "$target"
                 rm -f -- "$snapshot"
+                mv -f -- "$tmp" "$target" || return 1
                 return 0
               fi
               rm -f -- "$snapshot" "$tmp"
@@ -167,7 +172,7 @@
           elif ! jq -e --slurpfile managed ${managedSettings} \
             '. as $s | $managed[0] | to_entries | all(.value == $s[.key])' "$settings" >/dev/null; then
             # shellcheck disable=SC2016
-            rewrite "$settings" --slurpfile managed ${managedSettings} '. + $managed[0]'
+            rewrite "$settings" --slurpfile managed ${managedSettings} '. + $managed[0]' || failed=1
           fi
 
           # A theme picked in the app is saved per layout and wins over settings.json.
@@ -175,8 +180,11 @@
           for state in "$dir"/layouts/.state/*.json; do
             [ -f "$state" ] || continue
             if jq -e 'type == "object" and has("theme")' "$state" >/dev/null 2>&1; then
-              rewrite "$state" 'del(.theme)'
-              picked+=("$(basename "$state" .json)")
+              if rewrite "$state" 'del(.theme)'; then
+                picked+=("$(basename "$state" .json)")
+              else
+                failed=1
+              fi
             fi
           done
 
@@ -186,7 +194,7 @@
             export HERDR_APP_HOME=$dir
             if ! status=$(timeout 40 herdr-app status 2>/dev/null); then
               echo "herdr-app: no answer from the open window; restart Herdr if it still shows a picked theme" >&2
-              exit 0
+              exit "$failed"
             fi
             shown=$(jq -r '.layout // empty' <<<"$status")
             for name in "''${picked[@]}"; do
@@ -196,6 +204,7 @@
               fi
             done
           fi
+          exit "$failed"
         '';
       };
     in
