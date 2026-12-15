@@ -16,29 +16,27 @@ let
 
     ## Step 1: Start From Updated `main` in GravityFalls
 
-    Verify the active branch before creating a branch; `/data/projects/igit/gravityFalls`
-    is often left checked out on the previous `feat/agy-*` branch.
+    Set `version` to the target release. Use a linked worktree to preserve the
+    original branch and any local edits. Keep these variables for later steps.
+    Stop on any setup failure.
 
     ```bash
-    git -C /data/projects/igit/gravityFalls status --short --branch
-    git -C /data/projects/igit/gravityFalls fetch origin main
-    git -C /data/projects/igit/gravityFalls switch main
-    git -C /data/projects/igit/gravityFalls pull --ff-only origin main
-    git -C /data/projects/igit/gravityFalls switch -c feat/agy-<version>
+    repo=/data/projects/igit/gravityFalls
+    branch="feat/agy-''${version:?set version first}"
+    gf="$HOME/trees/gravityFalls/feat-agy-$version"
+    git -C "$repo" status --short --branch &&
+      git -C "$repo" fetch origin main &&
+      git -C "$repo" worktree add -b "$branch" "$gf" FETCH_HEAD
     ```
 
-    If the working tree has unrelated edits or an active branch must stay checked
-    out, create a linked worktree from `origin/main` instead of branching from
-    current `HEAD`.
+    Run all GravityFalls edits, checks, commits, and PR commands in `$gf`.
+    Read `$gf/AGENTS.md` and the files under `$gf/docs/` before editing.
 
     ## Step 2: Pin the New `agy` Release and Inspect Drift
 
-    Read `/data/projects/igit/gravityFalls/AGENTS.md` and its `docs/` files
-    before editing patch logic.
-
     ```bash
-    cd /data/projects/igit/gravityFalls
-    scripts/update-agy-input.py --version <version>
+    cd "''${gf:?}" || exit 1
+    scripts/update-agy-input.py --version "$version"
     cargo run -p gfs_cli -- agy diff <old-bin> <new-bin>
     cargo run -p gfs_cli -- agy inspect <new-bin> --section all
     ```
@@ -68,7 +66,7 @@ let
     ## Step 4: Validate and Open the GravityFalls PR
 
     ```bash
-    cd /data/projects/igit/gravityFalls
+    cd "''${gf:?}" || exit 1
     cargo nextest run --workspace
     cargo clippy --workspace --all-targets
     nix flake check
@@ -90,12 +88,19 @@ let
     updated `main`):
 
     ```bash
-    git -C ~/nixos fetch origin main
-    git -C ~/nixos worktree add "$HOME/trees/nixos/feat-agy-<version>" -b "feat/agy-<version>" origin/main
+    downstream="$HOME/trees/nixos/feat-agy-$version"
+    git -C ~/nixos status --short --branch &&
+      git -C ~/nixos fetch origin main &&
+      git -C ~/nixos worktree add -b "$branch" "$downstream" FETCH_HEAD &&
+      cd "$downstream" || exit 1
     ```
 
-    1. Update `flake.lock` inputs (`gravityfalls`, and `llm-agents` when needed)
-       to reference the pushed `GravityFalls` branch or commit.
+    1. If the GravityFalls PR is open, temporarily set the `gravityfalls` URL
+       in `flake.nix` to `github:Bad3r/GravityFalls/<sha>`. Use the full pushed
+       PR head SHA. Run `nix flake update gravityfalls` and verify the locked
+       revision matches that SHA. Include both files in the downstream commit.
+       If already merged, update the unchanged default input directly.
+       Update `llm-agents` separately only if the release requires it.
     2. Adapt `modules/agents/antigravity-cli/` (`_binary-patches.nix`,
        `nixos.nix`, `checks.nix`, templates, options, assertions, and docs) for
        any deprecated, renamed, or newly added patches.
@@ -111,6 +116,12 @@ let
     4. Push `feat/agy-<version>` and open a GitHub PR in `~/nixos` with
        `## Summary` and `## Test plan`, noting the cross-PR dependency on the
        `GravityFalls` PR if it is still open.
+
+    5. Before merging downstream, wait for the GravityFalls PR to merge.
+       Remove any temporary SHA from the URL to restore
+       `github:Bad3r/GravityFalls`. Run `nix flake update gravityfalls` again.
+       Verify the locked revision includes the merged changes on `main`.
+       Repeat the downstream checks and push the final changes.
 
     ## Deliverables Checklist
 
