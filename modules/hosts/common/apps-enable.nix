@@ -444,6 +444,8 @@ let
       quarto.extended.enable = lib.mkOverride 1100 true;
       "qwen-code".extended.enable = lib.mkOverride 1100 false;
       radare2.extended.enable = lib.mkOverride 1100 false;
+      radicle-desktop.extended.enable = lib.mkOverride 1100 false;
+      radicle-node.extended.enable = lib.mkOverride 1100 false;
       raindrop.extended.enable = lib.mkOverride 1100 true;
       rar.extended.enable = lib.mkOverride 1100 true;
       rclone.extended.enable = lib.mkOverride 1100 true;
