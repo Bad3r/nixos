@@ -146,6 +146,7 @@ let
             "." = "write";
           };
           "/nix/var/nix" = "read";
+          "/run/user/1000/bus" = "read";
           "/data/git" = "read";
           "${homeDir}/.cache/nix" = "write";
           "${homeDir}/trees" = "write";
