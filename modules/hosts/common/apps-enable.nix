@@ -580,6 +580,7 @@ let
       wfuzz.extended.enable = lib.mkOverride 1100 false;
       wgcf.extended.enable = lib.mkOverride 1100 true;
       wget.extended.enable = lib.mkOverride 1100 true;
+      whatsappgo.extended.enable = lib.mkOverride 1100 false;
       whatweb.extended.enable = lib.mkOverride 1100 true;
       which.extended.enable = lib.mkOverride 1100 false;
       whois.extended.enable = lib.mkOverride 1100 true;

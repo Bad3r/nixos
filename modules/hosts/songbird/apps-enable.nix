@@ -21,6 +21,7 @@ let
     mitmproxy = true;
     "cloudflare-warp" = true;
     "warp-devices" = true;
+    whatsappgo = true;
     activitywatch = false;
     assetripper = true;
     "protonmail-bridge" = true;
