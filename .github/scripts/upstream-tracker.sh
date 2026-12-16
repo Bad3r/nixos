@@ -163,23 +163,32 @@ classify_url() {
 	local owner="${BASH_REMATCH[1]}"
 	local repo="${BASH_REMATCH[2]}"
 	local tail="${BASH_REMATCH[3]}"
+	# Owner and repo land in API paths; anything beyond a GitHub name is unsupported.
+	local seg
+	for seg in "$owner" "$repo"; do
+		if [[ ! $seg =~ ^[A-Za-z0-9_.-]+$ || $seg == "." || $seg == ".." ]]; then
+			printf '\x1f\x1f\x1f'
+			return 0
+		fi
+	done
 	case "$tail" in
 	pull/[0-9]*) printf 'pr\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#pull/}" ;;
 	issues/[0-9]*) printf 'issue\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#issues/}" ;;
 	releases/tag/*) printf 'release-tag\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#releases/tag/}" ;;
 	releases) printf 'release-stream\x1f%s\x1f%s\x1f' "$owner" "$repo" ;;
+	tags) printf 'tag-stream\x1f%s\x1f%s\x1f' "$owner" "$repo" ;;
 	tree/*) printf 'tree-ref\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#tree/}" ;;
 	*) printf '\x1f\x1f\x1f' ;;
 	esac
 }
 
 # parse_note inspects a free-form note and returns:
-#   sub_kind\ttarget_op\ttarget_version\tcontains_sha\tcontains_owner\tcontains_repo\tref_type
+#   sub_kind\ttarget_op\ttarget_version\tcontains_sha\tcontains_owner\tcontains_repo\tref_type\ttag_prefix
 # sub_kind ∈ { "", "version", "contains", "ref-type-tag" }.
 # target_op ∈ { "", ">=", ">" }.
 parse_note() {
 	local note="$1"
-	local sub_kind="" target_op="" target_version="" contains_sha="" contains_owner="" contains_repo="" ref_type=""
+	local sub_kind="" target_op="" target_version="" contains_sha="" contains_owner="" contains_repo="" ref_type="" tag_prefix=""
 	local nocase_was_set=0
 	if shopt -q nocasematch; then
 		nocase_was_set=1
@@ -214,11 +223,14 @@ parse_note() {
 			sub_kind="ref-type-tag"
 		fi
 	fi
+	if [[ $note =~ (^|[[:space:]])prefix[[:space:]]+([^[:space:]]+) ]]; then
+		tag_prefix="${BASH_REMATCH[2]}"
+	fi
 	if [[ $nocase_was_set -eq 0 ]]; then
 		shopt -u nocasematch
 	fi
-	printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s' \
-		"$sub_kind" "$target_op" "$target_version" "$contains_sha" "$contains_owner" "$contains_repo" "$ref_type"
+	printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s' \
+		"$sub_kind" "$target_op" "$target_version" "$contains_sha" "$contains_owner" "$contains_repo" "$ref_type" "$tag_prefix"
 }
 
 # parse_issue_body consumes the issue body on stdin and emits two arrays on
@@ -288,8 +300,8 @@ parse_issue_body() {
 				continue
 			fi
 
-			local sub_kind target_op target_version contains_sha contains_owner contains_repo ref_type
-			IFS=$'\x1f' read -r sub_kind target_op target_version contains_sha contains_owner contains_repo ref_type \
+			local sub_kind target_op target_version contains_sha contains_owner contains_repo ref_type tag_prefix
+			IFS=$'\x1f' read -r sub_kind target_op target_version contains_sha contains_owner contains_repo ref_type tag_prefix \
 				<<<"$(parse_note "$note")"
 
 			local probe_kind=""
@@ -309,6 +321,26 @@ parse_issue_body() {
 				if [[ $sub_kind == "version" && -n $contains_sha ]]; then
 					warnings+=("$section: releases URL \`$url\` has both \`target $target_op\` and \`contains @sha\`; using \`target $target_op\`")
 				fi
+				;;
+			tag-stream)
+				if [[ $sub_kind != "version" ]]; then
+					warnings+=("$section: tags URL \`$url\` needs \`target {>=,>} X.Y.Z\`; skipping")
+					continue
+				fi
+				if [[ -z $tag_prefix && $note =~ (^|[[:space:]])prefix([[:space:]]|$) ]]; then
+					warnings+=("$section: tags URL \`$url\` has \`prefix\` without a value; skipping")
+					continue
+				fi
+				# The prefix lands in an API path; refuse anything beyond a plain ref fragment.
+				if [[ -n $tag_prefix && (! $tag_prefix =~ ^[A-Za-z0-9._/-]+$ || $tag_prefix == *..*) ]]; then
+					warnings+=("$section: tags URL \`$url\` has an invalid \`prefix\` \`$tag_prefix\`; skipping")
+					continue
+				fi
+				if [[ -n $contains_sha ]]; then
+					warnings+=("$section: tags URL \`$url\` ignores \`contains @sha\`; checking \`target $target_op\` only")
+				fi
+				probe_kind="tag-stream-version"
+				identifier="$tag_prefix"
 				;;
 			tree-ref)
 				case "$sub_kind" in
@@ -508,6 +540,44 @@ probe_release_stream_contains() {
 	printf 'pending\n'
 }
 
+# Tags without GitHub release objects, such as mirrors that push only refs.
+# Only tags that start with the prefix count. The prefix and one following
+# slash are stripped, and the rest must be a plain version
+# (X[.Y...][-prerelease]); snapshot or build-metadata tags never match.
+probe_tag_stream_version() {
+	local owner="$1" repo="$2" prefix="$3" op="$4" target="$5" out ref name ver
+	out="$(api_or_missing "repos/$owner/$repo/git/matching-refs/tags${prefix:+/$prefix}" --paginate)"
+	if [[ $out == "__upstream_tracker_missing__" ]]; then
+		printf 'missing\n'
+		return 0
+	fi
+	local target_is_prerelease=0
+	[[ $target == *-* ]] && target_is_prerelease=1
+	while IFS= read -r ref; do
+		[[ -z $ref ]] && continue
+		name="${ref#refs/tags/}"
+		[[ $name == "$prefix"* ]] || continue
+		ver="${name#"$prefix"}"
+		ver="${ver#/}"
+		ver="${ver#v}"
+		ver="${ver#V}"
+		[[ $ver =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$ ]] || continue
+		if ((target_is_prerelease == 0)) && [[ $ver == *-* ]]; then
+			continue
+		fi
+		# sort -V ranks 2.0.0 below 2.0.0-rc.1; SemVer ranks the final release higher.
+		if ((target_is_prerelease == 1)) && [[ $ver != *-* && $ver == "${target%%-*}" ]]; then
+			printf 'released:%s\n' "$name"
+			return 0
+		fi
+		if semver_satisfies "$op" "$ver" "$target"; then
+			printf 'released:%s\n' "$name"
+			return 0
+		fi
+	done < <(printf '%s' "$out" | jq -r '.[].ref // empty')
+	printf 'pending\n'
+}
+
 probe_plain_tag() {
 	local owner="$1" repo="$2" tag="$3" out
 	out="$(api_or_missing "repos/$owner/$repo/git/ref/tags/$tag")"
@@ -541,6 +611,7 @@ probe_ref() {
 	release-tag) probe_release_tag "$owner" "$repo" "$identifier" ;;
 	release-stream-version) probe_release_stream_version "$owner" "$repo" "$target_op" "$target_version" ;;
 	release-stream-contains) probe_release_stream_contains "$owner" "$repo" "$contains_sha" ;;
+	tag-stream-version) probe_tag_stream_version "$owner" "$repo" "$identifier" "$target_op" "$target_version" ;;
 	tree-tag) probe_plain_tag "$owner" "$repo" "$identifier" ;;
 	tree-branch-sha) probe_branch_sha "$owner" "$repo" "$identifier" "$contains_sha" ;;
 	*) printf 'unknown\n' ;;

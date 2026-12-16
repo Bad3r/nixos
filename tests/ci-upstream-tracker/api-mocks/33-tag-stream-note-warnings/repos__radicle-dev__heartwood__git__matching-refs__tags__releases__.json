@@ -1,0 +1,8 @@
+{
+	"status": 200,
+	"body": [
+		{
+			"ref": "refs/tags/releases/1.10.3"
+		}
+	]
+}

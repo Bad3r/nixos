@@ -1,0 +1,37 @@
+{
+	"blockers_resolved": 0,
+	"blockers_total": 0,
+	"comment_body": null,
+	"issue": null,
+	"refs": [
+		{
+			"contains_sha": "0123456789abcdef0123456789abcdef01234567",
+			"identifier": "releases/",
+			"kind": "tag-stream-version",
+			"label": "pending",
+			"note": "target >= 2.0.0 contains radicle-dev/heartwood@0123456789abcdef0123456789abcdef01234567 prefix releases/",
+			"owner": "radicle-dev",
+			"ref_type": "",
+			"repo": "heartwood",
+			"resolved": false,
+			"role": "related",
+			"section": "Upstream releases and channels",
+			"sig": "7817e7afcc6a",
+			"state": "pending",
+			"sub_kind": "version",
+			"target_op": ">=",
+			"target_version": "2.0.0",
+			"url": "https://github.com/radicle-dev/heartwood/tags"
+		}
+	],
+	"timestamp": "2026-04-20T18:17Z",
+	"warnings": [
+		"Upstream releases and channels: tags URL `https://github.com/radicle-dev/heartwood/tags` has `prefix` without a value; skipping",
+		"Upstream releases and channels: tags URL `https://github.com/radicle-dev/heartwood/tags` ignores `contains @sha`; checking `target >=` only",
+		"Upstream releases and channels: unrecognised URL shape: `https://github.com/radicle-dev/heartwood?x=1/tags`"
+	],
+	"warnings_body": "<!-- upstream-tracker v1 parse --> sig=50e1cda12d15\nTemplate drift detected on 2026-04-20T18:17Z:\n\n- Upstream releases and channels: tags URL `https://github.com/radicle-dev/heartwood/tags` has `prefix` without a value; skipping\n- Upstream releases and channels: tags URL `https://github.com/radicle-dev/heartwood/tags` ignores `contains @sha`; checking `target >=` only\n- Upstream releases and channels: unrecognised URL shape: `https://github.com/radicle-dev/heartwood?x=1/tags`",
+	"would_comment": false,
+	"would_transition_label": false,
+	"would_warn": true
+}
