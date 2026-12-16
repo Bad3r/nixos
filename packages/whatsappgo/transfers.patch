@@ -1,0 +1,135 @@
+--- a/internal/service/service.go
++++ b/internal/service/service.go
+@@ -23,5 +23,4 @@
+ 	"github.com/shukiv/whatsappgo/internal/model"
+ 	"github.com/shukiv/whatsappgo/internal/notify"
+-	"github.com/shukiv/whatsappgo/internal/profile"
+ 	"github.com/shukiv/whatsappgo/internal/store"
+ )
+@@ -813,38 +812,4 @@
+ 		}
+ 		return map[string]any{"ok": true}, nil
+-	case "profile.export":
+-		var p struct {
+-			Path string `json:"path"`
+-			// Attachments are the difference between an archive of tens of
+-			// megabytes and one of several gigabytes, and a profile without
+-			// them still holds every message, so they are opt-in.
+-			IncludeMedia bool `json:"include_media"`
+-			// Deactivate retires this copy once the archive exists, so the
+-			// account cannot be opened here again. Without it, nothing but
+-			// memory stops the same identity running in two places.
+-			Deactivate bool `json:"deactivate"`
+-		}
+-		if err := decode(raw, &p); err != nil {
+-			return nil, err
+-		}
+-		if strings.TrimSpace(p.Path) == "" {
+-			return nil, errors.New("path is required")
+-		}
+-		if s.paths.DeviceDB == "" {
+-			return nil, errors.New("this daemon does not know where its profile lives")
+-		}
+-		result, err := profile.Export(ctx, s.paths, p.Path, p.IncludeMedia, p.Deactivate)
+-		if err != nil {
+-			return nil, err
+-		}
+-		if result.Deactivated && s.shutdown != nil {
+-			// After the answer has been written, not before: the caller still
+-			// needs to be told where the archive is.
+-			go func() {
+-				time.Sleep(time.Second)
+-				s.shutdown()
+-			}()
+-		}
+-		return result, nil
+ 	case "chat.export":
+ 		var p struct {
+--- a/internal/service/api.go
++++ b/internal/service/api.go
+@@ -43,6 +43,4 @@
+ 	method("pairing.phone", "Request a phone pairing code", true, map[string]any{"phone": "15551234567"}),
+ 	method("account.logout", "Unlink this profile and delete its device session", true, nil),
+-	method("profile.export", "Write this account to a portable archive; it carries the device credentials, so move it like a password and run the profile on one machine only. deactivate retires this copy once the archive exists, which is what keeps one account from running in two places", true,
+-		map[string]any{"path": "/tmp/israeli.wagprofile", "include_media": false, "deactivate": false}),
+ 	method("chats.list", "List or search chats", false, map[string]any{"limit": 100, "offset": 0, "query": "", "archived": false}),
+ 	method("chats.archived_count", "Count archived chats", false, nil),
+--- a/internal/whatsapp/client.go
++++ b/internal/whatsapp/client.go
+@@ -670,4 +670,15 @@
+ }
+ 
++// The RPC caller must never be able to upload the daemon's own databases.
++// Resolve links inside the chosen root on every open, including the cache copy.
++func openAttachment(path string) (*os.File, error) {
++	for _, dir := range []string{"/var/lib/whatsappgo-transfer", "/var/cache/whatsappgo/media", "/var/cache/whatsappgo-ui"} {
++		if rel, ok := strings.CutPrefix(path, dir+"/"); ok {
++			return os.OpenInRoot(dir, rel)
++		}
++	}
++	return nil, errors.New("attachment outside WhatsAppGo transfer or media directories")
++}
++
+ func (c *Client) SendMedia(ctx context.Context, req gateway.MediaRequest) (model.Message, error) {
+ 	if c.wa == nil || !c.wa.IsConnected() {
+@@ -678,5 +689,5 @@
+ 		return model.Message{}, err
+ 	}
+-	f, err := os.Open(req.Path)
++	f, err := openAttachment(req.Path)
+ 	if err != nil {
+ 		return model.Message{}, err
+@@ -791,5 +802,5 @@
+ 
+ func (c *Client) cacheOutgoing(sourcePath, chatJID, messageID, kind string) (string, error) {
+-	source, err := os.Open(sourcePath)
++	source, err := openAttachment(sourcePath)
+ 	if err != nil {
+ 		return "", err
+--- a/internal/whatsapp/profilephoto.go
++++ b/internal/whatsapp/profilephoto.go
+@@ -7,5 +7,4 @@
+ 	"image/jpeg"
+ 	"io"
+-	"os"
+ 
+ 	"github.com/shukiv/whatsappgo/internal/gateway"
+@@ -39,17 +38,10 @@
+ func readProfilePhoto(path string) ([]byte, error) {
+ 	const limit = 2 * 1024 * 1024
+-	info, err := os.Stat(path)
+-	if err != nil {
+-		return nil, err
+-	}
+-	if !info.Mode().IsRegular() || info.Size() > limit {
+-		return nil, errors.New("profile photo must be a regular JPEG file under 2 MiB")
+-	}
+-	f, err := os.Open(path)
++	f, err := openAttachment(path)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 	defer f.Close()
+-	info, err = f.Stat()
++	info, err := f.Stat()
+ 	if err != nil {
+ 		return nil, err
+--- a/internal/whatsapp/chatsettings.go
++++ b/internal/whatsapp/chatsettings.go
+@@ -100,5 +100,15 @@
+ 		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+ 	}
+-	file, err := os.OpenFile(path, flags, 0o600)
++	const dir = "/var/lib/whatsappgo-transfer"
++	rel, ok := strings.CutPrefix(path, dir+"/")
++	if !ok {
++		return "", errors.New("save chat exports in " + dir)
++	}
++	root, err := os.OpenRoot(dir)
++	if err != nil {
++		return "", err
++	}
++	defer root.Close()
++	file, err := root.OpenFile(rel, flags, 0o660)
+ 	if errors.Is(err, os.ErrExist) {
+ 		return "", errors.New("a file already exists at that path; choose another name or pass replace")

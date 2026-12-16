@@ -1,0 +1,150 @@
+{ metaOwner, nixosAppHelpers, ... }:
+let
+  owner = metaOwner.username;
+in
+{
+  perSystem = { pkgs, ... }: {
+    checks.whatsappgo-isolation = pkgs.testers.runNixOSTest {
+      name = "whatsappgo-isolation";
+      nodes.machine = {
+        imports = [
+          (nixosAppHelpers.getApp "landrun")
+          (nixosAppHelpers.getApp "whatsappgo")
+        ];
+        _module.args = { inherit metaOwner; };
+        boot.kernelPackages = pkgs.linuxPackages_latest;
+        virtualisation = {
+          memorySize = 3072;
+          cores = 2;
+        };
+        users.users.${owner} = {
+          isNormalUser = true;
+          inherit (metaOwner) uid;
+          extraGroups = [ "wheel" ];
+          linger = true;
+        };
+        security.sudo-rs.enable = true;
+        services.resolved.enable = true;
+        services.pipewire = {
+          enable = true;
+          pulse.enable = true;
+        };
+        programs.whatsappgo.extended = {
+          enable = true;
+          package = pkgs.callPackage ../../packages/whatsappgo { };
+        };
+      };
+
+      testScript = ''
+        from datetime import timedelta
+        import json
+        import shlex
+
+        machine.start()
+        machine.wait_for_unit("multi-user.target")
+        machine.wait_for_unit("whatsappgo.service")
+        owner = "runuser -u ${owner} -- "
+        transfer = "/var/lib/whatsappgo-transfer"
+        db = "/var/lib/whatsappgo/device.db"
+        rpc = "/run/whatsappgo/whatsappd.sock"
+        machine.wait_for_file(rpc)
+        machine.succeed(f"test -s {db}")
+        machine.fail(owner + f"cat {db}")
+        machine.fail(owner + f"${pkgs.socat}/bin/socat - UNIX-CONNECT:{rpc} </dev/null")
+        machine.fail(owner + "setsid -w whatsappctl status </dev/null", timeout=timedelta(seconds=10))
+        machine.fail("command -v whatsappd", "command -v whatsappmcp")
+        assert not json.loads(machine.succeed("whatsappctl status"))["logged_in"]
+        # Replace the stub after Landrun starts. A closed loopback port identifies
+        # the new resolver in Go's lookup error without sending traffic off the VM.
+        machine.succeed("systemctl freeze systemd-resolved.service")
+        stub = "/run/systemd/resolve/stub-resolv.conf"
+        machine.succeed(f"echo 'nameserver 127.0.0.42' > {stub}.new && mv {stub}.new {stub}")
+        machine.succeed("grep -Fx 'nameserver 127.0.0.42' /etc/resolv.conf")
+        error = machine.fail("whatsappctl call connection.connect 2>&1", timeout=timedelta(seconds=15))
+        machine.succeed("systemctl thaw systemd-resolved.service")
+        assert "127.0.0.42:53" in error, error
+        machine.succeed("echo '{}' | whatsappctl call preferences.get -")
+        # A real sudo prompt must follow EOF on the same pseudo-terminal.
+        machine.succeed("echo '${owner}:vm-only-pass' | chpasswd")
+        interactive = r"""
+          set timeout 10
+          spawn whatsappctl call preferences.get -
+          expect {
+            "Password:" { exit 1 }
+            "Ctrl-D" {}
+            default { exit 2 }
+          }
+          send -- "{}\r"
+          expect -timeout 1 {
+            "Password:" { exit 1 }
+            eof { exit 2 }
+            timeout {}
+          }
+          send -- "\004"
+          expect {
+            "Password:" {}
+            default { exit 3 }
+          }
+          send -- "vm-only-pass\r"
+          expect {
+            "disable_link_previews" {}
+            default { exit 4 }
+          }
+          expect eof
+          exit [lindex [wait] 3]
+        """
+        machine.succeed(owner + "${pkgs.expect}/bin/expect -c " + shlex.quote(interactive), timeout=timedelta(seconds=30))
+        machine.succeed("whatsappctl search 'private test phrase'")
+        machine.fail("journalctl --no-pager | grep -F 'private test phrase'")
+        methods = machine.succeed("whatsappctl discover")
+        for method in ["profile.export", "update.check", "update.download", "bugreport.submit"]:
+            assert method not in methods
+            machine.fail(f"whatsappctl call {method}")
+
+        def call(method, **params):
+            return "whatsappctl call " + method + " " + shlex.quote(json.dumps(params))
+
+        machine.succeed(owner + f"sh -c 'echo {{}} > {transfer}/in'")
+        machine.succeed(f"whatsappctl call preferences.get @{transfer}/in")
+        machine.succeed(f"runuser -u whatsappgo -- cp {transfer}/in /var/cache/whatsappgo-ui/other.json")
+        machine.succeed("runuser -u whatsappgo -- cat /var/cache/whatsappgo-ui/other.json")
+        machine.fail("whatsappctl call preferences.get @/var/cache/whatsappgo-ui/other.json")
+        machine.succeed(f"runuser -u whatsappgo -- test -r {transfer}/in")
+        machine.succeed(call("chat.export", chat_jid="test", path=transfer + "/out"))
+        machine.succeed(owner + f"cat {transfer}/out")
+        machine.succeed(owner + f"ln -s {db} {transfer}/link")
+        before = machine.succeed(f"sha256sum {db}")
+        for path in [db, transfer + "/link", transfer + "/../whatsappgo/device.db"]:
+            machine.fail(call("chat.export", chat_jid="test", path=path, replace=True))
+            machine.fail("whatsappctl call preferences.get @" + path)
+            result = machine.fail(call("profile.set_photo", path=path) + " 2>&1")
+            assert "outside WhatsAppGo" in result or "path escapes" in result, result
+        assert before == machine.succeed(f"sha256sum {db}")
+        machine.succeed(call("preferences.set", name="download_video", value=False))
+        machine.succeed("systemctl restart whatsappgo")
+        machine.wait_for_file(rpc)
+        prefs = json.loads(machine.succeed("whatsappctl call preferences.get"))
+        assert prefs["disable_link_previews"] and not prefs["download_video"]
+
+        runtime = "/run/user/${toString metaOwner.uid}"
+        machine.wait_for_unit("user@${toString metaOwner.uid}.service")
+        machine.wait_for_file(runtime + "/pulse/native", timeout=timedelta(seconds=15))
+        machine.succeed(
+            "systemd-run --quiet --wait --pipe --collect --uid=whatsappgo -p ProtectHome=yes "
+            f"-p BindReadOnlyPaths={runtime}/pulse/native:/run/whatsappgo-pulse "
+            "${pkgs.pulseaudio}/bin/pactl --server=unix:/run/whatsappgo-pulse info",
+            timeout=timedelta(seconds=15),
+        )
+        machine.succeed(owner + f"env XDG_RUNTIME_DIR={runtime} ${pkgs.weston}/bin/weston --backend=headless --socket=wayland-1 --idle-time=0 >/tmp/weston.log 2>&1 &")
+        machine.wait_until_succeeds(f"test -S {runtime}/wayland-1 || (cat /tmp/weston.log >&2; exit 1)", timeout=timedelta(seconds=12))
+        machine.succeed("WAYLAND_DISPLAY=wayland-1 whatsappgo >/tmp/gui.log 2>&1 &")
+        machine.wait_until_succeeds("test -S /run/whatsappgo-ui/whatsappgo/ui-default.sock || { cat /tmp/gui.log >&2; exit 1; }", timeout=timedelta(seconds=12))
+        connected = "ss -xnp | grep -F /run/whatsappgo/whatsappd.sock | grep -F ESTAB"
+        machine.wait_until_succeeds(connected, timeout=timedelta(seconds=10))
+        machine.succeed("systemctl restart whatsappgo")
+        machine.wait_until_succeeds(connected, timeout=timedelta(seconds=10))
+        machine.succeed("sleep 2; " + connected + " || (cat /tmp/gui.log; exit 1)")
+      '';
+    };
+  };
+}

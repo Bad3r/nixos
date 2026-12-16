@@ -1,0 +1,150 @@
+--- a/cmd/whatsappd/main.go
++++ b/cmd/whatsappd/main.go
+@@ -8,11 +8,12 @@
+ 	"os"
+ 	"os/signal"
+ 	"path/filepath"
+-	"runtime"
++	"net/http"
++	"net/url"
++	"strings"
+ 	"syscall"
+ 	"time"
+ 
+-	"github.com/shukiv/whatsappgo/internal/bugreport"
+ 	"github.com/shukiv/whatsappgo/internal/config"
+ 	"github.com/shukiv/whatsappgo/internal/events"
+ 	"github.com/shukiv/whatsappgo/internal/mediastore"
+@@ -22,13 +23,23 @@
+ 	"github.com/shukiv/whatsappgo/internal/rpc"
+ 	"github.com/shukiv/whatsappgo/internal/service"
+ 	"github.com/shukiv/whatsappgo/internal/store"
+-	"github.com/shukiv/whatsappgo/internal/updates"
+ 	"github.com/shukiv/whatsappgo/internal/whatsapp"
+ )
+ 
+ var version = "dev"
+ 
++// Check each HTTP destination before proxy selection, including redirects.
++// whatsmeow clones the default transport when creating its clients.
++func restrictedProxy(req *http.Request) (*url.URL, error) {
++	host := strings.TrimRight(strings.ToLower(req.URL.Hostname()), ".")
++	if host == "jabali-panel.com" || strings.HasSuffix(host, ".jabali-panel.com") {
++		return nil, fmt.Errorf("blocked destination %s", host)
++	}
++	return http.ProxyFromEnvironment(req)
++}
++
+ func main() {
++	http.DefaultTransport.(*http.Transport).Proxy = restrictedProxy
+ 	showVersion := flag.Bool("version", false, "print version and exit")
+ 	socketOverride := flag.String("socket", "", "override Unix socket path")
+ 	profile := flag.String("profile", "default", "isolated account profile name")
+@@ -177,19 +188,6 @@
+ 	app.OwnProfile(paths)
+ 	app.OnShutdownRequest(stop)
+ 	app.UseNotifier(notifier)
+-	// Look for a newer release now and every few hours after that. Nothing is
+-	// downloaded here: the desktop is told what exists and the reader decides.
+-	app.WatchForUpdates(ctx, updates.Interval, func(ctx context.Context) (updates.Release, error) {
+-		return updates.Latest(ctx, nil, "", bugreport.Repository)
+-	})
+-	// Downloading is a separate decision, taken by the reader. The artifact
+-	// lands in the cache directory, which is the right place for a file that
+-	// can be fetched again.
+-	app.AllowUpdateDownloads(func(ctx context.Context, release updates.Release,
+-		progress func(received, total int64)) (string, error) {
+-		downloader := updates.Downloader{Dir: filepath.Join(paths.CacheDir, "updates")}
+-		return downloader.Fetch(ctx, release, runtime.GOOS, runtime.GOARCH, progress)
+-	})
+ 	// Messages written for later go out from here. Nothing sends them while
+ 	// the daemon is not running, so one that came due meanwhile goes on the
+ 	// first sweep, late rather than never.
+--- a/internal/service/api.go
++++ b/internal/service/api.go
+@@ -32,11 +32,6 @@
+ 	method("rpc.discover", "List protocol methods and event names", false, nil),
+ 	method("status.get", "Get connection and login state", false, nil),
+ 	method("update.status", "Report the installed version and any newer release", false, nil),
+-	method("update.check", "Ask GitHub now whether a newer release exists", false, nil),
+-	method("update.download", "Download and check this platform's artifact for the newer release", true, nil),
+-	method("bugreport.environment", "Describe what a bug report would disclose", false, nil),
+-	method("bugreport.submit", "Send a report to the whatsappgo project in Jabali Bugs Intake", true,
+-		map[string]any{"subject": "Videos play as a black screen", "body": "Steps to reproduce..."}),
+ 	method("connection.connect", "Connect the linked device", true, nil),
+ 	method("connection.disconnect", "Disconnect without unlinking", true, nil),
+ 	method("pairing.start", "Start QR-code pairing", true, nil),
+--- a/internal/service/service.go
++++ b/internal/service/service.go
+@@ -91,7 +91,6 @@
+ 		version:  "dev",
+ 		accounts: 1,
+ 		started:  time.Now(),
+-		reporter: bugreport.NewIntakeSubmitter(),
+ 	}
+ 	s.unsubscribe = gw.Subscribe(func(evt gateway.Event) { broker.Publish(events.Event{Name: evt.Name, Data: evt.Data}) })
+ 	return s
+@@ -373,42 +372,6 @@
+ 		return settings, err
+ 	case "update.status":
+ 		return s.updateStatus(), nil
+-	case "update.check":
+-		// The settings page asks for this when the reader presses the button,
+-		// so the answer is the fresh one rather than whatever the last tick
+-		// found.
+-		s.checkForUpdate(ctx)
+-		return s.updateStatus(), nil
+-	case "update.download":
+-		// The download runs in the background and reports itself with
+-		// update.progress, update.ready and update.failed.
+-		return s.startUpdateDownload()
+-	case "bugreport.environment":
+-		// The desktop shows this to the reader before anything is sent, so
+-		// nobody files a report without seeing what travels with it.
+-		environment := s.bugReportEnvironment()
+-		return map[string]any{"fields": environment, "rendered": environment.Render(),
+-			"program": bugreport.Program, "endpoint": bugreport.Endpoint,
+-			"public_url":              bugreport.PublicReportURL,
+-			"authenticated_available": bugreport.AuthenticatedAvailable()}, nil
+-	case "bugreport.submit":
+-		var params struct {
+-			Subject string `json:"subject"`
+-			Body    string `json:"body"`
+-		}
+-		if err := decode(raw, &params); err != nil {
+-			return nil, err
+-		}
+-		subject, body, err := bugreport.Validate(params.Subject, params.Body)
+-		if err != nil {
+-			return nil, err
+-		}
+-		report := body + "\n\n" + s.bugReportEnvironment().Render()
+-		url, err := s.reporter.Submit(ctx, subject, report)
+-		if err != nil {
+-			return nil, err
+-		}
+-		return map[string]any{"url": url}, nil
+ 	case "connection.connect":
+ 		return okResult(), s.gateway.Connect(ctx)
+ 	case "connection.disconnect":
+--- a/internal/store/local_settings.go
++++ b/internal/store/local_settings.go
+@@ -14,10 +14,17 @@
+ 
+ // LocalSettings controls network work on this computer, not account privacy.
+ func (s *Store) LocalSettings(ctx context.Context) (map[string]bool, error) {
+-	return s.booleanSettings(ctx, "preferences.", localDefaults)
++	settings, err := s.booleanSettings(ctx, "preferences.", localDefaults)
++	if err == nil {
++		settings["disable_link_previews"] = true
++	}
++	return settings, err
+ }
+ 
+ func (s *Store) SetLocalSetting(ctx context.Context, name string, value bool) error {
++	if name == "disable_link_previews" {
++		return fmt.Errorf("link previews are disabled by package policy")
++	}
+ 	if _, ok := localDefaults[name]; !ok {
+ 		return fmt.Errorf("unknown local setting")
+ 	}
