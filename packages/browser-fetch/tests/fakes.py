@@ -81,7 +81,7 @@ def fake_curl() -> tuple[FakeCurl, tempfile.TemporaryDirectory[str]]:
 
 @dataclass
 class FakeBrowser:
-    """A stand-in for the Camoufox fallback: an identity, a jar and canned renders.
+    """A stand-in for the Camoucat fallback: an identity, a jar and canned renders.
 
     store and render keep what they were given and mark it saved, as the
     real ones do once the profile holds it.

@@ -159,8 +159,8 @@ class SearchTest(unittest.TestCase):
             },
         )
         fingerprint = {
-            "browser": tools.CAMOUFOX_VERSION,
-            "headers": {"user-agent": "Camoufox-UA", "accept-language": "en-GB,en"},
+            "browser": tools.CAMOUCAT_VERSION,
+            "headers": {"user-agent": "Camoucat-UA", "accept-language": "en-GB,en"},
         }
         (self.profile.parent / browser.FINGERPRINT).write_text(json.dumps(fingerprint))
         status, out, err = self.run_cli(
@@ -181,7 +181,7 @@ class SearchTest(unittest.TestCase):
             line.removeprefix('header = "').removesuffix('"')
             for line in call["config"].splitlines()
         ]
-        self.assertIn("User-Agent: Camoufox-UA", headers)
+        self.assertIn("User-Agent: Camoucat-UA", headers)
         self.assertIn("Accept-Language: en-GB,en", headers)
         cookie = next(h for h in headers if h.startswith("Cookie: "))
         self.assertEqual(

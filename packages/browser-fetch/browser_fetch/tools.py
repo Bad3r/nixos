@@ -2,8 +2,8 @@
 """Executables browser-fetch runs; the package writes their store paths in."""
 
 CURL = "@curlImpersonate@"
-CAMOUFOX = "@camoufox@"
-CAMOUFOX_VERSION = "@camoufoxVersion@"
+CAMOUCAT = "@camoucat@"
+CAMOUCAT_VERSION = "@camoucatVersion@"
 XVFB = "@xvfb@"
 UNSHARE = "@unshare@"
 SESSION = "@session@"

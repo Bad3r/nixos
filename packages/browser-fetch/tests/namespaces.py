@@ -105,4 +105,4 @@ def require_namespaces() -> None:
 
 def tools_with(pasta: str, session: str = tools.SESSION) -> browser.Tools:
     """The installed tools, with the given pasta and session executables."""
-    return browser.Tools(tools.UNSHARE, session, tools.CAMOUFOX_VERSION, pasta)
+    return browser.Tools(tools.UNSHARE, session, tools.CAMOUCAT_VERSION, pasta)

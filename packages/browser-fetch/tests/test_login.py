@@ -164,7 +164,7 @@ class LocalDisplayTest(unittest.TestCase):
 
 
 class FakeLogin:
-    """Stands in for Camoufox in the command line: records the login, holds canned cookies."""
+    """Stands in for Camoucat in the command line: records the login, holds canned cookies."""
 
     def __init__(self, profile: Path) -> None:
         """No login yet."""
@@ -206,7 +206,7 @@ class LoginCliTest(unittest.TestCase):
         for patch in (
             unittest.mock.patch.dict(os.environ, env),
             unittest.mock.patch.object(display, "SOCKET_DIR", self.tmp / "x11"),
-            unittest.mock.patch.object(cli, "camoufox", return_value=self.fake),
+            unittest.mock.patch.object(cli, "camoucat", return_value=self.fake),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -300,8 +300,8 @@ class LoginCliTest(unittest.TestCase):
                 self.assertIn(text, out.getvalue())
 
 
-class CamoufoxLoginTest(unittest.TestCase):
-    """browser.Camoufox.login with the session replaced."""
+class CamoucatLoginTest(unittest.TestCase):
+    """browser.Camoucat.login with the session replaced."""
 
     def setUp(self) -> None:
         """A state directory with a fingerprint, a work directory and a display."""
@@ -314,7 +314,7 @@ class CamoufoxLoginTest(unittest.TestCase):
         fingerprint = {"browser": VERSION, "headers": {"user-agent": "UA", "accept-language": "en"}}
         (self.state / browser.FINGERPRINT).write_text(json.dumps(fingerprint))
         self.screen = display.Display(":5", Path("/tmp/.X11-unix/X5"), b"records")  # noqa: S108
-        self.camoufox = browser.Camoufox(
+        self.camoucat = browser.Camoucat(
             browser.Tools("unshare", "session", VERSION, "pasta"), self.state, self.work
         )
 
@@ -323,15 +323,15 @@ class CamoufoxLoginTest(unittest.TestCase):
         seen: list[tuple[str, dict[str, Any], bytes, int]] = []
 
         def session(
-            _self: browser.Camoufox, mode: str, request: dict[str, Any], _until: float
+            _self: browser.Camoucat, mode: str, request: dict[str, Any], _until: float
         ) -> dict[str, Any]:
             authority = Path(request["xauthority"])
             seen.append((mode, request, authority.read_bytes(), authority.stat().st_mode & 0o777))
             return {"closed": True, "warnings": ["w"]}
 
-        with unittest.mock.patch.object(browser.Camoufox, "_session", autospec=True) as patched:
+        with unittest.mock.patch.object(browser.Camoucat, "_session", autospec=True) as patched:
             patched.side_effect = session
-            warnings = self.camoufox.login(
+            warnings = self.camoucat.login(
                 "https://example.org/", self.screen, time.monotonic() + 30
             )
         ((mode, request, records, mode_bits),) = seen
@@ -347,13 +347,13 @@ class CamoufoxLoginTest(unittest.TestCase):
         """A fetch's jar read meanwhile waits its short bound, then reports the busy profile."""
         (self.state / browser.PROFILE).mkdir()
         (self.state / browser.PROFILE / jar.DB_NAME).touch()
-        other = browser.Camoufox(
+        other = browser.Camoucat(
             browser.Tools("unshare", "session", VERSION, "pasta"), self.state, self.tmp
         )
         outcome: dict[str, Any] = {}
 
         def session(
-            _self: browser.Camoufox, _mode: str, _request: dict[str, Any], _until: float
+            _self: browser.Camoucat, _mode: str, _request: dict[str, Any], _until: float
         ) -> dict[str, Any]:
             started = time.monotonic()
             try:
@@ -363,9 +363,9 @@ class CamoufoxLoginTest(unittest.TestCase):
             outcome["waited"] = time.monotonic() - started
             return {"closed": True, "warnings": []}
 
-        with unittest.mock.patch.object(browser.Camoufox, "_session", autospec=True) as patched:
+        with unittest.mock.patch.object(browser.Camoucat, "_session", autospec=True) as patched:
             patched.side_effect = session
-            self.camoufox.login("https://example.org/", self.screen, time.monotonic() + 30)
+            self.camoucat.login("https://example.org/", self.screen, time.monotonic() + 30)
         self.assertIn("busy", outcome["error"])
         self.assertGreaterEqual(outcome["waited"], browser.JAR_LOCK_SECONDS)
         self.assertLess(outcome["waited"], browser.JAR_LOCK_SECONDS + 3)
@@ -378,10 +378,10 @@ class CamoufoxLoginTest(unittest.TestCase):
         self.addCleanup(os.close, holder)
         fcntl.flock(holder, fcntl.LOCK_EX)
         with (
-            unittest.mock.patch.object(browser.Camoufox, "_session") as session,
+            unittest.mock.patch.object(browser.Camoucat, "_session") as session,
             self.assertRaisesRegex(browser.BrowserError, "busy"),
         ):
-            self.camoufox.login("https://example.org/", self.screen, time.monotonic() + 0.5)
+            self.camoucat.login("https://example.org/", self.screen, time.monotonic() + 0.5)
         session.assert_not_called()
 
 
@@ -538,7 +538,7 @@ LOGIN_PORT = 8767
     XAUTH and XWININFO and LIBX11, "the X test tools are not named in the environment"
 )
 class RealLoginTest(unittest.TestCase):
-    """Real Camoufox on an X server that demands its cookie, closed as a window manager would."""
+    """Real Camoucat on an X server that demands its cookie, closed as a window manager would."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -589,7 +589,7 @@ class RealLoginTest(unittest.TestCase):
             f"#!{sys.executable} -I\n" + LOGIN_SESSION.format(root=ROOT, port=LOGIN_PORT)
         )
         script.chmod(0o700)
-        self.camoufox = browser.Camoufox(
+        self.camoucat = browser.Camoucat(
             tools_with(write_fake_pasta(self.tmp), str(script)), self.state, self.work, environ={}
         )
 
@@ -631,7 +631,7 @@ class RealLoginTest(unittest.TestCase):
             timeout=30,
         )
         self.assertNotEqual(refused.returncode, 0)
-        if self.camoufox.identity(time.monotonic() + 120) is None:
+        if self.camoucat.identity(time.monotonic() + 120) is None:
             self.fail("no fingerprint was drawn")
         fingerprint_path = self.state / browser.FINGERPRINT
         fingerprint = json.loads(fingerprint_path.read_text())
@@ -643,7 +643,7 @@ class RealLoginTest(unittest.TestCase):
 
         def login() -> None:
             try:
-                outcome["warnings"] = self.camoufox.login(
+                outcome["warnings"] = self.camoucat.login(
                     f"http://a.test:{LOGIN_PORT}/", screen, time.monotonic() + 180
                 )
             except Exception as error:  # noqa: BLE001 - reported by the test
@@ -657,11 +657,11 @@ class RealLoginTest(unittest.TestCase):
             log = (self.work / "session.log").read_text(errors="replace")[-2000:]
             self.fail(f"no window appeared: {outcome.get('error')}; session log: {log}")
         window, window_class = shown
-        self.assertEqual(window_class, "camoufox")
+        self.assertEqual(window_class, "camoucat")
         self.assertIn("Map State: IsViewable", self.x(XWININFO, "-id", window).stdout)
         # The profile is the one fetches use, and it is held.
         with self.assertRaisesRegex(browser.BrowserError, "busy"):
-            browser.Camoufox(self.camoufox.tools, self.state, self.tmp).jar(time.monotonic() + 30)
+            browser.Camoucat(self.camoucat.tools, self.state, self.tmp).jar(time.monotonic() + 30)
         with unittest.mock.patch.dict(os.environ, self.env):
             close_window(int(window, 16))
         thread.join(60)

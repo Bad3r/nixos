@@ -53,7 +53,7 @@ _MAX_BITS = 128
 
 @dataclass(frozen=True)
 class Identity:
-    """The headers that name the browser: Camoufox's, so its cookies hold on curl too."""
+    """The headers that name the browser: Camoucat's, so its cookies hold on curl too."""
 
     user_agent: str
     accept_language: str

@@ -182,16 +182,16 @@ let
     };
     # The updater against a mocked release list: a browser build with no
     # paired launcher yet is skipped, so run-packages-updaters goes on.
-    camoufox-update = {
-      dir = ../../tests/camoufox-update;
+    camoucat-update = {
+      dir = ../../tests/camoucat-update;
       subjects = [
         {
-          src = ../../packages/camoufox/update.py;
-          dest = "packages/camoufox/update.py";
+          src = ../../packages/camoucat/update.py;
+          dest = "packages/camoucat/update.py";
         }
         {
-          src = ../../packages/camoufox/default.nix;
-          dest = "packages/camoufox/default.nix";
+          src = ../../packages/camoucat/default.nix;
+          dest = "packages/camoucat/default.nix";
         }
         {
           src = ../../scripts/updater_bootstrap.py;

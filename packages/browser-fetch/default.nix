@@ -14,7 +14,7 @@
   xwininfo,
 }:
 let
-  camoufox = callPackage ../camoufox { };
+  camoucat = callPackage ../camoucat { };
   python = python3.withPackages (
     ps:
     [
@@ -23,7 +23,7 @@ let
       ps.playwright
       # The Public Suffix List, as Gecko's cookie code reads it.
       ps.publicsuffixlist
-      camoufox.python
+      camoucat.python
       # kagi-search, which runs on this interpreter, renders PDF pages with PDFium.
       ps.pypdfium2
       ps.pillow
@@ -57,8 +57,8 @@ stdenvNoCC.mkDerivation {
     cp -r browser_fetch $out/lib/browser-fetch/
     substituteInPlace $out/lib/browser-fetch/browser_fetch/tools.py \
       --replace-fail "@curlImpersonate@" "${lib.getExe' curl-impersonate "curl-impersonate"}" \
-      --replace-fail "@camoufox@" "${camoufox.executable}" \
-      --replace-fail "@camoufoxVersion@" "${camoufox.version}" \
+      --replace-fail "@camoucat@" "${camoucat.executable}" \
+      --replace-fail "@camoucatVersion@" "${camoucat.version}" \
       --replace-fail "@xvfb@" "${lib.getExe' xvfb "Xvfb"}" \
       --replace-fail "@unshare@" "${lib.getExe' util-linux "unshare"}" \
       --replace-fail "@pasta@" "${lib.getExe' passt "pasta"}" \
@@ -101,10 +101,10 @@ stdenvNoCC.mkDerivation {
     runHook postInstallCheck
   '';
 
-  passthru = { inherit camoufox python; };
+  passthru = { inherit camoucat python; };
 
   meta = {
-    description = "Fetch a web page with a browser's TLS fingerprint and Camoufox's cookie jar, or in Camoufox";
+    description = "Fetch a web page with a browser's TLS fingerprint and Camoucat's cookie jar, or in Camoucat";
     homepage = "https://github.com/Bad3r/nixos";
     license = lib.licenses.agpl3Only;
     mainProgram = "browser-fetch";

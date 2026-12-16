@@ -7,7 +7,7 @@
 
   Summary:
     * Translates W3C WebDriver requests from Selenium-style clients into Marionette commands.
-    * Is the driver the Firefox MCP server starts for every Camoufox or Firefox session.
+    * Is the driver the Firefox MCP server starts for every Camoucat or Firefox session.
 
   Notes:
     * Off by default; the agent MCP catalog turns its row on where the firefox server exists.

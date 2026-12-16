@@ -44,14 +44,14 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="browser-fetch",
         description=(
-            "Fetch a web page with curl-impersonate and Camoufox's cookie jar, falling back "
-            "to Camoufox on a private display for challenges and script-built pages."
+            "Fetch a web page with curl-impersonate and Camoucat's cookie jar, falling back "
+            "to Camoucat on a private display for challenges and script-built pages."
         ),
         epilog=(
-            f"Exit status: {USAGE_EXIT} invalid URL, {COOKIE_EXIT} Camoufox's cookie database "
+            f"Exit status: {USAGE_EXIT} invalid URL, {COOKIE_EXIT} Camoucat's cookie database "
             f"unusable, {FETCH_EXIT} fetch failed, {BROWSER_EXIT} browser failed, "
             f"{CONVERT_EXIT} document conversion failed, {INTERNAL_EXIT} unexpected error. "
-            f"Run 'browser-fetch {LOGIN} [URL]' to sign in to a site in Camoufox."
+            f"Run 'browser-fetch {LOGIN} [URL]' to sign in to a site in Camoucat."
         ),
     )
     parser.add_argument("url")
@@ -66,12 +66,12 @@ def _parser() -> argparse.ArgumentParser:
         "--browser",
         choices=["auto", "never", "always"],
         default="auto",
-        help="when to render in Camoufox",
+        help="when to render in Camoucat",
     )
     parser.add_argument(
         "--no-cookies",
         action="store_true",
-        help="neither read nor write Camoufox's cookie jar; the browser gets a throwaway profile",
+        help="neither read nor write Camoucat's cookie jar; the browser gets a throwaway profile",
     )
     parser.add_argument(
         "--deadline", type=float, default=240.0, help="seconds the whole fetch may take"
@@ -91,7 +91,7 @@ def save_dir() -> Path:
 
 
 def state_dir() -> Path:
-    """Camoufox's profile and fingerprint, under XDG_STATE_HOME."""
+    """Camoucat's profile and fingerprint, under XDG_STATE_HOME."""
     state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
     return Path(state) / "browser-fetch"
 
@@ -146,11 +146,11 @@ def _login_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=f"browser-fetch {LOGIN}",
         description=(
-            "Open a page in a Camoufox window on this display, with the profile and fingerprint "
+            "Open a page in a Camoucat window on this display, with the profile and fingerprint "
             "fetches use, to sign in by hand; closing the window saves the cookies to the jar."
         ),
         epilog=(
-            f"Exit status: {USAGE_EXIT} not an http or https URL, {COOKIE_EXIT} Camoufox's "
+            f"Exit status: {USAGE_EXIT} not an http or https URL, {COOKIE_EXIT} Camoucat's "
             f"cookie database unusable, {BROWSER_EXIT} browser failed, {INTERNAL_EXIT} unexpected "
             "error."
         ),
@@ -184,10 +184,10 @@ def workspace() -> Generator[Path]:
         os.close(owner)
 
 
-def camoufox(workdir: Path) -> browser.Camoufox:
+def camoucat(workdir: Path) -> browser.Camoucat:
     """The fallback browser with its state under XDG_STATE_HOME."""
-    return browser.Camoufox(
-        browser.Tools(tools.UNSHARE, tools.SESSION, tools.CAMOUFOX_VERSION, tools.PASTA),
+    return browser.Camoucat(
+        browser.Tools(tools.UNSHARE, tools.SESSION, tools.CAMOUCAT_VERSION, tools.PASTA),
         state_dir(),
         workdir,
     )
@@ -269,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
         with workspace() as workdir:
             settings = fetch.Settings(
                 curl=tools.CURL,
-                browser=camoufox(workdir),
+                browser=camoucat(workdir),
                 workdir=workdir,
                 save_dir=save_dir(),
                 use_cookies=not args.no_cookies,
@@ -311,7 +311,7 @@ def login(argv: list[str]) -> int:
     try:
         screen = display.local_display(os.environ)
         with workspace() as workdir:
-            fallback = camoufox(workdir)
+            fallback = camoucat(workdir)
             print(f"browser-fetch: opening {url}; close the window when done", file=sys.stderr)
             warnings = fallback.login(url, screen, time.monotonic() + browser.LOGIN_SECONDS)
             database = fallback.profile / jar.DB_NAME
