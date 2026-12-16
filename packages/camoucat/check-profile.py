@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Bad3r
-"""Check that the installed browser keeps saved profile data across a restart."""
+"""Check the browser's update and telemetry switches and its profile data across a restart."""
 
 import argparse
 import json
@@ -11,10 +11,22 @@ import time
 from pathlib import Path
 from typing import Any
 
+OFF_PREFS = [
+    "extensions.update.enabled",
+    "extensions.systemAddon.update.enabled",
+    "toolkit.telemetry.enabled",
+    "datareporting.healthreport.uploadEnabled",
+    "app.normandy.enabled",
+    "app.shield.optoutstudies.enabled",
+]
+
 STATE = """
+const OFF_PREFS = %s;
+
 return (async () => {
   const {SearchService} = ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs");
   const {PlacesUtils} = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+  const {AppConstants} = ChromeUtils.importESModule("resource://gre/modules/AppConstants.sys.mjs");
   await SearchService.init();
   return {
     searchReady: SearchService.hasSuccessfullyInitialized,
@@ -22,6 +34,9 @@ return (async () => {
       c => c.host === "packaging.example" && c.name === "preserved")?.value,
     bookmark: (await PlacesUtils.bookmarks.fetch({url: "https://packaging.example/preserved"}))?.title,
     preference: Services.prefs.getStringPref("camoucat.packaging.preserved", ""),
+    updater: AppConstants.MOZ_UPDATER,
+    telemetryReporting: AppConstants.MOZ_TELEMETRY_REPORTING,
+    off: Object.fromEntries(OFF_PREFS.map(name => [name, Services.prefs.getBoolPref(name, true)])),
   };
 })();
 """
@@ -151,6 +166,14 @@ class Browser:
         require(self.process.wait(timeout=30) == 0, "The fixture browser did not close cleanly")
 
 
+def check(state: dict[str, Any]) -> None:
+    """Require the build's update and telemetry switches off, as it shipped them."""
+    require(not state["updater"], "The build includes the application updater")
+    require(not state["telemetryReporting"], "The build reports telemetry")
+    on = [name for name, value in state["off"].items() if value]
+    require(not on, f"Preferences are on: {on}")
+
+
 def main() -> None:
     """Check a fresh profile, or one an older package seeded, across a restart."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -165,9 +188,10 @@ def main() -> None:
         ):
             browser = Browser(executable, root, name)
             try:
-                state = browser.js(STATE)
+                state = browser.js(STATE % json.dumps(OFF_PREFS))
                 print(name, json.dumps(state, sort_keys=True))
                 require(state["searchReady"], "The search service did not initialize")
+                check(state)
                 if name == "first":
                     browser.js(SEED)
                 else:
@@ -181,7 +205,7 @@ def main() -> None:
                 "failure initializing search" not in log,
                 "The browser logged: failure initializing search",
             )
-    print("PASS: search and saved profile data across a restart")
+    print("PASS: updates and telemetry off, search and saved profile data across a restart")
 
 
 if __name__ == "__main__":

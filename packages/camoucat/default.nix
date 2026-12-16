@@ -77,6 +77,8 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preInstall
     mkdir -p $out/lib $out/bin
     jq -e '.readBy.lin - ["L", "LM", "LMW", "LW"] == []' camoucat/fonts/groups.json
+    # uBlock Origin's filter lists stay as bundled: the add-on's own default.
+    grep -q "autoUpdate: false," camoucat/addons/UBO/js/background.js
     rm -r camoucat/fonts/{M,MW,W}
     cp -r camoucat $out/lib/camoucat
     ln -s $out/lib/camoucat/camoucat $out/bin/camoucat
