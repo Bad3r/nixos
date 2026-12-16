@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Bad3r
 """Camoucat's cookie jar: Gecko's cookies.sqlite, read and written as Firefox does.
 
-Gecko references are to netwerk/cookie/ of Firefox 158.0.1, with the default
-preferences Camoucat keeps.
+Gecko references are to netwerk/cookie/ of Firefox 159.0, Camoucat's base, with
+the default preferences Camoucat keeps.
 """
 
 from __future__ import annotations

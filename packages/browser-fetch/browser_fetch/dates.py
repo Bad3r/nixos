@@ -5,7 +5,7 @@ CookieParser::GetExpiry parses both Expires and the Date header with it.
 It is far more lenient than RFC 6265 section 5.1.1: it takes numeric dates
 (06/21/95), AM and PM, zone names and offsets, and out-of-range fields,
 which it carries over (Feb 30 is Mar 2). References are to
-nsprpub/pr/src/misc/prtime.c of NSPR 4.40, which Firefox 158.0.1 bundles.
+nsprpub/pr/src/misc/prtime.c of NSPR 4.40, which Firefox 159.0 bundles.
 """
 
 from __future__ import annotations
