@@ -25,7 +25,7 @@ stdenvNoCC.mkDerivation {
 
   installPhase = ''
     runHook preInstall
-    install -Dm755 chromium-search.py $out/bin/chromium-search
+    install -Dm755 chromium_search.py $out/bin/chromium-search
     runHook postInstall
   '';
 
