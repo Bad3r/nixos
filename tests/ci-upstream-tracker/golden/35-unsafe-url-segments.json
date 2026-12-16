@@ -1,0 +1,39 @@
+{
+	"blockers_resolved": 0,
+	"blockers_total": 0,
+	"comment_body": null,
+	"issue": null,
+	"refs": [
+		{
+			"contains_sha": "",
+			"identifier": "12",
+			"kind": "issue",
+			"label": "missing",
+			"note": "",
+			"owner": "radicle-dev",
+			"ref_type": "",
+			"repo": "heartwood",
+			"resolved": false,
+			"role": "related",
+			"section": "Upstream issues",
+			"sig": "f054a6da53c4",
+			"state": "missing",
+			"sub_kind": "",
+			"target_op": "",
+			"target_version": "",
+			"url": "https://github.com/radicle-dev/heartwood/issues/12#issuecomment-1"
+		}
+	],
+	"timestamp": "2026-04-20T18:17Z",
+	"warnings": [
+		"Upstream pull requests: unrecognised URL shape: `https://github.com/radicle-dev/heartwood/pull/1/../../../../user`",
+		"Upstream issues: unrecognised URL shape: `https://github.com/radicle-dev/heartwood/issues/12/comments`",
+		"Upstream releases and channels: unrecognised URL shape: `https://github.com/../heartwood/tags`",
+		"Upstream releases and channels: unrecognised URL shape: `https://github.com/radicle-dev/heartwood/releases/tag/v1/../../../../user`",
+		"Upstream releases and channels: unrecognised URL shape: `https://github.com/radicle-dev/heartwood/tree/main%2F..%2F..`"
+	],
+	"warnings_body": "<!-- upstream-tracker v1 parse --> sig=e61d2c2ff75d\nTemplate drift detected on 2026-04-20T18:17Z:\n\n- Upstream issues: unrecognised URL shape: `https://github.com/radicle-dev/heartwood/issues/12/comments`\n- Upstream pull requests: unrecognised URL shape: `https://github.com/radicle-dev/heartwood/pull/1/../../../../user`\n- Upstream releases and channels: unrecognised URL shape: `https://github.com/../heartwood/tags`\n- Upstream releases and channels: unrecognised URL shape: `https://github.com/radicle-dev/heartwood/releases/tag/v1/../../../../user`\n- Upstream releases and channels: unrecognised URL shape: `https://github.com/radicle-dev/heartwood/tree/main%2F..%2F..`",
+	"would_comment": false,
+	"would_transition_label": false,
+	"would_warn": true
+}

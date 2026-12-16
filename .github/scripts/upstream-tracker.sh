@@ -163,6 +163,9 @@ classify_url() {
 	local owner="${BASH_REMATCH[1]}"
 	local repo="${BASH_REMATCH[2]}"
 	local tail="${BASH_REMATCH[3]}"
+	# Links copied from a comment or a tab carry a fragment or query that names no other resource.
+	tail="${tail%%#*}"
+	tail="${tail%%\?*}"
 	# Owner and repo land in API paths; anything beyond a GitHub name is unsupported.
 	local seg
 	for seg in "$owner" "$repo"; do
@@ -171,15 +174,29 @@ classify_url() {
 			return 0
 		fi
 	done
+	local kind="" id=""
 	case "$tail" in
-	pull/[0-9]*) printf 'pr\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#pull/}" ;;
-	issues/[0-9]*) printf 'issue\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#issues/}" ;;
-	releases/tag/*) printf 'release-tag\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#releases/tag/}" ;;
-	releases) printf 'release-stream\x1f%s\x1f%s\x1f' "$owner" "$repo" ;;
-	tags) printf 'tag-stream\x1f%s\x1f%s\x1f' "$owner" "$repo" ;;
-	tree/*) printf 'tree-ref\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#tree/}" ;;
-	*) printf '\x1f\x1f\x1f' ;;
+	pull/*) kind="pr" id="${tail#pull/}" ;;
+	issues/*) kind="issue" id="${tail#issues/}" ;;
+	releases/tag/*) kind="release-tag" id="${tail#releases/tag/}" ;;
+	releases) kind="release-stream" ;;
+	tags) kind="tag-stream" ;;
+	tree/*) kind="tree-ref" id="${tail#tree/}" ;;
 	esac
+	case "$kind" in
+	pr | issue) [[ $id =~ ^[0-9]+$ ]] || kind="" ;;
+	release-tag | tree-ref) ref_fragment_ok "$id" || kind="" ;;
+	esac
+	if [[ -z $kind ]]; then
+		printf '\x1f\x1f\x1f'
+		return 0
+	fi
+	printf '%s\x1f%s\x1f%s\x1f%s' "$kind" "$owner" "$repo" "$id"
+}
+
+# ref_fragment_ok s -> exit 0 when s is safe to splice into an API path as a ref.
+ref_fragment_ok() {
+	[[ $1 =~ ^[A-Za-z0-9._/+-]+$ && $1 != *..* ]]
 }
 
 # parse_note inspects a free-form note and returns:
@@ -327,12 +344,11 @@ parse_issue_body() {
 					warnings+=("$section: tags URL \`$url\` needs \`target {>=,>} X.Y.Z\`; skipping")
 					continue
 				fi
-				if [[ -z $tag_prefix && $note =~ (^|[[:space:]])prefix([[:space:]]|$) ]]; then
+				if [[ -z $tag_prefix && ${note,,} =~ (^|[[:space:]])prefix([[:space:]]|$) ]]; then
 					warnings+=("$section: tags URL \`$url\` has \`prefix\` without a value; skipping")
 					continue
 				fi
-				# The prefix lands in an API path; refuse anything beyond a plain ref fragment.
-				if [[ -n $tag_prefix && (! $tag_prefix =~ ^[A-Za-z0-9._/-]+$ || $tag_prefix == *..*) ]]; then
+				if [[ -n $tag_prefix ]] && ! ref_fragment_ok "$tag_prefix"; then
 					warnings+=("$section: tags URL \`$url\` has an invalid \`prefix\` \`$tag_prefix\`; skipping")
 					continue
 				fi
@@ -406,20 +422,105 @@ parse_issue_body() {
 
 # ----- probes -----------------------------------------------------------------
 
-# semver_ge a b -> exit 0 if a >= b by `sort -V`.
-semver_ge() {
+# num_cmp a b prints -1, 0, or 1 for two digit strings of any length.
+num_cmp() {
 	local a="$1" b="$2"
-	[[ $a == "$b" ]] && return 0
-	local first
-	first="$(printf '%s\n%s\n' "$a" "$b" | sort -V | head -n 1)"
-	[[ $first == "$b" ]]
+	a="${a#"${a%%[!0]*}"}"
+	b="${b#"${b%%[!0]*}"}"
+	if ((${#a} != ${#b})); then
+		((${#a} < ${#b})) && printf -- '-1' || printf '1'
+	elif [[ $a == "$b" ]]; then
+		printf '0'
+	elif [[ $a < $b ]]; then
+		printf -- '-1'
+	else
+		printf '1'
+	fi
 }
 
-# semver_gt a b -> exit 0 if a > b (strict) by `sort -V`.
+# semver_cmp a b prints -1, 0, or 1 by SemVer 2.0.0 precedence. Missing core
+# parts count as 0 and build metadata is ignored; versions outside
+# X[.Y...][-pre] fall back to `sort -V`.
+semver_cmp() {
+	local a="${1%%+*}" b="${2%%+*}"
+	local re='^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$'
+	if [[ ! $a =~ $re || ! $b =~ $re ]]; then
+		if [[ $a == "$b" ]]; then
+			printf '0'
+		elif [[ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | head -n 1)" == "$b" ]]; then
+			printf '1'
+		else
+			printf -- '-1'
+		fi
+		return 0
+	fi
+	local a_pre="" b_pre="" c i n
+	[[ $a == *-* ]] && a_pre="${a#*-}"
+	[[ $b == *-* ]] && b_pre="${b#*-}"
+	local -a ac bc
+	IFS=. read -ra ac <<<"${a%%-*}"
+	IFS=. read -ra bc <<<"${b%%-*}"
+	n=${#ac[@]}
+	((${#bc[@]} > n)) && n=${#bc[@]}
+	for ((i = 0; i < n; i++)); do
+		c="$(num_cmp "${ac[i]:-0}" "${bc[i]:-0}")"
+		[[ $c == 0 ]] || {
+			printf '%s' "$c"
+			return 0
+		}
+	done
+	# A release outranks its own prereleases.
+	if [[ -z $a_pre || -z $b_pre ]]; then
+		if [[ -z $a_pre && -z $b_pre ]]; then
+			printf '0'
+		elif [[ -z $a_pre ]]; then
+			printf '1'
+		else
+			printf -- '-1'
+		fi
+		return 0
+	fi
+	local -a ap bp
+	IFS=. read -ra ap <<<"$a_pre"
+	IFS=. read -ra bp <<<"$b_pre"
+	n=${#ap[@]}
+	((${#bp[@]} < n)) && n=${#bp[@]}
+	local x y
+	for ((i = 0; i < n; i++)); do
+		x="${ap[i]}" y="${bp[i]}"
+		if [[ $x =~ ^[0-9]+$ && $y =~ ^[0-9]+$ ]]; then
+			c="$(num_cmp "$x" "$y")"
+		elif [[ $x =~ ^[0-9]+$ ]]; then
+			c=-1
+		elif [[ $y =~ ^[0-9]+$ ]]; then
+			c=1
+		elif [[ $x == "$y" ]]; then
+			c=0
+		elif [[ "$(printf '%s\n%s\n' "$x" "$y" | LC_ALL=C sort | head -n 1)" == "$x" ]]; then
+			c=-1
+		else
+			c=1
+		fi
+		[[ $c == 0 ]] || {
+			printf '%s' "$c"
+			return 0
+		}
+	done
+	if ((${#ap[@]} == ${#bp[@]})); then
+		printf '0'
+	elif ((${#ap[@]} < ${#bp[@]})); then
+		printf -- '-1'
+	else
+		printf '1'
+	fi
+}
+
+semver_ge() {
+	[[ "$(semver_cmp "$1" "$2")" != -1 ]]
+}
+
 semver_gt() {
-	local a="$1" b="$2"
-	[[ $a == "$b" ]] && return 1
-	semver_ge "$a" "$b"
+	[[ "$(semver_cmp "$1" "$2")" == 1 ]]
 }
 
 # semver_satisfies op a b -> exit 0 if a OP b for op ∈ { ">=", ">" }.
@@ -494,9 +595,7 @@ probe_release_stream_version() {
 		printf 'missing\n'
 		return 0
 	fi
-	# SemVer says `1.0.0-rc1 < 1.0.0`, but `sort -V` sorts them as equal-ish
-	# so a prerelease tag would falsely satisfy `target >= 1.0.0`. Skip
-	# prereleases unless the target itself is a prerelease (user opted in).
+	# Prereleases count only when the target itself is a prerelease.
 	local target_is_prerelease=0
 	[[ $target == *-* ]] && target_is_prerelease=1
 	while IFS= read -r tag; do
@@ -564,11 +663,6 @@ probe_tag_stream_version() {
 		[[ $ver =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$ ]] || continue
 		if ((target_is_prerelease == 0)) && [[ $ver == *-* ]]; then
 			continue
-		fi
-		# sort -V ranks 2.0.0 below 2.0.0-rc.1; SemVer ranks the final release higher.
-		if ((target_is_prerelease == 1)) && [[ $ver != *-* && $ver == "${target%%-*}" ]]; then
-			printf 'released:%s\n' "$name"
-			return 0
 		fi
 		if semver_satisfies "$op" "$ver" "$target"; then
 			printf 'released:%s\n' "$name"
