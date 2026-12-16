@@ -157,15 +157,23 @@ class UpdateTest(unittest.TestCase):
             module.main()
         return out.getvalue()
 
-    def test_browser_without_a_launcher_yet_is_skipped(self) -> None:
-        """A browser release no launcher names yet keeps the pins and exits normally."""
+    def test_browser_without_a_launcher_yet_keeps_the_browser(self) -> None:
+        """A browser no launcher names yet stays out; the pinned browser's launcher still moves."""
         out = self.run_update(
             ["159.0-beta.1"],
-            {"0.5.10": ("158.0.1-beta.41", "0.8.0"), "0.5.8": ("157", "0.7.0")},
+            {
+                "0.5.11": ("158.0.1-beta.41", "0.8.1"),
+                "0.5.10": ("158.0.1-beta.41", "0.8.0"),
+                "0.5.8": ("157", "0.7.0"),
+            },
         )
         self.assertIn("No camoucat launcher on PyPI pairs with browser 159.0-beta.1 yet", out)
-        self.assertEqual(json.loads(self.hashes.read_text()), PINNED)
-        self.assertEqual(self.downloads, ["camoucat/0.5.10"])
+        pins = json.loads(self.hashes.read_text())
+        self.assertEqual(
+            (pins["version"], pins["srcHash"], pins["libraryVersion"], pins["coreVersion"]),
+            ("158.0.1-beta.41", "sha256-old", "0.5.11", "0.8.1"),
+        )
+        self.assertEqual(self.downloads, ["camoucat/0.5.11", "camoucat/0.5.10", "camoucore/0.8.1"])
 
     def test_paired_launcher_moves_every_pin(self) -> None:
         """The newest camoucat naming the browser is taken with the camoucore it pins."""

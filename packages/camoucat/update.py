@@ -123,28 +123,33 @@ def _member_json(url: str, name: str) -> dict[str, Any]:
         return cast("dict[str, Any]", json.load(member))
 
 
-def paired_library(browser_version: str, floor: str | None = None) -> tuple[str, str] | None:
-    """Return the camoucat release paired with the browser and its sdist sha256.
+def paired_library(browsers: list[str], floor: str) -> tuple[str, str, str] | None:
+    """Return the first of browsers a camoucat release pairs with, that release and its sha256.
 
     A camoucat release names its browser in camoucat_pin/browser-pin.json, the
-    pin its launcher prefers; the newest stable one naming this browser is
-    taken. Releases older than floor, the camoucat pinned now, are not read.
-    None when no release pairs yet: the browser is published before its launcher.
+    pin its launcher prefers; the newest stable one naming a browser is taken.
+    Releases older than floor, the camoucat pinned now, are not read.
+    A browser is published before its launcher, so the first may pair with none yet.
     """
     data = pypi("camoucat")
-    lowest = _stable(floor) if floor is not None else None
+    lowest = _stable(floor) or ()
     versions = sorted(
         (v for v in cast("dict[str, Any]", data["releases"]) if _stable(v)),
         key=lambda v: _stable(v) or (),
         reverse=True,
     )
+    found: dict[str, tuple[str, str]] = {}
     for version in versions:
-        if lowest is not None and (_stable(version) or ()) < lowest:
+        if (_stable(version) or ()) < lowest or browsers[0] in found:
             break
         entry = sdist(cast("list[dict[str, Any]]", data["releases"][version]))
         pin = _member_json(str(entry["url"]), f"camoucat-{version}/camoucat_pin/browser-pin.json")
-        if pin.get("tag") == f"v{browser_version}":
-            return version, str(entry["digests"]["sha256"])
+        for browser in browsers:
+            if pin.get("tag") == f"v{browser}":
+                found.setdefault(browser, (version, str(entry["digests"]["sha256"])))
+    for browser in browsers:
+        if browser in found:
+            return browser, *found[browser]
     return None
 
 
@@ -183,11 +188,13 @@ def main() -> None:
     latest, digest = latest_release()
     print(f"Current: {current}")
     print(f"Latest:  {latest}")
-    paired = paired_library(latest, str(data["libraryVersion"]))
+    paired = paired_library(list(dict.fromkeys((latest, current))), str(data["libraryVersion"]))
     if paired is None:
+        msg = f"No camoucat release at or above {data['libraryVersion']} pairs with {current}"
+        raise RuntimeError(msg)
+    browser, library, library_digest = paired
+    if browser != latest:
         print(f"No camoucat launcher on PyPI pairs with browser {latest} yet; keeping {current}")
-        return
-    library, library_digest = paired
     core = _exact_pin(pypi("camoucat", library), "camoucore")
     core_release, core_sdist = pinned_release("camoucore", core)
     model = _member_json(str(core_sdist["url"]), f"camoucore-{core}/core/src/fpgen-model.json")
@@ -200,8 +207,8 @@ def main() -> None:
     cursory, cursory_digest = newest_below("cursory", CURSORY_CEILING)
     fpgen, fpgen_digest = newest_below("fpgen", FPGEN_CEILING)
     updated = {
-        "version": latest,
-        "srcHash": sri(digest),
+        "version": browser,
+        "srcHash": sri(digest) if browser == latest else data["srcHash"],
         "libraryVersion": library,
         "libraryHash": sri(library_digest),
         "coreVersion": core,
@@ -216,11 +223,11 @@ def main() -> None:
         "modelHash": sri(str(model["sha256"])),
     }
     if updated == data:
-        print(f"{HASHES_FILE.relative_to(FLAKE_ROOT)} already matches {latest}")
+        print(f"{HASHES_FILE.relative_to(FLAKE_ROOT)} already matches {browser}")
         return
     save_hashes(HASHES_FILE, updated)
     print(
-        f"Updated {HASHES_FILE.relative_to(FLAKE_ROOT)} to {latest} "
+        f"Updated {HASHES_FILE.relative_to(FLAKE_ROOT)} to {browser} "
         f"(camoucat {library}, camoucore {core})"
     )
 
