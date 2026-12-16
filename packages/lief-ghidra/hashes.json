@@ -1,7 +1,7 @@
 {
 	"jni-bind": {
-		"version": "1.5.1",
-		"rev": "d7d74faf682ced1a319ab7369d6263c8d95e9661",
-		"hash": "sha256-+K+jqkZ72LOkbY38ijMl0AoYaq+Y+dG4UO3qi6/j1hA="
+		"version": "1.6.0",
+		"rev": "ecbccf0e2bbfaace5b9b354f1e716774a093c6f3",
+		"hash": "sha256-jq7R/nMbd06iVa9/u7xWLZ3glNFiV1rorSL1g1lJhMs="
 	}
 }
