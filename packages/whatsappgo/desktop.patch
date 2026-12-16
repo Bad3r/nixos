@@ -1,0 +1,179 @@
+--- a/desktop/qml/Main.qml
++++ b/desktop/qml/Main.qml
+@@ -36,14 +36,6 @@
+                && !chatMediaViewer.previewActive && !videoOverlay.active
+     }
+     property string transientNotice: ""
+-    readonly property string bugReportUrl: "https://github.com/shukiv/whatsappgo/issues"
+-    property var openBugReportUrl: function(url) { return backend.openExternally(url) }
+-    function reportBug() {
+-        if (!openBugReportUrl(bugReportUrl)) {
+-            window.transientError = qsTr("Could not open your browser. Visit %1").arg(bugReportUrl)
+-            errorTimer.restart()
+-        }
+-    }
+     property bool recordingVoice: Boolean(voiceRecorderLoader.item && voiceRecorderLoader.item.recording)
+     // Set while an account file is being saved: true hands the account to
+     // another machine and retires this copy, false keeps a copy that must
+@@ -1492,20 +1484,6 @@
+                             iconSize: 20
+                             Accessible.name: qsTr("WhatsAppGo settings")
+                             onClicked: appSettings.open()
+-                            background: Rectangle { radius: 20; color: parent.hovered ? Theme.hoverRow : "transparent" }
+-                            ToolTip.visible: hovered
+-                            ToolTip.text: Accessible.name
+-                        }
+-
+-                        ThemedToolButton {
+-                            id: bugReportButton
+-                            objectName: "bugReportButton"
+-                            Layout.preferredWidth: 40
+-                            Layout.preferredHeight: 40
+-                            iconSource: Qt.resolvedUrl("icons/bug.svg")
+-                            iconSize: 20
+-                            Accessible.name: qsTr("Report a problem")
+-                            onClicked: window.reportBug()
+                             background: Rectangle { radius: 20; color: parent.hovered ? Theme.hoverRow : "transparent" }
+                             ToolTip.visible: hovered
+                             ToolTip.text: Accessible.name
+@@ -3510,7 +3488,6 @@
+                 onSaveAccountFileRequested: saveAccountDialog.open()
+                 onShortcutsRequested: shortcutsDialog.open()
+                 onAppearanceRequested: Theme.preferredMode = Theme.dark ? "light" : "dark"
+-                onBugReportRequested: window.reportBug()
+                 onBackRequested: window.leaveSection()
+             }
+             Rectangle {
+--- a/desktop/qml/SettingsPane.qml
++++ b/desktop/qml/SettingsPane.qml
+@@ -56,7 +56,6 @@
+     signal saveAccountFileRequested()
+     signal shortcutsRequested()
+     signal appearanceRequested()
+-    signal bugReportRequested()
+     signal backRequested()
+ 
+     function goBack() {
+@@ -662,10 +661,9 @@
+                     objectName: "settingsDisableLinkPreviews"
+                     Layout.fillWidth: true
+                     text: qsTr("Disable link previews")
+-                    description: qsTr("Stop new website requests for composer previews and higher-resolution chat previews on this account and computer. Existing cached previews remain visible; requests already running may finish.")
+-                    on: backend.localSettings.disable_link_previews === true
+-                    enabled: backend.daemonConnected && !backend.localSettingsBusy && backend.localSettings.disable_link_previews !== undefined
+-                    onSwitched: value => backend.setLocalSetting("disable_link_previews", value)
++                    description: qsTr("Disabled by package policy. Cached previews may still appear.")
++                    on: true
++                    enabled: false
+                 }
+                 Repeater {
+                     model: [
+@@ -1054,72 +1052,8 @@
+                 Label {
+                     objectName: "settingsUpdateStatusLabel"
+                     Layout.fillWidth: true
+-                    text: root.updateText
+-                    color: Theme.textMuted
+-                    font.pixelSize: 14
+-                    wrapMode: Text.WordWrap
+-                }
+-
+-                RowLayout {
+-                    Layout.fillWidth: true
+-                    Layout.topMargin: 4
+-                    spacing: 8
+-
+-                    AbstractButton {
+-                        id: updateButton
+-                        objectName: "settingsUpdateButton"
+-                        implicitWidth: updateButtonLabel.implicitWidth + 36
+-                        implicitHeight: 40
+-                        enabled: !root.updateBusy
+-                        Accessible.name: updateButtonLabel.text
+-                        onClicked: root.updateAction()
+-                        background: Rectangle {
+-                            radius: 20
+-                            color: !updateButton.enabled ? Theme.surfaceMuted
+-                                : updateButton.hovered ? Qt.darker(Theme.primary, 1.1) : Theme.primary
+-                        }
+-                        contentItem: Label {
+-                            id: updateButtonLabel
+-                            text: root.updateButtonText
+-                            color: updateButton.enabled ? Theme.primaryText : Theme.textMuted
+-                            font.pixelSize: 14
+-                            horizontalAlignment: Text.AlignHCenter
+-                            verticalAlignment: Text.AlignVCenter
+-                        }
+-                    }
+-
+-                    AbstractButton {
+-                        id: releasePageButton
+-                        objectName: "settingsReleasePageButton"
+-                        visible: String(backend.updateStatus.url || "") !== ""
+-                        implicitWidth: releasePageLabel.implicitWidth + 32
+-                        implicitHeight: 40
+-                        Accessible.name: releasePageLabel.text
+-                        onClicked: backend.openReleasePage()
+-                        background: Rectangle {
+-                            radius: 20
+-                            color: releasePageButton.hovered ? Theme.hoverRow : "transparent"
+-                            border.color: Theme.border
+-                            border.width: 1
+-                        }
+-                        contentItem: Label {
+-                            id: releasePageLabel
+-                            text: qsTr("What is new")
+-                            color: Theme.text
+-                            font.pixelSize: 14
+-                            horizontalAlignment: Text.AlignHCenter
+-                            verticalAlignment: Text.AlignVCenter
+-                        }
+-                    }
+-                }
+-
+-                SettingsRow {
+-                    objectName: "settingsRow_reportProblem"
+-                    Layout.fillWidth: true
+-                    Layout.topMargin: 8
+-                    text: qsTr("Report a problem")
+-                    iconSource: Qt.resolvedUrl("icons/bug.svg")
+-                    onClicked: root.bugReportRequested()
++                    text: qsTr("Updates are managed by Nix.")
++                    color: Theme.textMuted
+                 }
+             }
+         }
+--- a/desktop/CMakeLists.txt
++++ b/desktop/CMakeLists.txt
+@@ -221,7 +221,6 @@
+         qml/DialogRadioButton.qml
+         qml/DialogTextField.qml
+         qml/WhatsAppDialog.qml
+-        qml/BugReportDialog.qml
+         qml/WhatsAppMenuPopup.qml
+         qml/WhatsAppMenuItem.qml
+         qml/VoiceRecorder.qml
+--- a/desktop/src/rpcclient.cpp
++++ b/desktop/src/rpcclient.cpp
+@@ -4158,9 +4158,7 @@
+ 
+ bool RpcClient::openPublicBugReport()
+ {
+-    // Open only the hosted form. No report text, environment, token or URL
+-    // parameters leave the app; the user completes Turnstile in the browser.
+-    return QDesktopServices::openUrl(QUrl(QStringLiteral("https://bugs.jabali-panel.com/report")));
++    return false;
+ }
+ 
+ void RpcClient::submitBugReport(const QString &subject, const QString &body)
+@@ -4345,6 +4343,10 @@
+         QStringLiteral("tel"), QStringLiteral("geo"),
+     };
+     const QUrl target(url.trimmed(), QUrl::StrictMode);
++    auto host = target.host().toLower();
++    while (host.endsWith(QLatin1Char('.'))) host.chop(1);
++    if (host == QStringLiteral("jabali-panel.com") || host.endsWith(QStringLiteral(".jabali-panel.com")))
++        return false;
+     if (!target.isValid() || target.isRelative() || !followable.contains(target.scheme().toLower())) {
+         qWarning().noquote() << QStringLiteral("refusing to open a link that is not a web address: %1")
+                                     .arg(target.scheme());

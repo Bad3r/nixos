@@ -246,22 +246,6 @@ _: {
       };
     };
 
-    whatsappgo = {
-      source = "app";
-      app = "whatsappgo";
-      program = "whatsappmcp";
-      clients = [
-        "antigravity"
-        "claude"
-        "codex"
-      ];
-      docs = {
-        primaryUse = "Read and send WhatsApp messages through the local daemon.";
-        accessNotes = "Uses the default profile on hosts that enable WhatsAppGo. Starts whatsappd when needed.";
-        example = "Use `/mcp` to inspect the available `whatsappgo` tools.";
-      };
-    };
-
     sbx = {
       source = "app";
       app = "sbx";

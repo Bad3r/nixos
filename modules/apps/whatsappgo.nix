@@ -6,7 +6,7 @@
   Repository: https://github.com/shukiv/whatsappgo
 
   Summary:
-    * Provides a Qt desktop client, a local daemon, a command-line client, and an MCP server.
+    * Provides a Qt desktop client, a local daemon, and a command-line client with previews, bug reports, and runtime updates disabled.
 */
 _:
 let

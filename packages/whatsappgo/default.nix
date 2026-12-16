@@ -25,11 +25,11 @@ let
     pname = "whatsappgo-tools";
     inherit version src;
     inherit (pin) vendorHash;
+    patches = [ ./daemon.patch ];
     env.CGO_ENABLED = "0";
     subPackages = [
       "cmd/whatsappd"
       "cmd/whatsappctl"
-      "cmd/whatsappmcp"
     ];
     ldflags = [
       "-s"
@@ -41,6 +41,8 @@ in
 stdenv.mkDerivation {
   pname = "whatsappgo";
   inherit version src;
+
+  patches = [ ./desktop.patch ];
 
   nativeBuildInputs = [
     cmake
@@ -66,10 +68,6 @@ stdenv.mkDerivation {
     "-DBUILD_TESTING=OFF"
     "-DWHATSAPPGO_REQUIRE_WEBP=ON"
   ];
-
-  postInstall = ''
-    ln -s ${tools}/bin/whatsappmcp "$out/bin/whatsappmcp"
-  '';
 
   passthru = {
     inherit tools;
