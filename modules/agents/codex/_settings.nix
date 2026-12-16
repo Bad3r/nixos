@@ -148,6 +148,7 @@ let
           "/nix/var/nix" = "read";
           "/run/user/1000/bus" = "read";
           "/data/git" = "read";
+          "/data/projects" = "write";
           "${homeDir}/.cache/nix" = "write";
           "${homeDir}/trees" = "write";
           "${homeDir}/.cache/uv" = "write";
