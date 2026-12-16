@@ -1,0 +1,48 @@
+--- a/desktop/src/rpcclient.cpp
++++ b/desktop/src/rpcclient.cpp
+@@ -95,5 +95,5 @@
+         QFile output(QDir(directory).filePath(candidate));
+         if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly,
+-                         QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
++                         QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup)) {
+             const QFileInfo existing(output.fileName());
+             if (existing.exists() || existing.isSymLink())
+@@ -447,4 +447,6 @@
+ QString RpcClient::socketPathForProfile(const QString &profile)
+ {
++    if (qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED") && profile == QStringLiteral("default"))
++        return QStringLiteral("/run/whatsappgo/whatsappd.sock");
+ #ifdef Q_OS_WIN
+     // Windows has no filesystem socket here: QLocalSocket is a named pipe, and
+@@ -521,4 +523,6 @@
+ void RpcClient::startBackendForProfile(const QString &profile)
+ {
++    if (qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED"))
++        return;
+     // A removed account must never get its daemon back. Its monitor and socket
+     // both keep reporting the missing server for a moment after removal, and
+@@ -4503,5 +4507,7 @@
+         if (name.isEmpty())
+             name = QFileInfo(path).fileName();
+-        const auto directory = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
++        const auto directory = qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED")
++            ? QStringLiteral("/var/lib/whatsappgo-transfer")
++            : QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+         // Disk copying must not block scrolling or typing, even for a large
+         // document. The watcher delivers completion safely on our UI thread.
+--- a/desktop/src/main.cpp
++++ b/desktop/src/main.cpp
+@@ -933,4 +933,13 @@
+ 
+     RpcClient backend(initialProfile, parser.value(chatOption));
++    // A one-way pipe keeps the session bus outside the sandbox.
++    if (qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED")) {
++        QObject::connect(&backend, &RpcClient::notificationRequested, &app,
++                         [](const QString &, const QString &title, const QString &body) {
++                             const auto json = QJsonDocument(QJsonArray{title, body}).toJson(QJsonDocument::Compact);
++                             std::fprintf(stdout, "%s\n", json.constData());
++                             std::fflush(stdout);
++                         });
++    }
+     // Destroyed immediately after the engine, which is the only moment the rows
+     // the chat list leaves behind can be got rid of safely.

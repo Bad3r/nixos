@@ -6,7 +6,15 @@
   Repository: https://github.com/shukiv/whatsappgo
 
   Summary:
-    * Provides a Qt desktop client, a local daemon, and a command-line client with previews, bug reports, and runtime updates disabled.
+    * Runs one linked device under a dedicated system account.
+    * Applies separate Landrun policies to the daemon, Wayland desktop and CLI.
+    * Disables previews, bug reports, runtime updates, profile export and MCP.
+
+  Usage:
+    * Authenticate with sudo on each launch of whatsappgo or whatsappctl.
+    * Exchange attachments through /var/lib/whatsappgo-transfer after logging in again.
+    * The daemon starts at boot. Only the open desktop forwards notifications.
+    * The isolated profile starts empty. Existing profiles under the owner's home stay untouched.
 */
 _:
 let
@@ -15,10 +23,19 @@ let
       config,
       lib,
       pkgs,
+      metaOwner,
       ...
     }:
     let
       cfg = config.programs.whatsappgo.extended;
+      sandbox = import ./_whatsappgo-launchers.nix {
+        inherit
+          config
+          lib
+          pkgs
+          metaOwner
+          ;
+      };
     in
     {
       options.programs.whatsappgo.extended = {
@@ -32,7 +49,77 @@ let
       };
 
       config = lib.mkIf cfg.enable {
-        environment.systemPackages = [ cfg.package ];
+        programs.landrun.extended.enable = lib.mkOverride 1050 true;
+        environment.systemPackages = [ sandbox.clients ];
+
+        users = {
+          groups = {
+            whatsappgo = { };
+            whatsappgo-transfer.members = [
+              metaOwner.username
+              "whatsappgo"
+            ];
+          };
+          users.whatsappgo = {
+            isSystemUser = true;
+            group = "whatsappgo";
+            home = "/var/lib/whatsappgo";
+          };
+        };
+
+        systemd.tmpfiles.rules = [
+          "d /var/lib/whatsappgo-ui 0700 whatsappgo whatsappgo -"
+          "d /var/cache/whatsappgo-ui 0700 whatsappgo whatsappgo -"
+          "d /run/whatsappgo-ui 0700 whatsappgo whatsappgo -"
+          "d /var/lib/whatsappgo-transfer 2770 root whatsappgo-transfer -"
+          "a /var/lib/whatsappgo-transfer - - - - d:u::rwx,d:g::rwx,d:o::---"
+          "L /var/lib/whatsappgo-ui/Downloads - - - - /var/lib/whatsappgo-transfer"
+        ];
+
+        systemd.services.whatsappgo = {
+          description = "WhatsAppGo linked device";
+          after = [ "network.target" ];
+          wantedBy = [ "multi-user.target" ];
+          # Wait for the listening socket before starting clients.
+          postStart = ''
+            until test -S /run/whatsappgo/whatsappd.sock; do
+              sleep 0.1
+            done
+          '';
+          serviceConfig = {
+            ExecStart = sandbox.daemon;
+            User = "whatsappgo";
+            Group = "whatsappgo";
+            StateDirectory = "whatsappgo";
+            CacheDirectory = "whatsappgo";
+            RuntimeDirectory = "whatsappgo";
+            StateDirectoryMode = "0700";
+            CacheDirectoryMode = "0700";
+            RuntimeDirectoryMode = "0700";
+            RuntimeDirectoryPreserve = "yes";
+            TimeoutStartSec = 20;
+            UMask = "0077";
+            Restart = "on-failure";
+            NoNewPrivileges = true;
+            PrivateDevices = true;
+            PrivateTmp = true;
+            ProtectHome = true;
+            ProtectSystem = "strict";
+            ProtectKernelTunables = true;
+            ProtectKernelModules = true;
+            ProtectControlGroups = true;
+            RestrictSUIDSGID = true;
+            RestrictNamespaces = true;
+            RestrictAddressFamilies = [
+              "AF_UNIX"
+              "AF_INET"
+              "AF_INET6"
+            ];
+            CapabilityBoundingSet = "";
+            LimitCORE = 0;
+            ReadWritePaths = [ "/var/lib/whatsappgo-transfer" ];
+          };
+        };
       };
     };
 in

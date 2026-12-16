@@ -25,7 +25,10 @@ let
     pname = "whatsappgo-tools";
     inherit version src;
     inherit (pin) vendorHash;
-    patches = [ ./daemon.patch ];
+    patches = [
+      ./daemon.patch
+      ./transfers.patch
+    ];
     env.CGO_ENABLED = "0";
     subPackages = [
       "cmd/whatsappd"
@@ -42,7 +45,10 @@ stdenv.mkDerivation {
   pname = "whatsappgo";
   inherit version src;
 
-  patches = [ ./desktop.patch ];
+  patches = [
+    ./desktop.patch
+    ./managed-desktop.patch
+  ];
 
   nativeBuildInputs = [
     cmake
