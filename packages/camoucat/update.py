@@ -170,26 +170,19 @@ def newest_below(name: str, ceiling: tuple[int, ...]) -> tuple[str, str]:
 def parse_args() -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="re-read every pin even when the browser version is unchanged",
-    )
+    # Every run re-reads every pin; --force is accepted for the updaters' shared interface.
+    parser.add_argument("--force", action="store_true", help="no effect")
     return parser.parse_args()
 
 
 def main() -> None:
     """Update the browser, camoucat, the camoucore it pins, fpgen and its model pin."""
-    args = parse_args()
+    parse_args()
     data = load_hashes(HASHES_FILE)
     current = str(data["version"])
     latest, digest = latest_release()
     print(f"Current: {current}")
     print(f"Latest:  {latest}")
-    if current == latest and not args.force:
-        print("Already up to date")
-        return
-
     paired = paired_library(latest, str(data["libraryVersion"]))
     if paired is None:
         print(f"No camoucat launcher on PyPI pairs with browser {latest} yet; keeping {current}")

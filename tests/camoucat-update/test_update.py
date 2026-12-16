@@ -118,7 +118,7 @@ class UpdateTest(unittest.TestCase):
         }
 
         def fetch_json(url: str) -> Any:  # noqa: ANN401
-            if "api.github.com" in url:
+            if url.startswith("https://api.github.com/"):
                 return [release(v) for v in browsers]
             path = url.removeprefix("https://pypi.org/pypi/").removesuffix("/json")
             name, _, version = path.partition("/")
@@ -187,6 +187,20 @@ class UpdateTest(unittest.TestCase):
             ("159.0-beta.1", "0.6.0", "0.9.0", "5.1.1", "2.1.0", "1.4.0"),
         )
         self.assertEqual(self.downloads, ["camoucat/0.6.0", "camoucore/0.9.0"])
+
+    def test_launcher_release_for_the_same_browser_moves_the_launcher_pins(self) -> None:
+        """A camoucat release for the pinned browser moves camoucat and camoucore."""
+        out = self.run_update(
+            ["158.0.1-beta.41"],
+            {"0.5.10": ("158.0.1-beta.41", "0.8.1"), "0.5.9": ("158.0.1-beta.41", "0.8.0")},
+        )
+        self.assertIn("Updated", out)
+        pins = json.loads(self.hashes.read_text())
+        self.assertEqual(
+            (pins["version"], pins["libraryVersion"], pins["coreVersion"]),
+            ("158.0.1-beta.41", "0.5.10", "0.8.1"),
+        )
+        self.assertEqual(self.downloads, ["camoucat/0.5.10", "camoucore/0.8.1"])
 
 
 if __name__ == "__main__":
