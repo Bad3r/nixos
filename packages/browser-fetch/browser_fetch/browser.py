@@ -30,7 +30,8 @@ GENERATE_SECONDS = 90
 # How long browser-fetch login keeps the browser, and the profile, before closing it.
 LOGIN_SECONDS = 30 * 60
 FINGERPRINT = "fingerprint.json"
-LOCK = "camoucat.lock"
+# Named before the Camoucat rename: a fetch or login still running from then shares it.
+LOCK = "camoufox.lock"
 PROFILE = "profile"
 HOME = "home"
 _PR_SET_PDEATHSIG = 1
