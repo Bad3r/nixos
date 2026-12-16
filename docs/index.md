@@ -399,7 +399,7 @@
 ### browser-fetch
 
 - [apps/browser-fetch/README.md](apps/browser-fetch/README.md)
-  - Fetching pages with curl-impersonate and the cookie jar it shares with Camoufox and kagi-search, signing in to a site with `browser-fetch login`, the Camoufox fallback and its state, and the Claude Code WebFetch plugin.
+  - Fetching pages with curl-impersonate and the cookie jar it shares with Camoucat and kagi-search, signing in to a site with `browser-fetch login`, the Camoucat fallback and its state, and the Claude Code WebFetch plugin.
 
 ### Cloudflare
 

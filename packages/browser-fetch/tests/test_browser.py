@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Bad3r
-"""The Camoufox fallback: identity, lock, the cookie jar around a render, cleanup, real runs."""
+"""The Camoucat fallback: identity, lock, the cookie jar around a render, cleanup, real runs."""
 
 import fcntl
 import json
@@ -45,8 +45,8 @@ def received(*lines: str, url: str = URL, stored: list[jar.Cookie] | None = None
     return cookies
 
 
-class CamoufoxTest(unittest.TestCase):
-    """browser.Camoufox with the session replaced."""
+class CamoucatTest(unittest.TestCase):
+    """browser.Camoucat with the session replaced."""
 
     def setUp(self) -> None:
         """A state and a work directory."""
@@ -60,14 +60,14 @@ class CamoufoxTest(unittest.TestCase):
         """Remove both."""
         shutil.rmtree(self.tmp)
 
-    def camoufox(self, version: str = VERSION) -> browser.Camoufox:
-        """A Camoufox for the release version."""
-        return browser.Camoufox(
+    def camoucat(self, version: str = VERSION) -> browser.Camoucat:
+        """A Camoucat for the release version."""
+        return browser.Camoucat(
             browser.Tools("unshare", "session", version, "pasta"), self.state, self.work
         )
 
     def fake_session(
-        self, _camoufox: browser.Camoufox, mode: str, request: dict[str, Any], until: float
+        self, _camoucat: browser.Camoucat, mode: str, request: dict[str, Any], until: float
     ) -> dict[str, Any]:
         """Bound to the patched method's receiver."""
         return self.generate(mode, request, until)
@@ -84,10 +84,10 @@ class CamoufoxTest(unittest.TestCase):
 
     def test_fingerprint_is_generated_once_and_kept(self) -> None:
         """The first fetch draws the identity; later fetches, in new processes too, reuse it."""
-        with unittest.mock.patch.object(browser.Camoufox, "_session", autospec=True) as session:
+        with unittest.mock.patch.object(browser.Camoucat, "_session", autospec=True) as session:
             session.side_effect = self.fake_session
-            first = self.camoufox().identity(time.monotonic() + 30)
-            again = self.camoufox().identity(time.monotonic() + 30)
+            first = self.camoucat().identity(time.monotonic() + 30)
+            again = self.camoucat().identity(time.monotonic() + 30)
         self.assertEqual(first, again)
         self.assertEqual(first, curl.Identity("UA-1", "en-US"))
         self.assertEqual([mode for mode, _ in self.sessions], ["generate"])
@@ -99,15 +99,15 @@ class CamoufoxTest(unittest.TestCase):
         (self.state / browser.FINGERPRINT).write_text(
             json.dumps({"browser": "157.0-beta.1", "headers": {}})
         )
-        with unittest.mock.patch.object(browser.Camoufox, "_session", autospec=True) as session:
+        with unittest.mock.patch.object(browser.Camoucat, "_session", autospec=True) as session:
             session.side_effect = self.fake_session
-            self.camoufox().identity(time.monotonic() + 30)
+            self.camoucat().identity(time.monotonic() + 30)
         self.assertEqual(len(self.sessions), 1)
 
     def test_no_fingerprint_is_drawn_unless_asked(self) -> None:
         """A fetch that will not run the browser reads a fingerprint but never draws one."""
-        with unittest.mock.patch.object(browser.Camoufox, "_session", autospec=True) as session:
-            self.assertIsNone(self.camoufox().identity(time.monotonic() + 30, generate=False))
+        with unittest.mock.patch.object(browser.Camoucat, "_session", autospec=True) as session:
+            self.assertIsNone(self.camoucat().identity(time.monotonic() + 30, generate=False))
             session.assert_not_called()
         self.assertFalse(self.state.exists())
 
@@ -115,11 +115,11 @@ class CamoufoxTest(unittest.TestCase):
         """A state directory that cannot be created is the browser's failure, not an OSError."""
         blocked = self.tmp / "read-only"
         blocked.mkdir(mode=0o500)
-        camoufox = browser.Camoufox(
+        camoucat = browser.Camoucat(
             browser.Tools("unshare", "session", VERSION, "pasta"), blocked / "state", self.work
         )
         with self.assertRaisesRegex(browser.BrowserError, "unusable"):
-            camoufox.identity(time.monotonic() + 30)
+            camoucat.identity(time.monotonic() + 30)
 
     def test_profile_lock_wait_is_bounded(self) -> None:
         """A second fallback waits for the profile, then gives up within its bound."""
@@ -129,10 +129,10 @@ class CamoufoxTest(unittest.TestCase):
         try:
             started = time.monotonic()
             with (
-                unittest.mock.patch.object(browser.Camoufox, "_session") as session,
+                unittest.mock.patch.object(browser.Camoucat, "_session") as session,
                 self.assertRaisesRegex(browser.BrowserError, "busy"),
             ):
-                self.camoufox().render(URL, jar.Jar(), time.monotonic() + 0.5)
+                self.camoucat().render(URL, jar.Jar(), time.monotonic() + 0.5)
             session.assert_not_called()
             self.assertLess(time.monotonic() - started, 5)
         finally:
@@ -147,7 +147,7 @@ class CamoufoxTest(unittest.TestCase):
         self.addCleanup(os.close, holder)
         started = time.monotonic()
         with self.assertRaisesRegex(browser.BrowserError, "busy"):
-            self.camoufox().jar(time.monotonic() + 60)
+            self.camoucat().jar(time.monotonic() + 60)
         elapsed = time.monotonic() - started
         self.assertGreaterEqual(elapsed, browser.JAR_LOCK_SECONDS)
         self.assertLess(elapsed, browser.JAR_LOCK_SECONDS + 3)
@@ -161,7 +161,7 @@ class CamoufoxTest(unittest.TestCase):
         seen: dict[str, Any] = {}
 
         def session(
-            _self: browser.Camoufox, _mode: str, request: dict[str, Any], _until: float
+            _self: browser.Camoucat, _mode: str, request: dict[str, Any], _until: float
         ) -> dict[str, Any]:
             seen["profile"] = request["profile"]
             seen["jar"] = values(Path(request["profile"]) / jar.DB_NAME)
@@ -169,9 +169,9 @@ class CamoufoxTest(unittest.TestCase):
             (self.work / "page.html").write_text("<p>ok</p>")
             return {"url": URL, "status": 200, "contentType": "text/html", "html": True}
 
-        with unittest.mock.patch.object(browser.Camoufox, "_session", autospec=True) as patched:
+        with unittest.mock.patch.object(browser.Camoucat, "_session", autospec=True) as patched:
             patched.side_effect = session
-            self.camoufox().render(URL, cookies, time.monotonic() + 30, keep=keep)
+            self.camoucat().render(URL, cookies, time.monotonic() + 30, keep=keep)
         return seen
 
     def test_curls_cookies_are_in_the_profile_when_the_browser_starts(self) -> None:
@@ -227,8 +227,8 @@ class CamoufoxTest(unittest.TestCase):
             blocked = {"origin": URL, "target": "https://b.example/", "status": 302}
             return {"blocked": blocked, "cookies": 0, "warnings": [warning]}
 
-        with unittest.mock.patch.object(browser.Camoufox, "_session", side_effect=session):
-            rendered = self.camoufox().render(URL, jar.Jar(), time.monotonic() + 30)
+        with unittest.mock.patch.object(browser.Camoucat, "_session", side_effect=session):
+            rendered = self.camoucat().render(URL, jar.Jar(), time.monotonic() + 30)
         self.assertEqual((rendered.blocked is not None, rendered.warnings), (True, (warning,)))
 
     def test_a_busy_profile_writes_nothing(self) -> None:
@@ -239,12 +239,12 @@ class CamoufoxTest(unittest.TestCase):
         self.addCleanup(os.close, holder)
         cookies = received("persisted=curl; Max-Age=600")
         with self.assertRaisesRegex(browser.BrowserError, "busy"):
-            self.camoufox().render(URL, cookies, time.monotonic() + 0.5)
+            self.camoucat().render(URL, cookies, time.monotonic() + 0.5)
         with (
             unittest.mock.patch.object(browser, "JAR_LOCK_SECONDS", 0.3),
             self.assertRaisesRegex(browser.BrowserError, "busy"),
         ):
-            self.camoufox().store(cookies, time.monotonic() + 30)
+            self.camoucat().store(cookies, time.monotonic() + 30)
         self.assertEqual(len(cookies.unsaved), 1)
         self.assertFalse(self.database().exists())
 
@@ -269,10 +269,10 @@ class CamoufoxTest(unittest.TestCase):
         db.execute("pragma user_version = 18")
         db.close()
         with (
-            unittest.mock.patch.object(browser.Camoufox, "_session") as session,
+            unittest.mock.patch.object(browser.Camoucat, "_session") as session,
             self.assertRaisesRegex(jar.CookieError, "schema version 18"),
         ):
-            self.camoufox().render(URL, received("a=1; Max-Age=60"), time.monotonic() + 30)
+            self.camoucat().render(URL, received("a=1; Max-Age=60"), time.monotonic() + 30)
         session.assert_not_called()
 
     def script(self, name: str, body: str) -> str:
@@ -290,13 +290,13 @@ class CamoufoxTest(unittest.TestCase):
             "print('unshare: unshare failed: Operation not permitted', flush=True)\n"
             "sys.exit(1)\n",
         )
-        camoufox = browser.Camoufox(
+        camoucat = browser.Camoucat(
             browser.Tools(unshare, "session", VERSION, "pasta"), self.state, self.work
         )
         self.state.mkdir(mode=0o700)
         started = time.monotonic()
         with self.assertRaisesRegex(browser.BrowserError, "Operation not permitted"):
-            camoufox.render(URL, jar.Jar(), time.monotonic() + 60)
+            camoucat.render(URL, jar.Jar(), time.monotonic() + 60)
         self.assertLess(time.monotonic() - started, 5)
 
     def test_pasta_failure_fails_the_session(self) -> None:
@@ -311,13 +311,13 @@ class CamoufoxTest(unittest.TestCase):
         pasta = self.script(
             "pasta", "import sys\nprint('Failed to open() /dev/net/tun', flush=True)\nsys.exit(1)\n"
         )
-        camoufox = browser.Camoufox(
+        camoucat = browser.Camoucat(
             browser.Tools(unshare, "session", VERSION, pasta), self.state, self.work
         )
         self.state.mkdir(mode=0o700)
         started = time.monotonic()
         with self.assertRaisesRegex(browser.BrowserError, "network could not be set up.*tun"):
-            camoufox.render(URL, jar.Jar(), time.monotonic() + 60)
+            camoucat.render(URL, jar.Jar(), time.monotonic() + 60)
         self.assertLess(time.monotonic() - started, 10)
         self.assertFalse((self.work / browser.NETWORK_READY).exists())
 
@@ -332,7 +332,7 @@ class CamoufoxTest(unittest.TestCase):
             "HTTPS_PROXY": "http://d.example:3128",
             "no_proxy": "e.example",
         }
-        camoufox = browser.Camoufox(
+        camoucat = browser.Camoucat(
             browser.Tools("unshare", "session", VERSION, "pasta"),
             self.state,
             self.work,
@@ -351,7 +351,7 @@ class CamoufoxTest(unittest.TestCase):
             unittest.mock.patch.object(browser.subprocess, "Popen", side_effect=popen),
             self.assertRaises(StartedError),
         ):
-            camoufox.render(URL, jar.Jar(), time.monotonic() + 30)
+            camoucat.render(URL, jar.Jar(), time.monotonic() + 30)
         del environ["HOME"], environ["DISPLAY"]
         self.assertEqual(kept, {**environ, "PATH": "/var/empty"})
 
@@ -365,7 +365,7 @@ class CamoufoxTest(unittest.TestCase):
             "http://proxy.example:3128",
         ):
             with self.subTest(proxy=proxy):
-                camoufox = browser.Camoufox(
+                camoucat = browser.Camoucat(
                     browser.Tools("unshare", "session", VERSION, "pasta"),
                     self.state,
                     self.work,
@@ -374,9 +374,9 @@ class CamoufoxTest(unittest.TestCase):
                 (self.work / "page.html").write_text("<p>ok</p>")
                 started = {"url": URL, "status": 200, "contentType": "text/html", "html": True}
                 with unittest.mock.patch.object(
-                    browser.Camoufox, "_session", return_value=started
+                    browser.Camoucat, "_session", return_value=started
                 ) as session:
-                    camoufox.render(URL, jar.Jar(), time.monotonic() + 30)
+                    camoucat.render(URL, jar.Jar(), time.monotonic() + 30)
                 self.assertTrue(session.called)
 
     def test_playwright_cookie(self) -> None:
@@ -435,9 +435,9 @@ from pathlib import Path
 from browser_fetch import browser
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 tools = browser.Tools({unshare!r}, {session!r}, "v", {pasta!r})
-camoufox = browser.Camoufox(tools, Path({state!r}), Path({work!r}))
+camoucat = browser.Camoucat(tools, Path({state!r}), Path({work!r}))
 try:
-    camoufox._session("render", {{}}, time.monotonic() + {seconds})
+    camoucat._session("render", {{}}, time.monotonic() + {seconds})
 except browser.BrowserError as error:
     print(error, flush=True)
     sys.exit(5)
@@ -614,7 +614,7 @@ GUARD_PORT = 8765
 
 
 class GuardTest(unittest.TestCase):
-    """Real Camoufox through Playwright: the fingerprint, and the guard on the first hop."""
+    """Real Camoucat through Playwright: the fingerprint, and the guard on the first hop."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -633,7 +633,7 @@ class GuardTest(unittest.TestCase):
             f"#!{sys.executable} -I\n" + GUARD_SESSION.format(root=ROOT, port=GUARD_PORT)
         )
         session.chmod(0o700)
-        self.camoufox = browser.Camoufox(
+        self.camoucat = browser.Camoucat(
             tools_with(write_fake_pasta(self.tmp), str(session)),
             self.state,
             self.work,
@@ -644,10 +644,10 @@ class GuardTest(unittest.TestCase):
         """A cross-host 302 on the very first navigation never reaches the other host.
 
         No delay comes before the navigation. The fingerprint is drawn by
-        Camoufox's launcher and its browser, which is also what checks
-        Playwright against this Camoufox build.
+        Camoucat's launcher and its browser, which is also what checks
+        Playwright against this Camoucat build.
         """
-        identity = self.camoufox.identity(time.monotonic() + 120)
+        identity = self.camoucat.identity(time.monotonic() + 120)
         if identity is None:
             self.fail("no fingerprint was drawn")
         self.assertIn("Firefox/", identity.user_agent)
@@ -655,11 +655,11 @@ class GuardTest(unittest.TestCase):
         fingerprint = json.loads(fingerprint_path.read_text())
         fingerprint["prefs"]["network.dns.localDomains"] = "a.test,b.test"
         fingerprint_path.write_text(json.dumps(fingerprint))
-        # Camoufox installs the guard later on a profile that exists already,
+        # Camoucat installs the guard later on a profile that exists already,
         # so the second launch is the one that raced the first navigation.
         for launch in ("new profile", "existing profile"):
             with self.subTest(launch=launch):
-                rendered = self.camoufox.render(
+                rendered = self.camoucat.render(
                     f"http://a.test:{GUARD_PORT}/redirect", jar.Jar(), time.monotonic() + 120
                 )
                 hits = json.loads((self.work / "hits.json").read_text())
@@ -747,7 +747,7 @@ TIMELESS = (
 
 
 class CookieRoundTripTest(unittest.TestCase):
-    """Real Camoufox and the jar: Gecko's own rows, curl's writes in the browser, and back.
+    """Real Camoucat and the jar: Gecko's own rows, curl's writes in the browser, and back.
 
     network.cookie.db.flushIntervalMs is an hour, so a cookie the browser
     sets reaches the database only when the browser closes.
@@ -771,7 +771,7 @@ class CookieRoundTripTest(unittest.TestCase):
             + COOKIE_SESSION.format(root=ROOT, port=COOKIE_PORT, sets=BROWSER_SETS)
         )
         session.chmod(0o700)
-        self.camoufox = browser.Camoufox(
+        self.camoucat = browser.Camoucat(
             tools_with(write_fake_pasta(self.tmp), str(session)),
             self.state,
             self.work,
@@ -781,7 +781,7 @@ class CookieRoundTripTest(unittest.TestCase):
 
     def render(self, url: str, cookies: jar.Jar) -> str:
         """Render url and return the Cookie header its page request carried."""
-        self.camoufox.render(url, cookies, time.monotonic() + 120)
+        self.camoucat.render(url, cookies, time.monotonic() + 120)
         hits = json.loads((self.work / "hits.json").read_text())
         (sent,) = [hit["cookie"] for hit in hits if hit["path"] == urlsplit(url).path]
         return sent
@@ -797,7 +797,7 @@ class CookieRoundTripTest(unittest.TestCase):
 
     def test_one_jar_for_curl_and_the_browser(self) -> None:
         """Gecko's rows match the jar's, curl's cookies reach the page, the page's reach curl."""
-        if self.camoufox.identity(time.monotonic() + 120) is None:
+        if self.camoucat.identity(time.monotonic() + 120) is None:
             self.fail("no fingerprint was drawn")
         fingerprint_path = self.state / browser.FINGERPRINT
         fingerprint = json.loads(fingerprint_path.read_text())
@@ -871,7 +871,7 @@ class CookieRoundTripTest(unittest.TestCase):
         fake.serve({"https://a.test/": {"status": 200, "headers": {"Content-Type": "text/plain"}}})
         settings = fetch.Settings(
             curl=fake.path,
-            browser=self.camoufox,
+            browser=self.camoucat,
             workdir=self.work,
             save_dir=self.tmp / "saved",
             browser_mode="never",

@@ -28,7 +28,7 @@ let
     "scx-loader" = true;
     babashka = false;
     bibimbap = true;
-    camoufox = true;
+    camoucat = true;
     capstone = true;
     "realforce-connect" = true;
     openshell = true;

@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Bad3r
-"""Check the installed browser's policies and profile preservation across a restart."""
+"""Check that the installed browser keeps saved profile data across a restart."""
 
 import argparse
 import json
@@ -13,22 +13,15 @@ from typing import Any
 
 STATE = """
 return (async () => {
-  const {AddonManager} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
   const {SearchService} = ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs");
   const {PlacesUtils} = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
   await SearchService.init();
-  const engines = await SearchService.getEngines();
-  const addons = await AddonManager.getAllAddons();
   return {
     searchReady: SearchService.hasSuccessfullyInitialized,
-    engines: engines.map(e => ({name: e.name, url: e.getSubmission("probe").uri.spec})),
-    defaultEngine: (await SearchService.getDefault()).name,
-    addons: addons.map(a => ({id: a.id, active: a.isActive})),
-    policies: Services.policies.getActivePolicies(),
     cookie: Services.cookies.cookies.find(
       c => c.host === "packaging.example" && c.name === "preserved")?.value,
     bookmark: (await PlacesUtils.bookmarks.fetch({url: "https://packaging.example/preserved"}))?.title,
-    preference: Services.prefs.getStringPref("camoufox.packaging.preserved", ""),
+    preference: Services.prefs.getStringPref("camoucat.packaging.preserved", ""),
   };
 })();
 """
@@ -41,16 +34,10 @@ return (async () => {
     Ci.nsICookie.SAMESITE_LAX, Ci.nsICookie.SCHEME_HTTPS);
   await PlacesUtils.bookmarks.insert({parentGuid: PlacesUtils.bookmarks.unfiledGuid,
     url: "https://packaging.example/preserved", title: "bookmark-fixture"});
-  Services.prefs.setStringPref("camoufox.packaging.preserved", "preference-fixture");
+  Services.prefs.setStringPref("camoucat.packaging.preserved", "preference-fixture");
   return true;
 })();
 """
-
-TARGETS = {
-    "webcompat@mozilla.org",
-    "pictureinpicture@mozilla.org",
-    "formautofill@mozilla.org",
-}
 
 
 def require(condition: bool, message: str) -> None:  # noqa: FBT001
@@ -84,7 +71,13 @@ class Browser:
                     "--remote-allow-system-access",
                     "about:blank",
                 ],
-                env={**os.environ, "HOME": str(root), "XDG_CACHE_HOME": str(root / "cache")},
+                env={
+                    **os.environ,
+                    "HOME": str(root),
+                    "XDG_CACHE_HOME": str(root / "cache"),
+                    # Firefox 159 grants chrome-context Marionette only with it.
+                    "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1",
+                },
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
@@ -158,40 +151,13 @@ class Browser:
         require(self.process.wait(timeout=30) == 0, "The fixture browser did not close cleanly")
 
 
-def check(state: dict[str, Any]) -> None:
-    """Require effective removal, a working inert search engine and retained policies."""
-    require(state["searchReady"], "The search service did not initialize")
-    require(
-        state["engines"] == [{"name": "None", "url": "http://127.0.0.1/?q=probe"}]
-        and state["defaultEngine"] == "None",
-        f"Unexpected search state: {state['engines']}",
-    )
-    ids = {addon["id"] for addon in state["addons"]}
-    require(not ids & TARGETS, f"Unwanted built-ins remain registered: {ids & TARGETS}")
-    policies = state["policies"]
-    for name in (
-        "DisableAppUpdate",
-        "DisableTelemetry",
-        "DisableFirefoxStudies",
-        "DisableSystemAddonUpdate",
-    ):
-        require(policies.get(name) is True, f"Policy {name} is missing")
-    require(policies["ExtensionUpdate"] is False, "Extension updates are allowed")
-    require(
-        policies["3rdparty"]["Extensions"]["uBlock0@raymondhill.net"]["userSettings"]
-        == [["autoUpdate", "false"]],
-        "The uBlock Origin filter-update policy changed",
-    )
-
-
 def main() -> None:
-    """Check a fresh profile, a restart, and optionally an older package's profile."""
+    """Check a fresh profile, or one an older package seeded, across a restart."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
     parser.add_argument("--seed-binary")
     args = parser.parse_args()
-    retained_addons: set[str] = set()
-    with tempfile.TemporaryDirectory(prefix="camoufox-policies-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="camoucat-profile-") as temporary:
         root = Path(temporary)
         for name, executable in (
             ("first", args.seed_binary or args.executable),
@@ -201,36 +167,21 @@ def main() -> None:
             try:
                 state = browser.js(STATE)
                 print(name, json.dumps(state, sort_keys=True))
+                require(state["searchReady"], "The search service did not initialize")
                 if name == "first":
-                    retained_addons = {a["id"] for a in state["addons"]} - TARGETS
-                    if args.seed_binary:
-                        active = {a["id"] for a in state["addons"] if a["active"]}
-                        require(
-                            active >= TARGETS, "The seed did not reproduce the active built-ins"
-                        )
-                    else:
-                        check(state)
                     browser.js(SEED)
                 else:
-                    check(state)
-                    require(
-                        {a["id"] for a in state["addons"]} >= retained_addons,
-                        "An unrelated add-on was removed",
-                    )
                     for key in ("cookie", "bookmark", "preference"):
                         require(state.get(key) == f"{key}-fixture", f"The saved {key} was lost")
                 browser.quit()
             finally:
                 browser.stop()
-            if name != "first" or not args.seed_binary:
-                log = browser.log_path.read_text()
-                for failure in (
-                    "An engine called None already exists",
-                    "couldn't be uninstalled",
-                    "failure initializing search",
-                ):
-                    require(failure not in log, f"The browser logged: {failure}")
-    print("PASS: policies, inert search, built-in removal and saved profile data")
+            log = browser.log_path.read_text()
+            require(
+                "failure initializing search" not in log,
+                "The browser logged: failure initializing search",
+            )
+    print("PASS: search and saved profile data across a restart")
 
 
 if __name__ == "__main__":

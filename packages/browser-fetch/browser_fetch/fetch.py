@@ -157,7 +157,7 @@ class _Fetch:
     def load_cookies(self) -> None:
         """Read the profile's jar for curl, unless cookies are off or only the browser runs.
 
-        Camoufox loads the profile itself. A profile another fetch's browser
+        Camoucat loads the profile itself. A profile another fetch's browser
         holds past the short lock wait is left out with a warning; a database
         that cannot be read is an error.
         """
@@ -224,7 +224,7 @@ class _Fetch:
 
     def render(self, url: str) -> browser.Rendered:
         self.left()
-        # Camoufox starts with the stored fingerprint, drawn here if none fits its release.
+        # Camoucat starts with the stored fingerprint, drawn here if none fits its release.
         self.settings.browser.identity(self.until)
         rendered = self.settings.browser.render(
             url, self.cookies, self.until, keep=self.settings.use_cookies
@@ -352,7 +352,7 @@ def _retry_after(response: curl.Response) -> str | None:
 
 
 def fetch(url: str, settings: Settings) -> Page:
-    """Fetch url as WebFetch would, with curl-impersonate and Camoufox's cookie jar.
+    """Fetch url as WebFetch would, with curl-impersonate and Camoucat's cookie jar.
 
     What each response did to the jar is written back as it arrives, and a
     failure carries the warnings as its notes.

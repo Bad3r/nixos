@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Bad3r
-"""Camoufox headed on a private Xvfb display, run as init of browser.py's namespace.
+"""Camoucat headed on a private Xvfb display, run as init of browser.py's namespace.
 
 argv: the request file browser.py wrote. The result goes to result.json in the
 work directory, the page to page.html or page.body beside it. A login opens
@@ -36,8 +36,8 @@ if TYPE_CHECKING:
 
     from playwright.sync_api import BrowserContext, Page, Playwright, Request, Response
 
-# The identity drawn once per browser release, by Camoufox's own launcher.
-# Linux is the host's OS: on Xvfb's software rendering Camoufox then needs no
+# The identity drawn once per browser release, by Camoucat's own launcher.
+# Linux is the host's OS: on Xvfb's software rendering Camoucat then needs no
 # canvas noise and reads as stock Firefox (README, "Canvas").
 FINGERPRINT_OPTIONS: dict[str, Any] = {"os": "linux", "locale": "en-US", "humanize": True}
 START_SECONDS = 60
@@ -46,7 +46,7 @@ SETTLE_SECONDS = 30
 # Kept back from the session's deadline for closing the browser, which
 # flushes the cookies it set to the profile (CookiePersistentStorage::Close).
 CLOSE_SECONDS = 10
-# How long Camoufox may take to install the guard addon after launch.
+# How long Camoucat may take to install the guard addon after launch.
 GUARD_SECONDS = 30
 # How often a login looks for its windows being closed.
 LOGIN_POLL_MS = 1000
@@ -54,7 +54,7 @@ POLL_SECONDS = 0.5
 STABLE_POLLS = 2
 STABLE_POLLS_SPARSE = 6
 XVFB_SECONDS = 30
-# Camoufox's virtual display (virtdisplay.py): a 1x1 root window, which no
+# Camoucat's virtual display (virtdisplay.py): a 1x1 root window, which no
 # page can observe, and software GL.
 XVFB_ARGS = (
     "-screen", "0", "1x1x24", "-ac", "-nolisten", "tcp",
@@ -345,7 +345,7 @@ def browser_env(home: Path, display: str) -> dict[str, str]:
         "GDK_BACKEND": "x11",
         "MOZ_ENABLE_WAYLAND": "0",
         "MOZ_CRASHREPORTER_DISABLE": "1",
-        # Software GL, as on Camoufox's Xvfb; the host GPU stays out of it.
+        # Software GL, as on Camoucat's Xvfb; the host GPU stays out of it.
         "__EGL_VENDOR_LIBRARY_FILENAMES": MESA_EGL,
         "__GLX_VENDOR_LIBRARY_NAME": "mesa",
         "LIBGL_ALWAYS_SOFTWARE": "1",
@@ -401,13 +401,13 @@ def proxy_settings(url: str, environ: Mapping[str, str]) -> dict[str, str] | Non
 
 
 def _generate(state: Path, env: dict[str, str], until: float) -> None:
-    """Draw the identity with Camoufox's launcher and record the headers it sends."""
-    from camoufox.utils import launch_options  # noqa: PLC0415 - after HOME is set
+    """Draw the identity with Camoucat's launcher and record the headers it sends."""
+    from camoucore.camoucat.utils import launch_options  # noqa: PLC0415 - after HOME is set
     from playwright.sync_api import sync_playwright  # noqa: PLC0415
 
     options = launch_options(
         **FINGERPRINT_OPTIONS,
-        executable_path=tools.CAMOUFOX,
+        executable_path=tools.CAMOUCAT,
         headless=False,
         virtual_display=env["DISPLAY"],
         env=dict(env),
@@ -425,7 +425,7 @@ def _generate(state: Path, env: dict[str, str], until: float) -> None:
     try:
         with sync_playwright() as playwright:
             launched = playwright.firefox.launch(
-                executable_path=tools.CAMOUFOX,
+                executable_path=tools.CAMOUCAT,
                 headless=False,
                 env=cast("dict[str, str | float | bool]", _launch_env(env, config, prefs)),
                 firefox_user_prefs=prefs,
@@ -443,7 +443,7 @@ def _generate(state: Path, env: dict[str, str], until: float) -> None:
         msg = "the browser sent no User-Agent or Accept-Language"
         raise SessionError(msg)
     fingerprint = {
-        "browser": tools.CAMOUFOX_VERSION,
+        "browser": tools.CAMOUCAT_VERSION,
         "options": FINGERPRINT_OPTIONS,
         "os": "lin",
         "config": config,
@@ -460,9 +460,9 @@ def _launch_env(
     env: dict[str, str], config: dict[str, Any], prefs: dict[str, Any]
 ) -> dict[str, str]:
     """The browser's environment: the identity as CAMOU_CONFIG, prefs as CAMOU_PREFS."""
-    from camoufox.utils import get_env_vars, get_pref_env_vars  # noqa: PLC0415
+    from camoucore.camoucat.utils import get_env_vars, get_pref_env_vars  # noqa: PLC0415
 
-    camou = get_env_vars(config, "lin", path=Path(tools.CAMOUFOX))
+    camou = get_env_vars(config, "lin", path=Path(tools.CAMOUCAT))
     return {**env, **{k: str(v) for k, v in camou.items()}, **get_pref_env_vars(prefs)}
 
 
@@ -533,7 +533,7 @@ def _launch(  # noqa: PLR0913 - what one launch of the persistent profile takes
     fingerprint = cast("dict[str, Any]", json.loads((state / browser.FINGERPRINT).read_text()))
     config = dict(cast("dict[str, Any]", fingerprint["config"]))
     # The addons the build bundles, from this build: a store path may move.
-    bundled = Path(tools.CAMOUFOX).parent / "addons"
+    bundled = Path(tools.CAMOUCAT).parent / "addons"
     config["addons"] = [*(str(bundled / Path(a).name) for a in config.get("addons", [])), *addons]
     # Neither is visible to a page. The JSON viewer off leaves the JSON as the
     # document; no disk cache keeps a page fetched with the profile's cookies.
@@ -544,7 +544,7 @@ def _launch(  # noqa: PLR0913 - what one launch of the persistent profile takes
     }
     return playwright.firefox.launch_persistent_context(
         user_data_dir=str(request["profile"]),
-        executable_path=tools.CAMOUFOX,
+        executable_path=tools.CAMOUCAT,
         headless=False,
         env=cast("dict[str, str | float | bool]", _launch_env(env, config, prefs)),
         firefox_user_prefs=prefs,
@@ -805,7 +805,7 @@ def main(argv: list[str] | None = None) -> int:
         env = browser_env(home, display)
         if login:
             env["XAUTHORITY"] = str(request["xauthority"])
-        # Camoufox's launcher writes its fontconfig under its cache directory.
+        # Camoucat's launcher writes its fontconfig under its cache directory.
         os.environ.update(HOME=env["HOME"], XDG_CACHE_HOME=env["XDG_CACHE_HOME"], TMPDIR="/tmp")  # noqa: S108
         if request["mode"] == "generate":
             _generate(state, env, until)

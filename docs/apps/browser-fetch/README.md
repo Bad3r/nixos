@@ -2,11 +2,11 @@
 
 `browser-fetch` fetches a web page the way Firefox does and prints it as Markdown ([module](../../../modules/apps/browser-fetch.nix), [package](../../../packages/browser-fetch/default.nix)).
 It requests the page through curl-impersonate's Firefox profile, which sets the TLS handshake, the HTTP/2 settings and the headers.
-Once a render or login has drawn the fingerprint of the current Camoufox release, the User-Agent and Accept-Language are the fingerprint's instead, so cookies Camoufox earned hold for curl too; until then curl sends its profile's own ([Camoufox's state](#camoufoxs-state)).
-curl, Camoufox and [kagi-search](../kagi-search/README.md) share one cookie jar under the profile lock, the `cookies.sqlite` of Camoufox's profile, so what one earns, the others send.
+Once a render or login has drawn the fingerprint of the current Camoucat release, the User-Agent and Accept-Language are the fingerprint's instead, so cookies Camoucat earned hold for curl too; until then curl sends its profile's own ([Camoucat's state](#camoucats-state)).
+curl, Camoucat and [kagi-search](../kagi-search/README.md) share one cookie jar under the profile lock, the `cookies.sqlite` of Camoucat's profile, so what one earns, the others send.
 
-The standalone `camoufox` command, built with `nix build .#camoufox`, is enabled only on Songbird through `programs.camoufox.extended.enable` ([module](../../../modules/browsers/camoufox/apps.nix)).
-The [package](../../../packages/camoufox/default.nix) applies its bundled uninstall policy at build time and checks removal and saved profile data across restarts.
+The standalone `camoucat` command, built with `nix build .#camoucat`, is enabled only on Songbird through `programs.camoucat.extended.enable` ([module](../../../modules/browsers/camoucat/apps.nix)).
+The [package](../../../packages/camoucat/default.nix) checks at build time that saved profile data survives a restart.
 
 ## Fetch a page
 
@@ -27,7 +27,7 @@ Verify that the record's `via` is `curl` and its `status` is `200`.
 ## Sign in to a site
 
 Precondition: a local X display in `DISPLAY`.
-Open an http or https page in Camoufox, sign in in the window, then close every window:
+Open an http or https page in Camoucat, sign in in the window, then close every window:
 
 ```sh
 browser-fetch login https://kagi.com
@@ -35,10 +35,10 @@ browser-fetch login https://kagi.com
 
 Verify that the last line counts the site's cookies in `cookies.sqlite`.
 
-The window runs Camoufox on the profile and fingerprint fetches use, in the same namespaces but without the guard addon, so it navigates anywhere.
+The window runs Camoucat on the profile and fingerprint fetches use, in the same namespaces but without the guard addon, so it navigates anywhere.
 The namespace gets the display's socket and an Xauthority file with only that display's entries.
 The login holds the profile lock until every window is closed, or until `LOGIN_SECONDS` of [browser.py](../../../packages/browser-fetch/browser_fetch/browser.py) pass.
-It then closes Camoufox, which writes the cookies to the jar; session cookies are lost, as when Firefox closes.
+It then closes Camoucat, which writes the cookies to the jar; session cookies are lost, as when Firefox closes.
 
 ## The cookie jar
 
@@ -48,8 +48,8 @@ A cookie the site set on an earlier hop of the same fetch wins over the jar's.
 
 Every `Set-Cookie` curl receives, deletions and expiries included, is written to the jar as its response arrives, so the writes of overlapping fetches follow arrival order.
 That holds for a response whose transfer then fails, such as a body over the size limit or a timeout.
-Parsing, validation and the rows follow the cookie code of the Firefox release Camoufox is built on, so Camoufox loads curl's cookies as its own.
-Rows go in only while no browser runs, under the profile lock, and every connection is closed before Camoufox starts.
+Parsing, validation and the rows follow the cookie code of the Firefox release Camoucat is built on, so Camoucat loads curl's cookies as its own.
+Rows go in only while no browser runs, under the profile lock, and every connection is closed before Camoucat starts.
 A database at another schema version than Firefox's 17 is never touched, since Firefox drops a table it cannot read.
 
 Session cookies are never written, as Firefox never stores them.
@@ -65,15 +65,15 @@ curl still sends a cookie the site set on an earlier hop, and a fallback renders
 curl takes an https URL's proxy from the first of `https_proxy`, `HTTPS_PROXY`, `all_proxy` and `ALL_PROXY` that is set and not empty, and an http URL's from `http_proxy`, `all_proxy` and `ALL_PROXY`, never `HTTP_PROXY`.
 It reaches a host directly when `no_proxy`, or `NO_PROXY` if `no_proxy` is unset or empty, names it by [curl's rules](https://curl.se/libcurl/c/CURLOPT_NOPROXY.html).
 An HTTP, HTTPS, `socks5h` or `socks4a` proxy resolves the name itself; to a `socks5` or `socks4` proxy, curl sends the address it resolved.
-Camoufox goes through the proxy curl uses for the page it takes over, or directly when curl does, and has a SOCKS proxy resolve names.
-A redirect in Camoufox to the host's `www.` twin is reported, not followed, when curl would route the twin differently.
+Camoucat goes through the proxy curl uses for the page it takes over, or directly when curl does, and has a SOCKS proxy resolve names.
+A redirect in Camoucat to the host's `www.` twin is reported, not followed, when curl would route the twin differently.
 A proxy at an IPv6 address, or a SOCKS proxy with credentials, fails the browser, since Playwright cannot give either to Firefox.
 
-## When Camoufox takes over
+## When Camoucat takes over
 
-A bot challenge or a page its scripts have yet to build goes to [Camoufox](../../../packages/camoufox/default.nix), driven by Playwright.
+A bot challenge or a page its scripts have yet to build goes to [Camoucat](../../../packages/camoucat/default.nix), driven by Playwright.
 The markers for Cloudflare, DataDome, PerimeterX and Akamai, and the threshold for a script-built page, live in [challenge.py](../../../packages/browser-fetch/browser_fetch/challenge.py).
-Camoufox runs headed on a private Xvfb display, in a user, mount, network and PID namespace that dies with `browser-fetch`, with its own `/tmp`.
+Camoucat runs headed on a private Xvfb display, in a user, mount, network and PID namespace that dies with `browser-fetch`, with its own `/tmp`.
 [pasta](https://passt.top/) gives that namespace the host's network, with an address of `192.0.0.0/29` of its own, so the host's addresses and gateway are the real ones.
 A loopback port the host listens on is forwarded to the host's, so loopback, LAN and other private addresses, and proxies on them, are reached as curl reaches them; nothing connects into the namespace.
 It waits for the load and for a challenge to clear, within the bounds in [session.py](../../../packages/browser-fetch/browser_fetch/session.py).
@@ -91,11 +91,11 @@ browser-fetch --browser always https://example.org/
 browser-fetch --browser never https://example.org/
 ```
 
-## Camoufox's state
+## Camoucat's state
 
-Camoufox keeps one profile and one fingerprint under `$XDG_STATE_HOME/browser-fetch/`, mode 0700, so a challenge it passed stays passed.
-The fingerprint is drawn once per Camoufox release by Camoufox's own launcher, as Linux in `en-US`.
-Drawing it starts Camoufox, so only a login or a render draws it, and a page curl answers never waits on it.
+Camoucat keeps one profile and one fingerprint under `$XDG_STATE_HOME/browser-fetch/`, mode 0700, so a challenge it passed stays passed.
+The fingerprint is drawn once per Camoucat release by Camoucat's own launcher, as Linux in `en-US`.
+Drawing it starts Camoucat, so only a login or a render draws it, and a page curl answers never waits on it.
 Until one exists, or when it cannot be read, curl sends its Firefox profile's own User-Agent and Accept-Language; `BROWSER_FETCH_DEBUG=1` prints why.
 One render or login at a time uses the profile; another waits a bounded time, then fails.
 The render closes the browser before its deadline, which writes the cookies Firefox holds in memory to the jar for the next fetch.
@@ -134,13 +134,13 @@ Each of `browser-fetch`'s warnings follows the result, or that refusal, as a `[W
 
 ## The cookie jar is unusable
 
-`browser-fetch` exits 3 when Camoufox's `cookies.sqlite` has another schema version than 17, or cannot be read or written.
-A Camoufox release on a newer Firefox can move the version; the package check pins it against the packaged Camoufox.
-Start over with an empty profile as [Camoufox's state](#camoufoxs-state) shows, then fetch again.
+`browser-fetch` exits 3 when Camoucat's `cookies.sqlite` has another schema version than 17, or cannot be read or written.
+A Camoucat release on a newer Firefox can move the version; the package check pins it against the packaged Camoucat.
+Start over with an empty profile as [Camoucat's state](#camoucats-state) shows, then fetch again.
 
 ## A site still answers with a challenge
 
-The site rejects curl-impersonate's Firefox profile, and Camoufox did not clear its challenge within the wait either.
+The site rejects curl-impersonate's Firefox profile, and Camoucat did not clear its challenge within the wait either.
 Challenges that want a click are not answered.
 
 ## The browser fails

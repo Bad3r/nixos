@@ -75,7 +75,7 @@ convention = "google"
 "packages/warp-devices/tests/*" = ["PT009", "PT027"]
 "packages/workloads/tests/*" = ["PT009", "PT027"]
 "tests/backup-guard/*" = ["PT009"]
-"tests/camoufox-update/*" = ["PT009", "PT027"]
+"tests/camoucat-update/*" = ["PT009", "PT027"]
 # TODO: Remove each temporary quarantine in its own cleanup commit:
 # 1. packages/duplicati-r2-tools/**
 # 2. scripts/url-catalog-add.py

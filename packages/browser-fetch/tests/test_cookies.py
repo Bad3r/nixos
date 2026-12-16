@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Bad3r
-"""Camoufox's cookie jar against Gecko's rules (netwerk/cookie/, Firefox 158.0.1).
+"""Camoucat's cookie jar against Gecko's rules (netwerk/cookie/, Firefox 158.0.1).
 
 Each expected value cites the Gecko code or the RFC it comes from.
 """

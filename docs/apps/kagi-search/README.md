@@ -1,6 +1,6 @@
 # kagi-search
 
-`kagi-search` searches Kagi as the account signed in to [browser-fetch](../browser-fetch/README.md)'s Camoufox profile ([module](../../../modules/apps/kagi-search.nix), [package](../../../packages/kagi-search/default.nix)).
+`kagi-search` searches Kagi as the account signed in to [browser-fetch](../browser-fetch/README.md)'s Camoucat profile ([module](../../../modules/apps/kagi-search.nix), [package](../../../packages/kagi-search/default.nix)).
 It runs on browser-fetch's own Python modules, taken from browser-fetch's package.
 It reads the `kagi_session` cookie from browser-fetch's [cookie jar](../browser-fetch/README.md#the-cookie-jar), the `cookies.sqlite` of the profile under `$XDG_STATE_HOME/browser-fetch/`.
 
@@ -8,7 +8,7 @@ It reads the `kagi_session` cookie from browser-fetch's [cookie jar](../browser-
 
 Precondition: a local X display in `DISPLAY`.
 
-1. Open Kagi in browser-fetch's Camoufox:
+1. Open Kagi in browser-fetch's Camoucat:
 
    ```sh
    browser-fetch login https://kagi.com
@@ -26,7 +26,7 @@ Verify that the output lists numbered hits with URLs.
 
 ## Searches
 
-Each search is one request through browser-fetch's curl-impersonate, with the Camoufox fingerprint's headers and browser-fetch's [proxy rules](../browser-fetch/README.md#proxies); Camoufox never starts.
+Each search is one request through browser-fetch's curl-impersonate, with the Camoucat fingerprint's headers and browser-fetch's [proxy rules](../browser-fetch/README.md#proxies); Camoucat never starts.
 The jar is read and written under browser-fetch's profile lock, and every cookie change in Kagi's response is written back to it as a fetch's is.
 No redirect is followed: one to Kagi's sign-in page means the session is gone, one to its challenge is a bot challenge, and any other fails the search with its target.
 While a [login](../browser-fetch/README.md#sign-in-to-a-site) holds the profile, the jar read gives up after browser-fetch's short wait, so the search finds no session.

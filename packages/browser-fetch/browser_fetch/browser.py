@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Bad3r
-"""Camoufox with one persistent profile and identity, run by session.py in a namespace."""
+"""Camoucat with one persistent profile and identity, run by session.py in a namespace."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ GENERATE_SECONDS = 90
 # How long browser-fetch login keeps the browser, and the profile, before closing it.
 LOGIN_SECONDS = 30 * 60
 FINGERPRINT = "fingerprint.json"
-LOCK = "camoufox.lock"
+LOCK = "camoucat.lock"
 PROFILE = "profile"
 HOME = "home"
 _PR_SET_PDEATHSIG = 1
@@ -73,7 +73,7 @@ class Tools:
 
     unshare: str
     session: str
-    camoufox_version: str
+    camoucat_version: str
     pasta: str
 
 
@@ -139,7 +139,7 @@ def playwright_cookie(cookie: jar.Cookie) -> dict[str, Any]:
     return added
 
 
-class Camoufox:
+class Camoucat:
     """The fallback browser: one profile and one fingerprint under the state directory."""
 
     def __init__(
@@ -204,7 +204,7 @@ class Camoufox:
         fingerprint = cast("dict[str, Any]", data)
         headers = fingerprint.get("headers")
         if not (
-            fingerprint.get("browser") == self.tools.camoufox_version
+            fingerprint.get("browser") == self.tools.camoucat_version
             and isinstance(headers, dict)
             and {"user-agent", "accept-language"} <= headers.keys()
         ):
