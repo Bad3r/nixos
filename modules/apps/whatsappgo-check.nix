@@ -64,6 +64,36 @@ in
         machine.succeed("systemctl thaw systemd-resolved.service")
         assert "127.0.0.42:53" in error, error
         machine.succeed("echo '{}' | whatsappctl call preferences.get -")
+        # A real sudo prompt must follow EOF on the same pseudo-terminal.
+        machine.succeed("echo '${owner}:vm-only-pass' | chpasswd")
+        interactive = r"""
+          set timeout 10
+          spawn whatsappctl call preferences.get -
+          expect {
+            "Password:" { exit 1 }
+            "Ctrl-D" {}
+            default { exit 2 }
+          }
+          send -- "{}\r"
+          expect -timeout 1 {
+            "Password:" { exit 1 }
+            eof { exit 2 }
+            timeout {}
+          }
+          send -- "\004"
+          expect {
+            "Password:" {}
+            default { exit 3 }
+          }
+          send -- "vm-only-pass\r"
+          expect {
+            "disable_link_previews" {}
+            default { exit 4 }
+          }
+          expect eof
+          exit [lindex [wait] 3]
+        """
+        machine.succeed(owner + "${pkgs.expect}/bin/expect -c " + shlex.quote(interactive), timeout=timedelta(seconds=30))
         machine.succeed("whatsappctl search 'private test phrase'")
         machine.fail("journalctl --no-pager | grep -F 'private test phrase'")
         methods = machine.succeed("whatsappctl discover")

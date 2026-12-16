@@ -152,13 +152,21 @@ let
   '';
   control = pkgs.writeShellScriptBin "whatsappctl" ''
     set -eu
+    # Finish reading the terminal before sudo can prompt on the same tty.
+    input=()
+    if [[ -t 0 && ''${!#} == - ]]; then
+      printf 'Enter WhatsAppGo input, then press Ctrl-D on a new line before authenticating.\n' >&2
+      mapfile input
+    fi
     # Keep message text and recipients out of sudo and systemd unit logs.
     {
       printf '%s\0' "$#"
       if (( $# )); then
         printf '%s\0' "$@"
       fi
-      if [[ ! -t 0 || ''${!#} == - ]]; then
+      if [[ -t 0 ]]; then
+        printf '%s' "''${input[@]}"
+      else
         ${pkgs.coreutils}/bin/cat
       fi
     } | ${runClient} -p WorkingDirectory=${transfer} -- ${cli}
