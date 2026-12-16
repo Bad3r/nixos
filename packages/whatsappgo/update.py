@@ -23,8 +23,7 @@ from updater_bootstrap import bootstrap  # noqa: E402
 
 FLAKE_ROOT, PACKAGE_DIR = bootstrap(__file__, PACKAGE_NAME)
 HASHES_FILE = PACKAGE_DIR / "hashes.json"
-PACKAGE_ATTR = ".#whatsappgo.tools.goModules"
-sys.path.insert(0, str(FLAKE_ROOT / "scripts"))
+PACKAGE_ATTR = f"{FLAKE_ROOT}#whatsappgo.tools.goModules"
 
 from updater import (  # noqa: E402
     calculate_dependency_hash,
