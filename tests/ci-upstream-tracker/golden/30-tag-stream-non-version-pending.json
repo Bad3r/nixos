@@ -1,0 +1,33 @@
+{
+	"blockers_resolved": 0,
+	"blockers_total": 1,
+	"comment_body": null,
+	"issue": null,
+	"refs": [
+		{
+			"contains_sha": "",
+			"identifier": "releases/",
+			"kind": "tag-stream-version",
+			"label": "pending",
+			"note": "target >= 2.0.0 prefix releases/",
+			"owner": "radicle-dev",
+			"ref_type": "",
+			"repo": "heartwood",
+			"resolved": false,
+			"role": "blocker",
+			"section": "Upstream releases and channels",
+			"sig": "f8db800ba21b",
+			"state": "pending",
+			"sub_kind": "version",
+			"target_op": ">=",
+			"target_version": "2.0.0",
+			"url": "https://github.com/radicle-dev/heartwood/tags"
+		}
+	],
+	"timestamp": "2026-04-20T18:17Z",
+	"warnings": [],
+	"warnings_body": null,
+	"would_comment": false,
+	"would_transition_label": false,
+	"would_warn": false
+}

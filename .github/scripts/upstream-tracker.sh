@@ -163,23 +163,49 @@ classify_url() {
 	local owner="${BASH_REMATCH[1]}"
 	local repo="${BASH_REMATCH[2]}"
 	local tail="${BASH_REMATCH[3]}"
+	# Links copied from a comment or a tab carry a fragment or query that names no other resource.
+	tail="${tail%%#*}"
+	tail="${tail%%\?*}"
+	# Owner and repo land in API paths; anything beyond a GitHub name is unsupported.
+	local seg
+	for seg in "$owner" "$repo"; do
+		if [[ ! $seg =~ ^[A-Za-z0-9_.-]+$ || $seg == "." || $seg == ".." ]]; then
+			printf '\x1f\x1f\x1f'
+			return 0
+		fi
+	done
+	local kind="" id=""
 	case "$tail" in
-	pull/[0-9]*) printf 'pr\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#pull/}" ;;
-	issues/[0-9]*) printf 'issue\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#issues/}" ;;
-	releases/tag/*) printf 'release-tag\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#releases/tag/}" ;;
-	releases) printf 'release-stream\x1f%s\x1f%s\x1f' "$owner" "$repo" ;;
-	tree/*) printf 'tree-ref\x1f%s\x1f%s\x1f%s' "$owner" "$repo" "${tail#tree/}" ;;
-	*) printf '\x1f\x1f\x1f' ;;
+	pull/*) kind="pr" id="${tail#pull/}" ;;
+	issues/*) kind="issue" id="${tail#issues/}" ;;
+	releases/tag/*) kind="release-tag" id="${tail#releases/tag/}" ;;
+	releases) kind="release-stream" ;;
+	tags) kind="tag-stream" ;;
+	tree/*) kind="tree-ref" id="${tail#tree/}" ;;
 	esac
+	case "$kind" in
+	pr | issue) [[ $id =~ ^[0-9]+$ ]] || kind="" ;;
+	release-tag | tree-ref) ref_fragment_ok "$id" || kind="" ;;
+	esac
+	if [[ -z $kind ]]; then
+		printf '\x1f\x1f\x1f'
+		return 0
+	fi
+	printf '%s\x1f%s\x1f%s\x1f%s' "$kind" "$owner" "$repo" "$id"
+}
+
+# ref_fragment_ok s -> exit 0 when s is safe to splice into an API path as a ref.
+ref_fragment_ok() {
+	[[ $1 =~ ^[A-Za-z0-9._/+-]+$ && $1 != *..* ]]
 }
 
 # parse_note inspects a free-form note and returns:
-#   sub_kind\ttarget_op\ttarget_version\tcontains_sha\tcontains_owner\tcontains_repo\tref_type
+#   sub_kind\ttarget_op\ttarget_version\tcontains_sha\tcontains_owner\tcontains_repo\tref_type\ttag_prefix
 # sub_kind ∈ { "", "version", "contains", "ref-type-tag" }.
 # target_op ∈ { "", ">=", ">" }.
 parse_note() {
 	local note="$1"
-	local sub_kind="" target_op="" target_version="" contains_sha="" contains_owner="" contains_repo="" ref_type=""
+	local sub_kind="" target_op="" target_version="" contains_sha="" contains_owner="" contains_repo="" ref_type="" tag_prefix=""
 	local nocase_was_set=0
 	if shopt -q nocasematch; then
 		nocase_was_set=1
@@ -214,11 +240,14 @@ parse_note() {
 			sub_kind="ref-type-tag"
 		fi
 	fi
+	if [[ $note =~ (^|[[:space:]])prefix[[:space:]]+([^[:space:]]+) ]]; then
+		tag_prefix="${BASH_REMATCH[2]}"
+	fi
 	if [[ $nocase_was_set -eq 0 ]]; then
 		shopt -u nocasematch
 	fi
-	printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s' \
-		"$sub_kind" "$target_op" "$target_version" "$contains_sha" "$contains_owner" "$contains_repo" "$ref_type"
+	printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s' \
+		"$sub_kind" "$target_op" "$target_version" "$contains_sha" "$contains_owner" "$contains_repo" "$ref_type" "$tag_prefix"
 }
 
 # parse_issue_body consumes the issue body on stdin and emits two arrays on
@@ -288,8 +317,8 @@ parse_issue_body() {
 				continue
 			fi
 
-			local sub_kind target_op target_version contains_sha contains_owner contains_repo ref_type
-			IFS=$'\x1f' read -r sub_kind target_op target_version contains_sha contains_owner contains_repo ref_type \
+			local sub_kind target_op target_version contains_sha contains_owner contains_repo ref_type tag_prefix
+			IFS=$'\x1f' read -r sub_kind target_op target_version contains_sha contains_owner contains_repo ref_type tag_prefix \
 				<<<"$(parse_note "$note")"
 
 			local probe_kind=""
@@ -309,6 +338,25 @@ parse_issue_body() {
 				if [[ $sub_kind == "version" && -n $contains_sha ]]; then
 					warnings+=("$section: releases URL \`$url\` has both \`target $target_op\` and \`contains @sha\`; using \`target $target_op\`")
 				fi
+				;;
+			tag-stream)
+				if [[ $sub_kind != "version" ]]; then
+					warnings+=("$section: tags URL \`$url\` needs \`target {>=,>} X.Y.Z\`; skipping")
+					continue
+				fi
+				if [[ -z $tag_prefix && ${note,,} =~ (^|[[:space:]])prefix([[:space:]]|$) ]]; then
+					warnings+=("$section: tags URL \`$url\` has \`prefix\` without a value; skipping")
+					continue
+				fi
+				if [[ -n $tag_prefix ]] && ! ref_fragment_ok "$tag_prefix"; then
+					warnings+=("$section: tags URL \`$url\` has an invalid \`prefix\` \`$tag_prefix\`; skipping")
+					continue
+				fi
+				if [[ -n $contains_sha ]]; then
+					warnings+=("$section: tags URL \`$url\` ignores \`contains @sha\`; checking \`target $target_op\` only")
+				fi
+				probe_kind="tag-stream-version"
+				identifier="$tag_prefix"
 				;;
 			tree-ref)
 				case "$sub_kind" in
@@ -374,20 +422,105 @@ parse_issue_body() {
 
 # ----- probes -----------------------------------------------------------------
 
-# semver_ge a b -> exit 0 if a >= b by `sort -V`.
-semver_ge() {
+# num_cmp a b prints -1, 0, or 1 for two digit strings of any length.
+num_cmp() {
 	local a="$1" b="$2"
-	[[ $a == "$b" ]] && return 0
-	local first
-	first="$(printf '%s\n%s\n' "$a" "$b" | sort -V | head -n 1)"
-	[[ $first == "$b" ]]
+	a="${a#"${a%%[!0]*}"}"
+	b="${b#"${b%%[!0]*}"}"
+	if ((${#a} != ${#b})); then
+		((${#a} < ${#b})) && printf -- '-1' || printf '1'
+	elif [[ $a == "$b" ]]; then
+		printf '0'
+	elif [[ $a < $b ]]; then
+		printf -- '-1'
+	else
+		printf '1'
+	fi
 }
 
-# semver_gt a b -> exit 0 if a > b (strict) by `sort -V`.
+# semver_cmp a b prints -1, 0, or 1 by SemVer 2.0.0 precedence. Missing core
+# parts count as 0 and build metadata is ignored; versions outside
+# X[.Y...][-pre] fall back to `sort -V`.
+semver_cmp() {
+	local a="${1%%+*}" b="${2%%+*}"
+	local re='^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$'
+	if [[ ! $a =~ $re || ! $b =~ $re ]]; then
+		if [[ $a == "$b" ]]; then
+			printf '0'
+		elif [[ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | head -n 1)" == "$b" ]]; then
+			printf '1'
+		else
+			printf -- '-1'
+		fi
+		return 0
+	fi
+	local a_pre="" b_pre="" c i n
+	[[ $a == *-* ]] && a_pre="${a#*-}"
+	[[ $b == *-* ]] && b_pre="${b#*-}"
+	local -a ac bc
+	IFS=. read -ra ac <<<"${a%%-*}"
+	IFS=. read -ra bc <<<"${b%%-*}"
+	n=${#ac[@]}
+	((${#bc[@]} > n)) && n=${#bc[@]}
+	for ((i = 0; i < n; i++)); do
+		c="$(num_cmp "${ac[i]:-0}" "${bc[i]:-0}")"
+		[[ $c == 0 ]] || {
+			printf '%s' "$c"
+			return 0
+		}
+	done
+	# A release outranks its own prereleases.
+	if [[ -z $a_pre || -z $b_pre ]]; then
+		if [[ -z $a_pre && -z $b_pre ]]; then
+			printf '0'
+		elif [[ -z $a_pre ]]; then
+			printf '1'
+		else
+			printf -- '-1'
+		fi
+		return 0
+	fi
+	local -a ap bp
+	IFS=. read -ra ap <<<"$a_pre"
+	IFS=. read -ra bp <<<"$b_pre"
+	n=${#ap[@]}
+	((${#bp[@]} < n)) && n=${#bp[@]}
+	local x y
+	for ((i = 0; i < n; i++)); do
+		x="${ap[i]}" y="${bp[i]}"
+		if [[ $x =~ ^[0-9]+$ && $y =~ ^[0-9]+$ ]]; then
+			c="$(num_cmp "$x" "$y")"
+		elif [[ $x =~ ^[0-9]+$ ]]; then
+			c=-1
+		elif [[ $y =~ ^[0-9]+$ ]]; then
+			c=1
+		elif [[ $x == "$y" ]]; then
+			c=0
+		elif [[ "$(printf '%s\n%s\n' "$x" "$y" | LC_ALL=C sort | head -n 1)" == "$x" ]]; then
+			c=-1
+		else
+			c=1
+		fi
+		[[ $c == 0 ]] || {
+			printf '%s' "$c"
+			return 0
+		}
+	done
+	if ((${#ap[@]} == ${#bp[@]})); then
+		printf '0'
+	elif ((${#ap[@]} < ${#bp[@]})); then
+		printf -- '-1'
+	else
+		printf '1'
+	fi
+}
+
+semver_ge() {
+	[[ "$(semver_cmp "$1" "$2")" != -1 ]]
+}
+
 semver_gt() {
-	local a="$1" b="$2"
-	[[ $a == "$b" ]] && return 1
-	semver_ge "$a" "$b"
+	[[ "$(semver_cmp "$1" "$2")" == 1 ]]
 }
 
 # semver_satisfies op a b -> exit 0 if a OP b for op ∈ { ">=", ">" }.
@@ -462,9 +595,7 @@ probe_release_stream_version() {
 		printf 'missing\n'
 		return 0
 	fi
-	# SemVer says `1.0.0-rc1 < 1.0.0`, but `sort -V` sorts them as equal-ish
-	# so a prerelease tag would falsely satisfy `target >= 1.0.0`. Skip
-	# prereleases unless the target itself is a prerelease (user opted in).
+	# Prereleases count only when the target itself is a prerelease.
 	local target_is_prerelease=0
 	[[ $target == *-* ]] && target_is_prerelease=1
 	while IFS= read -r tag; do
@@ -508,6 +639,39 @@ probe_release_stream_contains() {
 	printf 'pending\n'
 }
 
+# Tags without GitHub release objects, such as mirrors that push only refs.
+# Only tags that start with the prefix count. The prefix and one following
+# slash are stripped, and the rest must be a plain version
+# (X[.Y...][-prerelease]); snapshot or build-metadata tags never match.
+probe_tag_stream_version() {
+	local owner="$1" repo="$2" prefix="$3" op="$4" target="$5" out ref name ver
+	out="$(api_or_missing "repos/$owner/$repo/git/matching-refs/tags${prefix:+/$prefix}" --paginate)"
+	if [[ $out == "__upstream_tracker_missing__" ]]; then
+		printf 'missing\n'
+		return 0
+	fi
+	local target_is_prerelease=0
+	[[ $target == *-* ]] && target_is_prerelease=1
+	while IFS= read -r ref; do
+		[[ -z $ref ]] && continue
+		name="${ref#refs/tags/}"
+		[[ $name == "$prefix"* ]] || continue
+		ver="${name#"$prefix"}"
+		ver="${ver#/}"
+		ver="${ver#v}"
+		ver="${ver#V}"
+		[[ $ver =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$ ]] || continue
+		if ((target_is_prerelease == 0)) && [[ $ver == *-* ]]; then
+			continue
+		fi
+		if semver_satisfies "$op" "$ver" "$target"; then
+			printf 'released:%s\n' "$name"
+			return 0
+		fi
+	done < <(printf '%s' "$out" | jq -r '.[].ref // empty')
+	printf 'pending\n'
+}
+
 probe_plain_tag() {
 	local owner="$1" repo="$2" tag="$3" out
 	out="$(api_or_missing "repos/$owner/$repo/git/ref/tags/$tag")"
@@ -541,6 +705,7 @@ probe_ref() {
 	release-tag) probe_release_tag "$owner" "$repo" "$identifier" ;;
 	release-stream-version) probe_release_stream_version "$owner" "$repo" "$target_op" "$target_version" ;;
 	release-stream-contains) probe_release_stream_contains "$owner" "$repo" "$contains_sha" ;;
+	tag-stream-version) probe_tag_stream_version "$owner" "$repo" "$identifier" "$target_op" "$target_version" ;;
 	tree-tag) probe_plain_tag "$owner" "$repo" "$identifier" ;;
 	tree-branch-sha) probe_branch_sha "$owner" "$repo" "$identifier" "$contains_sha" ;;
 	*) printf 'unknown\n' ;;

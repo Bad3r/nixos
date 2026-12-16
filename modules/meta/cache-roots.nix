@@ -57,6 +57,8 @@ let
     "planify"
     "podman-desktop"
     "proton-vpn"
+    "radicle-desktop"
+    "radicle-node"
     "searchfox-cli"
     "source-map-explorer"
     "tweakcc"

@@ -1,0 +1,17 @@
+{
+	"status": 200,
+	"body": [
+		{
+			"ref": "refs/tags/releases/1.10.3"
+		},
+		{
+			"ref": "refs/tags/releases/2.0.0"
+		},
+		{
+			"ref": "refs/tags/releases/2.0.0-rc.1"
+		},
+		{
+			"ref": "refs/tags/releasesx/9.0.0"
+		}
+	]
+}

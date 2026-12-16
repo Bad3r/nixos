@@ -114,6 +114,8 @@ let
     mold = true;
     sccache = true;
     sunshine = true;
+    "radicle-node" = true;
+    "radicle-desktop" = true;
   };
 
   # Nested toggles cannot go through appEnable, which routes every entry to a
