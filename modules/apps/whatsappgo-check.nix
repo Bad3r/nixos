@@ -24,6 +24,7 @@ in
           linger = true;
         };
         security.sudo-rs.enable = true;
+        services.resolved.enable = true;
         services.pipewire = {
           enable = true;
           pulse.enable = true;
@@ -53,6 +54,15 @@ in
         machine.fail(owner + "setsid -w whatsappctl status </dev/null", timeout=timedelta(seconds=10))
         machine.fail("command -v whatsappd", "command -v whatsappmcp")
         assert not json.loads(machine.succeed("whatsappctl status"))["logged_in"]
+        # Replace the stub after Landrun starts. A closed loopback port identifies
+        # the new resolver in Go's lookup error without sending traffic off the VM.
+        machine.succeed("systemctl freeze systemd-resolved.service")
+        stub = "/run/systemd/resolve/stub-resolv.conf"
+        machine.succeed(f"echo 'nameserver 127.0.0.42' > {stub}.new && mv {stub}.new {stub}")
+        machine.succeed("grep -Fx 'nameserver 127.0.0.42' /etc/resolv.conf")
+        error = machine.fail("whatsappctl call connection.connect 2>&1", timeout=timedelta(seconds=15))
+        machine.succeed("systemctl thaw systemd-resolved.service")
+        assert "127.0.0.42:53" in error, error
         machine.succeed("echo '{}' | whatsappctl call preferences.get -")
         machine.succeed("whatsappctl search 'private test phrase'")
         machine.fail("journalctl --no-pager | grep -F 'private test phrase'")

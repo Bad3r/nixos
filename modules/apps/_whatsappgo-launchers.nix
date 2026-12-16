@@ -25,6 +25,8 @@ let
     ];
   };
 
+  # resolved replaces the stub file on link changes. Landlock pins file rules to inodes.
+  resolver = if config.services.resolved.enable then "/run/systemd/resolve" else "/etc/resolv.conf";
   daemon = pkgs.writeShellScript "whatsappd" ''
     set -eu
     timezone=()
@@ -33,7 +35,7 @@ let
     fi
     exec ${landrun} "''${timezone[@]}" \
       --rox ${app.tools}/bin/whatsappd \
-      --ro /etc/hosts --ro /etc/resolv.conf \
+      --ro /etc/hosts --ro ${resolver} \
       --ro ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt \
       --ro /var/cache/whatsappgo-ui --rw ${transfer} \
       --rw /var/lib/whatsappgo --rw /var/cache/whatsappgo \
