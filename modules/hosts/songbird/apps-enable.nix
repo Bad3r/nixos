@@ -116,6 +116,7 @@ let
     sunshine = true;
     "radicle-node" = true;
     "radicle-desktop" = true;
+    tuicr = true;
   };
 
   # Nested toggles cannot go through appEnable, which routes every entry to a

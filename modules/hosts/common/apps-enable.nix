@@ -541,6 +541,7 @@ let
       torsocks.extended.enable = lib.mkOverride 1100 true;
       tlsx.extended.enable = lib.mkOverride 1100 true;
       tsx.extended.enable = lib.mkOverride 1100 true;
+      tuicr.extended.enable = lib.mkOverride 1100 false;
       tweakcc.extended.enable = lib.mkOverride 1100 true;
       "typescript-language-server".extended.enable = lib.mkOverride 1100 false;
       typora.extended.enable = lib.mkOverride 1100 false;
