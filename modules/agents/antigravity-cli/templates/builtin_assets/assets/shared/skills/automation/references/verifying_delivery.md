@@ -9,14 +9,29 @@ not proof of delivery and how to catch silent misses.
 
 Check signals in this order whenever an automation misses or needs verification:
 
-1.  **Expected output freshness**: Whatever the prompt was asked to produce (a
+1.  **Enablement & live status (`GetSidecars` RPC)**: Query the Language
+    Server's read-only `GetSidecars` RPC first (see Step 4.4 in `SKILL.md`,
+    including retrying outside the terminal sandbox if loopback is blocked;
+    never read or edit `<configDir>/config.json` directly, as it is blocked by
+    hardcoded permission denies and misreports plugin-provided automations and
+    `bypassUserConfig` hosts). Check `userConfig.enabled`, `status`,
+    `lastError`, and `pluginPath`: new automations start disabled, so
+    `enabled: false` is the most common reason an automation never fires
+    (whereas a missing `GetSidecars` entry on HTTP 200 means the sidecar was not
+    discovered or failed to parse). When diagnosing offline or staged files
+    outside `<configDir>/sidecars/` (even when a Language Server is running),
+    skip `GetSidecars` and proceed directly to the available deliverable,
+    `events/`, and `logs/` signals below.
+2.  **Expected output freshness**: Whatever the prompt was asked to produce (a
     dated report file, an updated JSON ledger, a sent message, a notification,
     or an email draft), or **Runs** and its transcript for conversation-only
     automations. This—not the scheduler log—is the signal that matters.
-2.  **Automations dashboard Runs & transcript** (backed by
+3.  **Automations dashboard Runs & transcript** (via the read-only
+    `GetSidecarEvents` RPC, or in the dashboard, backed by
     `<appDataDir>/sidecar_data/<sidecar-id>/events/`, where `<appDataDir>` is
     the App Data Directory given in your system prompt—never guess a
-    product-specific folder): Each `agentapi` invocation that reaches the server
+    product-specific folder; direct disk reads under `<appDataDir>` are blocked
+    in normal sessions): Each `agentapi` invocation that reaches the server
     records a run entry (or `Failed: ...` on server or flag errors). Checking
     **Runs** separates a wrapper that exited 0 without calling `agentapi` (or a
     run launched in a stripped environment lacking the scheduler's injected
@@ -26,11 +41,16 @@ Check signals in this order whenever an automation misses or needs verification:
     or `Ran` before the summary loads) rather than pausing on `Waiting for
     your input`, open the transcript when output is missing to inspect denied
     tools or output paths.
-3.  **Scheduler logs** (`<appDataDir>/sidecar_data/<sidecar-id>/logs/`): Check
+4.  **Scheduler logs** (via `ListSidecarLogFiles` and `GetSidecarLogs` RPCs,
+    backed by `<appDataDir>/sidecar_data/<sidecar-id>/logs/`): Check
     `sidecar.log`, or the active log file on multi-replica hosts (rotated files
     sit next to it; `[schedule]` timestamps are UTC while the start banner uses
-    RFC3339 local time). Each tick logs `Triggering command: ...`,
-    `Next execution scheduled in ...`, and either
+    RFC3339 local time). Anchor schedule checks to lines **after the latest
+    `=== sidecar "<id>" started at ... ===` banner** so prior disable/re-enable
+    cycles are not mistaken for the current run, and use the absolute `at
+    <timestamp> UTC` value in `Next execution scheduled in ... (at <timestamp>
+    UTC)` rather than the relative `in ...` duration. Each tick logs
+    `Triggering command: ...`, `Next execution scheduled in ...`, and either
     `Command completed successfully` or `Command failed: ...` (fast-exiting
     commands can log completion before the next-execution line). Triggering
     **Run Now** from the **Automations** dashboard (when the automation is
@@ -38,7 +58,7 @@ Check signals in this order whenever an automation misses or needs verification:
     writes `<timestamp>_manual.log` (local time) in the same `logs/` directory
     (note: **Run Now** skips cron schedule parsing and overlap checks, so still
     check the rolling scheduler log for parse or overlap errors).
-4.  **Direct wrapper check**: If `args` launches a custom wrapper or gate script
+5.  **Direct wrapper check**: If `args` launches a custom wrapper or gate script
     instead of `agentapi` directly, smoke-test it directly (see below).
 
 ## Why exit code 0 is not delivery
@@ -179,7 +199,7 @@ Observation                                                                | Lik
 :------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- | :--
 `Triggering command` + `Command completed successfully`, no new output | Wrapper/gate exited 0 without calling `agentapi`, or spawned conversation hit auto-denied permissions or wrong output path | Check **Runs** (`events/`) for a run entry (or `Failed: ...`), smoke-test any wrapper, and inspect the spawned transcript
 `Command failed: ...`                                                     | Wrapper, script header, sandbox denial, or `agentapi` (pre-client, flag, or server error) returned non-zero                | Read the lines above it in the scheduler log under `logs/` (or `<timestamp>_manual.log` for **Run Now**; check below the exit line for sandbox denials per the note above), check **Runs** (`Failed: ...`), and use **Run Now** rather than a stripped shell lacking injected server/auth/metadata environment variables
-No `Triggering command` line at the expected time                          | Sidecar disabled, invalid schedule/startup failure, jitter offset, Language Server downtime/restart (skips missed ticks), or machine sleep (collapses missed ticks into one catch-up run shortly after wake) | Check `Failed to parse schedule`, `Calculated jitter:`, and `Next execution scheduled in ...` (schedules may carry a deterministic jitter offset), plus `=== sidecar "<id>" started at ... ===` / `Scheduler started` lines (`Shutting down` only logs on graceful signal exit)
+No `Triggering command` line at the expected time                          | Sidecar disabled (most common for newly created automations), invalid schedule/startup failure, jitter offset, Language Server downtime/restart (skips missed ticks), or machine sleep (collapses missed ticks into one catch-up run shortly after wake) | First check `GetSidecars` (`userConfig.enabled`, `status`, `lastError`, `pluginPath`); if disabled, surface `[Open Automations Dashboard](sidecar://dashboard)` with the exact `display_name` (or `[<plugin>](customization://<dir>)` when `pluginPath` is set). Otherwise inspect `GetSidecarLogs` after the latest `=== sidecar "<id>" started at ... ===` banner for `Failed to parse schedule`, `[sidecar]`, `Calculated jitter:`, `Scheduler started`, and the absolute `at <timestamp> UTC` in `Next execution scheduled` (`Shutting down` only logs on graceful signal exit)
 `Previous command execution still running, skipping overlap`               | Earlier run never exited                                                                                                   | Find and stop the unresponsive process, then shorten the task or raise the cadence
 
 <!-- mdformat on -->

@@ -148,7 +148,7 @@ prompt. Write frontmatter with:
 
 -   `name`: from the frontmatter, or the file name if missing. Prefix it (for
     example `claude-reviewer`) if it clashes with a built-in or existing agent
-    such as `self`, `browser`, `research`, `deepagent`, or `review-agent`.
+    such as `self`, `browser`, or `research`.
 -   `description`: required; write one from the body if missing.
 -   `subagent: true` and `mainAgent: false`, so it stays a subagent.
 -   `tools`: always write it, since an omitted `tools` gets only a small
