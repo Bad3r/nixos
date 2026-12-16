@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Bad3r
-"""Camoufox's cookie jar: Gecko's cookies.sqlite, read and written as Firefox does.
+"""Camoucat's cookie jar: Gecko's cookies.sqlite, read and written as Firefox does.
 
-Gecko references are to netwerk/cookie/ of Firefox 158.0.1, Camoufox's base,
-with the default preferences Camoufox keeps.
+Gecko references are to netwerk/cookie/ of Firefox 159.0, Camoucat's base, with
+the default preferences Camoucat keeps.
 """
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ type Key = tuple[str, str, str, str]
 
 
 class CookieError(Exception):
-    """Camoufox's cookie database cannot be read or written safely."""
+    """Camoucat's cookie database cannot be read or written safely."""
 
 
 @dataclass(frozen=True)
@@ -391,7 +391,7 @@ def _row(row: _Row) -> Cookie | None:
 
 
 def read(database: Path) -> list[Cookie]:
-    """Return the cookies a top-level request may carry, from Camoufox's database.
+    """Return the cookies a top-level request may carry, from Camoucat's database.
 
     The caller holds the profile lock, so no browser has the database open.
     Gecko asks two jars on a top-level request (CookieService.cpp): the
@@ -774,7 +774,7 @@ def _stored_row(connection: sqlite3.Connection, cookie: Cookie) -> Cookie | None
 
 
 def store(database: Path, cookies: Iterable[Cookie], now: int) -> int:
-    """Write the cookies into Camoufox's database as Gecko would have; return the rows changed.
+    """Write the cookies into Camoucat's database as Gecko would have; return the rows changed.
 
     The caller holds the profile lock, so no browser has the database open,
     and no connection is left open on return. Each cookie meets the row of its

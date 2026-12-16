@@ -37,16 +37,16 @@ let
   ];
 in
 stdenv.mkDerivation (finalAttrs: {
-  pname = "camoufox";
+  pname = "camoucat";
   inherit (pin) version;
 
   src = fetchurl {
-    url = "https://github.com/daijro/camoufox/releases/download/v${finalAttrs.version}/camoufox-${finalAttrs.version}-lin.x86_64.zip";
+    url = "https://github.com/daijro/camoucat/releases/download/v${finalAttrs.version}/camoucat-${finalAttrs.version}-lin.x86_64.zip";
     hash = pin.srcHash;
   };
 
   sourceRoot = ".";
-  unpackCmd = "unzip -q $curSrc -d camoufox";
+  unpackCmd = "unzip -q $curSrc -d camoucat";
 
   nativeBuildInputs = [
     unzip
@@ -70,29 +70,25 @@ stdenv.mkDerivation (finalAttrs: {
   dontConfigure = true;
   dontBuild = true;
 
-  # Locked built-ins cannot be uninstalled by enterprise policy. Reconcile the
-  # shipped registry instead, so Firefox also removes them from existing profiles.
-  postPatch = ''
-    python3 ${./patch-policies.py} camoufox
-  '';
-
   # A Linux fingerprint reads only the font groups groups.json lists for
   # "lin" (the launcher's _generate_fontconfig); the macOS- and
   # Windows-only groups are dropped, and the build fails if Linux reads one.
   installPhase = ''
     runHook preInstall
     mkdir -p $out/lib $out/bin
-    jq -e '.readBy.lin - ["L", "LM", "LMW", "LW"] == []' camoufox/fonts/groups.json
-    rm -r camoufox/fonts/{M,MW,W}
-    cp -r camoufox $out/lib/camoufox
-    ln -s $out/lib/camoufox/camoufox $out/bin/camoufox
+    jq -e '.readBy.lin - ["L", "LM", "LMW", "LW"] == []' camoucat/fonts/groups.json
+    # uBlock Origin's filter lists stay as bundled: the add-on's own default.
+    grep -q "autoUpdate: false," camoucat/addons/UBO/js/background.js
+    rm -r camoucat/fonts/{M,MW,W}
+    cp -r camoucat $out/lib/camoucat
+    ln -s $out/lib/camoucat/camoucat $out/bin/camoucat
     runHook postInstall
   '';
 
   # Beside the binary, so Firefox still finds its files next to it.
   postFixup = ''
-    for exe in camoufox camoufox-bin; do
-      wrapProgram $out/lib/camoufox/$exe \
+    for exe in camoucat camoucat-bin; do
+      wrapProgram $out/lib/camoucat/$exe \
         --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}
     done
   '';
@@ -100,26 +96,27 @@ stdenv.mkDerivation (finalAttrs: {
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
-    grep -qx "Version=${finalAttrs.version}" $out/lib/camoufox/application.ini
-    HOME=$TMPDIR $out/lib/camoufox/camoufox --version
-    python3 ${./check-policies.py} $out/bin/camoufox
+    grep -qx "Version=${finalAttrs.version}" $out/lib/camoucat/application.ini
+    HOME=$TMPDIR $out/lib/camoucat/camoucat --version
+    python3 ${./check-profile.py} $out/bin/camoucat
     runHook postInstallCheck
   '';
 
   passthru = {
-    # What Camoufox's launcher starts on Linux (pkgman.LAUNCH_FILE).
-    executable = "${finalAttrs.finalPackage}/lib/camoufox/camoufox-bin";
+    # What Camoucat's launcher starts on Linux (camoucore's product.launch_files).
+    executable = "${finalAttrs.finalPackage}/lib/camoucat/camoucat-bin";
     python = python3Packages.callPackage ./python.nix {
-      inherit pin;
-      camoufox = finalAttrs.finalPackage;
+      # The jq program, not python3Packages' binding of the same name.
+      inherit jq pin;
+      camoucat = finalAttrs.finalPackage;
     };
     updateScript = ./update.py;
   };
 
   meta = {
     description = "Firefox build that spoofs a consistent device fingerprint, driven through Playwright";
-    homepage = "https://camoufox.com/";
-    changelog = "https://github.com/daijro/camoufox/releases/tag/v${finalAttrs.version}";
+    homepage = "https://camoubrowser.com/";
+    changelog = "https://github.com/daijro/camoucat/releases/tag/v${finalAttrs.version}";
     # The browser is MPL-2.0 and the bundled uBlock Origin GPL-3.0-or-later.
     # The Linux font groups add their own licenses, and Adobe's Kozuka
     # Mincho and Gothic Pr6N and Myriad Pro, which are not free.
@@ -139,6 +136,6 @@ stdenv.mkDerivation (finalAttrs: {
     ];
     sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
     platforms = [ "x86_64-linux" ];
-    mainProgram = "camoufox";
+    mainProgram = "camoucat";
   };
 })

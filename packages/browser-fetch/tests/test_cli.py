@@ -21,7 +21,7 @@ from browser_fetch import cookies as jar
 
 from tests.fakes import FakeBrowser, fake_curl
 
-cli_browser = cli.camoufox
+cli_browser = cli.camoucat
 
 SECRET = "s3cr3t-session-value"  # noqa: S105 - a stand-in cookie value
 
@@ -68,7 +68,7 @@ class MainTest(unittest.TestCase):
         self.addCleanup(curl_patch.stop)
         cookie = jar.Cookie("session", SECRET, "example.org", "/", 2**62, secure=True, created=1)
         self.browser = FakeBrowser(own=[cookie])
-        browser_patch = unittest.mock.patch.object(cli, "camoufox", return_value=self.browser)
+        browser_patch = unittest.mock.patch.object(cli, "camoucat", return_value=self.browser)
         browser_patch.start()
         self.addCleanup(browser_patch.stop)
 
@@ -137,7 +137,7 @@ class MainTest(unittest.TestCase):
         self.addCleanup(state.rmdir)
         self.addCleanup(state.chmod, 0o700)
         with (
-            unittest.mock.patch.object(cli, "camoufox", cli_browser),
+            unittest.mock.patch.object(cli, "camoucat", cli_browser),
             unittest.mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(state)}),
         ):
             for mode in ("never", "auto"):

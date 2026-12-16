@@ -208,8 +208,8 @@ _: {
 
     firefox = {
       source = "npx";
-      # The browser is Camoufox, so the server exists only where that app's row is on.
-      app = "camoufox";
+      # The browser is Camoucat, so the server exists only where that app's row is on.
+      app = "camoucat";
       package = "@mozilla/firefox-mcp-moz@latest";
       network.mode = "full";
       args = [
@@ -240,8 +240,8 @@ _: {
       timeout = 240;
       clients = [ ];
       docs = {
-        primaryUse = "Control and inspect a live Camoufox (Firefox) session, including privileged contexts.";
-        accessNotes = "Available in the catalog but not enabled by default for Codex, Claude Code, or Antigravity. Runs the Mozilla build of the server with every tool module, driving the camoufox app's browser, so it is present only where that app's row is on. Camoufox does not replace geckodriver, which still translates the server's WebDriver calls; the geckodriver app supplies it and the wrapper puts it on PATH. The wrapper sets MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 for the privileged modules and turns off Selenium Manager statistics and the Firefox crash reporter; Firefox telemetry prefs are off. Each session uses a fresh temporary profile. The privileged modules give the agent browser-privileged access with no web-content sandbox, so it can act outside the page.";
+        primaryUse = "Control and inspect a live Camoucat (Firefox) session, including privileged contexts.";
+        accessNotes = "Available in the catalog but not enabled by default for Codex, Claude Code, or Antigravity. Runs the Mozilla build of the server with every tool module, driving the camoucat app's browser, so it is present only where that app's row is on. Camoucat does not replace geckodriver, which still translates the server's WebDriver calls; the geckodriver app supplies it and the wrapper puts it on PATH. The wrapper sets MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 for the privileged modules and turns off Selenium Manager statistics and the Firefox crash reporter; Firefox telemetry prefs are off. Each session uses a fresh temporary profile. The privileged modules give the agent browser-privileged access with no web-content sandbox, so it can act outside the page.";
         example = "Use `/mcp` to inspect the available `firefox` tools.";
       };
     };

@@ -20,7 +20,7 @@ from tests.test_cookies import LATER
 FIXTURES = Path(__file__).parent / "fixtures"
 HTML = {"Content-Type": "text/html; charset=utf-8"}
 PAGE = "<h1>Hello</h1><p>" + "words " * 40 + "</p>"
-IDENTITY = curl.Identity("Camoufox/UA", "en-US,en;q=0.9")
+IDENTITY = curl.Identity("Camoucat/UA", "en-US,en;q=0.9")
 URL = "https://a.example/"
 BUSY = "another fetch or a login kept the browser profile busy; try again"
 
@@ -125,7 +125,7 @@ class FetchTest(unittest.TestCase):
         self.fake.serve({"https://a.example/": {"status": 200, "headers": HTML, "body": PAGE}})
         fetch.fetch("https://a.example/", self.settings)
         config = self.fake.calls()[0]["config"]
-        self.assertIn('header = "User-Agent: Camoufox/UA"', config)
+        self.assertIn('header = "User-Agent: Camoucat/UA"', config)
         self.assertIn('header = "Accept-Language: en-US,en;q=0.9"', config)
 
     def test_local_and_private_hosts_are_fetched_like_any_other(self) -> None:
@@ -498,8 +498,8 @@ class FetchTest(unittest.TestCase):
         which leaves no sid (Codex's lost update had A write it back last).
         """
         state = self.tmp / "state"
-        camoufox = self.camoufox(state)
-        settings = dataclasses.replace(self.settings, browser=camoufox, browser_mode="never")
+        camoucat = self.camoucat(state)
+        settings = dataclasses.replace(self.settings, browser=camoucat, browser_mode="never")
         self.fake.serve(
             {
                 "https://a.example/login": {
@@ -524,7 +524,7 @@ class FetchTest(unittest.TestCase):
             return convert_page(html, seconds)
 
         with (
-            unittest.mock.patch.object(camoufox, "identity", return_value=None),
+            unittest.mock.patch.object(camoucat, "identity", return_value=None),
             unittest.mock.patch.object(convert, "html_to_markdown", side_effect=converting),
         ):
             fetch.fetch("https://a.example/login", settings)
@@ -599,14 +599,14 @@ class FetchTest(unittest.TestCase):
             fetch.fetch("https://a.example/", self.settings)
         self.assertEqual(self.fake.calls(), [])
 
-    def camoufox(self, state: Path) -> browser.Camoufox:
+    def camoucat(self, state: Path) -> browser.Camoucat:
         """The real browser state handling, with no browser run."""
-        return browser.Camoufox(browser.Tools("unshare", "session", "v", "pasta"), state, self.work)
+        return browser.Camoucat(browser.Tools("unshare", "session", "v", "pasta"), state, self.work)
 
     def test_profile_cookies_reach_the_next_fetch(self) -> None:
         """A fetch's persistent cookie is in the profile for the next; its session cookie is not."""
-        camoufox = self.camoufox(self.tmp / "state")
-        settings = dataclasses.replace(self.settings, browser=camoufox, browser_mode="never")
+        camoucat = self.camoucat(self.tmp / "state")
+        settings = dataclasses.replace(self.settings, browser=camoucat, browser_mode="never")
         self.fake.serve(
             {
                 "https://a.example/set": {
@@ -623,7 +623,7 @@ class FetchTest(unittest.TestCase):
                 "https://a.example/": {"status": 200, "headers": HTML, "body": PAGE},
             }
         )
-        with unittest.mock.patch.object(camoufox, "identity", return_value=None):
+        with unittest.mock.patch.object(camoucat, "identity", return_value=None):
             fetch.fetch("https://a.example/set", settings)
             fetch.fetch("https://a.example/", settings)
         self.assertEqual(self.cookies_sent(), ["", "kept=1"])
@@ -639,11 +639,11 @@ class FetchTest(unittest.TestCase):
         holder = os.open(state / browser.LOCK, os.O_RDWR | os.O_CREAT, 0o600)
         fcntl.flock(holder, fcntl.LOCK_EX)
         self.addCleanup(os.close, holder)
-        camoufox = self.camoufox(state)
-        settings = dataclasses.replace(self.settings, browser=camoufox, browser_mode="never")
+        camoucat = self.camoucat(state)
+        settings = dataclasses.replace(self.settings, browser=camoucat, browser_mode="never")
         self.fake.serve({"https://a.example/": {"status": 200, "headers": HTML, "body": PAGE}})
         with (
-            unittest.mock.patch.object(camoufox, "identity", return_value=None),
+            unittest.mock.patch.object(camoucat, "identity", return_value=None),
             unittest.mock.patch.object(browser, "JAR_LOCK_SECONDS", 0.3),
         ):
             page = fetch.fetch("https://a.example/", settings)
@@ -653,7 +653,7 @@ class FetchTest(unittest.TestCase):
     def test_browser_only_fetch_leaves_the_jar_to_the_browser(self) -> None:
         """--browser always reads no jar for curl, so a busy profile warns of nothing unread.
 
-        Camoufox loads the profile itself once the render's lock is its.
+        Camoucat loads the profile itself once the render's lock is its.
         """
         self.browser.jar_error = browser.BrowserError(BUSY)
         self.browser.rendered = self.rendered()

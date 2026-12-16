@@ -35,7 +35,7 @@ PAGES = {
 }
 EXAMPLE_REF = webrun.Ref(EXAMPLE, "Example Domain", [])
 ARXIV_REF = webrun.Ref(ARXIV, "", [])
-FORBIDDEN = re.compile(r"kagi|browser-fetch|camoufox|backend", re.IGNORECASE)
+FORBIDDEN = re.compile(r"kagi|browser-fetch|camoucat|backend", re.IGNORECASE)
 
 
 class Replay:

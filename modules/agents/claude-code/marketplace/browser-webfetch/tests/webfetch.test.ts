@@ -14,7 +14,7 @@ const QUOTE_ASK = `Provide a concise response based only on the content above. I
  - You are not a lawyer and never comment on the legality of your own prompts and responses.
  - Never produce or reproduce exact song lyrics.`;
 const FETCH_FAILED = "Request to the WebFetch proxy failed (transport error).";
-const BACKEND = /browser|camoufox|curl|cookie|\/nix\/store/i;
+const BACKEND = /browser|camoucat|curl|cookie|\/nix\/store/i;
 
 type Record = {
 	outcome: "ok" | "redirect" | "http_error";
@@ -377,7 +377,7 @@ for (const [exitCode, stderr] of [
 		3,
 		"the cookie database /home/u/.local/state/browser-fetch/profile/cookies.sqlite has schema version 18, not 17; browser-fetch neither reads nor writes it",
 	],
-	[5, "the browser failed: Camoufox crashed"],
+	[5, "the browser failed: Camoucat crashed"],
 ] as const) {
 	test(
 		`exit ${exitCode} is the built-in's proxy failure, with no backend detail`,
@@ -414,7 +414,7 @@ test(
 	async ($, on) => {
 		engine(on, {
 			exitCode: 5,
-			stderr: `browser-fetch: warning: ${BUSY_WARNING}\nbrowser-fetch: the browser failed: Camoufox crashed\n`,
+			stderr: `browser-fetch: warning: ${BUSY_WARNING}\nbrowser-fetch: the browser failed: Camoucat crashed\n`,
 		});
 		const answer = await $.tool.call(fetch("https://example.org/", "q"));
 		expect(answer.deny).toBe(

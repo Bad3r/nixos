@@ -49,11 +49,11 @@ _: {
                 "${
                   pkgs.python3.withPackages (ps: [
                     ps.argcomplete
-                    # browser-fetch converts pages with markitdown and drives Camoufox.
+                    # browser-fetch converts pages with markitdown and drives Camoucat.
                     ps.markitdown
                     ps.playwright
                     ps.publicsuffixlist
-                    (pkgs.callPackage ../../packages/camoufox { }).python
+                    (pkgs.callPackage ../../packages/camoucat { }).python
                     ps.pillow
                     # kagi-search renders PDF pages with PDFium.
                     ps.pypdfium2

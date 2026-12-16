@@ -6,7 +6,7 @@
   Repository: https://github.com/Bad3r/nixos
 
   Summary:
-    * Sends the kagi_session cookie of browser-fetch's Camoufox jar through browser-fetch's curl-impersonate, and writes back what Kagi sets.
+    * Sends the kagi_session cookie of browser-fetch's Camoucat jar through browser-fetch's curl-impersonate, and writes back what Kagi sets.
     * Sign in once with `browser-fetch login https://kagi.com`.
     * Prints Kagi's first results page as numbered hits or JSON.
     * kagi-search-webrun answers Codex's web.run tool in place of OpenAI's search service.

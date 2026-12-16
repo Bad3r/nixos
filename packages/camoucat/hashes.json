@@ -1,0 +1,16 @@
+{
+	"version": "159.0-beta.48",
+	"srcHash": "sha256-cS5rHHSF4ECsErN0RHMMWWI7eSdiYLmbt8dylaxtFws=",
+	"libraryVersion": "0.5.12",
+	"libraryHash": "sha256-ZzgiaQyZKvz6gCjWLFOsKouwK/COD18PkPn7dtFw0QU=",
+	"coreVersion": "0.8.3",
+	"coreHash": "sha256-bKGX4uw5EUPSyqCTkpvfaAdguf1bxtpLGq9QeuUJEZs=",
+	"myuriVersion": "5.1.1",
+	"myuriHash": "sha256-+1TWBYn5qqilRMa7OGN1tRUOqxk0OjXcHdA2bjkDNOA=",
+	"cursoryVersion": "2.1.0",
+	"cursoryHash": "sha256-HeJtNz/D+ESzg6l+WkcvQzyYeLPJNKqAQUaAPkwmaG8=",
+	"fpgenVersion": "1.3.0",
+	"fpgenHash": "sha256-AXzBXq83PswEEEvI49QX1KJIqcPD6TcW+UrF62QqU0w=",
+	"modelUrl": "https://github.com/scrapfly/fingerprint-generator/releases/download/model-2/2026/model-release.zip",
+	"modelHash": "sha256-ZTC4MizapOwEKSHI2aA2mg5uAmm6Y2wBpyA+Si8QmTY="
+}
