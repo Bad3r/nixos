@@ -83,11 +83,12 @@ stdenv.mkDerivation (finalAttrs: {
     grep -q "autoUpdate: false," camoucat/addons/UBO/js/background.js
     rm -r camoucat/fonts/{M,MW,W}
 
-    # Playwright 1.65 sends downloadOptions.legacyInterceptor, which this
+    # Playwright 1.65 and 1.66 send downloadOptions.legacyInterceptor, which this
     # Juggler rejects (daijro/camoucat#1103). The patch ports Playwright's
     # Juggler download manager, so false takes the Downloads API path and true
-    # the old interceptor. Rebase it when upstream changes these files, and drop it
-    # once a release carries the port.
+    # the old interceptor. Older Playwright omits the field and also takes the
+    # Downloads API path. Rebase the patch when upstream changes these files, and
+    # drop it once a release carries the port.
     # omni.ja keeps its central directory up front; unzip reads it with exit 2.
     unzip -q camoucat/omni.ja -d omni 2>unzip.log && unzip_status=0 || unzip_status=$?
     if [ "$unzip_status" -ne 0 ]; then
