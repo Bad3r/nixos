@@ -1,18 +1,35 @@
 { metaOwner, nixosAppHelpers, ... }:
 let
   owner = metaOwner.username;
+  daemonNode =
+    { pkgs, ... }:
+    {
+      imports = [
+        (nixosAppHelpers.getApp "landrun")
+        (nixosAppHelpers.getApp "whatsappgo")
+      ];
+      _module.args = { inherit metaOwner; };
+      boot.kernelPackages = pkgs.linuxPackages_latest;
+      services.resolved.enable = true;
+      programs.whatsappgo.extended = {
+        enable = true;
+        package = pkgs.callPackage ../../packages/whatsappgo { };
+      };
+    };
 in
 {
   perSystem = { pkgs, ... }: {
     checks.whatsappgo-isolation = pkgs.testers.runNixOSTest {
       name = "whatsappgo-isolation";
+      nodes.warp =
+        { lib, ... }:
+        {
+          imports = [ daemonNode ];
+          options.programs.cloudflare-warp.extended.enable = lib.mkEnableOption "WARP";
+          config.programs.cloudflare-warp.extended.enable = true;
+        };
       nodes.machine = {
-        imports = [
-          (nixosAppHelpers.getApp "landrun")
-          (nixosAppHelpers.getApp "whatsappgo")
-        ];
-        _module.args = { inherit metaOwner; };
-        boot.kernelPackages = pkgs.linuxPackages_latest;
+        imports = [ daemonNode ];
         virtualisation = {
           memorySize = 3072;
           cores = 2;
@@ -24,14 +41,9 @@ in
           linger = true;
         };
         security.sudo-rs.enable = true;
-        services.resolved.enable = true;
         services.pipewire = {
           enable = true;
           pulse.enable = true;
-        };
-        programs.whatsappgo.extended = {
-          enable = true;
-          package = pkgs.callPackage ../../packages/whatsappgo { };
         };
       };
 
@@ -39,6 +51,15 @@ in
         from datetime import timedelta
         import json
         import shlex
+
+        # warp-svc replaces /etc/resolv.conf by rename once the daemon runs.
+        warp.start()
+        warp.wait_for_unit("whatsappgo.service")
+        warp.wait_for_file("/run/whatsappgo/whatsappd.sock")
+        warp.succeed("printf 'nameserver 127.0.0.42\\n' > /etc/resolv.conf.new && mv /etc/resolv.conf.new /etc/resolv.conf")
+        error = warp.fail("whatsappctl call connection.connect 2>&1", timeout=timedelta(seconds=15))
+        assert "127.0.2.2:53" in error or "127.0.2.3:53" in error, error
+        warp.shutdown()
 
         machine.start()
         machine.wait_for_unit("multi-user.target")
@@ -104,14 +125,34 @@ in
         def call(method, **params):
             return "whatsappctl call " + method + " " + shlex.quote(json.dumps(params))
 
-        machine.succeed(owner + f"sh -c 'echo {{}} > {transfer}/in'")
+        machine.succeed(owner + f"sh -c 'umask 077 && echo {{}} > /home/${owner}/private.json && mv /home/${owner}/private.json {transfer}/in'")
+        assert machine.succeed(f"stat -c '%a %U:%G' {transfer}/in").strip() == "600 ${owner}:users"
         machine.succeed(f"whatsappctl call preferences.get @{transfer}/in")
-        machine.succeed(f"runuser -u whatsappgo -- cp {transfer}/in /var/cache/whatsappgo-ui/other.json")
-        machine.succeed("runuser -u whatsappgo -- cat /var/cache/whatsappgo-ui/other.json")
+        result = machine.fail(call("profile.set_photo", path=transfer + "/in") + " 2>&1")
+        assert "640" in result and "JPEG" in result, result
+
+        machine.succeed(owner + f"sh -c 'echo {{}} > /tmp/cross-fs.json && chmod 0640 /tmp/cross-fs.json && mv /tmp/cross-fs.json {transfer}/moved.json'")
+        assert machine.succeed(f"stat -c '%a %U:%G' {transfer}/moved.json").strip() == "640 ${owner}:users"
+        machine.succeed(f"whatsappctl call preferences.get @{transfer}/moved.json")
+
+        machine.fail(f"runuser -u whatsappgo -- test -r {transfer}/in")
+        machine.fail("runuser -u whatsappgo -- ls /run/whatsappgo-transfer")
+        machine.succeed(
+            "systemd-run --quiet --wait --pipe --collect --uid=whatsappgo -p ProtectSystem=strict "
+            f"-p BindPaths=/run/whatsappgo-transfer/mount:{transfer} cat {transfer}/in"
+        )
+        machine.fail(
+            "systemd-run --quiet --wait --pipe --collect --uid=whatsappgo -p ProtectSystem=strict "
+            f"-p BindPaths=/run/whatsappgo-transfer/mount:{transfer} chmod 0777 {transfer}"
+        )
+
+        machine.succeed("runuser -u whatsappgo -- sh -c 'echo {} > /var/cache/whatsappgo-ui/other.json'")
         machine.fail("whatsappctl call preferences.get @/var/cache/whatsappgo-ui/other.json")
-        machine.succeed(f"runuser -u whatsappgo -- test -r {transfer}/in")
+
         machine.succeed(call("chat.export", chat_jid="test", path=transfer + "/out"))
         machine.succeed(owner + f"cat {transfer}/out")
+        assert machine.succeed(f"stat -c '%a %U:%G' {transfer}/out").strip() == "600 ${owner}:users"
+
         machine.succeed(owner + f"ln -s {db} {transfer}/link")
         before = machine.succeed(f"sha256sum {db}")
         for path in [db, transfer + "/link", transfer + "/../whatsappgo/device.db"]:
@@ -125,6 +166,9 @@ in
         machine.wait_for_file(rpc)
         prefs = json.loads(machine.succeed("whatsappctl call preferences.get"))
         assert prefs["disable_link_previews"] and not prefs["download_video"]
+        machine.succeed("systemctl restart whatsappgo-transfer")
+        machine.wait_for_file(rpc)
+        machine.succeed(f"whatsappctl call preferences.get @{transfer}/in")
 
         runtime = "/run/user/${toString metaOwner.uid}"
         machine.wait_for_unit("user@${toString metaOwner.uid}.service")

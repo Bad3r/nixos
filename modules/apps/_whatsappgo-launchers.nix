@@ -9,6 +9,8 @@ let
   landrun = lib.getExe config.programs.landrun.extended.package;
   ownerRuntime = "/run/user/${toString metaOwner.uid}";
   transfer = "/var/lib/whatsappgo-transfer";
+  transferMountRoot = "/run/whatsappgo-transfer";
+  transferMount = "${transferMountRoot}/mount";
   socket = "/run/whatsappgo/whatsappd.sock";
   xauth = "${pkgs.xauth}/bin/xauth";
   fonts = pkgs.makeFontsConf {
@@ -26,8 +28,30 @@ let
     ];
   };
 
+  warpPath = [
+    "programs"
+    "cloudflare-warp"
+    "extended"
+    "enable"
+  ];
+  warp = lib.hasAttrByPath warpPath config && lib.getAttrFromPath warpPath config;
+  # warp-svc recreates /etc/resolv.conf on every DNS change, and Landlock pins
+  # file rules to inodes. The service overlays a fixed copy naming warp-svc's
+  # local resolvers instead, so lookups fail closed while WARP is down.
+  resolvConfext = pkgs.runCommandLocal "whatsappd-resolv-confext" { } ''
+    mkdir -p "$out/etc/extension-release.d"
+    printf 'nameserver %s\n' 127.0.2.2 127.0.2.3 > "$out/etc/resolv.conf"
+    # systemd matches the release file name to the directory name.
+    echo "ID=_any" > "$out/etc/extension-release.d/extension-release.$(basename "$out")"
+  '';
   # resolved replaces the stub file on link changes. Landlock pins file rules to inodes.
-  resolver = if config.services.resolved.enable then "/run/systemd/resolve" else "/etc/resolv.conf";
+  resolver =
+    if warp then
+      "/etc/resolv.conf"
+    else if config.services.resolved.enable then
+      "/run/systemd/resolve"
+    else
+      "/etc/resolv.conf";
   daemon = pkgs.writeShellScript "whatsappd" ''
     set -eu
     timezone=()
@@ -105,6 +129,7 @@ let
         ;;
     esac
     # QT_FORCE_STDERR_LOGGING: Qt otherwise logs to journald, whose socket Landrun blocks.
+    # QT_QPA_PLATFORMTHEME: the GTK and GNOME themes reach for the session bus and AT-SPI.
     exec ${landrun} "''${rules[@]}" \
       --rox ${pkgs.stdenv.cc.bintools.dynamicLinker} \
       --rox ${app}/bin/whatsappgo --rox ${app}/bin/.whatsappgo-wrapped \
@@ -119,7 +144,7 @@ let
       --env LANG=C.UTF-8 --env QT_QUICK_BACKEND=software \
       --env QT_QUICK_CONTROLS_STYLE=Fusion --env WHATSAPPGO_MANAGED=1 \
       --env WHATSAPPGO_DISABLE_PROFILE_MONITORS=1 \
-      --env QT_FORCE_STDERR_LOGGING=1 \
+      --env QT_FORCE_STDERR_LOGGING=1 --env QT_QPA_PLATFORMTHEME=generic \
       -- ${app}/bin/whatsappgo
   '';
 
@@ -156,6 +181,33 @@ let
             print("WhatsAppGo notification failed:", type(error).__name__, file=sys.stderr)
   '';
 
+  mountTransfer = pkgs.writeShellScript "whatsappgo-transfer-mount" ''
+    set -eu
+    # Strip any legacy default ACL from earlier setups so UMask=0077 applies cleanly.
+    ${lib.getExe' pkgs.acl "setfacl"} -b ${transfer}
+    if ${lib.getExe' pkgs.util-linux "mountpoint"} -q ${transferMount}; then
+      exit 0
+    fi
+    ${lib.getExe' pkgs.coreutils "install"} -d -m 0700 ${transferMountRoot} ${transferMount}
+    app_uid=$(${lib.getExe' pkgs.coreutils "id"} -u whatsappgo)
+    app_gid=$(${lib.getExe' pkgs.coreutils "id"} -g whatsappgo)
+    transfer_gid=$(${lib.getExe' pkgs.getent "getent"} group whatsappgo-transfer | ${lib.getExe' pkgs.coreutils "cut"} -d: -f3)
+    exec ${lib.getExe' pkgs.util-linux "mount"} --bind \
+      --map-users "0:0:1" \
+      --map-users "${toString metaOwner.uid}:$app_uid:1" \
+      --map-groups "${toString metaOwner.gid}:$app_gid:1" \
+      --map-groups "$transfer_gid:$transfer_gid:1" \
+      -o nodev,nosuid,noexec \
+      ${transfer} ${transferMount}
+  '';
+
+  unmountTransfer = pkgs.writeShellScript "whatsappgo-transfer-unmount" ''
+    set -eu
+    if ${lib.getExe' pkgs.util-linux "mountpoint"} -q ${transferMount}; then
+      exec ${lib.getExe' pkgs.util-linux "umount"} ${transferMount}
+    fi
+  '';
+
   # Never grant passwordless access to the account or its RPC socket.
   runClient = lib.trim ''
     ${config.security.wrapperDir}/sudo -k -- ${pkgs.systemd}/bin/systemd-run \
@@ -163,6 +215,7 @@ let
       -p NoNewPrivileges=yes -p PrivateDevices=yes -p ProtectHome=yes \
       -p ProtectSystem=strict -p RestrictAddressFamilies=AF_UNIX \
       -p InaccessiblePaths=/var/lib/whatsappgo -p LimitCORE=0 \
+      -p Requires=whatsappgo-transfer.service -p After=whatsappgo-transfer.service \
       -p Wants=whatsappgo.service -p After=whatsappgo.service
   '';
   desktop = pkgs.writeShellScriptBin "whatsappgo" ''
@@ -187,8 +240,9 @@ let
     fi
     # The Wayland connector replaces stdin with the display socket.
     "''${connect[@]}" ${runClient} \
-      "''${audio[@]}" -p UMask=0007 -p WorkingDirectory=${transfer} \
-      -p 'ReadWritePaths=/run/whatsappgo-ui /var/lib/whatsappgo-ui /var/cache/whatsappgo-ui ${transfer}' \
+      "''${audio[@]}" -p UMask=0077 -p WorkingDirectory=${transfer} \
+      -p 'ReadWritePaths=/run/whatsappgo-ui /var/lib/whatsappgo-ui /var/cache/whatsappgo-ui' \
+      -p BindPaths=${transferMount}:${transfer} \
       -- ${gui} "''${session[@]}" <<<"$cookie" | ${pkgs.python3}/bin/python3 -I ${notifications}
   '';
   control = pkgs.writeShellScriptBin "whatsappctl" ''
@@ -210,11 +264,17 @@ let
       else
         ${pkgs.coreutils}/bin/cat
       fi
-    } | ${runClient} -p WorkingDirectory=${transfer} -- ${cli}
+    } | ${runClient} -p WorkingDirectory=${transfer} -p BindReadOnlyPaths=${transferMount}:${transfer} -- ${cli}
   '';
 in
 {
-  inherit daemon;
+  inherit
+    daemon
+    mountTransfer
+    unmountTransfer
+    transferMount
+    ;
+  resolvConfext = if warp then resolvConfext else null;
   clients = pkgs.symlinkJoin {
     name = "whatsappgo-isolated-${app.version}";
     paths = [

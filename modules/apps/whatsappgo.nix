@@ -68,57 +68,81 @@ let
           };
         };
 
-        systemd.tmpfiles.rules = [
-          "d /var/lib/whatsappgo-ui 0700 whatsappgo whatsappgo -"
-          "d /var/cache/whatsappgo-ui 0700 whatsappgo whatsappgo -"
-          "d /run/whatsappgo-ui 0700 whatsappgo whatsappgo -"
-          "d /var/lib/whatsappgo-transfer 2770 root whatsappgo-transfer -"
-          "a /var/lib/whatsappgo-transfer - - - - d:u::rwx,d:g::rwx,d:o::---"
-          "L /var/lib/whatsappgo-ui/Downloads - - - - /var/lib/whatsappgo-transfer"
-        ];
+        systemd = {
+          tmpfiles.rules = [
+            "d /var/lib/whatsappgo-ui 0700 whatsappgo whatsappgo -"
+            "d /var/cache/whatsappgo-ui 0700 whatsappgo whatsappgo -"
+            "d /run/whatsappgo-ui 0700 whatsappgo whatsappgo -"
+            "d /var/lib/whatsappgo-transfer 0770 root whatsappgo-transfer -"
+            "L /var/lib/whatsappgo-ui/Downloads - - - - /var/lib/whatsappgo-transfer"
+          ];
 
-        systemd.services.whatsappgo = {
-          description = "WhatsAppGo linked device";
-          after = [ "network.target" ];
-          wantedBy = [ "multi-user.target" ];
-          # Wait for the listening socket before starting clients.
-          postStart = ''
-            until test -S /run/whatsappgo/whatsappd.sock; do
-              sleep 0.1
-            done
-          '';
-          serviceConfig = {
-            ExecStart = sandbox.daemon;
-            User = "whatsappgo";
-            Group = "whatsappgo";
-            StateDirectory = "whatsappgo";
-            CacheDirectory = "whatsappgo";
-            RuntimeDirectory = "whatsappgo";
-            StateDirectoryMode = "0700";
-            CacheDirectoryMode = "0700";
-            RuntimeDirectoryMode = "0700";
-            RuntimeDirectoryPreserve = "yes";
-            TimeoutStartSec = 20;
-            UMask = "0077";
-            Restart = "on-failure";
-            NoNewPrivileges = true;
-            PrivateDevices = true;
-            PrivateTmp = true;
-            ProtectHome = true;
-            ProtectSystem = "strict";
-            ProtectKernelTunables = true;
-            ProtectKernelModules = true;
-            ProtectControlGroups = true;
-            RestrictSUIDSGID = true;
-            RestrictNamespaces = true;
-            RestrictAddressFamilies = [
-              "AF_UNIX"
-              "AF_INET"
-              "AF_INET6"
-            ];
-            CapabilityBoundingSet = "";
-            LimitCORE = 0;
-            ReadWritePaths = [ "/var/lib/whatsappgo-transfer" ];
+          services = {
+            whatsappgo-transfer = {
+              description = "ID-mapped transfer mount for WhatsAppGo";
+              after = [
+                "local-fs.target"
+                "systemd-tmpfiles-setup.service"
+              ];
+              before = [ "whatsappgo.service" ];
+              unitConfig.RequiresMountsFor = [ "/var/lib/whatsappgo-transfer" ];
+              serviceConfig = {
+                Type = "oneshot";
+                RemainAfterExit = true;
+                ExecStart = sandbox.mountTransfer;
+                ExecStop = sandbox.unmountTransfer;
+              };
+            };
+
+            whatsappgo = {
+              description = "WhatsAppGo linked device";
+              bindsTo = [ "whatsappgo-transfer.service" ];
+              after = [
+                "network.target"
+                "whatsappgo-transfer.service"
+              ];
+              wantedBy = [ "multi-user.target" ];
+              # Wait for the listening socket before starting clients.
+              postStart = ''
+                until test -S /run/whatsappgo/whatsappd.sock; do
+                  sleep 0.1
+                done
+              '';
+              serviceConfig = {
+                ExecStart = sandbox.daemon;
+                User = "whatsappgo";
+                Group = "whatsappgo";
+                StateDirectory = "whatsappgo";
+                CacheDirectory = "whatsappgo";
+                RuntimeDirectory = "whatsappgo";
+                StateDirectoryMode = "0700";
+                CacheDirectoryMode = "0700";
+                RuntimeDirectoryMode = "0700";
+                RuntimeDirectoryPreserve = "yes";
+                TimeoutStartSec = 20;
+                UMask = "0077";
+                Restart = "on-failure";
+                NoNewPrivileges = true;
+                PrivateDevices = true;
+                PrivateTmp = true;
+                ProtectHome = true;
+                ProtectSystem = "strict";
+                ProtectKernelTunables = true;
+                ProtectKernelModules = true;
+                ProtectControlGroups = true;
+                RestrictSUIDSGID = true;
+                RestrictNamespaces = true;
+                RestrictAddressFamilies = [
+                  "AF_UNIX"
+                  "AF_INET"
+                  "AF_INET6"
+                ];
+                CapabilityBoundingSet = "";
+                LimitCORE = 0;
+                BindPaths = [ "${sandbox.transferMount}:/var/lib/whatsappgo-transfer" ];
+                ExtensionDirectories = lib.optional (sandbox.resolvConfext != null) sandbox.resolvConfext;
+              };
+            };
           };
         };
       };
