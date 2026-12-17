@@ -11,6 +11,8 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 BODY = b"camoucat download check\n"
+# Seconds a context close may take while /slow is still streaming.
+CLOSE_LIMIT = 10
 PAGE = b'<a id="file" href="/file">file</a><a id="slow" href="/slow">slow</a>'
 
 
@@ -103,7 +105,15 @@ def main() -> None:
                 Path(swapped.value.path()).read_bytes() == BODY,
                 "A download after a browsing context swap differs from the response",
             )
+            # The server holds /slow open for 30 s, which a close that waits on it would show.
+            with page.expect_download():
+                page.click("#slow")
+            started = time.monotonic()
             accepting.close()
+            require(
+                time.monotonic() - started < CLOSE_LIMIT,
+                "Closing a context waited on its in-flight download",
+            )
 
             refusing = browser.new_context(accept_downloads=False)
             page = refusing.new_page()
@@ -118,8 +128,8 @@ def main() -> None:
             browser.close()
             server.shutdown()
     print(
-        "PASS: a download saves, cancels, survives a browsing context swap and is refused"
-        " under Playwright's download options"
+        "PASS: a download saves, cancels, survives a browsing context swap, ends with its"
+        " context and is refused under Playwright's download options"
     )
 
 
