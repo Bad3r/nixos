@@ -83,6 +83,12 @@ let
       };
 
       environment = {
+        # Agent sandboxes hide /run, so the loader must resolve through the store.
+        sessionVariables = {
+          NIX_LD = lib.mkForce "${config.system.path}/share/nix-ld/lib/ld.so";
+          NIX_LD_LIBRARY_PATH = lib.mkForce "${config.system.path}/share/nix-ld/lib";
+        };
+
         variables = {
           VSCODE_SERVER_TAR = "${pkgs.gnutar}/bin/tar";
           NODE_PATH = "${pkgs.nodejs_24}/lib/node_modules";
