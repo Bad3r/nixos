@@ -20,6 +20,7 @@
   pciutils,
   pipewire,
   udev,
+  zip,
 }:
 
 let
@@ -50,6 +51,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   nativeBuildInputs = [
     unzip
+    zip
     autoPatchelfHook
     jq
     makeWrapper
@@ -80,6 +82,32 @@ stdenv.mkDerivation (finalAttrs: {
     # uBlock Origin's filter lists stay as bundled: the add-on's own default.
     grep -q "autoUpdate: false," camoucat/addons/UBO/js/background.js
     rm -r camoucat/fonts/{M,MW,W}
+
+    # Playwright 1.65 and 1.66 send downloadOptions.legacyInterceptor, which this
+    # Juggler rejects (daijro/camoucat#1103). The patch ports Playwright's
+    # Juggler download manager, so false takes the Downloads API path and true
+    # the old interceptor. Older Playwright omits the field and also takes the
+    # Downloads API path. Rebase the patch when upstream changes these files, and
+    # drop it once a release carries the port.
+    # omni.ja keeps its central directory up front; unzip reads it with exit 2.
+    unzip -q camoucat/omni.ja -d omni 2>unzip.log && unzip_status=0 || unzip_status=$?
+    if [ "$unzip_status" -ne 0 ]; then
+      if [ "$unzip_status" -ne 2 ] || grep -vE 'extra bytes at beginning or within zipfile|attempting to process anyway|reported length of central directory is|bytes too long \(Atari STZip|zipfile\?\)\.  Compensating' unzip.log; then
+        cat unzip.log >&2
+        exit 1
+      fi
+    fi
+    [ "$(find omni -type f | wc -l)" -eq "$(unzip -Z1 camoucat/omni.ja 2>/dev/null | grep -vc '/$')" ]
+    patch -d omni -p1 --fuzz=0 --no-backup-if-mismatch < ${./juggler-download-manager.patch}
+    rm camoucat/omni.ja
+    (cd omni && find . -exec touch -h -d @1262304000 {} + && find . -type f | LC_ALL=C sort | zip -q -X -9 -@ ../camoucat/omni.ja)
+    # The download manager's path adds each download to Firefox's list, which
+    # otherwise opens the panel and writes the file into GTK's recent documents.
+    substituteInPlace camoucat/camoucat.cfg \
+      --replace-fail 'defaultPref("browser.download.panel.shown", true);' \
+      'defaultPref("browser.download.panel.shown", true);
+    defaultPref("browser.download.alwaysOpenPanel", false);
+    defaultPref("browser.download.manager.addToRecentDocs", false);'
     cp -r camoucat $out/lib/camoucat
     ln -s $out/lib/camoucat/camoucat $out/bin/camoucat
     runHook postInstall
@@ -99,6 +127,8 @@ stdenv.mkDerivation (finalAttrs: {
     grep -qx "Version=${finalAttrs.version}" $out/lib/camoucat/application.ini
     HOME=$TMPDIR $out/lib/camoucat/camoucat --version
     python3 ${./check-profile.py} $out/bin/camoucat
+    ${python3.withPackages (ps: [ ps.playwright ])}/bin/python3 ${./check-downloads.py} \
+      $out/lib/camoucat/camoucat-bin
     runHook postInstallCheck
   '';
 
