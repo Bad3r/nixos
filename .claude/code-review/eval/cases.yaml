@@ -1,0 +1,75 @@
+cases:
+  - name: sha-930933c7
+    base: 330c3b76d7b5003bfef975a1b0c3ca212456c826
+    head: 930933c796c603437e79de98c047325e78b7c391
+    expected_findings:
+      - file: modules/hm-apps/nixvim.nix
+        line: 1428
+        severity: important
+        summary: >-
+          The new <Tab> and <S-Tab> indent maps use mode = "v", which covers
+          Select mode as well as Visual mode. They shadow nvim-cmp's <Tab> and
+          <S-Tab> mappings, which register in modes {'i', 's'}, so inside a
+          snippet placeholder Tab indents the selection instead of moving to the
+          next completion item. mode = "x" limits the maps to Visual mode.
+        failure_scenario: >-
+          A user expands a function snippet, and its first placeholder "arg1" is
+          selected in Select mode. They press Tab to pick the next completion
+          item; the line indents and the selection is reselected instead.
+    source: fixed in c4586266c
+  - name: pr-614
+    base: 459c28dce830b1eade7aebcd4dc9464dc8327f55
+    head: a98b97b52354797bec310f8fbff55ab6238760a6
+    expected_findings:
+      - file: modules/workloads/networks.nix
+        line: 283
+        severity: important
+        summary: >-
+          The workload-egress unit deletes every ip rule with a preference in
+          31000-31999 and re-adds the band in one ip -batch. That swap is not
+          atomic, and ip -batch stops at the first error, so during the swap, or
+          for good after a failed add, a warp network has no unreachable
+          fallback and a none network has no rule at all; guest traffic falls
+          through to the main table and out the uplink. The pref-range delete
+          also removes rules the unit does not own, such as one warp-svc adds
+          without a preference, which the kernel can place inside the band.
+        failure_scenario: >-
+          The unit reruns when the CloudflareWARP device appears, and one "rule
+          add" fails part-way. ip -batch stops, and a VM on a network with
+          egress = "none" reaches 1.1.1.1 directly through the LAN uplink.
+    source: fixed in PR 641
+  - name: pr-655
+    base: 102a2a6000b4a0fc1b9a489607642a70b07846b1
+    head: ba1f06274d8e8680a4b1720e67ffc843ebdd42bd
+    expected_findings:
+      - file: packages/sbx/sbx/core.py
+        line: 1229
+        severity: important
+        summary: >-
+          _enqueue publishes the ticket file through waitqueue.enqueue and then
+          journals and prints before "ticket = ticket or self._enqueue(...)"
+          assigns it. A signal or exception in that window leaves ticket as
+          None, so the finally in _admitted removes nothing and the ticket stays
+          live for the life of the process. In the long-running MCP server, that
+          ticket blocks every later waiter until its deadline passes.
+        failure_scenario: >-
+          An MCP create with a 600 s wait queues, and SIGINT arrives while
+          journal.record runs after the rename. The ticket names the MCP
+          server's live pid, so live() keeps it, and the next create with --wait
+          sits behind it for 600 s, then fails with wait-timeout.
+    source: fixed in PR 671
+  - name: sha-73f2a4f5
+    base: 8cf661122e97cb20e58aa5c0a655eaaf6f9eea41
+    head: 73f2a4f5381914c1bf5e4639cdbc93ec44b4edb3
+    expected_findings: []
+    source: "healthy, like sha-930933c7"
+  - name: pr-650
+    base: a35c89f1d9a3a0be8b5c4e3940ca8eb55b1991fc
+    head: c94006ac1d2797d6e686926826faf6bd1df9f620
+    expected_findings: []
+    source: "healthy, like pr-614"
+  - name: pr-658
+    base: 2d0678a60a07baf8dec31401f5c572dd49caa5d3
+    head: b0f3ad50469d9e060f4dd87d725af38a7e1deb86
+    expected_findings: []
+    source: "healthy, like pr-655"
