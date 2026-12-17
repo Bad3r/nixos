@@ -30,7 +30,7 @@ _: {
         };
         systemd.user.services.radicle-node.Service.ImportCredential = [ "dev.radicle.node.passphrase" ];
 
-        # The service's key-file condition is checked only at login; retry the start when the key or the passphrase lands.
+        # Nothing but login starts the service; retry when the key or the passphrase lands.
         systemd.user.paths.radicle-node = {
           Unit.Description = "Start Radicle Node when its key or passphrase appears";
           Path.PathChanged = [
