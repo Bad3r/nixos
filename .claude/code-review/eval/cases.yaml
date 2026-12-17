@@ -110,7 +110,42 @@ cases:
           A command runs cat <<E\\F, ends the heredoc with a line E\F, and then
           runs sbx run nixos --net egress -- true. The hook waits for EF,
           swallows the sbx line, and allows the whole command without asking.
-    source: fixed in PR 669
+      - file: modules/agents/hooks/sbx-approval.py
+        line: 211
+        severity: important
+        summary: >-
+          heredoc() marks a heredoc body as a script only from the words on the
+          line that holds the << operator. bodies() checks a quoted-delimiter
+          body only when that flag is set, so a body that a later line of the
+          same pipeline hands to eval, bash or source is never checked.
+        failure_scenario: >-
+          A command runs cat <<'E' | on one line, sbx run nixos --net egress --
+          true on the next, then E, then eval "$(cat)". The hook allows it, and
+          bash starts an egress sandbox without asking.
+      - file: modules/agents/hooks/sbx-approval.py
+        line: 483
+        severity: important
+        summary: >-
+          For eval, the hook checks each argument on its own, but eval joins its
+          arguments into one script before running it. An sbx command whose
+          option is split across one argument, such as an escaped space, passes
+          the check and still reaches sbx as a gated command.
+        failure_scenario: >-
+          eval -- sbx run nixos --ne\ egress -- true is allowed. eval runs sbx
+          run nixos --ne egress -- true, and the sbx parser reads --ne as --net.
+      - file: modules/agents/hooks/sbx-approval.py
+        line: 306
+        severity: important
+        summary: >-
+          scan() opens a heredoc at any unquoted << outside quotes, but
+          substitution() only recognises $( and backquotes. A << inside ${...}
+          or $[...] is plain text to bash, yet the hook reads the following
+          lines as a heredoc body and checks them only for substitutions, so an
+          sbx line there goes unchecked.
+        failure_scenario: >-
+          A command runs echo ${x:-a<<E}, then sbx run nixos --net egress --
+          true, then E}. The hook allows it, and bash runs the sbx line.
+    source: "fixed in PR 669; fixed in PR 669, 2b319aee and PR 672"
   - name: pr-209
     base: ac3b4361b60df98282b445a694f200830aa217c6
     head: c887eedb3f28fa7a2b376c2080a82aa684ee2051
@@ -232,3 +267,71 @@ cases:
     head: 1367ca3ce20c1c52144a8f62e532e82f613807ef
     expected_findings: []
     source: healthy control for pr-627
+
+  - name: pr-619
+    base: 16783d3ecff106e12d203d02292b5604557933ea
+    head: fcdbef5f7dabe99fac02a63a230e14dd2f5dfd52
+    expected_findings:
+      - file: packages/sbx/sbx/core.py
+        line: 848
+        severity: important
+        summary: >-
+          create checks for host vsock listeners outside vsock_allowlist only
+          once, before the sandbox starts, and nothing checks again. A listener
+          on CID 2 or on any CID that starts later stays reachable from a net
+          none guest for the sandbox's whole lifetime, and this scan is the only
+          guard against it.
+        failure_scenario: >-
+          sbx create nixos with net none passes the scan with no listeners. Ten
+          minutes later a host app starts a vsock listener on port 5000, and
+          code in the guest connects to CID 2 port 5000 and talks to that host
+          service.
+    source: fixed in PR 640
+  - name: sha-4085afc2
+    base: df6444185c6fd565da1f588546d6ba9419024f8d
+    head: 4085afc27eee0df16374383df936e8c999f239e9
+    expected_findings:
+      - file: modules/hm-apps/ghq-mirror.nix
+        line: 186
+        severity: important
+        summary: >-
+          When git stash push fails, ensure_clean_worktree only logs and returns
+          success. reconcile_repo then runs reset --hard and clean -fdx, which
+          destroys the uncommitted and untracked work that the file header
+          promises to preserve, and still logs up to date.
+        failure_scenario: >-
+          A mirror is in the middle of a merge, with resolved edits in one file
+          and an untracked notes.md, and upstream has moved on. The daily timer
+          runs, the stash fails on the unmerged paths, reset --hard drops the
+          edits, clean -fdx deletes notes.md, and the log says up to date.
+    source: fixed in PR 583
+  - name: sha-717faaa5
+    base: fa5f242cf0e18745eb97653a8683468e7e3bdfee
+    head: 717faaa5d12ea40a08df5e69d69cfb25e7003446
+    expected_findings:
+      - file: modules/browsers/_gecko-policies.nix
+        line: 55
+        severity: important
+        summary: >-
+          The new Cookies.Allow entry is https://randrop.io, a misspelling of
+          raindrop.io. The shutdown wipe still clears Raindrop's cookies and
+          storage, so the exemption this commit adds never takes effect.
+        failure_scenario: >-
+          A user signs in to Raindrop in the browser, restarts it, and is signed
+          out again.
+    source: fixed in 99d8f7a7
+  - name: pr-718
+    base: a3ff5fcc9ee1a0ffc0d8655357a9bf376f8ddd88
+    head: dd2692e9922bf5233b89da634f71f04f64144952
+    expected_findings: []
+    source: healthy control for pr-619
+  - name: sha-d2daba97
+    base: 5a0867fcf9fa9343df11a4152f64094fd1c6a673
+    head: d2daba97a862c42e7a9c4305c71d3527de08cfac
+    expected_findings: []
+    source: healthy control for sha-4085afc2
+  - name: sha-f29ca9e5
+    base: c5a7c9085908ed609879c98bf52439b7f6595d57
+    head: f29ca9e54e86b02e3cc5fd383085947e9020bf5b
+    expected_findings: []
+    source: healthy control for sha-717faaa5
