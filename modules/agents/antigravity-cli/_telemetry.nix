@@ -58,6 +58,7 @@ let
     }:
     let
       proxyHelper = import ./_proxy.nix;
+      googleDeveloperKnowledge = import ./_google-developer-knowledge.nix;
       exportEnv = lib.concatStringsSep "\n" (
         lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}") cliEnv
       );
@@ -78,6 +79,7 @@ let
           set -euo pipefail
           export PATH="${shell.antigravityBashWrapper}/bin:${shell.rmShim}/bin''${PATH:+:$PATH}"
           ${exportEnv}
+          ${googleDeveloperKnowledge.envSnippet}
           if [ -z "''${TMPDIR:-}" ] && [ -d ${lib.escapeShellArg scratchDir} ] && [ -w ${lib.escapeShellArg scratchDir} ]; then
             export TMPDIR=${lib.escapeShellArg scratchDir}
           fi

@@ -47,6 +47,7 @@ let
     };
 
     home-manager.users.${metaOwner.username}.home = {
+      googleDeveloperKnowledgeSecrets.enable = lib.mkDefault true;
       context7Secrets.enable = lib.mkDefault true;
       geckoSecrets.enable = lib.mkDefault true;
       r2Secrets.enable = lib.mkDefault true;

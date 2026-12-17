@@ -20,6 +20,7 @@ let
   inherit (config.flake.lib.agents) scratchDir;
   telemetry = import ../../agents/antigravity-cli/_telemetry.nix;
   proxy = import ../../agents/antigravity-cli/_proxy.nix;
+  googleDeveloperKnowledge = import ../../agents/antigravity-cli/_google-developer-knowledge.nix;
 
   AntigravityHubModule =
     {
@@ -198,6 +199,7 @@ let
               set -euo pipefail
               export PATH="${shell.antigravityBashWrapper}/bin:${shell.rmShim}/bin''${PATH:+:$PATH}"
               ${exportSharedEnv}
+              ${googleDeveloperKnowledge.envSnippet}
               if [ -z "''${TMPDIR:-}" ] && [ -d ${lib.escapeShellArg scratchDir} ] && [ -w ${lib.escapeShellArg scratchDir} ]; then
                 export TMPDIR=${lib.escapeShellArg scratchDir}
               fi
