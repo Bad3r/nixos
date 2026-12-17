@@ -12,6 +12,7 @@ let
   rmShim = import ../_rm-shim.nix { inherit lib pkgs; };
   sessionTmpdir = import ../_session-tmpdir.nix { inherit lib scratchDir; };
   proxy = import ./_proxy.nix;
+  googleDeveloperKnowledge = import ./_google-developer-knowledge.nix;
 
   # Each fragment stays on the line it extends and hides its own xtrace, so the command keeps the
   # line numbers, stderr, status, $$ and signals it has without atuin; no atuin failure changes them.
@@ -30,6 +31,7 @@ let
     set -euo pipefail
 
     ${proxy.restoreShellEnvSnippet lib}
+    ${googleDeveloperKnowledge.shellUnsetSnippet}
 
     direnvBin=${lib.getExe pkgs.direnv}
     realBash=${lib.getExe pkgs.bashInteractive}
