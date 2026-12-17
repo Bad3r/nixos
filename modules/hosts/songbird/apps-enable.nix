@@ -116,6 +116,7 @@ let
     sunshine = true;
     "radicle-node" = true;
     "radicle-desktop" = true;
+    "radicle-artifact" = true;
     tuicr = true;
   };
 
