@@ -142,12 +142,13 @@ in
         machine.succeed(owner + f"${pkgs.xvfb}/bin/Xvfb :1 -auth {xauthority} -nolisten tcp >/tmp/xvfb.log 2>&1 &")
         machine.wait_for_file("/tmp/.X11-unix/X1")
         machine.fail(f"runuser -u whatsappgo -- env DISPLAY=:1 {xwininfo}")
-        x11 = f"DISPLAY=:1 XAUTHORITY={xauthority} "
-        machine.succeed(x11 + "whatsappgo >/tmp/gui-x11.log 2>&1 &")
-        machine.wait_until_succeeds(x11 + f"{xwininfo} | grep -i whatsapp", timeout=timedelta(seconds=15))
-        machine.wait_until_succeeds(connected, timeout=timedelta(seconds=10))
-        machine.succeed("systemctl stop $(systemctl list-units --plain --no-legend 'run-*.service' | cut -d' ' -f1)")
-        machine.wait_until_fails(connected, timeout=timedelta(seconds=10))
+        for display in [":1", ":1.0"]:
+            x11 = f"DISPLAY={display} XAUTHORITY={xauthority} "
+            machine.succeed(x11 + "whatsappgo >/tmp/gui-x11.log 2>&1 &")
+            machine.wait_until_succeeds(x11 + f"{xwininfo} | grep -i whatsapp", timeout=timedelta(seconds=15))
+            machine.wait_until_succeeds(connected, timeout=timedelta(seconds=10))
+            machine.succeed("systemctl stop $(systemctl list-units --plain --no-legend 'run-*.service' | cut -d' ' -f1)")
+            machine.wait_until_fails(connected, timeout=timedelta(seconds=10))
         machine.succeed("rm -f /run/whatsappgo-ui/whatsappgo/ui-default.sock")
 
         machine.succeed(owner + f"env XDG_RUNTIME_DIR={runtime} ${pkgs.weston}/bin/weston --backend=headless --socket=wayland-1 --idle-time=0 >/tmp/weston.log 2>&1 &")

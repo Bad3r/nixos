@@ -92,7 +92,12 @@ let
         # Landrun's IPC scope refuses the abstract X socket with EPERM, and
         # libxcb falls back to the socket file only on ENOENT or ECONNREFUSED.
         socket=/tmp/.X11-unix/X$2
-        rules+=(--unix "$socket" --env "DISPLAY=unix:$socket$3" --env "XAUTHORITY=$cookies")
+        # libxcb parses a socket path's screen suffix only from .1 to .9 onwards.
+        screen=""
+        if [[ -n $3 ]] && ((10#''${3#.} > 0)); then
+          screen=.$((10#''${3#.}))
+        fi
+        rules+=(--unix "$socket" --env "DISPLAY=unix:$socket$screen" --env "XAUTHORITY=$cookies")
         rules+=(--env QT_QPA_PLATFORM=xcb --env QT_XCB_GL_INTEGRATION=none)
         ;;
       *)
