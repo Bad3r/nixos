@@ -7,7 +7,8 @@
 
   Summary:
     * Runs one linked device under a dedicated system account.
-    * Applies separate Landrun policies to the daemon, Wayland desktop and CLI.
+    * Applies separate Landrun policies to the daemon, desktop and CLI.
+    * Runs the desktop on Wayland, or on X11 without isolation from other X11 clients.
     * Disables previews, bug reports, runtime updates, profile export and MCP.
 
   Usage:

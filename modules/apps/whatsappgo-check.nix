@@ -135,11 +135,25 @@ in
             "${pkgs.pulseaudio}/bin/pactl --server=unix:/run/whatsappgo-pulse info",
             timeout=timedelta(seconds=15),
         )
+        connected = "ss -xnp | grep -F /run/whatsappgo/whatsappd.sock | grep -F ESTAB"
+        xauthority = "/home/${owner}/.Xauthority"
+        xwininfo = "${pkgs.xwininfo}/bin/xwininfo -root -tree"
+        machine.succeed(owner + f"sh -c '${pkgs.xauth}/bin/xauth -f {xauthority} add :1 . $(${pkgs.util-linux}/bin/mcookie)'")
+        machine.succeed(owner + f"${pkgs.xvfb}/bin/Xvfb :1 -auth {xauthority} -nolisten tcp >/tmp/xvfb.log 2>&1 &")
+        machine.wait_for_file("/tmp/.X11-unix/X1")
+        machine.fail(f"runuser -u whatsappgo -- env DISPLAY=:1 {xwininfo}")
+        x11 = f"DISPLAY=:1 XAUTHORITY={xauthority} "
+        machine.succeed(x11 + "whatsappgo >/tmp/gui-x11.log 2>&1 &")
+        machine.wait_until_succeeds(x11 + f"{xwininfo} | grep -i whatsapp", timeout=timedelta(seconds=15))
+        machine.wait_until_succeeds(connected, timeout=timedelta(seconds=10))
+        machine.succeed("systemctl stop $(systemctl list-units --plain --no-legend 'run-*.service' | cut -d' ' -f1)")
+        machine.wait_until_fails(connected, timeout=timedelta(seconds=10))
+        machine.succeed("rm -f /run/whatsappgo-ui/whatsappgo/ui-default.sock")
+
         machine.succeed(owner + f"env XDG_RUNTIME_DIR={runtime} ${pkgs.weston}/bin/weston --backend=headless --socket=wayland-1 --idle-time=0 >/tmp/weston.log 2>&1 &")
         machine.wait_until_succeeds(f"test -S {runtime}/wayland-1 || (cat /tmp/weston.log >&2; exit 1)", timeout=timedelta(seconds=12))
         machine.succeed("WAYLAND_DISPLAY=wayland-1 whatsappgo >/tmp/gui.log 2>&1 &")
         machine.wait_until_succeeds("test -S /run/whatsappgo-ui/whatsappgo/ui-default.sock || { cat /tmp/gui.log >&2; exit 1; }", timeout=timedelta(seconds=12))
-        connected = "ss -xnp | grep -F /run/whatsappgo/whatsappd.sock | grep -F ESTAB"
         machine.wait_until_succeeds(connected, timeout=timedelta(seconds=10))
         machine.succeed("systemctl restart whatsappgo")
         machine.wait_until_succeeds(connected, timeout=timedelta(seconds=10))
