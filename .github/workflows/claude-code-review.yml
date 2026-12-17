@@ -66,7 +66,7 @@ jobs:
             - Every comment must propose a concrete fix or specific change. Vague "consider X" is not allowed; state what to change and why.
             - Testing and documentation gaps count only when substantive: new public API without docs, new branching logic without tests, new failure mode without coverage. Otherwise skip.
             - Do not pad with speculative or trivial items to inflate the count. If nothing is found, post a single top-level comment containing exactly: "No issues found."
-            - Post inline comments for line-specific findings. Prefix with the bracketed tag.
+            - Post inline comments for line-specific findings. Prefix with the bracketed tag. Give a fix to lines in the diff as a ```suggestion block, not a plain code block.
             - Top-level comments only for cross-cutting findings that span multiple files or hunks.
             - Be terse.
           claude_args: |
