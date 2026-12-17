@@ -19,8 +19,12 @@ let
     "NODE_EXTRA_CA_CERTS"
   ];
 
-  # Hub language_server also pins TEMPLATE_DATA_DIR across Electron's login-shell env merge.
-  hubPinVars = [ "TEMPLATE_DATA_DIR" ] ++ proxyEnvVars;
+  # Hub language_server also pins TEMPLATE_DATA_DIR and the ADC path across Electron's login-shell env merge.
+  hubPinVars = [
+    "TEMPLATE_DATA_DIR"
+    "GOOGLE_APPLICATION_CREDENTIALS"
+  ]
+  ++ proxyEnvVars;
 
   mkProxyOptions =
     { lib, pkgs }:

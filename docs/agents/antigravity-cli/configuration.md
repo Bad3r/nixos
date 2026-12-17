@@ -83,12 +83,17 @@ Override plugins per host under `programs."antigravity-cli".extended.plugins`.
 On activation, when `antigravity-cli` is enabled and Google endpoints respond, missing non-builtin plugins install via `agy plugin install`.
 `plugins.<name>.enabled` then merges into `~/.gemini/config/config.json` without overwriting `.installedFrom`.
 [The MCP compiler](../../../modules/agents/mcp.nix) writes remote servers under `serverUrl`, sets `timeoutSeconds` only past 180 seconds, and strips client-specific keys.
+The Google Developer Knowledge plugin's `knowledge` server authenticates with Application Default Credentials (`google_credentials`).
+[The secret module](../../../modules/home/google-developer-knowledge-secrets.nix) renders a service-account key from `secrets/google-developer-knowledge-mcp.yaml` to `~/.local/share/google-developer-knowledge/service-account.json`.
+Both launchers export `GOOGLE_APPLICATION_CREDENTIALS` to that file when the variable is unset and the file is readable.
 
 ## Controlled shell and permissions
 
 Both launchers prepend the controlled `bash` wrapper and `rm` trash shim to `PATH` and default `TMPDIR` to the agent scratch root.
 Every wrapper call strips its own directory from `PATH` so nested `bash` calls reach the real shell.
 It sets per-conversation `TMPDIR` from `ANTIGRAVITY_CONVERSATION_ID` and falls back to `/tmp` when the scratch root is unwritable inside a sandbox.
+It unsets `GOOGLE_APPLICATION_CREDENTIALS` when the variable names the managed service-account key.
+Agent commands then do not authenticate as that account by default.
 Permissions evaluate `action(target)` rules (`read_file`, `write_file`, `read_url`, `command`, `mcp`) with `deny > ask > allow` precedence.
 Allowed `read_file`, `write_file`, and `read_url` targets also populate the Linux terminal sandbox mounts and outbound domain allowlist.
 
@@ -101,7 +106,7 @@ On template drift, an unexpected `template__*` key, or a failed check, the proxy
 It saves a drifted server template under `~/.local/state/antigravity-proxy/drift/`.
 On startup, the service writes `~/.local/state/antigravity-proxy/bundle.pem` and `spki.txt` before signaling systemd readiness.
 Both launchers fail closed if those CA artifacts are missing, while utility `agy` subcommands such as `plugin` and `--help` bypass the proxy.
-The Hub `language_server` wrapper restores pinned proxy and template variables after Electron merges the login-shell environment, and [the controlled shell](../../../modules/agents/antigravity-cli/_shell.nix) restores the caller's original environment before running agent commands.
+The Hub `language_server` wrapper restores pinned proxy, template, and `GOOGLE_APPLICATION_CREDENTIALS` variables after Electron merges the login-shell environment, and [the controlled shell](../../../modules/agents/antigravity-cli/_shell.nix) restores the caller's original environment before running agent commands.
 Configure overrides under `programs."antigravity-cli".extended.proxy` and `templatesDir`.
 
 ## Validation

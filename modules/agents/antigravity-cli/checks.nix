@@ -1105,6 +1105,20 @@ in
                 exit 1
               fi
 
+              # 1c. The managed ADC key path stays out of run_command; any other value passes through.
+              managed_adc="$XDG_DATA_HOME/${(import ./_google-developer-knowledge.nix).relativePath}"
+              for adc_case in "$managed_adc:UNSET" "/other/adc.json:/other/adc.json"; do
+                adc_in="''${adc_case%:*}"
+                adc_want="''${adc_case##*:}"
+                adc_got="$(GOOGLE_APPLICATION_CREDENTIALS="$adc_in" \
+                  PATH="${shell.antigravityBashWrapper}/bin:${pkgs.coreutils}/bin" \
+                  ${shell.antigravityBashWrapper}/bin/bash -c 'printf "%s" "''${GOOGLE_APPLICATION_CREDENTIALS-UNSET}"')"
+                if [ "$adc_got" != "$adc_want" ]; then
+                  echo "FAIL: GOOGLE_APPLICATION_CREDENTIALS=$adc_in reached run_command as '$adc_got', want '$adc_want'" >&2
+                  exit 1
+                fi
+              done
+
               # 2. ANTIGRAVITY_CONVERSATION_ID creates per-session TMPDIR under scratchDir.
               writable_scratch="$TMPDIR/writable-scratch"
               mkdir -p "$writable_scratch"

@@ -21,6 +21,7 @@ let
   ++ map (name: config.flake.homeManagerModules.${name}) [
     "base"
     "sopsRuntime"
+    "googleDeveloperKnowledgeSecrets"
     "context7Secrets"
     "geckoSecrets"
     "r2Secrets"
