@@ -73,3 +73,162 @@ cases:
     head: b0f3ad50469d9e060f4dd87d725af38a7e1deb86
     expected_findings: []
     source: "healthy, like pr-655"
+
+  - name: sha-1c473f2e
+    base: c1328d00b496d283364732c8a50fa9294fb3b541
+    head: 1c473f2eac5d374f61b27b0921067903664a96dc
+    expected_findings:
+      - file: scripts/duplicati-r2-repair.sh
+        line: 155
+        severity: important
+        summary: >-
+          The repair script sets the S3 endpoint only from R2_S3_ENDPOINT_URL or
+          R2_S3_ENDPOINT. It never falls back to the account endpoint that
+          modules/services/duplicati-r2.nix derives from R2_ACCOUNT_ID, which
+          the docs say is enough on its own. On such a host, repair,
+          list-broken-files and purge-broken-files talk to Duplicati's default
+          S3 host instead of R2.
+        failure_scenario: >-
+          The env file sets only R2_ACCOUNT_ID=abc123. Running the script's
+          repair command sends the request to the default S3 host, which rejects
+          the R2 keys, and the broken backup stays unrepaired.
+    source: fixed in 151cafdf
+  - name: pr-662
+    base: 758f18ee6aaea9f2735f85c60941c0e40e9df771
+    head: e47ff273c24b4099f24309829f4747805da54251
+    expected_findings:
+      - file: modules/agents/hooks/sbx-approval.py
+        line: 213
+        severity: important
+        summary: >-
+          The heredoc delimiter is unquoted by deleting every quote and
+          backslash, but Bash keeps one backslash out of an escaped pair. The
+          hook then waits for a terminator that Bash never uses, treats the
+          following commands as heredoc body, and approves a gated sbx command
+          without checking it.
+        failure_scenario: >-
+          A command runs cat <<E\\F, ends the heredoc with a line E\F, and then
+          runs sbx run nixos --net egress -- true. The hook waits for EF,
+          swallows the sbx line, and allows the whole command without asking.
+    source: fixed in PR 669
+  - name: pr-209
+    base: ac3b4361b60df98282b445a694f200830aa217c6
+    head: c887eedb3f28fa7a2b376c2080a82aa684ee2051
+    expected_findings:
+      - file: modules/services/duplicati-r2.nix
+        line: 352
+        severity: important
+        summary: >-
+          The ACL check pipes getfacl into grep, but the unit's runtimeInputs
+          (acl, coreutils, hostname, jq) leave grep off PATH. The if always
+          fails, setfacl -R -m m::r-x never runs, and the users in
+          stateDirReadableBy cannot read the SQLite databases that new backups
+          create.
+        failure_scenario: >-
+          A host lists one user in stateDirReadableBy. After the next backup
+          creates a database, that user gets permission denied when reading it,
+          while the unit still reports success.
+    source: fixed in 4445dd01
+  - name: sha-4e463635
+    base: 930933c796c603437e79de98c047325e78b7c391
+    head: 4e463635f178bcf977f532cdfebfd90b69ce870e
+    expected_findings:
+      - file: modules/hm-apps/kitty.nix
+        line: 76
+        severity: important
+        summary: >-
+          kssh now returns 1 before it runs kitty +kitten ssh whenever the theme
+          catalog cannot be built or read. A theme problem blocks every SSH
+          session, and the cache is rebuilt only when the file is unreadable, so
+          a corrupt cache keeps failing on every call.
+        failure_scenario: >-
+          An interrupted download leaves a truncated kitty-themes.zip in the
+          cache. Every kssh host call prints the catalog error and exits 1
+          without connecting, until someone deletes the file by hand.
+    source: fixed in 55b9549e
+  - name: pr-298
+    base: bb082b4560cc210c8090c1932542f037de7a7e1b
+    head: 618d4247abd4ff7ea43d448e564f7e5187e12c07
+    expected_findings:
+      - file: modules/hm-apps/_python-docs-publisher.nix
+        line: 57
+        severity: important
+        summary: >-
+          Under set -euo pipefail, resolve_stable_branch pipes curl into a sed
+          that quits at its first match. curl then fails with a write error
+          (exit 23), the pipeline fails, and branch=$(resolve_stable_branch)
+          aborts the service depending on timing.
+        failure_scenario: >-
+          The version page is larger than a pipe buffer. sed prints the matching
+          line and quits, curl exits 23, and the publisher service fails instead
+          of mirroring the docs.
+    source: fixed in PR 536
+  - name: pr-630
+    base: 98b45defdccca6a9373edac97b8e4aadc4650266
+    head: e31ba3c6569d4d3ea7b6e778c9edeec3a1878f49
+    expected_findings:
+      - file: modules/workloads/vms/windows/provision.nix
+        line: 82
+        severity: important
+        summary: >-
+          The qemu hook is wired through services.libvirtd.reloadTriggers on the
+          premise that libvirtd rescans hooks on reload. libvirtd reads hooks
+          only at start, and a NixOS switch does not restart it, so on a
+          libvirtd that started without the hook, workloads-provision@ never
+          runs.
+        failure_scenario: >-
+          A host adds its first Windows guest and switches while libvirtd keeps
+          running. Starting the guest triggers no hook, and the guest boots with
+          no password, SSH keys, RDP or firewall setup.
+    source: fixed in PR 644 and PR 647
+  - name: pr-627
+    base: 9287b674b8e194e391ec232a996f49390a370cbe
+    head: 45990d0e0fb5451d77802209c1b0af1ac6e5cd65
+    expected_findings:
+      - file: packages/sbx/sbx/core.py
+        line: 1065
+        severity: important
+        summary: >-
+          _wait_ready declares the sandbox ready as soon as the host-side DHCP
+          lease file shows an address. The lease records the grant before the
+          guest has applied its address, route and resolv.conf, and run executes
+          the command right after create, so early network calls fail.
+        failure_scenario: >-
+          sbx run nixos --net egress -- getent hosts cloudflare.com runs before
+          the guest writes resolv.conf and exits with a name resolution failure.
+    source: fixed in PR 637
+  - name: sha-08b71d99
+    base: fcbcd68bd0e631b5104d258792145e278cd32da6
+    head: 08b71d998a680cde5d03bd383b6823bf0d0853cf
+    expected_findings: []
+    source: healthy control for sha-1c473f2e
+  - name: sha-d958ae7e
+    base: b33fc7507fb570c135adba98dd29ae06d00f89b5
+    head: d958ae7e5342dd5c52d6a132575c8352fc19cbe7
+    expected_findings: []
+    source: healthy control for pr-662
+  - name: sha-f5c42f29
+    base: 0eda7d479dba01a0957eca805e6736435a73f0d2
+    head: f5c42f298e2482ffdce90eeef26253e743533031
+    expected_findings: []
+    source: healthy control for pr-209
+  - name: pr-702
+    base: bdb649d17394ae49766f232b2ee7314b6e406207
+    head: 5af935fb448a456d4ad1f37542b126bc4c01f785
+    expected_findings: []
+    source: healthy control for sha-4e463635
+  - name: sha-820a67b2
+    base: 8f0f2ed01544bf0ac2ec7176352d54435f8d3039
+    head: 820a67b26c05e2a494d9aaa11f2df65450e0dcad
+    expected_findings: []
+    source: healthy control for pr-298
+  - name: pr-617
+    base: 83454a5498eee27f0d92a142ea0131ae6c8bdaca
+    head: 16783d3ecff106e12d203d02292b5604557933ea
+    expected_findings: []
+    source: healthy control for pr-630
+  - name: pr-720
+    base: f894198f05878fa1c9a3194328955b7859933912
+    head: 1367ca3ce20c1c52144a8f62e532e82f613807ef
+    expected_findings: []
+    source: healthy control for pr-627
