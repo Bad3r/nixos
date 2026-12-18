@@ -182,6 +182,7 @@ cases:
           without connecting, until someone deletes the file by hand.
     source: fixed in 55b9549e
   - name: pr-298
+    split: test
     base: bb082b4560cc210c8090c1932542f037de7a7e1b
     head: 618d4247abd4ff7ea43d448e564f7e5187e12c07
     expected_findings:
@@ -253,6 +254,7 @@ cases:
     expected_findings: []
     source: healthy control for sha-4e463635
   - name: sha-820a67b2
+    split: test
     base: 8f0f2ed01544bf0ac2ec7176352d54435f8d3039
     head: 820a67b26c05e2a494d9aaa11f2df65450e0dcad
     expected_findings: []
@@ -269,6 +271,7 @@ cases:
     source: healthy control for pr-627
 
   - name: pr-619
+    split: test
     base: 16783d3ecff106e12d203d02292b5604557933ea
     head: fcdbef5f7dabe99fac02a63a230e14dd2f5dfd52
     expected_findings:
@@ -288,6 +291,7 @@ cases:
           service.
     source: fixed in PR 640
   - name: sha-4085afc2
+    split: test
     base: df6444185c6fd565da1f588546d6ba9419024f8d
     head: 4085afc27eee0df16374383df936e8c999f239e9
     expected_findings:
@@ -326,11 +330,13 @@ cases:
     expected_findings: []
     source: healthy control for pr-619
   - name: sha-d2daba97
+    split: test
     base: 5a0867fcf9fa9343df11a4152f64094fd1c6a673
     head: d2daba97a862c42e7a9c4305c71d3527de08cfac
     expected_findings: []
     source: healthy control for sha-4085afc2
   - name: sha-f29ca9e5
+    split: test
     base: c5a7c9085908ed609879c98bf52439b7f6595d57
     head: f29ca9e54e86b02e3cc5fd383085947e9020bf5b
     expected_findings: []
@@ -394,6 +400,7 @@ cases:
           secret-backed env file it should render is never created.
     source: fixed in e30715ee
   - name: pr-316
+    split: test
     base: 9e20189a1ebe1fe500c05ea404f82c1f347eeeeb
     head: 9ea04873f62ca7af36a91a69fad841f0c80f8712
     expected_findings:
@@ -413,6 +420,7 @@ cases:
           until connect-timeout.
     source: fixed in 51e270cb
   - name: sha-8a00d8c5
+    split: test
     base: 3b51c5a2725c856fb8f569054b6112f8b86fbee9
     head: 8a00d8c59d25560407039d372301115613503696
     expected_findings:
@@ -474,6 +482,7 @@ cases:
           applied.
     source: fixed in 5e15ff9d
   - name: sha-9ddb0793
+    split: test
     base: 32422346ef91f920ba019bf6e5698123a23489da
     head: 9ddb07935d8aa93b9de6e2a59b836749983eefad
     expected_findings:
@@ -492,6 +501,7 @@ cases:
           notification, as it does after every build.
     source: fixed in 45e6b06b
   - name: sha-5ebe18cd
+    split: test
     base: a2cf0846cfb416575314a115e9f2fed6ac4828b4
     head: 5ebe18cda66312ffa8167687d54c3a10c2ada61b
     expected_findings:
@@ -508,14 +518,17 @@ cases:
           and R2 answers 403 Access Denied.
     source: fixed in 26dfb463
   - name: sha-cfce109b
+    split: test
     base: 7a2c987b05d4bbbb7bc7f1a085716f828950488c
     head: cfce109b6aac570bc319046017ab3e19a4a271c0
     expected_findings: []
   - name: sha-71c90c1d
+    split: test
     base: 985ba7d7b667fa3db92935da8304c7ac42063634
     head: 71c90c1d6987b31aca9bcbb7df2adcf8b5862217
     expected_findings: []
   - name: sha-62b47644
+    split: test
     base: 152b8b9d964685c3f813aa350d329e73f924c87b
     head: 62b476444731856b89e7676c31138e5025562db8
     expected_findings: []
@@ -524,6 +537,7 @@ cases:
     head: 1f73ba6a5c7fc354cad7396926cb0e150e239dc3
     expected_findings: []
   - name: sha-26747abe
+    split: test
     base: 4b83fa5976fb2a8b6b742ed81f468ae4c9174ed2
     head: 26747abe735a5cbaf156af281787252ed9bf4654
     expected_findings: []
