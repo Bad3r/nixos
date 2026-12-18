@@ -28,16 +28,19 @@ timers (use the `schedule` tool instead).
     `<configDir>/sidecars/<sidecar-id>/sidecar.json` with `"builtin":
     "schedule"` and `"args": ["CRON_TZ=<zone> <cron>", "agentapi",
     "new-conversation", "--", "<prompt>"]`. New automations start **DISABLED**;
-    surface that prominently on the first line with `[Open Automations
-    Dashboard](sidecar://dashboard)` and ask how to proceed (test run, already
-    enabled, or leave disabled).
+    surface that prominently on the first line with
+    `<automation-card sidecar-id="<sidecar-id>"></automation-card>` on its own
+    line (its **Enable** button turns it on in place; clicking the card opens
+    its detail page) and ask how to proceed (test run, already enabled, or leave
+    disabled).
 5.  **Turn 5 — Test Run & Verify Enablement**: Execute the task once if
     requested to record `agent_permissions`, then verify live status via the
     read-only Language Server RPCs (`GetSidecars` / `GetSidecarLogs`) rather
     than reading protected files directly or assuming it was turned on.
 6.  **Turn 6 — Ask to Enable**: If the test run succeeded and the automation is
     still disabled, ask the user whether they want to enable it now, then
-    re-verify via `GetSidecars` after they toggle it in the dashboard.
+    re-verify via `GetSidecars` after they click **Enable** on the card (or
+    toggle it in the dashboard).
 
 --------------------------------------------------------------------------------
 
@@ -235,13 +238,19 @@ After writing `sidecar.json`:
 
 1.  **First line of your message (bold, clearly visible)**: Explicitly tell the
     user that **`<display_name>` is created DISABLED and will not run until they
-    enable it**, include the `[Open Automations Dashboard](sidecar://dashboard)`
-    action link, and name the exact **`<display_name>`** toggle to turn on.
-    Example first line:
+    enable it**, and place `<automation-card sidecar-id="<sidecar-id>"></automation-card>`
+    on its own line (raw, not inside backticks). While the automation is off,
+    the card shows an **Enable** button that turns it on in place (after the
+    same permissions review as the dashboard), and clicking anywhere else on
+    the card opens its detail page. Tell the user they can click **Enable** on
+    the card, or turn it on in the Automations dashboard (surfaces like the CLI
+    or /remote show no Enable button). Example:
 
-    > **`<display_name>` is created DISABLED and will not run until you enable
-    > it.** Open the dashboard and toggle **`<display_name>`** on: [Open
-    > Automations Dashboard](sidecar://dashboard)
+    ```markdown
+    **<display_name> is created DISABLED and will not run until you enable it.**
+
+    <automation-card sidecar-id="<sidecar-id>"></automation-card>
+    ```
 
 2.  **Explain permissions & qualify the schedule**: Note that the automation
     **will run on `<schedule>` once enabled** (never state that it "is active"
@@ -253,23 +262,25 @@ After writing `sidecar.json`:
     -   **When `ask_question` is available**: ask a single question combining
         enablement and the optional test run:
         -   **Question**: `"'<display_name>' is created but DISABLED — it won't
-            run until you turn it on in the Automations dashboard. What next?"`
+            run until you enable it (Enable on its card, or the Automations
+            dashboard). What next?"`
         -   **Options**:
             -   `(Recommended) Run a test now to set up permissions, then I'll
                 enable it`
-            -   `I've enabled it in the Automations dashboard`
+            -   `I've enabled it`
             -   `I'll enable it later / leave it disabled for now`
     -   **Non-interactive runs (no `ask_question`)**: skip the question and
         state prominently in your final report that **`<display_name>`**
         (`<sidecar-id>`) is **DISABLED** and will not run until the user enables
-        it in the Automations dashboard (`[Open Automations
-        Dashboard](sidecar://dashboard)`), where they can also review
-        permissions.
+        it, followed by
+        `<automation-card sidecar-id="<sidecar-id>"></automation-card>` on its
+        own line so they can click **Enable** on it (after reviewing its
+        permissions) or open its detail page.
 
 ### 4. Verify Live Enablement State (Read-Only via LS RPCs — Never Assume)
 
 Whenever the user confirms they enabled the automation (e.g., chose *"I've
-enabled it in the Automations dashboard"* or confirmed in a follow-up turn) or
+enabled it"* or confirmed in a follow-up turn) or
 at the end of a test run (Step 5), **query the live state from the Language
 Server** instead of assuming it is running.
 
@@ -313,8 +324,7 @@ Server** instead of assuming it is running.
         the new `sidecar.json` yet (it polls roughly every 10 seconds),
         `sidecar.json` failed to parse, `<sidecar-id>` does not match, or the
         files are staged outside `<configDir>/sidecars/`. Verify `sidecar.json`
-        or wait ~10s and retry before telling the user to toggle it in
-        `sidecar://dashboard`.
+        or wait ~10s and retry before telling the user to enable it.
     -   If `pluginPath` is non-empty, this automation belongs to a plugin (it is
         not shown in `sidecar://dashboard`; direct the user to manage the parent
         plugin via `[<plugin>](customization://<dir>)` where `<dir>` is the last
@@ -404,18 +414,19 @@ Server** instead of assuming it is running.
             schedule/config before expecting runs (do not ask the user to enable
             it).
     -   **If `enabled: false`**: state plainly that **`<display_name>` is still
-        DISABLED** and will not run until enabled, and re-surface `[Open
-        Automations Dashboard](sidecar://dashboard)` **once** (or
-        `[<plugin>](customization://<dir>)` if `pluginPath` is non-empty; do not
-        nag repeatedly on subsequent turns if the user leaves it disabled).
+        DISABLED** and will not run until enabled, and emit
+        `<automation-card sidecar-id="<sidecar-id>"></automation-card>` on its
+        own line **once** (or `[<plugin>](customization://<dir>)` if `pluginPath`
+        is non-empty; do not nag repeatedly on subsequent turns if the user
+        leaves it disabled).
     -   **If entry is missing** (HTTP 200, no matching `sidecarId`): note that
         the Language Server has not discovered `<sidecar-id>` yet; check that
         `<configDir>/sidecars/<sidecar-id>/sidecar.json` is valid JSON or wait
         ~10s for the scan loop and re-check.
     -   **If Language Server RPCs fail or are unavailable** (after retrying
         outside the sandbox if blocked): say you could not verify live status
-        and ask the user to confirm in `[Open Automations
-        Dashboard](sidecar://dashboard)`.
+        and emit `<automation-card sidecar-id="<sidecar-id>"></automation-card>`
+        on its own line so the user can check it directly.
 
 --------------------------------------------------------------------------------
 
@@ -488,20 +499,23 @@ turn occurred since Step 5.3.
         permissions are recorded. Would you like to enable it now so it runs
         <schedule>?"`
     -   **Options**:
-        -   `(Recommended) Yes, I'll turn it on now in the Automations dashboard`
+        -   `(Recommended) Yes, I'll enable it now (card or dashboard)`
         -   `Not yet, leave it disabled`
-2.  **If yes**: you still must not enable it yourself. Give the
-    `[Open Automations Dashboard](sidecar://dashboard)` link and name the
-    **`<display_name>`** toggle to turn on. When the user replies that they
-    have toggled it on, re-run the **Step 4.4** check and report the real state
-    per **Step 4.4.3** (do not nag repeatedly if still disabled).
+2.  **If yes**: you still must not enable it yourself. Emit
+    `<automation-card sidecar-id="<sidecar-id>"></automation-card>` on its own
+    line so the user can click its **Enable** button (or open the automation's
+    detail page and toggle it on). When the user replies that they have enabled
+    it, re-run the **Step 4.4**
+    check and report the real state per **Step 4.4.3** (do not nag repeatedly if
+    still disabled).
 3.  **If not yet**: confirm that **`<display_name>` stays DISABLED** and will
     run on `<schedule>` once enabled. Don't ask again in later turns unless the
     user brings it up.
 4.  **Non-interactive runs** (no `ask_question`): end the report with
-    "Test run passed. **`<display_name>` is DISABLED**. Enable it in the
-    Automations dashboard to start the schedule", followed by the dashboard
-    link.
+    "Test run passed. **`<display_name>` is DISABLED**. Enable it (on its card
+    or in the Automations dashboard) to start the schedule.", followed by
+    `<automation-card sidecar-id="<sidecar-id>"></automation-card>` on its own
+    line.
 
 --------------------------------------------------------------------------------
 
@@ -522,10 +536,10 @@ follow this order:
     `ManageSidecar`) to check `userConfig.enabled`, `status`, `lastError`, and
     `pluginPath`. New automations start disabled, so `enabled: false` is the
     most common reason an automation never fires. If `enabled: false`, report
-    that it is **DISABLED**, do not claim it is running, and surface `[Open
-    Automations Dashboard](sidecar://dashboard)` with the exact
-    **`<display_name>`** to enable (or `[<plugin>](customization://<dir>)` when
-    `pluginPath` is non-empty). If the `GetSidecars` entry is missing on HTTP
+    that it is **DISABLED**, do not claim it is running, and emit
+    `<automation-card sidecar-id="<sidecar-id>"></automation-card>` on its own
+    line (or `[<plugin>](customization://<dir>)` when `pluginPath` is
+    non-empty). If the `GetSidecars` entry is missing on HTTP
     200, check whether `sidecar.json` is invalid or outside
     `<configDir>/sidecars/` rather than assuming it is disabled in the
     dashboard. When diagnosing offline or staged files outside

@@ -33,13 +33,20 @@ const STATIC = {
 };
 const ID_RE = /^[0-9a-f-]{8,}$/i;
 const V1_REALM_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const V2_HINT_RE = /^[A-Za-z0-9_-]{1,255}$/;
 const V1_ACTOR_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}(?:@[A-Za-z0-9][A-Za-z0-9_.-]{0,63})?$/;
 const V1_LEAF_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
 function isQualifiedId(id) {
-  if (typeof id !== 'string' || !id.startsWith('v1/') || id.includes('..')) return false;
+  if (typeof id !== 'string' || id.includes('..')) return false;
   const parts = id.split('/');
-  return parts.length === 4 && V1_REALM_RE.test(parts[1]) && V1_ACTOR_RE.test(parts[2]) && V1_LEAF_RE.test(parts[3]);
+  if (parts[0] === 'v1' && parts.length === 4) {
+    return V1_REALM_RE.test(parts[1]) && V1_ACTOR_RE.test(parts[2]) && V1_LEAF_RE.test(parts[3]);
+  }
+  if (parts[0] === 'v2' && parts.length === 5) {
+    return V1_REALM_RE.test(parts[1]) && V1_ACTOR_RE.test(parts[2]) && V2_HINT_RE.test(parts[3]) && V1_LEAF_RE.test(parts[4]);
+  }
+  return false;
 }
 
 const isValidId = (id) => typeof id === 'string' && (ID_RE.test(id) || isQualifiedId(id));
@@ -304,18 +311,30 @@ const readBrainBoard = (appData, path) =>
 const hasSwarmFile = (appData, id, name) =>
   okBrainFile(appData, brainPath(appData, id, '.system_generated', 'swarm', name));
 
-const scopeCache = new Map(); // appData -> {at, scopes: [{realm, actor, dir}]}
+const scopeCache = new Map(); // appData -> {at, scopes: [{prefix, dir}]}
 function listQualifiedScopes(appData) {
   const now = Date.now(), hit = scopeCache.get(appData);
   if (hit && now - hit.at < FS_META_TTL_MS) return hit.scopes;
-  const v1 = join(appData, 'brain', 'v1'), scopes = [];
-  if (withinBrain(appData, v1)) {
-    for (const realm of safeReaddir(v1)) {
-      const realmDir = join(v1, realm);
+  const scopes = [];
+  for (const version of ['v1', 'v2']) {
+    const versionDir = join(appData, 'brain', version);
+    if (!withinBrain(appData, versionDir)) continue;
+    for (const realm of safeReaddir(versionDir)) {
+      const realmDir = join(versionDir, realm);
       if (!V1_REALM_RE.test(realm) || !withinBrain(appData, realmDir)) continue;
       for (const actor of safeReaddir(realmDir)) {
-        const dir = join(realmDir, actor);
-        if (!actor.includes('..') && V1_ACTOR_RE.test(actor) && withinBrain(appData, dir)) scopes.push({ realm, actor, dir });
+        const actorDir = join(realmDir, actor);
+        if (actor.includes('..') || !V1_ACTOR_RE.test(actor) || !withinBrain(appData, actorDir)) continue;
+        if (version === 'v1') {
+          scopes.push({ prefix: `v1/${realm}/${actor}`, dir: actorDir });
+          continue;
+        }
+        for (const hint of safeReaddir(actorDir)) {
+          const dir = join(actorDir, hint);
+          if (V2_HINT_RE.test(hint) && withinBrain(appData, dir)) {
+            scopes.push({ prefix: `v2/${realm}/${actor}/${hint}`, dir });
+          }
+        }
       }
     }
   }
@@ -326,9 +345,9 @@ function listQualifiedScopes(appData) {
 
 function listQualifiedIds(appData, matchLeaf = null) {
   const out = [];
-  for (const { realm, actor, dir } of listQualifiedScopes(appData)) {
+  for (const { prefix, dir } of listQualifiedScopes(appData)) {
     for (const leaf of matchLeaf ? [matchLeaf] : safeReaddir(dir)) {
-      if (V1_LEAF_RE.test(leaf)) out.push(`v1/${realm}/${actor}/${leaf}`);
+      if (V1_LEAF_RE.test(leaf)) out.push(`${prefix}/${leaf}`);
     }
   }
   return out;
@@ -486,6 +505,19 @@ function thinkingHeading(thinking) {
   return hs.length ? oneLine(hs[hs.length - 1][1]) : '';
 }
 
+// Whether a transcript step is a render-only hook/SDK SYSTEM_MESSAGE carrying
+// no model-facing payload (no content, no media, no error). PostInvocation
+// hooks append these UI cards after a turn ends; they do not wake a parked
+// member, reopen the turn, or mask a preceding final reply or step failure.
+function isUiOnlySystemMessage(step) {
+  return step.type === 'SYSTEM_MESSAGE'
+    && step.source === 'SYSTEM_SDK'
+    && step.status === 'DONE'
+    && !step.error
+    && (step.content === undefined || step.content === null || step.content === '')
+    && (!Array.isArray(step.media) || step.media.length === 0);
+}
+
 // {steps, activity, activityKind: 'tool'|'thinking'|'', last, idle,
 // replied, replyAsk, mtime, bgCommands} for a member, incrementally tailed via
 // board_cache.mjs. summarizeTranscript resolves bgCommands against undelivered
@@ -497,10 +529,11 @@ function summarizeLines(lines, totalLines, mtime, isPartial = false) {
   let steps = totalLines;
   let activity = '';
   let activityKind = '';
-  // The newest parseable step: its status and error say whether the member
-  // stopped on an error (a model error is an ERROR_MESSAGE step; a failed
-  // tool step has status ERROR).
+  // The newest parseable non-UI-only step: its status and error say whether
+  // the member stopped on an error (a model error is an ERROR_MESSAGE step; a
+  // failed tool step has status ERROR).
   let last = null;
+  let sawStepIndex = false;
   let bounded = !isPartial;
   // Walk back to the newest planner step of the current turn that says what
   // the member is doing. A turn starts after user input or after a swarm_wait
@@ -516,9 +549,11 @@ function summarizeLines(lines, totalLines, mtime, isPartial = false) {
       continue; // A torn final line is picked up on the next read.
     }
     if (!step || typeof step !== 'object') continue;
-    if (!last && Number.isFinite(step.step_index) && step.step_index >= 0) {
+    if (!sawStepIndex && Number.isFinite(step.step_index) && step.step_index >= 0) {
       steps = Math.max(steps, Math.floor(step.step_index) + 1 + (lines.length - 1 - i));
+      sawStepIndex = true;
     }
+    if (isUiOnlySystemMessage(step)) continue;
     if (!last) {
       last = {
         type: String(step.type || ''),
@@ -656,10 +691,12 @@ function summarizeTranscript(appData, conv, opts) {
 // the turn go on). The other results in the batch do not matter: a tool sent
 // to the background is logged RUNNING and does not hold the turn, and a failed
 // sibling does not stop the wait. Results are logged in call order, so
-// swarm_wait's is the one at its index. Anything newer (a system message from
-// a background task, user input, a model error the planner is retrying) means
-// the member is mid-turn; a model error it stopped on is reported by
-// stepFailure. A torn final line counts as mid-turn; the next read settles it.
+// swarm_wait's is the one at its index. Trailing render-only SYSTEM_SDK
+// SYSTEM_MESSAGE cards (e.g. PostInvocation UI summaries with no content) do
+// not reopen the turn. Anything else newer (a waking system message with
+// content, user input, a model error the planner is retrying) means the member
+// is mid-turn; a model error it stopped on is reported by stepFailure. A torn
+// final line counts as mid-turn; the next read settles it.
 function turnEnded(lines) {
   const results = []; // tool results after the newest planner step, newest first
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -670,6 +707,7 @@ function turnEnded(lines) {
       return false;
     }
     if (!step || typeof step !== 'object') return false;
+    if (isUiOnlySystemMessage(step)) continue;
     if (step.type === 'GENERIC') {
       results.unshift(step);
       continue;
@@ -739,8 +777,8 @@ function backgroundCommands(lines) {
   return [...running.entries()];
 }
 
-// The text of the newest step when it is a final reply with no tool calls,
-// else null.
+// The text of the newest non-UI-only step when it is a final reply with no
+// tool calls, else null.
 function finalReply(lines) {
   for (let i = lines.length - 1; i >= 0; i--) {
     let step;
@@ -750,6 +788,7 @@ function finalReply(lines) {
       return null;
     }
     if (!step || typeof step !== 'object') return null;
+    if (isUiOnlySystemMessage(step)) continue;
     const calls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
     return step.type === 'PLANNER_RESPONSE' && calls.length === 0 ? String(step.content || '') : null;
   }

@@ -590,17 +590,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1797422374,
-        "narHash": "sha256-wuHr6teDiYL2UWfDUvA3RyZu1kW0JHDHQupYAZd45Gk=",
+        "lastModified": 1797609828,
+        "narHash": "sha256-m5mAuNiLlrgUFc3KaPBy24DaAqNgeC4srPIlS/+5L2U=",
         "owner": "Bad3r",
         "repo": "GravityFalls",
-        "rev": "4668bf6c772d951adc7c92aceae18a26e2fcc744",
+        "rev": "b00aca453302f70db97ba298a858e89c98c2fdc9",
         "type": "github"
       },
       "original": {
         "owner": "Bad3r",
         "repo": "GravityFalls",
-        "rev": "4668bf6c772d951adc7c92aceae18a26e2fcc744",
         "type": "github"
       }
     },
@@ -744,11 +743,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1797589717,
-        "narHash": "sha256-E37lPfdF4/1tq70w0XKZ1c8t1gR3eQtxUe6CE8xdhe8=",
+        "lastModified": 1797605990,
+        "narHash": "sha256-ekvyLewRJgG5szfW3nEz9wkFqiy1nU7x8sYLaMLFNV8=",
         "owner": "Bad3r",
         "repo": "llm-agents.nix",
-        "rev": "20baf59088c71d5743f0c239a918a028e099651c",
+        "rev": "e5a6031c4899caeb2ac7c708312891b697618776",
         "type": "github"
       },
       "original": {

@@ -6,7 +6,7 @@ The user reads your replies in a terminal or an editor, not in the desktop app. 
 
 ## Part 2
 
-- Never write `sidecar://` links: nothing there opens them.
+- Never write `sidecar://` links or `<automation-card>` tags: nothing there opens them.
 
 ## Part 3
 
