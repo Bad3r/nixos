@@ -17,8 +17,34 @@
     * The daemon starts at boot. Only the open desktop forwards notifications.
     * The isolated profile starts empty. Existing profiles under the owner's home stay untouched.
 */
-_:
+{ config, ... }:
 let
+  inherit (config.flake.lib) octicons;
+
+  WhatsAppGoOverlay =
+    { config, lib, ... }:
+    let
+      cfg = config.programs.whatsappgo.extended;
+      renderOcticon =
+        slot:
+        config.lib.stylix.colors {
+          template = octicons.template "chat" 24 slot;
+          extension = ".svg";
+        };
+    in
+    {
+      config = lib.mkIf cfg.enable {
+        nixpkgs.overlays = [
+          (final: _prev: {
+            whatsappgo = final.callPackage ../../packages/whatsappgo {
+              themedIcon = renderOcticon "base05";
+              themedTrayIcon = renderOcticon "base04";
+            };
+          })
+        ];
+      };
+    };
+
   WhatsAppGoModule =
     {
       config,
@@ -153,5 +179,6 @@ in
     packages.whatsappgo = pkgs.callPackage ../../packages/whatsappgo { };
   };
 
+  flake.customOverlays.whatsappgo = WhatsAppGoOverlay;
   flake.nixosModules.apps.whatsappgo = WhatsAppGoModule;
 }

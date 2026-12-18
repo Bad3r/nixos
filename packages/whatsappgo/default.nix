@@ -9,6 +9,9 @@
   qt6,
   kdePackages,
   libwebp,
+  librsvg,
+  themedIcon ? null,
+  themedTrayIcon ? null,
 }:
 
 let
@@ -20,6 +23,29 @@ let
     tag = "v${version}";
     hash = pin.srcHash;
   };
+
+  readOcticon =
+    name: size: fill:
+    let
+      text = builtins.readFile (../../modules/lib/octicons + "/${name}-${toString size}.svg");
+    in
+    builtins.replaceStrings [ "<svg " ] [ ''<svg fill="${fill}" '' ] text;
+  defaultAppIcon = builtins.toFile "whatsappgo-app-icon.svg" (readOcticon "chat" 24 "#bbbebf");
+  defaultTrayIcon = builtins.toFile "whatsappgo-tray-icon.svg" (readOcticon "chat" 24 "#8c8c8c");
+  appIcon = if themedIcon != null then themedIcon else defaultAppIcon;
+  trayIcon = if themedTrayIcon != null then themedTrayIcon else defaultTrayIcon;
+
+  iconSizes = [
+    16
+    22
+    24
+    32
+    48
+    64
+    128
+    256
+    512
+  ];
 
   tools = buildGoModule {
     pname = "whatsappgo-tools";
@@ -48,10 +74,12 @@ stdenv.mkDerivation {
   patches = [
     ./desktop.patch
     ./managed-desktop.patch
+    ./icons.patch
   ];
 
   nativeBuildInputs = [
     cmake
+    librsvg
     ninja
     pkg-config
     qt6.wrapQtAppsHook
@@ -66,6 +94,27 @@ stdenv.mkDerivation {
     libwebp
   ];
 
+  postPatch = ''
+    padSvg() {
+      local input="$1"
+      local output="$2"
+      # Strip the XML declaration so desktopentry.cpp's startsWith("<svg") check holds.
+      rsvg-convert \
+        --format svg \
+        --page-width 24 \
+        --page-height 24 \
+        --width 16.5 \
+        --height 16.5 \
+        --left 3.75 \
+        --top 3.75 \
+        --keep-aspect-ratio \
+        "$input" | sed '1{/^<?xml/d;}' > "$output"
+    }
+
+    padSvg ${appIcon} assets/org.whatsappgo.Desktop.svg
+    padSvg ${trayIcon} assets/org.whatsappgo.Tray.svg
+  '';
+
   preConfigure = ''
     ln -s ${tools}/bin bin
   '';
@@ -74,6 +123,31 @@ stdenv.mkDerivation {
     "-DBUILD_TESTING=OFF"
     "-DWHATSAPPGO_REQUIRE_WEBP=ON"
   ];
+
+  postInstall = ''
+    renderIcon() {
+      local size="$1"
+      local input="$2"
+      local output="$3"
+      local glyphSize="$((size * 11 / 16))"
+      local offset="$(((size - glyphSize) / 2))"
+
+      mkdir -p "$(dirname "$output")"
+      rsvg-convert \
+        --page-width "$size" \
+        --page-height "$size" \
+        --width "$glyphSize" \
+        --height "$glyphSize" \
+        --left "$offset" \
+        --top "$offset" \
+        --keep-aspect-ratio \
+        "$input" > "$output"
+    }
+
+    for size in ${lib.escapeShellArgs (map toString iconSizes)}; do
+      renderIcon "$size" ${appIcon} "$out/share/icons/hicolor/''${size}x''${size}/apps/org.whatsappgo.Desktop.png"
+    done
+  '';
 
   passthru = {
     inherit tools;

@@ -1,0 +1,59 @@
+--- a/desktop/CMakeLists.txt
++++ b/desktop/CMakeLists.txt
+@@ -100,7 +100,9 @@
+ qt_add_resources(whatsappgo "desktop-assets"
+     PREFIX "/"
+     BASE "${CMAKE_CURRENT_SOURCE_DIR}/../assets"
+-    FILES "${CMAKE_CURRENT_SOURCE_DIR}/../assets/org.whatsappgo.Desktop.svg"
++    FILES
++        "${CMAKE_CURRENT_SOURCE_DIR}/../assets/org.whatsappgo.Desktop.svg"
++        "${CMAKE_CURRENT_SOURCE_DIR}/../assets/org.whatsappgo.Tray.svg"
+ )
+ 
+ # WhatsApp Web renders in Roboto, which it ships as a webfont so it looks the
+--- a/desktop/src/main.cpp
++++ b/desktop/src/main.cpp
+@@ -297,6 +297,8 @@
+ #endif
+     const QIcon applicationIcon = QIcon::fromTheme(QStringLiteral("org.whatsappgo.Desktop"),
+                                                    QIcon(QStringLiteral(":/org.whatsappgo.Desktop.svg")));
++    const QIcon trayBaseIcon = QIcon::fromTheme(QStringLiteral("org.whatsappgo.Tray"),
++                                                QIcon(QStringLiteral(":/org.whatsappgo.Tray.svg")));
+     QApplication::setWindowIcon(applicationIcon);
+     // The same face stack WhatsApp Web asks for, resolved against whatever the
+     // system actually has. Leaving it to Qt's default picked a heavier font
+@@ -1040,9 +1042,9 @@
+         };
+         // Everything that talks to the icon has the icon as its context, so
+         // replacing the icon takes its connections with it.
+-        const auto makeTrayIcon = [&trayIcon, &backend, &app, &lastNotifiedChat, applicationIcon,
++        const auto makeTrayIcon = [&trayIcon, &backend, &app, &lastNotifiedChat, applicationIcon, trayBaseIcon,
+                                    menu = trayMenu.get(), activateWindow, updateTrayStatus] {
+-            trayIcon = std::make_unique<QSystemTrayIcon>(applicationIcon);
++            trayIcon = std::make_unique<QSystemTrayIcon>(trayBaseIcon);
+             auto *icon = trayIcon.get();
+             icon->setObjectName(QStringLiteral("whatsappgoTrayIcon"));
+             icon->setContextMenu(menu);
+@@ -1073,11 +1075,11 @@
+             QObject::connect(&app, &QCoreApplication::aboutToQuit, icon, &QSystemTrayIcon::hide);
+             // The same total as the account button's badge: every account's
+             // unread messages.
+-            const auto showUnread = [icon, applicationIcon, &backend] {
++            const auto showUnread = [icon, trayBaseIcon, &backend] {
+                 int total = 0;
+                 for (const auto &count : backend.profileUnreadCounts())
+                     total += count.toInt();
+-                icon->setIcon(TrayBehavior::badgedIcon(applicationIcon, total));
++                icon->setIcon(TrayBehavior::badgedIcon(trayBaseIcon, total));
+             };
+             QObject::connect(&backend, &RpcClient::profileUnreadCountsChanged, icon, showUnread);
+             showUnread();
+@@ -1114,7 +1116,7 @@
+     }
+ 
+     if (desktopIntegrationTest) {
+-        return !applicationIcon.isNull() && !trayAvailable && trayIcon == nullptr && trayMenu == nullptr
++        return !applicationIcon.isNull() && !trayBaseIcon.isNull() && !trayAvailable && trayIcon == nullptr && trayMenu == nullptr
+             ? EXIT_SUCCESS : EXIT_FAILURE;
+     }
+     if (presenceDisplayTest) {
