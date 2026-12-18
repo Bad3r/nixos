@@ -18,31 +18,64 @@ _: {
             cd "$root"
 
             # core.hooksPath points linked worktrees at the shared hooks
-            # directory, matching the config resolution order used by the
-            # installed pre-commit and pre-push scripts.
-            hooks_dir=$(git rev-parse --path-format=absolute --git-path hooks)
+            # directory for auxiliary hookdir scripts and the fallback config,
+            # while prek 0.6+ registers pre-commit and pre-push via Git config
+            # (hook.prek-managed-pre-commit and hook.prek-managed-pre-push).
+            hooks_dir=$(git rev-parse --path-format=absolute --git-common-dir)/hooks
 
-            # Only files consumed by the in-flight pre-commit run force a
+            # Only state consumed by the in-flight commit or push hooks forces a
             # retry. Auxiliary hooks such as post-checkout are refreshed by
             # the same sync but never participate in the current commit.
             targets=(
-              "$root/scripts/hooks/pre-commit-config.yaml"
-              "$hooks_dir/pre-commit-config.yaml"
-              "$hooks_dir/pre-commit"
-              "$hooks_dir/pre-push"
+              "file:$root/scripts/hooks/pre-commit-config.yaml"
+              "file:$hooks_dir/pre-commit-config.yaml"
+              "hook:pre-commit"
+              "hook:pre-push"
             )
 
-            digest() {
-              if [ -e "$1" ]; then
-                sha256sum "$1" | cut -d' ' -f1
-              else
-                echo absent
-              fi
+            target_digest() {
+              case "$1" in
+              file:*)
+                local path="''${1#file:}"
+                if [ -e "$path" ]; then
+                  sha256sum "$path" | cut -d' ' -f1
+                else
+                  echo absent
+                fi
+                ;;
+              hook:*)
+                local stage="''${1#hook:}"
+                {
+                  printf 'event:\n'
+                  git config --get-all "hook.prek-managed-$stage.event" 2>/dev/null || printf 'absent\n'
+                  printf 'command:\n'
+                  git config --get "hook.prek-managed-$stage.command" 2>/dev/null || printf 'absent\n'
+                } | sha256sum | cut -d' ' -f1
+                ;;
+              *)
+                echo "pre-commit-config-sync: unknown target kind: $1" >&2
+                exit 1
+                ;;
+              esac
+            }
+
+            target_label() {
+              case "$1" in
+              file:*)
+                printf '%s\n' "''${1#file:}"
+                ;;
+              hook:*)
+                printf 'git config hook.prek-managed-%s\n' "''${1#hook:}"
+                ;;
+              *)
+                printf '%s\n' "$1"
+                ;;
+              esac
             }
 
             declare -a before=()
             for target in "''${targets[@]}"; do
-              before+=("$(digest "$target")")
+              before+=("$(target_digest "$target")")
             done
 
             # Re-entering the devshell runs the full existing sync pipeline:
@@ -69,12 +102,12 @@ _: {
 
             changed=0
             for i in "''${!targets[@]}"; do
-              if [ "$(digest "''${targets[$i]}")" != "''${before[$i]}" ]; then
+              if [ "$(target_digest "''${targets[$i]}")" != "''${before[$i]}" ]; then
                 if [ "$changed" -eq 0 ]; then
                   echo "pre-commit-config-sync: generated hook state was stale for this commit:" >&2
                 fi
                 changed=1
-                echo "  refreshed: ''${targets[$i]}" >&2
+                echo "  refreshed: $(target_label "''${targets[$i]}")" >&2
               fi
             done
 

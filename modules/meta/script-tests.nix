@@ -170,6 +170,20 @@ let
       ];
       extraInputs = pkgs: [ pkgs.gnused ];
     };
+    sync-pre-commit-hooks = {
+      dir = ../../tests/sync-pre-commit-hooks;
+      subjects = [
+        {
+          src = ../../scripts/hooks/sync-pre-commit-hooks.sh;
+          dest = "scripts/hooks/sync-pre-commit-hooks.sh";
+        }
+        {
+          src = ../../scripts/hooks/install-git-hooks.sh;
+          dest = "scripts/hooks/install-git-hooks.sh";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.prek ];
+    };
     run-packages-updaters = {
       dir = ../../tests/run-packages-updaters;
       subjects = [
