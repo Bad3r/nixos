@@ -1,6 +1,6 @@
 {
-	"version": "1.2.108",
-	"srcHash": "sha256-dqa8k5phpx9nPMyGxRl/4fOGOMFZ/SiK+jnN4KUeHeY=",
-	"vendorHash": "sha256-18XdSMl7Zt4m0nGMaZ6csnjTO9QLjxXGQs80cPCu+XM=",
-	"goreVersion": "v0.14.9"
+	"version": "1.2.109",
+	"srcHash": "sha256-yMWEKnUqA9lyWj3Wq9/BMBWNxhJAxVOzFlmknTbRX9g=",
+	"vendorHash": "sha256-mjOkWIDvpd/d5LadIcCZKuNGVwLdIOaRkoPgFEvgo1s=",
+	"goreVersion": "v0.14.10"
 }

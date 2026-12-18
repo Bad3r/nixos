@@ -19,7 +19,7 @@
 
 let
   pname = "electron-mail";
-  version = "5.3.10";
+  version = "5.3.11";
   passthru = {
     updateScript = ./update.py;
   };
@@ -27,15 +27,15 @@ let
   sources = {
     x86_64-linux = fetchurl {
       url = "https://github.com/vladimiry/ElectronMail/releases/download/v${version}/electron-mail-${version}-linux-x86_64.AppImage";
-      hash = "sha256-dzWp1HsFHGurzxqzLcNsUvcSEFcuushcwtUL+ogOoAg=";
+      hash = "sha256-A4yao3dL7eFwHF+h3M0hFXkAjvNCG/Aw11OofmgvV8U=";
     };
     aarch64-darwin = fetchurl {
       url = "https://github.com/vladimiry/ElectronMail/releases/download/v${version}/electron-mail-${version}-mac-arm64.dmg";
-      hash = "sha256-eGOpOBZ/6CSBaFFXxD0tYdhWPCTwR9n+/stsEH7vR2U=";
+      hash = "sha256-Y/lmXoI2rIuds4/JBUiSd/XuwCWDqxeOyFgjKNNTDZs=";
     };
     x86_64-darwin = fetchurl {
       url = "https://github.com/vladimiry/ElectronMail/releases/download/v${version}/electron-mail-${version}-mac-x64.dmg";
-      hash = "sha256-8xj52zxtI07p+PZvt0+nuXXqeO64BIu8+3Mg3C3k6mw=";
+      hash = "sha256-El7P5x/zp+OpMG9RKBcXnHAItfg1LrKk+gttwmzsHJs=";
     };
   };
 
