@@ -13,92 +13,70 @@ require_cmd() {
 	fi
 }
 
-rewrite_hook_script() {
-	local hook_file="$1"
+config_has_exact_line() {
+	local needle="$1"
+	local haystack="$2"
+	local line
+
+	while IFS= read -r line; do
+		if [[ ${line} == "${needle}" ]]; then
+			return 0
+		fi
+	done <<<"${haystack}"
+
+	return 1
+}
+
+rewrite_hook_command() {
+	local current_cmd="$1"
 	local hook_type="$2"
-	local script_version_flag tmp_file
+	local prek_assign rewritten_cmd
 
-	script_version_flag="$(rg -o -m1 -- '--script-version=[0-9]+' "${hook_file}" || true)"
-	if [[ -z ${script_version_flag} ]]; then
-		script_version_flag="--script-version=4"
+	if [[ ${current_cmd} != *"hook-impl"* || ${current_cmd} != *"--hook-type=${hook_type}"* ]]; then
+		error_msg "hook command does not look like a prek-managed hook for ${hook_type}"
+		return 1
 	fi
 
-	tmp_file="$(mktemp)"
-	if ! awk \
-		-v script_version="${script_version_flag}" \
-		-v hook_type="${hook_type}" \
-		'
-      BEGIN {
-        in_block = 0
-        replaced = 0
-      }
-
-      function emit_block() {
-        print "# start worktree-config"
-        print "REPO_TOP=\"$(git rev-parse --show-toplevel 2>/dev/null || pwd)\""
-        print "LOCAL_CONFIG=\"${REPO_TOP}/scripts/hooks/pre-commit-config.yaml\""
-        print "FALLBACK_CONFIG=\"$(git rev-parse --git-path hooks)/pre-commit-config.yaml\""
-        print "if [ -f \"${LOCAL_CONFIG}\" ]; then"
-        print "  HOOK_CONFIG=\"${LOCAL_CONFIG}\""
-        print "elif [ -f \"${FALLBACK_CONFIG}\" ]; then"
-        print "  HOOK_CONFIG=\"${FALLBACK_CONFIG}\""
-        print "else"
-        print "  printf '\''%s\\n'\'' \"prek hook: missing scripts/hooks/pre-commit-config.yaml; run '\''nix develop'\'' in this worktree, after '\''git submodule update --init secrets'\'' if Nix cannot fetch secrets.\" >&2"
-        print "  exit 1"
-        print "fi"
-        print "exec \"$PREK\" hook-impl --hook-dir=\"$HERE\" " script_version " --hook-type=" hook_type " --config=\"${HOOK_CONFIG}\" -- \"$@\""
-        print "# end worktree-config"
-      }
-
-      $0 == "# start worktree-config" {
-        in_block = 1
-        replaced++
-        emit_block()
-        next
-      }
-
-      $0 == "# end worktree-config" && in_block == 1 {
-        in_block = 0
-        next
-      }
-
-      in_block == 0 && /^exec "\$PREK" hook-impl / {
-        replaced++
-        emit_block()
-        next
-      }
-
-      in_block == 0 {
-        print $0
-      }
-
-      END {
-        if (in_block != 0 || replaced != 1) {
-          exit 2
-        }
-      }
-    ' "${hook_file}" >"${tmp_file}"; then
-		error_msg "failed to rewrite worktree config block in ${hook_file}"
-		rm -f "${tmp_file}"
-		exit 1
+	if [[ ${current_cmd} =~ ^(PREK=[^;]+)\; ]]; then
+		prek_assign="${BASH_REMATCH[1]}"
+	else
+		error_msg "hook command missing PREK assignment for ${hook_type}"
+		return 1
 	fi
 
-	mv "${tmp_file}" "${hook_file}"
-	chmod +x "${hook_file}"
+	# Intentional literal variables for the generated sh -c hook command.
+	# shellcheck disable=SC2016
+	{
+		rewritten_cmd="${prek_assign}; "
+		rewritten_cmd+='[ -x "$PREK" ] || PREK=prek; '
+		rewritten_cmd+='REPO_TOP="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"; '
+		rewritten_cmd+='LOCAL_CONFIG="${REPO_TOP}/scripts/hooks/pre-commit-config.yaml"; '
+		rewritten_cmd+='FALLBACK_CONFIG="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit-config.yaml"; '
+		rewritten_cmd+='if [ -f "${LOCAL_CONFIG}" ]; then HOOK_CONFIG="${LOCAL_CONFIG}"; '
+		rewritten_cmd+='elif [ -f "${FALLBACK_CONFIG}" ]; then HOOK_CONFIG="${FALLBACK_CONFIG}"; '
+		rewritten_cmd+='else printf '\''%s\n'\'' "prek hook: missing scripts/hooks/pre-commit-config.yaml; run '\''nix develop'\'' in this worktree, after '\''git submodule update --init secrets'\'' if Nix cannot fetch secrets." >&2; exit 1; fi; '
+		# Git appends the hook arguments automatically when executing hook.<name>.command via sh -c.
+		rewritten_cmd+="exec \"\$PREK\" hook-impl --hook-type=${hook_type} --config=\"\${HOOK_CONFIG}\" --"
+	}
+
+	printf '%s\n' "${rewritten_cmd}"
 }
 
 main() {
 	require_cmd git
+	require_cmd grep
 	require_cmd readlink
-	require_cmd rg
-	require_cmd awk
 
 	if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 		error_msg "must be run from within a git worktree"
 		exit 1
 	fi
 
-	local repo_root git_common_dir hooks_dir config_file abs_config fallback_config hook hook_file
+	local repo_root git_common_dir hooks_dir config_file abs_config fallback_config
+	local hook scope current_cmd events rewritten_cmd hook_list effective_cmd
+	local -i found_scopes stale_prek_hookdir
+	local -a scopes
+
 	repo_root="$(git rev-parse --show-toplevel)"
 	git_common_dir="$(readlink -f "$(git rev-parse --git-common-dir)")"
 	hooks_dir="${git_common_dir}/hooks"
@@ -125,45 +103,80 @@ main() {
 		;;
 	esac
 
-	# Linked worktrees use a .git file, so relative `.git/hooks` is not portable.
-	# Point hooksPath at the shared git-common-dir hooks directory.
+	# Linked worktrees share auxiliary hookdir scripts (e.g. post-checkout) and the
+	# fallback pre-commit config from the common hooks directory.
 	mkdir -p "${hooks_dir}"
-	git config core.hooksPath "${hooks_dir}"
+	git config --local core.hooksPath "${hooks_dir}"
 	fallback_config="${hooks_dir}/pre-commit-config.yaml"
 	cp -f "${abs_config}" "${fallback_config}"
 
+	scopes=(--local)
+	if [[ "$(git config --bool --get extensions.worktreeConfig 2>/dev/null || echo false)" == "true" ]]; then
+		scopes+=(--worktree)
+	fi
+
 	for hook in pre-commit pre-push; do
-		hook_file="${hooks_dir}/${hook}"
-		if [[ ! -f ${hook_file} ]]; then
-			error_msg "expected hook file is missing: ${hook_file}"
+		stale_prek_hookdir=0
+		if [[ -e ${hooks_dir}/${hook} ]]; then
+			if [[ -f ${hooks_dir}/${hook} ]] && grep -qF -- "File generated by prek:" "${hooks_dir}/${hook}" 2>/dev/null; then
+				stale_prek_hookdir=1
+			else
+				error_msg "unexpected hookdir script exists for config-managed hook: ${hooks_dir}/${hook}; remove it (Git would run it alongside hook.prek-managed-${hook}) and rerun 'nix develop'"
+				exit 1
+			fi
+		fi
+
+		found_scopes=0
+		for scope in "${scopes[@]}"; do
+			current_cmd="$(git config "${scope}" --get "hook.prek-managed-${hook}.command" 2>/dev/null || true)"
+			if [[ -z ${current_cmd} ]]; then
+				continue
+			fi
+
+			events="$(git config "${scope}" --get-all "hook.prek-managed-${hook}.event" 2>/dev/null || true)"
+			if ! config_has_exact_line "${hook}" "${events}"; then
+				error_msg "hook.prek-managed-${hook}.event (${scope}) missing expected event ${hook}"
+				exit 1
+			fi
+
+			rewritten_cmd="$(rewrite_hook_command "${current_cmd}" "${hook}")"
+			if [[ ${rewritten_cmd} != "${current_cmd}" ]]; then
+				git config "${scope}" "hook.prek-managed-${hook}.command" "${rewritten_cmd}"
+			fi
+			found_scopes=$((found_scopes + 1))
+		done
+
+		if [[ ${found_scopes} -eq 0 ]]; then
+			error_msg "expected Git config hook is missing: hook.prek-managed-${hook}.command"
 			exit 1
 		fi
 
-		if ! rg -F --quiet -- "File generated by prek:" "${hook_file}" || ! rg -F --quiet -- "hook-impl" "${hook_file}"; then
-			error_msg "hook file does not look like a prek-managed script: ${hook_file}"
+		hook_list="$(git hook list "${hook}" 2>/dev/null || true)"
+		if ! config_has_exact_line "prek-managed-${hook}" "${hook_list}"; then
+			error_msg "git hook list ${hook} missing prek-managed-${hook}"
 			exit 1
 		fi
 
-		rewrite_hook_script "${hook_file}" "${hook}"
-
-		if ! rg -F --quiet -- "File generated by prek:" "${hook_file}"; then
-			error_msg "hook ${hook_file} missing prek identity header"
+		effective_cmd="$(git config --get "hook.prek-managed-${hook}.command" 2>/dev/null || true)"
+		# shellcheck disable=SC2016 # Match literal variable references inside the stored command.
+		if [[ ${effective_cmd} != *'LOCAL_CONFIG="${REPO_TOP}/scripts/hooks/pre-commit-config.yaml"'* ]]; then
+			error_msg "hook.prek-managed-${hook}.command missing local config resolution logic"
 			exit 1
 		fi
 
-		if ! rg -F --quiet -- 'LOCAL_CONFIG="${REPO_TOP}/scripts/hooks/pre-commit-config.yaml"' "${hook_file}"; then
-			error_msg "hook ${hook_file} missing local config resolution logic"
+		# shellcheck disable=SC2016 # Match literal variable references inside the stored command.
+		if [[ ${effective_cmd} != *'FALLBACK_CONFIG="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit-config.yaml"'* ]]; then
+			error_msg "hook.prek-managed-${hook}.command missing shared fallback config logic"
 			exit 1
 		fi
 
-		if ! rg -F --quiet -- 'FALLBACK_CONFIG="$(git rev-parse --git-path hooks)/pre-commit-config.yaml"' "${hook_file}"; then
-			error_msg "hook ${hook_file} missing shared fallback config logic"
+		if [[ ${effective_cmd} != *"hook-impl"* || ${effective_cmd} != *"--hook-type=${hook}"* ]]; then
+			error_msg "hook.prek-managed-${hook}.command missing expected hook-impl invocation"
 			exit 1
 		fi
 
-		if ! rg -F --quiet -- "--hook-type=${hook}" "${hook_file}"; then
-			error_msg "hook ${hook_file} missing expected hook type ${hook}"
-			exit 1
+		if [[ ${stale_prek_hookdir} -eq 1 ]]; then
+			rm -f "${hooks_dir}/${hook}"
 		fi
 	done
 }
