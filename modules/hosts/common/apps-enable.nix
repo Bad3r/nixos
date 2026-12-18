@@ -194,7 +194,6 @@ let
       git.extended.enable = lib.mkOverride 1100 true;
       "git-filter-repo".extended.enable = lib.mkOverride 1100 true;
       "git-fork-utils".extended.enable = lib.mkOverride 1100 true;
-      gitlawb.extended.enable = lib.mkOverride 1100 false;
       glab.extended.enable = lib.mkOverride 1100 true;
       glow.extended.enable = lib.mkOverride 1100 true;
       "gnome-disk-utility".extended.enable = lib.mkOverride 1100 true;
@@ -472,7 +471,6 @@ let
       rustup.extended.enable = lib.mkOverride 1100 false;
       "s-tui".extended.enable = lib.mkOverride 1100 true;
       s5cmd.extended.enable = lib.mkOverride 1100 false;
-      "safeguard-rdp".extended.enable = lib.mkOverride 1100 false;
       samba.extended.enable = lib.mkOverride 1100 true;
       sbx.extended.enable = lib.mkOverride 1100 false;
       "sc-controller".extended.enable = lib.mkOverride 1100 false;

@@ -57,7 +57,7 @@ let
               rdpMimeInfo
             ];
           }
-          # An overlay, so every launcher (safeguard-rdp, 1drdp) starts the
+          # An overlay, so every launcher (including 1drdp) starts the
           # same wrapped Remmina.
           (lib.mkIf (vaapi.device != null) {
             nixpkgs.overlays = [
