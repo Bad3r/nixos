@@ -335,3 +335,211 @@ cases:
     head: f29ca9e54e86b02e3cc5fd383085947e9020bf5b
     expected_findings: []
     source: healthy control for sha-717faaa5
+
+  - name: sha-3dce8590
+    base: aea4af7c03c135f5a823fa34d25b40b7b6255b78
+    head: 3dce8590a02f74de095a1ceb138d843b63fd083b
+    expected_findings:
+      - file: modules/hosts/songbird/apps-enable.nix
+        line: 60
+        severity: important
+        summary: >-
+          Enabling rustup on songbird installs its proxy binaries (cargo, rustc,
+          rust-analyzer and others) into the same system profile that already
+          holds the nixpkgs rust-analyzer, rustc, rustfmt and rust-clippy.
+          buildEnv ignores the collisions, so the proxies can shadow the real
+          tools, and the rust-analyzer proxy fails because the active toolchain
+          has no rust-analyzer component.
+        failure_scenario: >-
+          An editor's rust-analyzer LSP starts
+          /run/current-system/sw/bin/rust-analyzer, gets rustup's proxy, which
+          finds no rust-analyzer component in the default toolchain, and exits
+          1, so the language server never comes up.
+    source: fixed in a28e3000
+  - name: sha-8bc951c5
+    base: 857c42855deccc3b03519ab442cf34ff5fd7fe9f
+    head: 8bc951c5c708054e6e3d904f5556f9a99702ab74
+    expected_findings:
+      - file: modules/system76/services.nix
+        line: 107
+        severity: important
+        summary: >-
+          system76-power-profile is ordered after
+          com.system76.PowerDaemon.service, which is the daemon's D-Bus name,
+          not a systemd unit; the real unit is system76-power.service. The
+          ordering is a no-op and the earlier wait for D-Bus registration is
+          gone, so at boot the profile command can run before the daemon is up,
+          and SuccessExitStatus = [ 1 ] reports that failure as success.
+        failure_scenario: >-
+          At boot, system76-power profile performance runs before the daemon has
+          registered on D-Bus, fails with exit 1, the unit is marked successful,
+          and the machine stays on its default profile with no error in the
+          journal's unit status.
+    source: fixed in 3fd271ca
+  - name: pr-280
+    base: c2dda8b707e3ed1eea08c755069930fc4d628006
+    head: 28b9884fa0c76e5432c118efb92d434f98ed2aa8
+    expected_findings:
+      - file: modules/tpnix/imports.nix
+        line: 85
+        severity: important
+        summary: >-
+          tpnix still has sopsRuntimeReady = false and no age key on the host,
+          which is why the same block force-disables r2CloudSecrets and the Home
+          Manager secret modules. Turning repoSecrets on declares a sops secret
+          there, so sops-install-secrets fails on every activation.
+        failure_scenario: >-
+          Running nixos-rebuild switch for tpnix fails in activation because
+          sops-install-secrets cannot read the age key file, and the
+          secret-backed env file it should render is never created.
+    source: fixed in e30715ee
+  - name: pr-316
+    base: 9e20189a1ebe1fe500c05ea404f82c1f347eeeeb
+    head: 9ea04873f62ca7af36a91a69fad841f0c80f8712
+    expected_findings:
+      - file: modules/hosts/common/disable-ipv6.nix
+        line: 11
+        severity: important
+        summary: >-
+          networking.enableIPv6 = false only sets the all and default
+          disable_ipv6 sysctls. Both hosts run NetworkManager, which re-enables
+          IPv6 on each interface it activates when the connection's ipv6.method
+          is the default auto, so interfaces still get IPv6 addresses and routes
+          and the AAAA stalls the module is meant to stop remain.
+        failure_scenario: >-
+          The Wi-Fi interface connects with a stock auto profile, receives a
+          router-advertised IPv6 address and default route, and a substituter
+          fetch opens an IPv6 socket into the VPN's IPv6 blackhole and hangs
+          until connect-timeout.
+    source: fixed in 51e270cb
+  - name: sha-8a00d8c5
+    base: 3b51c5a2725c856fb8f569054b6112f8b86fbee9
+    head: 8a00d8c59d25560407039d372301115613503696
+    expected_findings:
+      - file: modules/agents/mcp.nix
+        line: 328
+        severity: important
+        summary: >-
+          normalizeServerForClient rewrites every HTTP MCP server for the claude
+          client to type = "remote", which is not a transport Claude Code
+          accepts (stdio, sse, http). It applies to the existing HTTP servers
+          too, so servers that worked with type = "http" stop loading along with
+          the new one.
+        failure_scenario: >-
+          After activation merges the generated servers into ~/.claude.json, an
+          HTTP server entry like docs = { type = "remote"; url =
+          "https://docs.example.com/mcp"; } is rejected, and claude mcp list no
+          longer shows it as connected.
+    source: fixed in 300eac74
+  - name: sha-f4833066
+    base: ec5486272348fa4d77829d010e1aaa88f8f52f00
+    head: f48330669b284e546eceb8d3c4d466c3cfdb6adf
+    expected_findings:
+      - file: modules/agents/mcp/servers.nix
+        line: 185
+        severity: important
+        summary: >-
+          Limiting the chrome-devtools server to codex takes Claude off the
+          repo's wrapped DevTools server and its --isolated and
+          --no-usage-statistics flags, while the docs in the same change still
+          say the flags are kept. Claude then either runs the plugin's bare npx
+          chrome-devtools-mcp@latest, which sends usage statistics by default
+          and shares one persistent browser profile across sessions, or, where
+          that plugin's marketplace is not registered (the repo does not declare
+          it), has no DevTools server at all.
+        failure_scenario: >-
+          A Claude session that needs the DevTools MCP either starts Chrome with
+          the shared persistent profile from an earlier session's logins and
+          sends usage statistics upstream, or finds no chrome-devtools server
+          because the chrome-devtools-plugins marketplace is not registered on
+          that machine.
+    source: fixed in PR 738
+  - name: sha-e72ca0da
+    base: 656a8f8dd87edabcaf7abb5e2076f11fe0719e91
+    head: e72ca0da60098ffe50a944b7f46c8fe92c29f709
+    expected_findings:
+      - file: modules/hm-apps/floorp.nix
+        line: 227
+        severity: important
+        summary: >-
+          containers is declared without containersForce = true. Floorp rewrites
+          containers.json on every launch, so after the first launch Home
+          Manager finds an unmanaged file in its place, backs it up to the
+          .hm.bk name, and on the next activation stops because that backup
+          already exists.
+        failure_scenario: >-
+          The user launches Floorp once, rebuilds (a .hm.bk backup is made),
+          launches again and rebuilds; Home Manager activation fails with a
+          would-be-clobbered error and none of the new user configuration is
+          applied.
+    source: fixed in 5e15ff9d
+  - name: sha-9ddb0793
+    base: 32422346ef91f920ba019bf6e5698123a23489da
+    head: 9ddb07935d8aa93b9de6e2a59b836749983eefad
+    expected_findings:
+      - file: build.sh
+        line: 319
+        severity: important
+        summary: >-
+          The new sed pattern is greedy: .* consumes the leading digits, so a
+          kernel path ending in linux-6.18.9 parses as 8.9 and never equals
+          uname -r. check_reboot_needed then reports a pending reboot after
+          every switch, which hides the real kernel and driver changes that do
+          need one.
+        failure_scenario: >-
+          After a switch that changes nothing in the kernel, build.sh compares
+          8.9 with 6.18.9, prints that a reboot is needed and sends a desktop
+          notification, as it does after every build.
+    source: fixed in 45e6b06b
+  - name: sha-5ebe18cd
+    base: a2cf0846cfb416575314a115e9f2fed6ac4828b4
+    head: 5ebe18cda66312ffa8167687d54c3a10c2ada61b
+    expected_findings:
+      - file: modules/home/r2-user.nix
+        line: 137
+        severity: important
+        summary: >-
+          The [r2] rclone remote has no keys and no env_auth = true, and the r2
+          wrapper exports only the endpoint. rclone's S3 backend reads
+          AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY only when env_auth is on,
+          so it falls back to anonymous access and every r2 command is refused.
+        failure_scenario: >-
+          r2 lsd r2: with valid keys in the environment sends unsigned requests
+          and R2 answers 403 Access Denied.
+    source: fixed in 26dfb463
+  - name: sha-cfce109b
+    base: 7a2c987b05d4bbbb7bc7f1a085716f828950488c
+    head: cfce109b6aac570bc319046017ab3e19a4a271c0
+    expected_findings: []
+  - name: sha-71c90c1d
+    base: 985ba7d7b667fa3db92935da8304c7ac42063634
+    head: 71c90c1d6987b31aca9bcbb7df2adcf8b5862217
+    expected_findings: []
+  - name: sha-62b47644
+    base: 152b8b9d964685c3f813aa350d329e73f924c87b
+    head: 62b476444731856b89e7676c31138e5025562db8
+    expected_findings: []
+  - name: sha-1f73ba6a
+    base: 5fe5c74d6d8371678d9b98c3bc893cd1780a84ac
+    head: 1f73ba6a5c7fc354cad7396926cb0e150e239dc3
+    expected_findings: []
+  - name: sha-26747abe
+    base: 4b83fa5976fb2a8b6b742ed81f468ae4c9174ed2
+    head: 26747abe735a5cbaf156af281787252ed9bf4654
+    expected_findings: []
+  - name: sha-0dfed8b5
+    base: 17ce81bc8c014df1ec93eebafaeadd79cd276c49
+    head: 0dfed8b5ea6475e6f8dd4e29adafc55fee44f251
+    expected_findings: []
+  - name: sha-c3321e07
+    base: b4cbe89c99a5abf3c4885790d342ac9ef517b957
+    head: c3321e072418797d44995c1b93bada34cf99d951
+    expected_findings: []
+  - name: sha-750b10bd
+    base: 49c99b6182bfa2321d09bb07477fa96539820360
+    head: 750b10bd735166374cbc34e9143363e4d92f53b5
+    expected_findings: []
+  - name: sha-39839357
+    base: d11298c6390f9b7e51dbe1e7f5fa2d862b390afe
+    head: 3983935729719f1903262a1936be122c5433b2d4
+    expected_findings: []
