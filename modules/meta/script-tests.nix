@@ -182,7 +182,11 @@ let
           dest = "scripts/hooks/install-git-hooks.sh";
         }
       ];
-      extraInputs = pkgs: [ pkgs.prek ];
+      extraInputs = pkgs: [
+        pkgs.prek
+        pkgs.gnugrep
+        pkgs.diffutils
+      ];
     };
     run-packages-updaters = {
       dir = ../../tests/run-packages-updaters;
