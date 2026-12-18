@@ -6,6 +6,7 @@ extend-ignore-re = [
   "sig=[0-9a-f]{8,}",          # upstream-tracker sha1 signatures
   "\"sig\": \"[0-9a-f]{8,}\"", # the same signatures in tracker golden JSON
   "(?i)@[0-9a-f]{40}",         # full commit SHAs in URLs or notes
+  "sha-[0-9a-f]{8}",           # code-review eval case names (short commit SHAs)
 ]
 
 [default.extend-words]
