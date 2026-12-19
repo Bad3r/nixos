@@ -194,6 +194,15 @@ class TestPlanScope(unittest.TestCase):
                 ["codex/config", "codex/no-openai-telemetry"],
             ),
             (
+                "modules/agents/_session-tmpdir.nix",
+                [
+                    "antigravity-cli/shell-wrapper",
+                    "antigravity-cli/shell-wrapper-atuin",
+                    "claude-code/launcher-env",
+                    "codex/config",
+                ],
+            ),
+            (
                 "modules/agents/scratch-dir.nix",
                 [
                     "agents/hooks/backup-guard",

@@ -127,10 +127,12 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "antigravity-cli/shell-wrapper": (
         "modules/agents/antigravity-cli/",
         "modules/agents/_rm-shim.nix",
+        "modules/agents/_session-tmpdir.nix",
         "packages/rip/",
     ),
     "antigravity-cli/shell-wrapper-atuin": (
         "modules/agents/antigravity-cli/",
+        "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
         "modules/shell/",
     ),
@@ -173,6 +175,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/launcher-env": (
         "modules/agents/claude-code/",
+        "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
         "packages/tweakcc/",
     ),
@@ -189,6 +192,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "codex/config": (
         "modules/agents/codex/",
         "modules/agents/_plugins.nix",
+        "modules/agents/_session-tmpdir.nix",
         "modules/agents/mcp.nix",
         "modules/agents/mcp/",
         "modules/agents/hooks/",
