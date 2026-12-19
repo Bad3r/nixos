@@ -157,24 +157,30 @@ _: {
         ) "antigravity-cli: no verified Hub mapping for ${setting} = ${builtins.toJSON value}";
         mapping.${key};
       # Mirror CLI settings that have verified Hub userSettings equivalents.
-      hubSettings = lib.optionalAttrs hubEnabled {
-        autoExecutionPolicy = mapCliToHub "toolPermission" {
-          always-proceed = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER";
-        } cliSettings.toolPermission;
-        enableSoundsForSpecialEvents = cliSettings.notifications;
-        inherit (cliSettings) enableTerminalSandbox;
-        nonWorkspaceFileAccessPolicy = mapCliToHub "allowNonWorkspaceAccess" {
-          "true" = "AGENT_SETTING_POLICY_ALLOW";
-        } cliSettings.allowNonWorkspaceAccess;
-        permissionPreset = mapCliToHub "toolPermission" {
-          always-proceed = "AGENT_PERMISSION_PRESET_TURBO";
-        } cliSettings.toolPermission;
-        queuedMessageDeliveryStrategy = mapCliToHub "queuedMessages" {
-          queue = "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE";
-          send-immediately = "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION";
-        } cliSettings.queuedMessages;
-        verboseConversationSteps = cliSettings.verbosity == "high";
-      };
+      # Commenting out a CLI key in _settings.nix drops its Hub mirror too.
+      mirror =
+        setting: hubKey: f:
+        lib.optionalAttrs (cliSettings ? ${setting}) { ${hubKey} = f cliSettings.${setting}; };
+      hubSettings = lib.optionalAttrs hubEnabled (
+        mirror "toolPermission" "autoExecutionPolicy" (
+          mapCliToHub "toolPermission" { always-proceed = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"; }
+        )
+        // mirror "notifications" "enableSoundsForSpecialEvents" lib.id
+        // mirror "enableTerminalSandbox" "enableTerminalSandbox" lib.id
+        // mirror "allowNonWorkspaceAccess" "nonWorkspaceFileAccessPolicy" (
+          mapCliToHub "allowNonWorkspaceAccess" { "true" = "AGENT_SETTING_POLICY_ALLOW"; }
+        )
+        // mirror "toolPermission" "permissionPreset" (
+          mapCliToHub "toolPermission" { always-proceed = "AGENT_PERMISSION_PRESET_TURBO"; }
+        )
+        // mirror "queuedMessages" "queuedMessageDeliveryStrategy" (
+          mapCliToHub "queuedMessages" {
+            queue = "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE";
+            send-immediately = "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION";
+          }
+        )
+        // mirror "verbosity" "verboseConversationSteps" (v: v == "high")
+      );
       hubUserSettings = hubTheme // hubSettings;
       # "system" renders with system-ui, the fontconfig sans-serif face, instead
       # of Google Sans from fonts.googleapis.com.
