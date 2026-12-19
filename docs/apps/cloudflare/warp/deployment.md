@@ -1,7 +1,11 @@
 # WARP deployment runbook
 
-Procedures for enrolling a fleet host with the module in `modules/apps/cloudflare-warp/nixos.nix`.
-API calls below use `curl` with `ACCOUNT` and `CF_API_TOKEN` taken from `secrets/cloudflare-warp.yaml` through `sops -d --extract` on `account_id` and `zero_trust_api_token`, an account-owned token holding Zero Trust Write that verifies at `/accounts/$ACCOUNT/tokens/verify` rather than `/user/tokens/verify`; the dashboard shows the same objects.
+`modules/apps/cloudflare-warp/nixos.nix` enrolls a host once its Cloudflare objects and its sops payload exist.
+
+The API calls use `curl` with `ACCOUNT` and `CF_API_TOKEN` set.
+Read both from `secrets/cloudflare-warp.yaml` with `sops -d --extract`, at `account_id` and `zero_trust_api_token`.
+The token is account-owned and holds Zero Trust Write, so it verifies at `/accounts/$ACCOUNT/tokens/verify` rather than `/user/tokens/verify`.
+The dashboard shows the same objects.
 
 ## Create the Cloudflare objects for a host
 
@@ -23,14 +27,13 @@ Precondition: the Zero Trust team exists and the account holds the `Warp Login A
      --data '{"name": "hosts-service-auth", "decision": "non_identity", "precedence": 2, "include": [{"service_token": {"token_id": "<token id>"}}]}'
    ```
 
-3. Create the device profile `nixos-<host>`, matched on the token, with the host's mode (`warp` or
-   `warp_tunnel_only`), WireGuard, and `auto_connect` at zero.
+3. Create the device profile `nixos-<host>`, matched on the token, with the host's mode (`warp` or `warp_tunnel_only`), MASQUE, and `auto_connect` at zero.
    The host's first switch after enrollment sets its exclude list.
 
    ```sh
    curl -s -X POST "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/devices/policy" \
      -H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json" \
-     --data '{"name": "nixos-<host>", "match": "identity.service_token_uuid == \"<token id>\"", "precedence": <unique integer>, "enabled": true, "service_mode_v2": {"mode": "<mode>"}, "tunnel_protocol": "wireguard", "auto_connect": 0, "switch_locked": false, "allow_mode_switch": true, "allowed_to_leave": false, "captive_portal": 180}'
+     --data '{"name": "nixos-<host>", "match": "identity.service_token_uuid == \"<token id>\"", "precedence": <unique integer>, "enabled": true, "service_mode_v2": {"mode": "<mode>"}, "tunnel_protocol": "masque", "auto_connect": 0, "switch_locked": false, "allow_mode_switch": true, "allowed_to_leave": false, "captive_portal": 180}'
    ```
 
 4. In the dashboard, check that Mesh connectivity is on under Team & Resources, Devices, Management, and that the ICMP proxy is on next to TCP and UDP under Traffic policies, Traffic settings.
@@ -43,8 +46,7 @@ Precondition: the shared host age key is in `.sops.yaml`; its catch-all `secrets
 
 1. In the secrets repository, copy `cloudflare-warp.yaml.example` to `cloudflare-warp.yaml` for a first host, or open the existing file with `sops secrets/cloudflare-warp.yaml`.
 
-2. Set `organization` to the team name and add a
-   `<host>` section with `auth_client_id`, `auth_client_secret`, and `exclude` set to `"[]"`.
+2. Set `organization` to the team name and add a `<host>` section with `auth_client_id`, `auth_client_secret`, and `exclude` set to `"[]"`.
    Existing enrolled hosts keep one address each under `mesh.hosts.<host>`.
 
 3. Encrypt from the repository root, then commit and push the secrets repository and bump the gitlink.
@@ -88,23 +90,17 @@ Verification: the dashboard lists the device under Team & Resources, Devices as 
 Precondition: the host is enrolled and Connected, and its host key is pinned per [Pin the SSH host key](../../../guides/host-onboarding-secrets.md#pin-the-ssh-host-key).
 
 1. Read the address: `ip -4 addr show CloudflareWARP | awk '/inet / { sub("/.*", "", $2); print $2 }'`.
-2. Store it at `mesh.hosts.<host>` in `secrets/cloudflare-warp.yaml` with `sops`, then commit and
-   push the secrets repository and bump its gitlink.
-3. Set `cloudflareWarpMeshAddressReady = true` in `modules/hosts/<host>/policy.nix` after the encrypted
-   value exists.
-4. Switch every WARP fleet host, since sops-nix renders `/etc/hosts` from the encrypted addresses
-   and Home Manager renders `~/.ssh/hosts/<host>.internal` from the readiness flag.
+2. Store it at `mesh.hosts.<host>` in `secrets/cloudflare-warp.yaml` with `sops`, then commit and push the secrets repository and bump its gitlink.
+3. Set `cloudflareWarpMeshAddressReady = true` in `modules/hosts/<host>/policy.nix` after the encrypted value exists.
+4. Switch every WARP fleet host, since sops-nix renders `/etc/hosts` from the encrypted addresses and Home Manager renders `~/.ssh/hosts/<host>.internal` from the readiness flag.
 
-Verification: from another fleet host, `getent ahostsv4 <host>.internal` prints the Mesh address,
-`ping -c 1 <host>.internal` answers, and `ssh <host>.internal true` asks 1Password to use the dedicated SSH
-authentication key and succeeds with no host-key or password prompt. Both the source and
-destination must run the new configuration: the source selects the 1Password agent key, and the
-destination authorizes it.
+Verification: from another fleet host, `getent ahostsv4 <host>.internal` prints the Mesh address and `ping -c 1 <host>.internal` answers.
+`ssh <host>.internal true` asks 1Password to use the dedicated SSH authentication key and succeeds with no host-key or password prompt.
+Both the source and destination must run the new configuration: the source selects the 1Password agent key, and the destination authorizes it.
 
-1Password is configured to scope approval to each application and terminal session. A second SSH
-command from the same approved terminal tab may not prompt again until 1Password locks or the
-session expires. When the installed 1Password version offers `For each new request`, select it in
-Settings, Developer, SSH Agent, Advanced to require approval for every SSH signature request.
+1Password is configured to scope approval to each application and terminal session.
+A second SSH command from the same approved terminal tab may not prompt again until 1Password locks or the session expires.
+When the installed 1Password version offers `For each new request`, select it in Settings, Developer, SSH Agent, Advanced to require approval for every SSH signature request.
 
 ## Change an exclude list
 
@@ -141,9 +137,7 @@ Precondition: the host's client secret leaked, or the token must stop working.
 1. Create a replacement token and profile as in the first procedure, and add the new token id to `hosts-service-auth`.
 2. Update the host's section in `secrets/cloudflare-warp.yaml`, commit, push, bump the gitlink, and switch the host; the changed template restarts `warp-svc`.
 3. Delete the old registration with `warp-cli --accept-tos registration delete`, then `sudo systemctl restart cloudflare-warp.service`, so the daemon registers under the new token.
-4. Delete the old token through the API or the dashboard; the deleted registration releases the
-   device address, so replace `mesh.hosts.<host>` per [Store a Mesh address](#store-a-mesh-address)
-   and switch every WARP fleet host.
+4. Delete the old token through the API or the dashboard; the deleted registration releases the device address, so replace `mesh.hosts.<host>` per [Store a Mesh address](#store-a-mesh-address) and switch every WARP fleet host.
 
 Verification: `warp-cli --accept-tos registration show` reports the new profile, and the old token is gone from the service token list.
 
