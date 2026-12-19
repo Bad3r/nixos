@@ -2,30 +2,43 @@
 
 - [songbird-litert-lm.md](songbird-litert-lm.md)
 
-## Install the model
+## Install or update the model
 
 Precondition: the running generation has the `litert-lm` units, and disk A has 20 GB free.
 
-1. Download and verify the model, which takes as long as a 17 GB transfer:
+A timer does this two minutes after boot and then once a day, so run it by hand only to skip the wait.
+
+1. Download the latest model, or the parts that changed since the last download:
 
    ```sh
-   sudo systemctl start litert-lm-model
+   sudo systemctl start litert-lm-update
    ```
 
-   To use a copy that is already on disk, place it first.
-   The same command then only verifies it, or discards a copy that does not match and downloads the model:
+   An interrupted download starts over, and a failed one retries after 15 minutes.
+
+2. Show the result:
 
    ```sh
-   sudo install -o litert-lm -g litert-lm -m 0644 <file> /var/cache/litert-lm/models/gemma-4-26b-a4b/model.litertlm.part
+   journalctl -u litert-lm-update -n 20
    ```
 
-2. When the unit reports a SHA-256 mismatch, delete `model.litertlm.part` in that directory and repeat step 1.
+3. Stop the server if it is running, since it keeps the previous model until it stops:
 
-Verification: `/var/cache/litert-lm/models/gemma-4-26b-a4b/model.litertlm` exists.
+   ```sh
+   sudo systemctl stop litert-lm
+   ```
+
+Verification: the log ends with `Successfully imported`, `Successfully updated`, or `already up to date`.
+
+If the new model does not load, compare its `Min Runtime Version` with `litert-lm --version`, and update the `litert-lm` package when it is older:
+
+```sh
+litert-lm describe /var/cache/litert-lm/models/gemma-4-26b-a4b/model.litertlm
+```
 
 ## Use pi with the local model
 
-Precondition: [Install the model](#install-the-model) passes its verification, and the project is under version control, since pi runs commands and edits files without asking.
+Precondition: [Install or update the model](#install-or-update-the-model) passes its verification, and the project is under version control, since pi runs commands and edits files without asking.
 
 1. Start pi in the project directory:
 

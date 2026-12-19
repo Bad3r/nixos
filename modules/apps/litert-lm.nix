@@ -45,6 +45,11 @@ _: {
           speculative_decoding = "adaptive";
         };
       };
+      environment = {
+        HOME = stateDir;
+        LITERT_LM_DIR = stateDir;
+        PYTHONUNBUFFERED = "1";
+      };
       hardening = {
         User = "litert-lm";
         Group = "litert-lm";
@@ -90,14 +95,8 @@ _: {
 
           url = lib.mkOption {
             type = lib.types.str;
-            default = "https://huggingface.co/litert-community/gemma-4-26B-A4B-it-litert-lm/resolve/788bd329d7d49457da2750fc83897fb99abce641/gemma-4-26B-A4B-it.litertlm";
-            description = "Address of the .litertlm file, downloaded outside the store on first use.";
-          };
-
-          sha256 = lib.mkOption {
-            type = lib.types.strMatching "[0-9a-f]{64}";
-            default = "458a7fef09df6f761e8319d6114db2993f0d858b5adc536b93bf8b51a597bc7e";
-            description = "SHA-256 of the model file, in hexadecimal.";
+            default = "https://huggingface.co/litert-community/gemma-4-26B-A4B-it-litert-lm/resolve/main/gemma-4-26B-A4B-it.litertlm";
+            description = "Address of the .litertlm file. A daily check replaces the local copy when this file changes.";
           };
 
           contextSize = lib.mkOption {
@@ -121,12 +120,6 @@ _: {
         users.groups.litert-lm = { };
 
         systemd = {
-          tmpfiles.rules = [
-            "d ${stateDir} 0755 litert-lm litert-lm - -"
-            "d ${stateDir}/models 0755 litert-lm litert-lm - -"
-            "d ${modelDir} 0755 litert-lm litert-lm - -"
-          ];
-
           sockets.litert-lm-proxy = {
             description = "LiteRT-LM API socket";
             wantedBy = [ "sockets.target" ];
@@ -152,14 +145,22 @@ _: {
 
             litert-lm = {
               description = "LiteRT-LM server";
-              requires = [ "litert-lm-model.service" ];
-              after = [ "litert-lm-model.service" ];
               unitConfig.StopWhenUnneeded = true;
-              environment = {
-                HOME = stateDir;
-                LITERT_LM_DIR = stateDir;
-                PYTHONUNBUFFERED = "1";
-              };
+              inherit environment;
+              # LiteRT-LM refuses to load, rather than rebuild, GPU plans made before the file's last change.
+              # A package update also clears them, so no release loads plans that another one built.
+              preStart = ''
+                if [ ! -e ${lib.escapeShellArg modelDir}/model.litertlm ]; then
+                  echo "the model is not downloaded yet; see litert-lm-update.service" >&2
+                  exit 1
+                fi
+                cd ${lib.escapeShellArg modelDir}
+                stamp="$(stat --format='%i %s %.9Y %.9Z' model.litertlm) ${cfg.package}"
+                if [ ! -e compiled.stamp ] || [ "$(<compiled.stamp)" != "$stamp" ]; then
+                  rm -rf litert_nvidia_dispatch_runtime_cache litert_nvidia_tensorrt_aot_cache mem ./*.xnnpack_cache
+                  echo "$stamp" >compiled.stamp
+                fi
+              '';
               serviceConfig = hardening // {
                 ExecStart = utils.escapeSystemdExecArgs [
                   (lib.getExe cfg.package)
@@ -179,48 +180,37 @@ _: {
               };
             };
 
-            litert-lm-model = {
-              description = "Download the LiteRT-LM model";
+            # Never part of a request: the check alone hashes the whole local file.
+            # The import swaps the file only once it is complete, so a running server keeps the old one.
+            litert-lm-update = {
+              description = "Download the latest LiteRT-LM model";
               wants = [ "network-online.target" ];
               after = [ "network-online.target" ];
-              path = [ pkgs.curl ];
+              inherit environment;
+              # An interrupted download starts over.
+              restartIfChanged = false;
               serviceConfig = hardening // {
                 Type = "oneshot";
-                TimeoutStartSec = "infinity";
+                ExecStart = utils.escapeSystemdExecArgs [
+                  (lib.getExe cfg.package)
+                  "import"
+                  cfg.model.url
+                  cfg.model.name
+                ];
+                Restart = "on-failure";
+                RestartSec = "15min";
+                Nice = 19;
+                IOSchedulingClass = "idle";
               };
-              script = ''
-                cd ${lib.escapeShellArg modelDir}
-                verify() {
-                  echo "${cfg.model.sha256}  model.litertlm.part" | sha256sum --check --status
-                }
-                if [ ! -e model.litertlm ] || [ ! -e installed.sha256 ] ||
-                  [ "$(<installed.sha256)" != "${cfg.model.sha256}" ]; then
-                  # A complete .part file is either copied in by hand or left by an interrupted run.
-                  if [ ! -e model.litertlm.part ] || ! verify; then
-                    # Only a download of this same model can be resumed.
-                    if [ ! -e part.sha256 ] || [ "$(<part.sha256)" != "${cfg.model.sha256}" ]; then
-                      rm -f model.litertlm.part
-                      echo "${cfg.model.sha256}" >part.sha256
-                    fi
-                    curl --fail --location --silent --show-error --retry 5 --continue-at - \
-                      --output model.litertlm.part ${lib.escapeShellArg cfg.model.url}
-                    if ! verify; then
-                      echo "model.litertlm.part does not match its SHA-256; delete it and start this unit again" >&2
-                      exit 1
-                    fi
-                  fi
-                  mv model.litertlm.part model.litertlm
-                  rm -f part.sha256
-                  echo "${cfg.model.sha256}" >installed.sha256
-                fi
-                # LiteRT-LM refuses to load, rather than rebuild, GPU plans made before the file's last change.
-                # A package update also clears them, so no release loads plans that another one built.
-                stamp="$(stat --format='%i %s %.9Y %.9Z' model.litertlm) ${cfg.package}"
-                if [ ! -e compiled.stamp ] || [ "$(<compiled.stamp)" != "$stamp" ]; then
-                  rm -rf litert_nvidia_dispatch_runtime_cache litert_nvidia_tensorrt_aot_cache mem ./*.xnnpack_cache
-                  echo "$stamp" >compiled.stamp
-                fi
-              '';
+            };
+          };
+
+          timers.litert-lm-update = {
+            description = "Check for a new LiteRT-LM model";
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnActiveSec = "2min";
+              OnUnitInactiveSec = "1d";
             };
           };
         };

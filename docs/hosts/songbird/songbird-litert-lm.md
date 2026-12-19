@@ -20,7 +20,9 @@ LiteRT-LM runs Gemma 4 26B-A4B on the RTX 5080 with a 65,536-token window and se
 - The first request starts the server and an idle period stops it, since LiteRT-LM never unloads a model by itself: [litert-lm.nix](../../../modules/apps/litert-lm.nix).
 - The server has no API key and reads local files named in image URLs, so it listens on loopback only.
 - It caches one conversation, so two agent sessions at once each make it read the whole history again on every turn.
-- The model file lives outside the Nix store and is checked against a pinned SHA-256 before its first use.
+- The model is not pinned: a daily timer runs `litert-lm import`, which downloads the sections that changed upstream and then swaps the file.
+- A running server keeps the previous model until it stops, and a failed download leaves that model in place.
+- An update replaces the only copy, so a new file that needs a newer LiteRT-LM fails to load until the package is updated.
 
 ## Speeds
 
@@ -32,7 +34,7 @@ Tokens per second with LiteRT-LM 0.21.0 on the TensorRT-RTX backend, speculative
 | 59,077 tokens |    208 |                   10.2 s |
 
 - A cached conversation skips that wait, because only the new tokens are read.
-- The first start verifies the file and compiles the model for the GPU, which takes about a minute.
+- The first start after a model or package update compiles the model for the GPU, which takes about a minute.
 - Later starts take 7 to 30 seconds, the shorter time when the model file is still cached in RAM.
 
 ## Why pi

@@ -313,7 +313,7 @@
 - [hosts/songbird/songbird-runbook-local-ai.md](hosts/songbird/songbird-runbook-local-ai.md)
   - The llama.cpp service, model switching, Claude Code and Codex on local models, iPhone access, and freeing the GPU on `songbird`.
 - [hosts/songbird/songbird-runbook-litert-lm.md](hosts/songbird/songbird-runbook-litert-lm.md)
-  - Installing the LiteRT-LM model, using it in pi, checking the server, and freeing the GPU on `songbird`.
+  - Installing and updating the LiteRT-LM model, using it in pi, checking the server, and freeing the GPU on `songbird`.
 - [hosts/songbird/songbird-runbook-paperless.md](hosts/songbird/songbird-runbook-paperless.md)
   - First login and AI workflow, AI service checks, AI index rebuilds, and restores from the export for paperless on `songbird`.
 - [hosts/songbird/songbird-runbook-portal.md](hosts/songbird/songbird-runbook-portal.md)
