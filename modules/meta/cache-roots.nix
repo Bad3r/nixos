@@ -207,11 +207,11 @@ let
   # upstream programs.steam.enable are what actually install them.
   hostOptionPackages = {
     nemo-with-extensions = {
-      path = hostConfig: hostConfig.programs.nemo.extended.finalPackage;
+      path = { hostConfig, ... }: hostConfig.programs.nemo.extended.finalPackage;
       installed = { hostConfig, ... }: hostConfig.programs.nemo.extended.enable;
     };
     nvidia-x11 = {
-      path = hostConfig: hostConfig.hardware.nvidia.package;
+      path = { hostConfig, ... }: hostConfig.hardware.nvidia.package;
       installed = { hostConfig, ... }: nvidiaLoaded hostConfig;
     };
     # Two derivations hanging off hardware.nvidia.package rather than outputs
@@ -234,7 +234,7 @@ let
     # environment.systemPackages under hardware.nvidia.nvidiaSettings.
     nvidia-kernel-modules = {
       path =
-        hostConfig:
+        { hostConfig, ... }:
         if hostConfig.hardware.nvidia.open == true then
           hostConfig.hardware.nvidia.package.open
         else
@@ -242,7 +242,7 @@ let
       installed = nvidiaKernelModulesCached;
     };
     nvidia-settings = {
-      path = hostConfig: hostConfig.hardware.nvidia.package.settings;
+      path = { hostConfig, ... }: hostConfig.hardware.nvidia.package.settings;
       installed =
         { hostConfig, ... }: nvidiaLoaded hostConfig && hostConfig.hardware.nvidia.nvidiaSettings;
     };
@@ -254,14 +254,21 @@ let
     # and protonup-rs live inside it; pkgs.steam is a different derivation
     # missing exactly the part that costs a switch.
     steam = {
-      path = hostConfig: hostConfig.programs.steam.package;
+      path = { hostConfig, ... }: hostConfig.programs.steam.package;
       installed = { hostConfig, ... }: hostConfig.programs.steam.enable;
     };
     # Upstream's virtualisation.podman.package re-overrides the package with
     # extraRuntimes (gvisor here) and systemd, which rebuilds podman itself.
     podman = {
-      path = hostConfig: hostConfig.virtualisation.podman.package;
+      path = { hostConfig, ... }: hostConfig.virtualisation.podman.package;
       installed = { hostConfig, ... }: hostConfig.virtualisation.podman.enable;
+    };
+    # Bad3r/nixpkgs diverges gnome-keyring (version 51.1, systemd enabled,
+    # doCheck = true), so cache.nixos.org never serves it. The NixOS module
+    # exposes no .package option and installs pkgs.gnome-keyring directly.
+    gnome-keyring = {
+      path = { hostPkgs, ... }: hostPkgs.gnome-keyring;
+      installed = { hostConfig, ... }: hostConfig.services.gnome.gnome-keyring.enable;
     };
   };
 
@@ -329,7 +336,10 @@ in
             (name: entry: {
               key = "${hostName}/${name}";
               pkgName = name;
-              path = entry.path hostConfig;
+              path = entry.path {
+                inherit hostConfig;
+                hostPkgs = nixos.pkgs;
+              };
             })
             (lib.filterAttrs (_: entry: entry.installed { inherit hostName hostConfig; }) hostOptionPackages);
 
