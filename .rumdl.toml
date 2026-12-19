@@ -18,9 +18,6 @@ cache = false
 "CLAUDE.md" = ["MD041"]                            # a bare @AGENTS.md import
 "docs/csec/protocol-aware-firewall.md" = ["MD038"] # HTTP method prefixes end in a literal space
 "docs/usage/espanso-usage.md" = ["MD038"]          # expansions end in a literal space
-# Temporary: these pages exceed the docs-style line cap, so any edit must split them first.
-# Drop this entry once they are split and their diagram fences carry a language.
-"docs/apps/cloudflare/containers/*.md" = ["MD040"]
 
 [MD033]
 table-allowed-elements = ["br"] # the only line break a GFM table cell can hold

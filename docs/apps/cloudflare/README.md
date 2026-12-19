@@ -1,12 +1,6 @@
-# Cloudflare Developer Platform Documentation
+# Cloudflare
 
-Technical documentation for Cloudflare's developer platform services.
-
-## Services
-
-| Service                     | Description                                | Status |
-| --------------------------- | ------------------------------------------ | ------ |
-| [Containers](./containers/) | Run Docker containers on Cloudflare's edge | Beta   |
+Cloudflare software on the fleet and the NixOS configuration that connects a host to it.
 
 ## Zero Trust
 
@@ -22,21 +16,4 @@ Technical documentation for Cloudflare's developer platform services.
 | [ACME DNS-01](./acme-cloudflare-sample.md)          | Configure ACME certificates with DNS-01 |
 | [Cloudflare Tunnel](./cloudflared-tunnel-sample.md) | Configure `cloudflared` ingress locally |
 
-## Planned Documentation
-
-- Workers
-- Pages
-- R2
-- D1
-- Durable Objects
-- KV
-- Queues
-- Hyperdrive
-- Vectorize
-- Workers AI
-
-## Official Resources
-
-- [Cloudflare Developers](https://developers.cloudflare.com/)
-- [Cloudflare Dashboard](https://dash.cloudflare.com/)
-- [Wrangler CLI](https://developers.cloudflare.com/workers/wrangler/)
+Source: [Cloudflare developer documentation](https://developers.cloudflare.com/).
