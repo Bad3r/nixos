@@ -13,7 +13,7 @@ Activation merges declared keys into `~/.gemini/config/` and `~/.gemini/antigrav
 - [Controlled shell](../../../modules/agents/antigravity-cli/_shell.nix): restores pre-proxy environment variables for agent commands, runs `direnv`, exports per-conversation `TMPDIR`, shims `rm` to trash, and records each command in atuin history when the atuin app is enabled.
 - [Home Manager module](../../../modules/agents/antigravity-cli/home.nix): defines the `antigravity-proxy` user systemd service and compiles instructions, skills, permissions, hooks, MCP servers, and plugin state.
 - [Shared system prompt](../../../modules/agents/system-prompt.nix): renders `~/.gemini/config/AGENTS.md` with `ask_question` and `sbx` settings.
-- [CLI settings](../../../modules/agents/antigravity-cli/_settings.nix): sets startup mode, sandbox flag, editor mode, copy on select, Orchestrator planner and executor models, notifications, and verbosity for `agy`.
+- [CLI settings](../../../modules/agents/antigravity-cli/_settings.nix): declares non-permission `agy` settings for `settings.json`.
 - [Permissions policy](../../../modules/agents/antigravity-cli/_permissions.nix): defines `allow`, `ask`, and `deny` rules for CLI settings and Hub grants.
 - [Activation merger](../../../modules/agents/antigravity-cli/_activation.nix): installs missing marketplace plugins, merges declared JSON keys atomically, and repoints the `agentapi` shims.
 - [Shared plugin catalog](../../../modules/agents/_plugins.nix): sets default plugin enablement for `antigravity-cli`.
@@ -26,12 +26,15 @@ Activation merges declared keys into `~/.gemini/config/` and `~/.gemini/antigrav
 `antigravity-cli` and `antigravity-hub` share `~/.gemini/config/` for `AGENTS.md`, `skills/`, `hooks.json`, `mcp_config.json`, and `config.json`.
 Enabling `antigravity-hub` without `antigravity-cli` writes that shared root and `~/.config/Antigravity/app_storage.json` while leaving `~/.gemini/antigravity-cli/settings.json` untouched.
 `~/.gemini/config/.nix-managed.json` tracks Nix-owned keys across all managed JSON targets.
-Dropping a Nix declaration removes its tracked entry on the next switch while leaving user entries, model picks, and `installedFrom` metadata intact.
+Dropping a Nix declaration removes its tracked entry on the next switch while leaving user entries, `trustedWorkspaces`, Hub orchestrator model IDs, and `installedFrom` metadata intact.
 Activation also deletes manual `herdr` hook blocks that conflict with declarative ownership.
 
-## Hub theme
+## Hub theme and mirrored settings
 
-With `antigravity-hub` enabled, Stylix owns `userSettings.themeMode` and the seeds for its polarity in `config.json`.`app_storage.json` pins `jetski.typeface` to `system`, so the Hub renders with the fontconfig sans-serif face.
+With `antigravity-hub` enabled, Stylix owns `userSettings.themeMode` and the seeds for its polarity in `config.json`.
+[The Hub mirror helper](../../../modules/agents/antigravity-cli/_hub-settings.nix) mirrors matching CLI keys from `_settings.nix` into `userSettings`.
+Commenting out a source key drops its Hub mirror on the next switch.
+`app_storage.json` pins `jetski.typeface` to `system`, so the Hub renders with the fontconfig sans-serif face.
 A preset or color picked in Settings > Appearance lasts until the next switch.
 
 ## Telemetry and update checks

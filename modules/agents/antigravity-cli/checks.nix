@@ -1723,6 +1723,58 @@ in
 
               echo "ok: antigravity-cli proxy overrides and wrappers" >$out
             '';
+
+        "antigravity-cli/hub-settings" =
+          let
+            hub = cliSettings: import ./_hub-settings.nix { inherit lib cliSettings; };
+            base = import ./_settings.nix;
+            mirrored = hub base;
+            dropped = hub (
+              removeAttrs base [
+                "allowNonWorkspaceAccess"
+                "enableTerminalSandbox"
+                "notifications"
+                "queuedMessages"
+                "toolPermission"
+                "verbosity"
+              ]
+            );
+            alt = hub {
+              notifications = false;
+              queuedMessages = "queue";
+              verbosity = "low";
+            };
+          in
+          assert
+            mirrored == {
+              autoExecutionPolicy = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER";
+              enableSoundsForSpecialEvents = true;
+              enableTerminalSandbox = false;
+              nonWorkspaceFileAccessPolicy = "AGENT_SETTING_POLICY_ALLOW";
+              permissionPreset = "AGENT_PERMISSION_PRESET_TURBO";
+              queuedMessageDeliveryStrategy = "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION";
+              verboseConversationSteps = true;
+            };
+          assert dropped == { };
+          assert
+            alt == {
+              enableSoundsForSpecialEvents = false;
+              queuedMessageDeliveryStrategy = "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE";
+              verboseConversationSteps = false;
+            };
+          assert !(hub (removeAttrs base [ "queuedMessages" ]) ? queuedMessageDeliveryStrategy);
+          assert
+            !(builtins.tryEval (hub (base // { queuedMessages = "bogus"; })).queuedMessageDeliveryStrategy)
+            .success;
+          assert
+            !(builtins.tryEval (hub (base // { toolPermission = "strict"; })).autoExecutionPolicy).success;
+          assert
+            !(builtins.tryEval
+              (hub (base // { allowNonWorkspaceAccess = false; })).nonWorkspaceFileAccessPolicy
+            ).success;
+          pkgs.runCommandLocal "antigravity-cli-hub-settings" { } ''
+            echo "ok: antigravity-cli hub settings mirror" >$out
+          '';
       };
     };
 }

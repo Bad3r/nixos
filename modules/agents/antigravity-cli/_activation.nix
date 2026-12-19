@@ -6,10 +6,10 @@
   ~/.gemini/antigravity-cli/settings.json (when CLI is enabled), and
   ${XDG_CONFIG_HOME:-$HOME/.config}/Antigravity/app_storage.json (when Hub is
   enabled) while leaving runtime state (installedFrom plugin provenance,
-  sidecars, model choices, trustedWorkspaces, and UI storage) intact. With the
-  Hub enabled, Stylix owns the theme mode and seeds. The record lives in
-  ~/.gemini/config/.nix-managed.json so entries dropped from Nix are removed on
-  the next switch.
+  sidecars, trustedWorkspaces, Hub orchestrator model IDs, and UI storage)
+  intact. With the Hub enabled, Stylix owns the theme mode and seeds. The record
+  lives in ~/.gemini/config/.nix-managed.json so entries dropped from Nix are
+  removed on the next switch.
 
   Also removes a manual `herdr integration install` block without clobbering
   unrelated entries.
