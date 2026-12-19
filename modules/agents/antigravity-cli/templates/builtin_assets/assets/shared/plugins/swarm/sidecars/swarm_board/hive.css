@@ -10,9 +10,12 @@
 .pane .gsh { position:absolute; left:calc(var(--cell)*7); width:calc(var(--cell)*9); bottom:calc(var(--cell)*0.6); height:var(--cell); background:rgba(20,20,40,.10); }
 .pane .beebox[data-state="parked"] .gsh, .pane .beebox[data-state="landed"] .gsh { bottom:calc(var(--cell)*1.6); background:rgba(20,20,40,.16); }
 @keyframes flap { 0%{opacity:0} 50%{opacity:1} 100%{opacity:0} }
+@keyframes flap-hide { 0%{opacity:1} 50%{opacity:0} 100%{opacity:1} }
+.pane .beebox[data-state="working"] .beewrap canvas:nth-child(1), .pane .beebox[data-state="needs_you"] .beewrap canvas:nth-child(1) { animation: flap-hide .2s steps(1,end) infinite; }
 .pane .beebox[data-state="working"] .beewrap canvas:nth-child(2), .pane .beebox[data-state="needs_you"] .beewrap canvas:nth-child(2) { animation: flap .2s steps(1,end) infinite; }
+.pane .beebox[data-state="waiting_on"] .beewrap canvas:nth-child(1) { animation: flap-hide .9s steps(1,end) infinite; }
 .pane .beebox[data-state="waiting_on"] .beewrap canvas:nth-child(2) { animation: flap .9s steps(1,end) infinite; }
-@media (prefers-reduced-motion: reduce) { .pane .beewrap canvas:nth-child(2), .pane .o2-ti.running { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .pane .beewrap canvas, .pane .o2-ti.running { animation: none !important; } }
 
 /* Overview & Members (Bees-only). Colors come from the host theme through --sw-* tokens. */
 .pane .o2 {

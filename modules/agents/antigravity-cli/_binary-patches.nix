@@ -38,7 +38,7 @@ let
     "template_overrides"
     # Unblocks localhost/loopback/LAN URLs and guestPolicyProxy port-denylist dials in browser tools.
     "browser_local_network"
-    # Controls Server.nativeMemoryActive, Store.NativeMemoryAvailable, and ServerBackend.nativeMemoryDefinitelyDisabled gating (upstream default).
+    # Controls Server.nativeMemoryStatus, Store.NativeMemoryAvailable, and ServerBackend.nativeMemoryDefinitelyDisabled gating (upstream default).
     "native_memory"
     # Bypasses language_server.setUpGoMaxProcs 4-thread clamping.
     "gomaxprocs"

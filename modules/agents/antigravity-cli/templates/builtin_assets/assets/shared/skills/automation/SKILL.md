@@ -219,6 +219,24 @@ Create the configuration file at:
     `--schedule`, `--cron`, `--command`, or `--prompt`. Put optional
     `--reuse-conversation` immediately after `<cron>`, and optional
     `--model=<name>` after `new-conversation` and before `"--"`.
+-   **Model tier (`--model=<name>`)**: `agentapi new-conversation` defaults
+    `--model` to `flash` when omitted. Pass `--model=flash_lite` for simple
+    checkers, pollers, or lightweight triage and formatting tasks, and reserve
+    `--model=pro` for tasks that need deep reasoning.
+-   **Conditional pre-gate scripts (polling/gated triggers only)**: Default to
+    calling `agentapi new-conversation` directly so the dashboard keeps
+    editable **Instructions**. When a polling or calendar-gated job should not
+    invoke an LLM on ticks where its trigger condition is closed, point `args`
+    at a deterministic gate script that checks the condition first and invokes
+    `agentapi new-conversation --model=... -- "..."` only when triggered. As
+    detailed in [verifying delivery](references/verifying_delivery.md), custom
+    gate scripts switch the dashboard card to a read-only Command view, cause
+    `schedule` to ignore `--reuse-conversation`, hide silent zero-exit skips
+    from **Runs**, require explicit `sandbox.*` path and host declarations when
+    needed on sandboxed Linux hosts, and should be smoke-tested directly only
+    for non-destructive gate dry-runs (verify `agentapi`-calling scripts
+    end-to-end via dashboard **Run Now** rather than a standalone shell or
+    agent command tool).
 -   Always use **absolute paths** for any local script arguments in `args`
     (never bare relative filenames like `"watcher.py"` or paths inside ephemeral
     workspaces that may later be deleted).
