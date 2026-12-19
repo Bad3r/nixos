@@ -154,6 +154,10 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/wrapper-target-contract": (
         "modules/agents/claude-code/",
+        "modules/agents/_rm-shim.nix",
+        "modules/agents/_session-tmpdir.nix",
+        "modules/agents/scratch-dir.nix",
+        "packages/rip/",
         "packages/tweakcc/",
         "modules/apps/tweakcc/",
     ),
