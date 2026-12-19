@@ -66,6 +66,8 @@ on `PATH`:
 | `agent(prompt=None, schema=None, role=None, type_name="self", workspace="inherit", model=None)` | Defines an agent; nothing runs yet. `await agent(prompt, schema)` runs it once and returns its result. `a = agent(...)` then `await a(prompt, schema)` runs one turn in a conversation kept across calls. After an awaited run finishes (or fails after creating a conversation), `a.conversation_id` holds its ID (`None` before, while in-flight, or if cancelled/timed out). |
 | `parallel(items, fn)` | Promise that calls `fn(item)` for each item and awaits all results concurrently; results are in item order. If one fails, the rest are cancelled. |
 | `pipeline(items, fn)` | Promise that calls and awaits `fn(item)` one item at a time; results are in item order. |
+| `tokens_used(agent_or_scope=None)` | Returns a `dict` with keys `"input_tokens"`, `"output_tokens"`, `"cache_read_tokens"`, and `"total_tokens"` for the workflow (`None`), an `agent(...)` handle, or a `with_budget(...)` `scope`. |
+| `with_budget(awaitable, max_tokens=None, max_agents=None, max_seconds=None, *, timeout=None)` | `await with_budget(...)` runs an awaitable or zero/one-argument callable (receiving `scope`) under token, distinct-agent, or wall-clock limits; raises `BudgetExceeded` when exceeded. |
 | `trajectory(last=None, types=None, tools=None, min_index=None, max_index=None)` | `await trajectory()` returns steps before this `run_workflow` call started, oldest first. `min_index` and `max_index` bound `step.index` (inclusive); `types` and `tools` filter by step type or tool name; `last` keeps the last N matching steps. |
 
 Arguments:
@@ -166,6 +168,60 @@ added while the workflow runs in the background are not included). Older tool
 steps evicted from memory have `status == "CLEARED"` and `output == None`; read
 the conversation's `transcript.jsonl` / `transcript_full.jsonl` when you need
 cleared tool outputs or steps added after the workflow started.
+
+## Bounding cost and tokens with `with_budget`
+
+Use `with_budget` and `tokens_used` to cap fan-out runs and check token spend:
+
+-   **Pass a callable when defining agents inside the cap**: Pass a zero- or
+    one-argument callable (`lambda: parallel(...)` or `async def run(scope):
+    ...`) rather than eagerly building calls outside `with_budget`, so every
+    agent created inside stays bound to that scope. (`max_seconds` and `timeout`
+    are wall-clock aliases; set at most one.) Concurrent `with_budget` scopes
+    under `parallel()` are isolated per async task.
+-   **`total_tokens` includes `cache_read_tokens`**: `tokens_used()` reports
+    `input_tokens`, `output_tokens`, `cache_read_tokens`, and `total_tokens`
+    (`input_tokens + output_tokens + cache_read_tokens`). Because multi-turn
+    tool-using agents re-read cached prompt prefixes on every step,
+    `cache_read_tokens` often dominates `total_tokens`. Size `max_tokens` for
+    observed `total_tokens` rather than fresh input and output tokens alone.
+    Because `max_tokens` is checked only after an agent or turn completes
+    successfully (not mid-turn) and failed, cancelled, or timed-out runs record
+    `0` tokens, also set `max_agents` and `max_seconds` or `timeout` to bound
+    runaway or retrying runs.
+-   **How `max_agents` counts**: Reusing a called agent handle
+    (`a = agent(...); await a(...)`) counts as one distinct agent across
+    turns, whereas each single-use `await agent(...)` counts separately.
+-   **Do not swallow budget cancellation or `BudgetExceeded`**: `BudgetExceeded`
+    is pre-injected into script globals, while its base class `WorkflowError`
+    (raised on `agent(...)` failures) is **not** pre-injected unless imported
+    from a library that exports it, and `ToolError` is injected only when
+    `call_tool` is enabled. Active `with_budget` breaches unwind via
+    `asyncio.CancelledError` (`BaseException`, not `Exception`) and convert back
+    to `BudgetExceeded` only at the `with_budget(...)` boundary - so ordinary
+    `except Exception` blocks and broad-`Exception` library helpers do not
+    swallow an enclosing breach, while `except BaseException` or
+    `except asyncio.CancelledError` interferes with unwinding. Put
+    `except BudgetExceeded: raise` before `except Exception` when catching
+    errors around a nested `with_budget(...)` call or post-exit
+    `scope.agent(...)` calls.
+
+```python
+async def audit(scope):
+    findings = await parallel(modules, lambda m: agent(
+        f"Check {m} for regressions.",
+        schema={"type": "string"},
+        role=f"Audit {m}",
+        model="flash",
+    ))
+    log("tokens spent:", tokens_used(scope)["total_tokens"])
+    return findings
+
+try:
+    results = await with_budget(audit, max_tokens=200_000, max_agents=5, max_seconds=300)
+except BudgetExceeded as e:
+    log("stopped by budget:", e)
+```
 
 ## Behavior to know
 

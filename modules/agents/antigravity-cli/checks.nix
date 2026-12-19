@@ -845,13 +845,13 @@ in
               # native_memory keeps upstream behavior (identity check across all 3 sites).
               nm = m["discovered"]["native_memory"]
               assert m["config"]["native_memory"] == "upstream", m["config"]
-              for fn_key in (
-                  "native_memory_active_fn",
-                  "native_memory_available_fn",
-                  "native_memory_definitely_disabled_fn",
+              for fn_key, nbytes in (
+                  ("native_memory_status_fn", 7),
+                  ("native_memory_available_fn", 3),
+                  ("native_memory_definitely_disabled_fn", 3),
               ):
                   nm_off = edits_by_va[nm[fn_key]]
-                  assert patched_b[nm_off : nm_off + 3] == unpatched_b[nm_off : nm_off + 3], fn_key
+                  assert patched_b[nm_off : nm_off + nbytes] == unpatched_b[nm_off : nm_off + nbytes], fn_key
 
               # config_ask keeps upstream behavior (identity check on configAskEnabled).
               ca = m["discovered"]["config_ask"]
@@ -872,7 +872,7 @@ in
               assert patched_b[gp_off : gp_off + 3] == b"\xc3\x90\x90", "setup_gomaxprocs_fn"
               ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "binary patch manifest check"
 
-              # Explicit overrides for native_memory, config_ask, and remote_plugin_sync emit 3-byte entry returns without a cave.
+              # Explicit overrides for native_memory, config_ask, and remote_plugin_sync emit inline entry returns without a cave.
               python3 -I -c '
               import json, pathlib, sys
               m = json.loads(pathlib.Path(sys.argv[1]).read_text())
@@ -883,9 +883,10 @@ in
               assert m["config"]["config_ask"] == "force-disable", m["config"]
               assert m["config"]["remote_plugin_sync"] == "force-disable", m["config"]
               nm = m["discovered"]["native_memory"]
-              for fn_key in ("native_memory_active_fn", "native_memory_available_fn"):
-                  off = edits_by_va[nm[fn_key]]
-                  assert patched_b[off : off + 3] == b"\xb0\x01\xc3", (fn_key, patched_b[off : off + 3].hex())
+              st_off = edits_by_va[nm["native_memory_status_fn"]]
+              assert patched_b[st_off : st_off + 7] == b"\xb0\x01\xb3\x01\x30\xc9\xc3", patched_b[st_off : st_off + 7].hex()
+              av_off = edits_by_va[nm["native_memory_available_fn"]]
+              assert patched_b[av_off : av_off + 3] == b"\xb0\x01\xc3", patched_b[av_off : av_off + 3].hex()
               dd_off = edits_by_va[nm["native_memory_definitely_disabled_fn"]]
               assert patched_b[dd_off : dd_off + 3] == b"\x31\xc0\xc3", patched_b[dd_off : dd_off + 3].hex()
               ca_off = edits_by_va[m["discovered"]["config_ask"]["config_ask_enabled_fn"]]
@@ -897,16 +898,19 @@ in
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
               ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" >"$TMPDIR/extract.json"
-              [ "$(jq -r .count "$TMPDIR/extract.json")" -eq 186 ] || fail "extract-templates count mismatch"
+              [ "$(jq -r .count "$TMPDIR/extract.json")" -eq 188 ] || fail "extract-templates count mismatch"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
               [ -s "$TMPDIR/extracted/extracted/browser_webview_identity.tmpl" ] || fail "missing browser_webview_identity.tmpl"
+              [ -s "$TMPDIR/extracted/extracted/image_generator_instructions.tmpl" ] || fail "missing image_generator_instructions.tmpl"
+              [ -s "$TMPDIR/extracted/extracted/audio_generator_instructions.tmpl" ] || fail "missing audio_generator_instructions.tmpl"
               [ -s "$TMPDIR/extracted/extracted/plan_execute_protocol.plan.tmpl" ] || fail "missing plan_execute_protocol.plan.tmpl"
               [ -s "$TMPDIR/extracted/builtin_agents/explorer.tmpl" ] || fail "missing builtin_agents/explorer.tmpl"
+              [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/memory/SKILL.md" ] || fail "missing memory/SKILL.md"
               [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm/SKILL.md" ] || fail "missing native_swarm/SKILL.md"
               [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm_coordination/SKILL.md" ] || fail "missing native_swarm_coordination/SKILL.md"
               [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm_sizing/SKILL.md" ] || fail "missing native_swarm_sizing/SKILL.md"
-              [ -s "$TMPDIR/extracted/raw_sections/model_overrides/MODEL_PLACEHOLDER_M432/guidelines.tmpl" ] || fail "missing MODEL_PLACEHOLDER_M432/guidelines.tmpl"
+              [ -s "$TMPDIR/extracted/raw_sections/model_overrides/MODEL_PLACEHOLDER_M525/guidelines.tmpl" ] || fail "missing MODEL_PLACEHOLDER_M525/guidelines.tmpl"
               [ -s "$TMPDIR/extracted/voice/mixed_tape_prompts/voice/voice_system_instruction.tmpl" ] || fail "missing voice_system_instruction.tmpl"
 
               # Every installed prompt must be reproducible from the editable checkout alone.

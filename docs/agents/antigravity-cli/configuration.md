@@ -60,7 +60,7 @@ A section without a template keeps its built-in string.
 The local `browser_safety` template keeps the built-in Prohibited Actions and Content Safety blocks; edit `templates/system_prompts/browser_safety.tmpl` to change them.
 The `dev_mode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendelFlagOverrides`, and serves `/debug/pprof` and `/metrics` on the loopback ports without a CSRF token.
 The `browser_local_network` patch unblocks loopback and LAN addresses in `browser.localNetworkBlocked` and `headless.(*localPortDenylist)` checks.
-The `native_memory` patch controls `Server.nativeMemoryActive`, `Store.NativeMemoryAvailable`, and `ServerBackend.nativeMemoryDefinitelyDisabled` at upstream behavior unless overridden.
+The `native_memory` patch controls `Server.nativeMemoryStatus`, `Store.NativeMemoryAvailable`, and `ServerBackend.nativeMemoryDefinitelyDisabled` at upstream behavior unless overridden.
 The `gomaxprocs` patch bypasses `language_server.setUpGoMaxProcs` so `GOMAXPROCS` is not clamped to four threads.
 The `config_ask` patch controls `SettingsModel.configAskEnabled` for `/config` AI ask mode at upstream behavior unless overridden.
 The `remote_plugin_sync` patch controls `language_server.remotePluginSyncEnabled` at upstream behavior unless overridden.
