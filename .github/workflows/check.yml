@@ -133,11 +133,12 @@ jobs:
       - name: Run runtime check suites
         if: steps.scope.outputs.mode != 'skip'
         run: |
-          mapfile -t installables < <(
-            python3 .github/scripts/check-compliance-scope.py select \
-              --scope "$RUNNER_TEMP/compliance-scope.json" \
-              --checks-json "$RUNNER_TEMP/compliance-checks.json"
-          )
+          selected_file="$RUNNER_TEMP/compliance-installables.txt"
+          python3 .github/scripts/check-compliance-scope.py select \
+            --scope "$RUNNER_TEMP/compliance-scope.json" \
+            --checks-json "$RUNNER_TEMP/compliance-checks.json" \
+            > "$selected_file"
+          mapfile -t installables < "$selected_file"
           if [ "${#installables[@]}" -eq 0 ]; then
             echo "No runtime checks affected by this pull request."
             exit 0

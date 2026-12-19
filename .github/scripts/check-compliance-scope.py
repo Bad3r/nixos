@@ -91,14 +91,18 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "agents/hooks/backup-guard": (
         "modules/agents/hooks/",
         "modules/agents/hooks.nix",
+        "modules/agents/scratch-dir.nix",
     ),
     "agents/hooks/round-report": (
         "modules/agents/hooks/round-report.nix",
+        "modules/agents/hooks/round-report.py",
         "modules/agents/hooks.nix",
+        "modules/agents/scratch-dir.nix",
     ),
     "agents/hooks/scratch-guard": (
         "modules/agents/hooks/",
         "modules/agents/hooks.nix",
+        "modules/agents/scratch-dir.nix",
     ),
     "agents/hooks/shell-wrapper-guard": (
         "modules/agents/hooks/",
@@ -127,6 +131,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "antigravity-cli/shell-wrapper-atuin": (
         "modules/agents/antigravity-cli/",
+        "modules/agents/scratch-dir.nix",
         "modules/shell/",
     ),
     "apps/browser-fetch": (
@@ -168,6 +173,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/launcher-env": (
         "modules/agents/claude-code/",
+        "modules/agents/scratch-dir.nix",
         "packages/tweakcc/",
     ),
     "claude-code/notify": (
@@ -184,9 +190,15 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/codex/",
         "modules/agents/_plugins.nix",
         "modules/agents/mcp.nix",
+        "modules/agents/mcp/",
         "modules/agents/hooks/",
     ),
-    "codex/no-openai-telemetry": ("modules/agents/codex/",),
+    "codex/no-openai-telemetry": (
+        "modules/agents/codex/",
+        "modules/agents/_plugins.nix",
+        "modules/agents/mcp.nix",
+        "modules/agents/mcp/",
+    ),
     "codex/notify": (
         "modules/agents/codex/",
         "modules/agents/hooks/",
@@ -201,7 +213,9 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/font-checks.nix",
         "packages/private-fonts/",
         "modules/stylix/",
-        "modules/fonts/",
+        "modules/lib/fonts.nix",
+        "modules/hosts/common/fonts.nix",
+        "modules/hosts/common/office-fonts.nix",
         "modules/hosts/songbird/",
     ),
     "portal-gnome-keyring-interface-parity": (
@@ -217,7 +231,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/hosts/common/checks.nix",
         "modules/hosts/common/gsettings.nix",
     ),
-    "shell/zsh-startup": ("modules/shell/zsh/",),
+    "shell/zsh-startup": (
+        "modules/shell/zsh/",
+        "modules/apps/kitty/home.nix",
+        "modules/apps/lazygit/home.nix",
+    ),
     "songbird/qbittorrent-webui-root": (
         "modules/hosts/songbird/qbittorrent-webui.nix",
         "modules/hosts/songbird/qbittorrent-webui/",
@@ -391,7 +409,7 @@ def _is_inert_path(path: str) -> bool:
         return True
     if path.startswith("docs/") and path != "docs/technical-writing/banned-phrases.txt":
         return True
-    if (path.startswith(("scripts/", "tests/"))) and path.endswith(".md"):
+    if path.startswith(("scripts/", "tests/")) and path.endswith(".md") and path.count("/") == 1:
         return True
     if path.startswith(".github/ISSUE_TEMPLATE/"):
         return True

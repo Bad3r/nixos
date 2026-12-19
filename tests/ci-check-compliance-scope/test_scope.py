@@ -174,6 +174,54 @@ class TestPlanScope(unittest.TestCase):
         )
         self.assertEqual(gi_selected, ["/nix/store/gi.drv^out"])
 
+    def test_upstream_tracker_markdown_fixture_is_targeted(self) -> None:
+        """Markdown fixtures inside a test suite route to that suite instead of skipping."""
+        plan = scope.plan_scope(["tests/ci-upstream-tracker/fixtures/01-simple-blocker-pr.md"])
+        self.assertEqual(plan["mode"], "targeted")
+        self.assertEqual(plan["targeted_checks"], ["script-tests-ci-upstream-tracker"])
+
+    def test_nested_scripts_markdown_is_not_skipped(self) -> None:
+        """Only top-level scripts/*.md files are treated as inert."""
+        plan = scope.plan_scope(["scripts/subdir/notes.md"])
+        self.assertEqual(plan["mode"], "scoped")
+
+    def test_shared_dependency_rules_cover_review_regressions(self) -> None:
+        """Checks select when shared scripts, MCP definitions, wrappers, or font modules change."""
+        cases = (
+            ("modules/agents/hooks/round-report.py", ["agents/hooks/round-report"]),
+            (
+                "modules/agents/mcp/servers.nix",
+                ["codex/config", "codex/no-openai-telemetry"],
+            ),
+            (
+                "modules/agents/scratch-dir.nix",
+                [
+                    "agents/hooks/backup-guard",
+                    "agents/hooks/round-report",
+                    "agents/hooks/scratch-guard",
+                    "antigravity-cli/shell-wrapper-atuin",
+                    "claude-code/launcher-env",
+                ],
+            ),
+            ("modules/apps/kitty/home.nix", ["shell/zsh-startup"]),
+            ("modules/apps/lazygit/home.nix", ["shell/zsh-startup"]),
+            ("modules/lib/fonts.nix", ["font-packages"]),
+            ("modules/hosts/common/fonts.nix", ["font-packages"]),
+            ("modules/hosts/common/office-fonts.nix", ["font-packages"]),
+        )
+        checks_data = {
+            "runtimeChecks": {
+                name: f"/nix/store/{name}.drv^out" for name in scope.RUNTIME_CHECK_RULES
+            }
+        }
+        for changed, expected_names in cases:
+            with self.subTest(changed=changed):
+                plan = scope.plan_scope([changed])
+                self.assertEqual(plan["mode"], "scoped")
+                selected = set(scope.select_installables(plan, checks_data))
+                expected = {checks_data["runtimeChecks"][name] for name in expected_names}
+                self.assertLessEqual(expected, selected)
+
     def test_unmapped_check_fails_closed_in_scoped_mode(self) -> None:
         """An unmapped runtime check is included and logged to stderr."""
         plan = scope.plan_scope(["modules/apps/wine-tools.nix"])
