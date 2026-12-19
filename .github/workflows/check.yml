@@ -11,10 +11,11 @@ name: Dendritic Pattern Compliance Check
       - main
   workflow_dispatch:
 concurrency:
-  # Three of these jobs install Nix and run a full flake evaluation, so a
-  # superseded run is pure waste. gitleaks-scan also builds (the hook and its
-  # fixture suite), but those are small and cheap to redo; cache-push.yml opts
-  # out because its long builds are worth preserving.
+  # Three of these jobs install Nix and evaluate the flake, check-compliance
+  # only as far as its scope requires, so a superseded run is pure waste.
+  # gitleaks-scan also builds (the hook and its fixture suite), but those are
+  # small and cheap to redo; cache-push.yml opts out because its long builds
+  # are worth preserving.
   group: check-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
@@ -50,7 +51,7 @@ jobs:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
       # Before the scan, because the scan's green result only means anything if
       # the hook still refuses the cases that would make it vacuous. The
-      # check-compliance job forces drvPaths and never builds check outputs, so
+      # check-compliance job builds only runtime checks, and this is not one, so
       # naming this in `checks` is not enough to run it; it has to be built.
       # Cheap: git and the hook are already in this job's closure, and the
       # fixtures are small local repositories.
@@ -77,10 +78,10 @@ jobs:
             supportedRefs.contains(gitRef) && numDaysOld < 30 && owner == 'Bad3r'
   check-compliance:
     runs-on: ubuntu-latest
-    # Installs Nix and evaluates the whole flake. Nothing on the runner
-    # sets stalled-download-timeout, so a stuck substituter fetch would
-    # otherwise hold a runner and this concurrency slot for the 6 hour
-    # job default.
+    # Installs Nix and evaluates the whole flake unless the scope step selects
+    # skip or targeted mode. Nothing on the runner sets
+    # stalled-download-timeout, so a stuck substituter fetch would otherwise
+    # hold a runner and this concurrency slot for the 6 hour job default.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

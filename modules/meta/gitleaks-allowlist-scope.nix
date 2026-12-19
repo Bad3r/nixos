@@ -13,8 +13,9 @@
 # throw, not a failing derivation: nothing builds check outputs. Every run that
 # evaluates this forces drvPaths only (`nix eval --apply ... .drvPath`), so an
 # eval-time failure is the only thing that gates them: check.yml's
-# check-compliance job, which the workflow-level pull_request trigger runs on
-# every pull request and not only on dispatch.
+# check-compliance job, which evaluates the flake on every pull request that
+# .github/scripts/check-compliance-scope.py classes as full or scoped. A change
+# to .gitleaks/ or to this file is always one of those.
 { lib, ... }:
 {
   perSystem =

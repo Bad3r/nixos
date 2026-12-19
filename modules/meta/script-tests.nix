@@ -7,7 +7,10 @@
 # runtime check suites" step in .github/workflows/check.yml builds these by
 # name, which is what actually executes them: it selects on the script-tests-
 # prefix or on passthru.runtimeCheck, so anything named here is picked up
-# without a workflow edit.
+# without a workflow edit. Pull requests build only the checks whose inputs
+# changed, listed in RUNTIME_CHECK_RULES in
+# .github/scripts/check-compliance-scope.py; a suite missing there runs on
+# every pull request that evaluates the flake.
 { config, ... }:
 let
   nixosConfigurations = config.flake.nixosConfigurations;

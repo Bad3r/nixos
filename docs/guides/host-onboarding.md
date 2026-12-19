@@ -129,7 +129,7 @@ Precondition: the host boots through the ladder above.
    Add host-specific module exports to `docs/architecture/03-nixos-modules.md` only when the host introduces them.
    Its host pages go under `docs/hosts/<host>/`; add that directory to `docs/architecture/README.md` and its pages to `docs/index.md`.
 
-3. No workflow edits are needed. `.github/workflows/check.yml` derives the host list from `nix eval --accept-flake-config --json "path:.#nixosConfigurations" --apply builtins.attrNames`, so the new host is covered without touching it. `check.yml` only forces each host's `system.build.toplevel.drvPath` through `nix eval`; a compliance run proves the host evaluates to a derivation, not that its closure builds or substitutes.
+3. No workflow edits are needed. `.github/workflows/check.yml` evaluates every flake check, and `modules/configurations/nixos.nix` registers each host's toplevel as `checks.x86_64-linux."configurations/nixos/<host>"`, so the new host is covered without touching it. `check.yml` only forces that check's `drvPath` through `nix eval`; a compliance run proves the host evaluates to a derivation, not that its closure builds or substitutes.
 
 Verification: `gh label list --search 'host('` includes `host(<host>)`, and `rg -l -w <host> docs/` includes every applicable page named above.
 
