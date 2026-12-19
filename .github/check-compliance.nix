@@ -31,5 +31,10 @@ else
   {
     checks = builtins.mapAttrs (_: check: check.drvPath) checks;
     inherit hosts;
-    runtimeChecks = map runtimeTarget runtimeNames;
+    runtimeChecks = builtins.listToAttrs (
+      map (name: {
+        inherit name;
+        value = runtimeTarget name;
+      }) runtimeNames
+    );
   }

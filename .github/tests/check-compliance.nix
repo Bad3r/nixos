@@ -27,13 +27,14 @@ let
     name: condition: if condition then true else throw "compliance plan fixture failed: ${name}";
   targetFor =
     check:
-    builtins.head
-      (planFor {
-        "configurations/nixos/example" = host;
-        runtime = runtime // check;
-      }).runtimeChecks;
+    (planFor {
+      "configurations/nixos/example" = host;
+      runtime = runtime // check;
+    }).runtimeChecks.runtime;
   # Compare derivations independently from the output selection fixtures below.
-  runtimePaths = map (target: builtins.head (builtins.split "\\^" target)) plan.runtimeChecks;
+  runtimePaths = builtins.mapAttrs (
+    _: target: builtins.head (builtins.split "\\^" target)
+  ) plan.runtimeChecks;
   tests = {
     all-checks = expect "all check drvPaths survive serialization" (
       plan.checks == builtins.mapAttrs (_: check: check.drvPath) fixtures
@@ -43,13 +44,16 @@ let
       plan.hosts == [ "configurations/nixos/example" ]
     );
     runtime-selection = expect "runtime flags and script prefixes both select checks" (
-      runtimePaths == [
-        runtime.drvPath
-        script.drvPath
-      ]
+      runtimePaths == {
+        "runtime/with-slash" = runtime.drvPath;
+        "script-tests-example" = script.drvPath;
+      }
     );
     ordinary-excluded = expect "ordinary and host checks are not built" (
-      !(builtins.elem ordinary.drvPath runtimePaths) && !(builtins.elem host.drvPath runtimePaths)
+      !(runtimePaths ? ordinary)
+      && !(runtimePaths ? "configurations/nixos/example")
+      && !(builtins.elem ordinary.drvPath (builtins.attrValues runtimePaths))
+      && !(builtins.elem host.drvPath (builtins.attrValues runtimePaths))
     );
     default-output = expect "runtime checks default to out" (targetFor { } == "${runtime.drvPath}^out");
     selected-output = expect "outputsToInstall is preserved" (
