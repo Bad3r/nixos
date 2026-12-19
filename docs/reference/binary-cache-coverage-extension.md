@@ -21,7 +21,7 @@ and a host actually installs it. License does not determine inclusion; see the
     `modules/hosts/common/apps-enable.nix` or a per-host override;
   - `self'.packages`, when only the devshell surface consumes it;
   - the owning flake input, when a module consumes the input's package
-    directly (context7-mcp);
+    directly (context7-mcp, gfs);
 
 - the host config, listed in `hostOptionPackages`, when the bare
   package-set attribute never produces it or it never reaches

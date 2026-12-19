@@ -116,7 +116,7 @@ keyed `<host>/<package>/<output>`.
   `programs.steam.enable` are what actually install them.
 - perSystem-sourced entries (restringer) are consumed through
   the devshell surface and build from the perSystem nixpkgs instance.
-- Input-sourced entries (context7-mcp)
+- Input-sourced entries (context7-mcp, gfs)
   come from the flake input the consuming module resolves them from, because
   host package sets can carry a same-named but different derivation.
 

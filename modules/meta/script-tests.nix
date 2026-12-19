@@ -293,6 +293,16 @@ let
       ];
       extraInputs = pkgs: [ pkgs.jq ];
     };
+    ci-check-compliance-scope = {
+      dir = ../../tests/ci-check-compliance-scope;
+      subjects = [
+        {
+          src = ../../.github/scripts/check-compliance-scope.py;
+          dest = ".github/scripts/check-compliance-scope.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     ci-upstream-tracker = {
       dir = ../../tests/ci-upstream-tracker;
       subjects = [

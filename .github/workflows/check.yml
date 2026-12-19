@@ -85,8 +85,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history so pull_request diffs can compare against base.sha
+          # without a falsy-zero expression falling back to a shallow clone.
+          fetch-depth: 0
           persist-credentials: false
+      - name: Determine compliance scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 .github/scripts/check-compliance-scope.py plan \
+            --event "$EVENT_NAME" \
+            --base-sha "$BASE_SHA" \
+            --output "$RUNNER_TEMP/compliance-scope.json" \
+            --github-output "$GITHUB_OUTPUT"
+          jq . "$RUNNER_TEMP/compliance-scope.json"
       - name: Install Nix
+        if: steps.scope.outputs.mode != 'skip'
         uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
@@ -94,6 +110,7 @@ jobs:
           # namespace inside the build sandbox.
           allow-nested-userns: "true"
       - name: Prefer HTTPS for GitHub
+        if: steps.scope.outputs.mode != 'skip'
         run: |
           URL="https://github.com/"
           git config --global url."$URL".insteadOf git@github.com:
@@ -103,6 +120,7 @@ jobs:
       # evaluation; save runtime build targets so the next step does not
       # evaluate the flake again.
       - name: Check flake
+        if: steps.scope.outputs.mode == 'full' || steps.scope.outputs.mode == 'scoped'
         run: |
           nix eval --json --file .github/tests/check-compliance.nix
           nix eval --accept-flake-config --json \
@@ -110,16 +128,23 @@ jobs:
             --apply "$(cat .github/check-compliance.nix)" \
             > "$RUNNER_TEMP/compliance-checks.json"
           jq . "$RUNNER_TEMP/compliance-checks.json"
-      # Only build checks that opt in through runtimeCheck or script-tests-*.
-      # All other checks, including host closures, were evaluated above.
+      # Build only the runtime checks selected by check-compliance-scope.py
+      # (all runtime checks on full runs, matching checks on scoped/targeted PRs).
       - name: Run runtime check suites
+        if: steps.scope.outputs.mode != 'skip'
         run: |
-          mapfile -t installables < <(jq -r '.runtimeChecks[]' \
-            "$RUNNER_TEMP/compliance-checks.json")
+          selected_file="$RUNNER_TEMP/compliance-installables.txt"
+          python3 .github/scripts/check-compliance-scope.py select \
+            --scope "$RUNNER_TEMP/compliance-scope.json" \
+            --checks-json "$RUNNER_TEMP/compliance-checks.json" \
+            > "$selected_file"
+          mapfile -t installables < "$selected_file"
           if [ "${#installables[@]}" -eq 0 ]; then
-            echo "no runtime checks found" >&2
-            exit 1
+            echo "No runtime checks affected by this pull request."
+            exit 0
           fi
+          printf 'Selected %d runtime check(s):\n' "${#installables[@]}"
+          printf '  %s\n' "${installables[@]}"
           nix build --accept-flake-config --no-link \
             --print-build-logs "${installables[@]}"
   format-check:

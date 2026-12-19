@@ -44,6 +44,7 @@ let
   # modules/apps/ enables, and the bare vscode and ventoy attributes are
   # derivations no host consumes.
   hostPackageNames = [
+    "browser-fetch"
     "burpsuite"
     "charles"
     "czkawka-cli"
@@ -52,6 +53,7 @@ let
     "firefoxpwa"
     "google-chrome"
     "john"
+    "kagi-search"
     "obsidian"
     "p7zip-rar"
     "planify"
@@ -193,9 +195,10 @@ let
   # Packages the bare package-set attribute never produces, or that never
   # reach environment.systemPackages at all. Each entry resolves the package
   # from the host config and states the condition under which the host
-  # actually installs it. `path` is a function rather than an option path
-  # because resolving can mean reaching past the option into the value it
-  # holds, or choosing between derivations by another option's value.
+  # actually installs it. `path` is a function receiving `{ hostConfig, hostPkgs }`
+  # rather than an option path because resolving can mean reaching past the
+  # option into the value it holds, selecting from the host package set, or
+  # choosing between derivations by another option's value.
   #
   # The condition is explicit rather than derived from the option path
   # because these options do not share one shape. nemo.extended.finalPackage
@@ -393,6 +396,14 @@ in
               key = "context7-mcp";
               pkgName = "context7-mcp";
               path = inputs'.mcp-servers-nix.packages.context7-mcp;
+            }
+            # modules/agents/antigravity-cli resolves the gfs patcher from the
+            # gravityfalls input directly (both host builds and the
+            # antigravity-cli/binary-patches CI check).
+            {
+              key = "gfs";
+              pkgName = "gfs";
+              path = inputs'.gravityfalls.packages.default;
             }
           ];
 

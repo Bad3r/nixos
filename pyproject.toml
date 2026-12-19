@@ -32,6 +32,7 @@ target-version = "py314"
 # NIX_PATH, which modules/base/nixpkgs.nix points at the flake's nixpkgs on repo
 # hosts.
 [tool.ruff.per-file-target-version]
+".github/scripts/check-compliance-scope.py" = "py312"
 "scripts/update-firefoxpwa-extension.py" = "py312"
 "scripts/update-gecko-userscripts.py" = "py312"
 "scripts/updater/*.py" = "py312"
@@ -76,6 +77,7 @@ convention = "google"
 "packages/workloads/tests/*" = ["PT009", "PT027"]
 "tests/backup-guard/*" = ["PT009"]
 "tests/camoucat-update/*" = ["PT009", "PT027"]
+"tests/ci-check-compliance-scope/*" = ["PT009", "PT027"]
 # TODO: Remove each temporary quarantine in its own cleanup commit:
 # 1. packages/duplicati-r2-tools/**
 # 2. scripts/url-catalog-add.py
