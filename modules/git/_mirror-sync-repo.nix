@@ -4,6 +4,7 @@ pkgs.writeShellApplication {
   runtimeInputs = with pkgs; [
     git
     coreutils
+    findutils
     gawk
     psmisc
     util-linux
@@ -53,6 +54,18 @@ pkgs.writeShellApplication {
         exit 1
       fi
       git -C "$dir" -c maintenance.commit-graph.auto=1 maintenance run --auto || { log "$spec: maintenance failed"; exit 1; }
+    }
+
+    clear_stale_locks() {
+      # A run killed mid-fetch or mid-reset leaves ref and index locks that git
+      # never clears. A ref lock fails every later prune of its ref, and the
+      # index lock fails every later stash and reset. A live lock exists for
+      # seconds at most.
+      stale="$(find "$dir/.git" \( -path "$dir/.git/refs/*" -o -path "$dir/.git/index.lock" \) \
+        -name '*.lock' -type f -mmin +60 -print -delete)"
+      if [ -n "$stale" ]; then
+        log "$spec: removed stale locks: $stale"
+      fi
     }
 
     url_to_dir_name() {
@@ -138,6 +151,8 @@ pkgs.writeShellApplication {
     fi
 
     [ -d "$dir/.git" ] || { log "$spec: not a git repo"; exit 1; }
+
+    clear_stale_locks
 
     # Fetch's auto-maintenance detaches.
     retry_git "fetch" git -C "$dir" -c maintenance.auto=false remote update --prune || exit 1

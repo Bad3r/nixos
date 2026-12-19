@@ -190,6 +190,21 @@ for collision in replaced-file replaced-file-deleted-upstream replaced-directory
 	printf 'ok: %s collision is refused before stashing\n' "$collision"
 done
 
+new_case stale-locks
+git -C "$upstream" branch topic
+git -C "$mirror" fetch -q origin
+git -C "$upstream" branch -D -q topic
+touch -d '2 hours ago' "$mirror/.git/refs/remotes/origin/topic.lock"
+touch "$mirror/.git/refs/remotes/origin/live.lock"
+touch -d '2 hours ago' "$mirror/.git/index.lock"
+sync_ok
+[[ ! -e $mirror/.git/refs/remotes/origin/topic.lock ]] || fail 'stale ref lock survived'
+[[ ! -e $mirror/.git/index.lock ]] || fail 'stale index lock survived'
+[[ -e $mirror/.git/refs/remotes/origin/live.lock ]] || fail 'fresh ref lock removed'
+git -C "$mirror" rev-parse --verify -q refs/remotes/origin/topic >/dev/null && fail 'pruned branch survived'
+grep -Fq 'removed stale locks' "$case_root/sync.log" || fail 'stale lock removal not logged'
+printf '%s\n' 'ok: stale ref and index locks are cleared and a fresh ref lock is kept'
+
 add_gitlink() {
 	git -C "$upstream" update-index --add --cacheinfo "160000,$(git -C "$upstream" rev-parse HEAD),$1"
 }
