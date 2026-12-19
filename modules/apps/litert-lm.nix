@@ -176,7 +176,8 @@ _: {
                   "--port"
                   (toString serverPort)
                 ];
-                # The proxy connects as soon as this unit counts as started.
+                # The proxy connects as soon as this unit counts as started. The server lists its
+                # models before loading one, so this wait never covers the model load.
                 ExecStartPost = "${lib.getExe pkgs.curl} --silent --fail --output /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:${toString serverPort}/v1/models";
                 IPAddressAllow = "localhost";
                 IPAddressDeny = "any";
@@ -201,6 +202,11 @@ _: {
                   [ "$(<installed.sha256)" != "${cfg.model.sha256}" ]; then
                   # A complete .part file is either copied in by hand or left by an interrupted run.
                   if [ ! -e model.litertlm.part ] || ! verify; then
+                    # Only a download of this same model can be resumed.
+                    if [ ! -e part.sha256 ] || [ "$(<part.sha256)" != "${cfg.model.sha256}" ]; then
+                      rm -f model.litertlm.part
+                      echo "${cfg.model.sha256}" >part.sha256
+                    fi
                     curl --fail --location --silent --show-error --retry 5 --continue-at - \
                       --output model.litertlm.part ${lib.escapeShellArg cfg.model.url}
                     if ! verify; then
@@ -209,6 +215,7 @@ _: {
                     fi
                   fi
                   mv model.litertlm.part model.litertlm
+                  rm -f part.sha256
                   echo "${cfg.model.sha256}" >installed.sha256
                 fi
                 # LiteRT-LM refuses to load, rather than rebuild, GPU plans made before the file's last change.

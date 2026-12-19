@@ -12,7 +12,8 @@ Precondition: the running generation has the `litert-lm` units, and disk A has 2
    sudo systemctl start litert-lm-model
    ```
 
-   To use a copy that is already on disk, place it first, and the same command only verifies it:
+   To use a copy that is already on disk, place it first.
+   The same command then only verifies it, or discards a copy that does not match and downloads the model:
 
    ```sh
    sudo install -o litert-lm -g litert-lm -m 0644 <file> /var/cache/litert-lm/models/gemma-4-26b-a4b/model.litertlm.part
