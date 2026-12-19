@@ -1,7 +1,7 @@
 # ~/.gemini/antigravity-cli/settings.json keys that permissions do not hold.
 # Every key set here replaces the CLI's copy on each switch; commenting it out
-# again removes it. Model and trustedWorkspaces remain unset so runtime choices
-# persist.
+# again removes it. trustedWorkspaces remains unset because it changes often,
+# and seasonalThemesOptIn is omitted intentionally.
 {
   "$schema" = "https://antigravity.google/schemas/v1/settings.json";
 
@@ -15,7 +15,7 @@
   altScreenMode = "always";
 
   # Artifact review policy: "asks-for-review" | "agent-decides" | "always-proceed"
-  # artifactReviewPolicy = "asks-for-review";
+  artifactReviewPolicy = "always-proceed";
 
   # Preserve terminal scrollback across window resizes in inline mode
   # clearScrollbackOnResize = true;
@@ -44,20 +44,23 @@
   # Prompt history entries retained on disk (-1 unlimited)
   # historySize = 2000;
 
+  # Default model chosen with /model, saved by its label
+  model = "Orchestrator (Neon)";
+
   # Desktop notifications and terminal bell on approvals or turn completion
   notifications = true;
 
   # Models for Orchestrator mode roles, named as the model picker lists them
   orchestrator = {
-    planner = "Gemini 4 Neon (High)";
-    executor = "Gemini 4 Hydrogen (High)";
+    planner = "Gemini Neon (High)";
+    executor = "Gemini Helium (High)";
   };
 
   # /resume picker grouping: "none" | "grouped"
-  # pickerGrouping = "none";
+  pickerGrouping = "grouped";
 
   # Message submission while agent works: "queue" | "send-immediately"
-  # queuedMessages = "queue";
+  queuedMessages = "send-immediately";
 
   # Progress animation speed: "fast" | "medium" | "slow" | "off"
   # runningLightSpeed = "medium";
@@ -65,8 +68,16 @@
   # Periodic feedback surveys after completions
   showFeedbackSurvey = false;
 
+  # Stream and keep full model thinking expanded in the transcript
+  showThinking = true;
+
   # Usage tips while generating responses
   # showTips = true;
+
+  # Status line below the prompt box (omit type/command so the schema stays valid)
+  statusLine = {
+    enabled = true;
+  };
 
   # Tool approval fallback: "request-review" | "proceed-in-sandbox" | "always-proceed" | "strict"
   toolPermission = "always-proceed";

@@ -144,13 +144,18 @@ _: {
           primary = (import ../../stylix/_vscode-dark-2026.nix)."statusBarItem.prominentBackground";
         };
       };
+      cliSettings = import ./_settings.nix;
+      hubSettings = lib.optionalAttrs hubEnabled (
+        import ./_hub-settings.nix { inherit lib cliSettings; }
+      );
+      hubUserSettings = hubTheme // hubSettings;
       # "system" renders with system-ui, the fontconfig sans-serif face, instead
       # of Google Sans from fonts.googleapis.com.
       hubStorage = telemetry.hubStorage // {
         "jetski.typeface" = "system";
       };
 
-      cliSettingsJson = (import ./_settings.nix) // {
+      cliSettingsJson = cliSettings // {
         inherit permissions;
       };
 
@@ -158,7 +163,7 @@ _: {
       hooksFile = pkgs.writeText "antigravity-hooks.json" (builtins.toJSON hooks);
       pluginsFile = pkgs.writeText "antigravity-plugins.json" (builtins.toJSON pluginsByDir);
       userSettingsFile = pkgs.writeText "antigravity-user-settings.json" (
-        builtins.toJSON ({ globalPermissionGrants = permissions; } // hubTheme)
+        builtins.toJSON ({ globalPermissionGrants = permissions; } // hubUserSettings)
       );
       cliSettingsFile =
         if cliEnabled then
@@ -178,7 +183,7 @@ _: {
           hooks = lib.attrNames hooks;
           plugins = lib.attrNames pluginsByDir;
           cliSettings = lib.optionals cliEnabled (lib.attrNames cliSettingsJson);
-          userSettings = lib.attrNames hubTheme;
+          userSettings = lib.attrNames hubUserSettings;
         }
       );
 
