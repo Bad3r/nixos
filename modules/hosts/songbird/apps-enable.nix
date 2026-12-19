@@ -77,6 +77,8 @@ let
     "ungoogled-chromium" = true;
     "ircd-hybrid" = true;
     jadx = true;
+    "litert-lm" = true;
+    pi = true;
     "llama-cpp" = false;
     "qwen-code" = false;
     "nextcloud-client" = false;

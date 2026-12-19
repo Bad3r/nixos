@@ -2,6 +2,7 @@
 
 The RTX 5080 and the Arrow Lake iGPU run open-weight models on songbird, so chat, coding side work, speech, images, and document conversion stay on the host.
 
+- [songbird-litert-lm.md](songbird-litert-lm.md)
 - [songbird-runbook-local-ai.md](songbird-runbook-local-ai.md)
 - [songbird-runbook-paperless.md](songbird-runbook-paperless.md)
 - [songbird-troubleshooting-local-ai.md](songbird-troubleshooting-local-ai.md)
@@ -102,7 +103,7 @@ Each role names a section of the models preset in [services.nix](../../../module
 ## Limits
 
 - Long multi-file engineering stays with hosted frontier models, which lead every model that fits by a wide margin on the Artificial Analysis Intelligence Index.
-- Claude Code and Codex run only against hosted models; local agent work runs in qwen-code, which is built for OpenAI-compatible servers.
+- Claude Code and Codex run only against hosted models; local agent work runs in pi on LiteRT-LM.
 - One engine owns the RTX 5080 at a time: language, image, and speech generation models share the same 16 GB, and a second engine evicts or starves the first.
 - Models whose 4-bit file exceeds about 40 GB, such as GLM-5.3, Kimi K3, and Qwen3.5 122B-A10B, fit in neither VRAM nor the RAM the desktop leaves free.
 - The 37xx NPU runs small OpenVINO models only, so language models stay on the RTX 5080.

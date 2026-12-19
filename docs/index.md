@@ -306,10 +306,14 @@
   - Non-obvious operational deviations from the hosts-common baseline.
 - [hosts/songbird/songbird-local-ai.md](hosts/songbird/songbird-local-ai.md)
   - Model fit across VRAM and RAM, decode speeds, uses, and limits of local AI on the `songbird` RTX 5080.
+- [hosts/songbird/songbird-litert-lm.md](hosts/songbird/songbird-litert-lm.md)
+  - How LiteRT-LM splits Gemma 4 26B-A4B between VRAM and RAM for the pi coding agent, with speeds and limits.
 - [hosts/songbird/songbird-runbook.md](hosts/songbird/songbird-runbook.md)
   - Validation procedure for a `songbird` change.
 - [hosts/songbird/songbird-runbook-local-ai.md](hosts/songbird/songbird-runbook-local-ai.md)
   - The llama.cpp service, model switching, Claude Code and Codex on local models, iPhone access, and freeing the GPU on `songbird`.
+- [hosts/songbird/songbird-runbook-litert-lm.md](hosts/songbird/songbird-runbook-litert-lm.md)
+  - Installing the LiteRT-LM model, using it in pi, checking the server, and freeing the GPU on `songbird`.
 - [hosts/songbird/songbird-runbook-paperless.md](hosts/songbird/songbird-runbook-paperless.md)
   - First login and AI workflow, AI service checks, AI index rebuilds, and restores from the export for paperless on `songbird`.
 - [hosts/songbird/songbird-runbook-portal.md](hosts/songbird/songbird-runbook-portal.md)
