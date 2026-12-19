@@ -141,8 +141,10 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/launcher-env": (
         "modules/agents/claude-code/",
+        "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
+        "packages/rip/",
         "packages/tweakcc/",
     ),
     "claude-code/notify": (
@@ -158,10 +160,13 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "codex/config": (
         "modules/agents/codex/",
         "modules/agents/_plugins.nix",
+        "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
+        "modules/agents/claude-code/_env.nix",
         "modules/agents/mcp.nix",
         "modules/agents/mcp/",
         "modules/agents/hooks/",
+        "packages/rip/",
     ),
     "codex/no-openai-telemetry": (
         "modules/agents/codex/",

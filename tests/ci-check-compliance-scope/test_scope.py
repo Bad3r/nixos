@@ -220,6 +220,28 @@ class TestPlanScope(unittest.TestCase):
             ("modules/lib/fonts.nix", ["font-packages"]),
             ("modules/hosts/common/fonts.nix", ["font-packages"]),
             ("modules/hosts/common/office-fonts.nix", ["font-packages"]),
+            (
+                "modules/agents/_rm-shim.nix",
+                [
+                    "antigravity-cli/agentapi-shims",
+                    "antigravity-cli/shell-wrapper",
+                    "claude-code/launcher-env",
+                    "codex/config",
+                ],
+            ),
+            (
+                "packages/rip/default.nix",
+                [
+                    "antigravity-cli/agentapi-shims",
+                    "antigravity-cli/shell-wrapper",
+                    "claude-code/launcher-env",
+                    "codex/config",
+                ],
+            ),
+            (
+                "modules/agents/claude-code/_env.nix",
+                ["claude-code/launcher-env", "codex/config"],
+            ),
         )
         checks_data = _make_checks_data()
         for changed, expected_names in cases:
