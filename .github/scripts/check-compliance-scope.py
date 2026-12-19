@@ -214,6 +214,8 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "songbird/qbittorrent-webui-root": (
         "modules/hosts/songbird/qbittorrent-webui.nix",
         "modules/hosts/songbird/qbittorrent-webui/",
+        "modules/lib/octicons.nix",
+        "modules/lib/octicons/",
         "modules/stylix/",
     ),
     "script-tests-backup-guard": (
