@@ -56,16 +56,10 @@ Fix: replace the exclude entry with `100.64.0.0/11` and `100.112.0.0/12` on the 
 
 ## A `<host>.internal` alias or Mesh address is unreachable
 
-Cause: the peer has no encrypted `mesh.hosts.<host>` value, its
-`cloudflareWarpMeshAddressReady` flag is false, this host has not switched since the value changed,
-or the direct Mesh route is down.
-Diagnostic: `getent ahostsv4 <host>.internal` must print the peer's recorded address, and
-`ping -c 1 <address>` separates name resolution from Mesh transport.
-Fix: store the address from `ip -4 addr show CloudflareWARP` in
-`secrets/cloudflare-warp.yaml`, set the readiness flag, and switch every WARP fleet host.
+Cause: the peer has no encrypted `mesh.hosts.<host>` value, its `cloudflareWarpMeshAddressReady` flag is false, this host has not switched since the value changed, or the direct Mesh route is down.
+Diagnostic: `getent ahostsv4 <host>.internal` must print the peer's recorded address, and `ping -c 1 <address>` separates name resolution from Mesh transport.
+Fix: store the address from `ip -4 addr show CloudflareWARP` in `secrets/cloudflare-warp.yaml`, set the readiness flag, and switch every WARP fleet host.
 Apply the preceding Mesh transport checks if the address itself remains unreachable.
-Cloudflare hostname routes are unavailable under WireGuard, but direct IPv4 Mesh addresses and the
-repository's local `.internal` aliases do not use that feature.
 
 ## ping to a Mesh address times out while SSH works
 
@@ -78,9 +72,3 @@ Fix: turn on the ICMP proxy next to TCP and UDP under Traffic policies, Traffic 
 Cause: warp-svc 2026.7.1343.0 can keep a changed profile's previous settings past Cloudflare's ten-minute propagation window, or the match names the token instead of its id.
 Diagnostic: `warp-cli --accept-tos settings` prints the profile id and the exclude list; compare both with the dashboard.
 Fix: `sudo systemctl restart cloudflare-warp.service`; correct the profile's match expression when the id differs.
-
-## Updating the default profile returns 405 or rejects a field
-
-Cause: the default profile has no policy id, so it is addressed at `/devices/policy` directly instead of `/devices/policy/<id>`, and that path only accepts `PATCH`; `PUT` returns `405 method_not_allowed`.
-Diagnostic: a `PATCH` built from the full `GET` response rejects `policy_id`, `default`, `gateway_unique_id`, `enabled`, and `profile_type` in turn, each with `invalid policy request: cannot set '<field>'` (code 2612).
-Fix: send only the field being changed, for example `--data '{"tunnel_protocol": "wireguard"}'`; a follow-up `GET` confirms the new value with every other field unchanged.
