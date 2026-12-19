@@ -1,0 +1,33 @@
+{
+	"litert-lm": {
+		"version": "0.21.0",
+		"url": "https://files.pythonhosted.org/packages/4c/85/a1d8061f6937f2d398eb152c4fda01fd1b9f04129d3b46714ed385a3ef6e/litert_lm-0.21.0-py3-none-any.whl",
+		"hash": "sha256-h0hNsfCpdfv1ngq06XWAjH+TXnFJ65uqEm7/21RenVY="
+	},
+	"litert-lm-api": {
+		"version": "0.21.0",
+		"url": "https://files.pythonhosted.org/packages/b8/47/c273b02d2f0bd97fc90707d18ed99918ade660f8d5d5a7a7142a25c6c223/litert_lm_api-0.21.0-py3-none-manylinux_2_27_x86_64.whl",
+		"hash": "sha256-q9F0GpI2AW9tQ9DuZKW8nkB1IYECGjFOqsSOKHllZwk="
+	},
+	"litert-lm-builder": {
+		"version": "0.21.0",
+		"url": "https://files.pythonhosted.org/packages/5e/5e/16fb5d71abb520dd0d269c213aaef50def46e89a4e91f848ec48c8184e0c/litert_lm_builder-0.21.0-py3-none-any.whl",
+		"hash": "sha256-FJY3SmBPzl/RR14PfyWBZU8Br/wx/WrlbGxbE2LUohQ="
+	},
+	"ai-edge-litert-sdk-nvidia": {
+		"version": "2.5.0",
+		"url": "https://files.pythonhosted.org/packages/4d/cd/5a2ce343bca903cb628ba9296470176c3d81c6d8fc09758aee4765a78d0e/ai_edge_litert_sdk_nvidia-2.5.0.tar.gz",
+		"hash": "sha256-c9Rv17kjShUWMKkDIAWHreYHVfWa/yuWOeDlLd+Y/Q0="
+	},
+	"nvidia-cuda-runtime-cu12": {
+		"version": "12.9.79",
+		"url": "https://files.pythonhosted.org/packages/bc/46/a92db19b8309581092a3add7e6fceb4c301a3fd233969856a8cbf042cd3c/nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+		"hash": "sha256-Jbui37AdSKm1nKR0oaxDxuv3AR8bC4zET1TrasSKlsM="
+	},
+	"tensorrt-rtx-cu12-libs": {
+		"version": "1.7.1.116",
+		"url": "https://files.pythonhosted.org/packages/1b/a3/6837578774740a487e1943066037ebffaf535cc04998004058648d1cbc72/tensorrt_rtx_cu12_libs-1.7.1.116-py3-none-manylinux_2_28_x86_64.whl",
+		"hash": "sha256-aMJhX+8VVudyEjVoL0YPPXirid8yCj80pBY2exRIF6g="
+	},
+	"nvidiaPrebuiltsHash": "sha256-7iBlkM9qBW9llHrmrBTfzKUabOm2UUI60r+7bBwP6LE="
+}

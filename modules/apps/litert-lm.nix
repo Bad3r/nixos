@@ -67,12 +67,7 @@ _: {
           description = "Whether to enable the LiteRT-LM server.";
         };
 
-        package = lib.mkOption {
-          type = lib.types.package;
-          default = pkgs.callPackage ../../packages/litert-lm { };
-          defaultText = lib.literalExpression "pkgs.callPackage ../../packages/litert-lm { }";
-          description = "The LiteRT-LM package to use.";
-        };
+        package = lib.mkPackageOption pkgs "litert-lm" { };
 
         port = lib.mkOption {
           type = lib.types.port;
@@ -219,7 +214,8 @@ _: {
                   echo "${cfg.model.sha256}" >installed.sha256
                 fi
                 # LiteRT-LM refuses to load, rather than rebuild, GPU plans made before the file's last change.
-                stamp=$(stat --format='%i %s %.9Y %.9Z' model.litertlm)
+                # A package update also clears them, so no release loads plans that another one built.
+                stamp="$(stat --format='%i %s %.9Y %.9Z' model.litertlm) ${cfg.package}"
                 if [ ! -e compiled.stamp ] || [ "$(<compiled.stamp)" != "$stamp" ]; then
                   rm -rf litert_nvidia_dispatch_runtime_cache litert_nvidia_tensorrt_aot_cache mem ./*.xnnpack_cache
                   echo "$stamp" >compiled.stamp
