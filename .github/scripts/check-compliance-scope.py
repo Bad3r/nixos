@@ -89,18 +89,25 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/antigravity-cli/",
         "modules/apps/antigravity-hub/",
     ),
-    "antigravity-cli/proxy-overrides": ("modules/agents/antigravity-cli/",),
-    "antigravity-cli/shell-wrapper": (
+    "antigravity-cli/proxy-overrides": (
         "modules/agents/antigravity-cli/",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "packages/rip/",
     ),
-    "antigravity-cli/shell-wrapper-atuin": (
+    "antigravity-cli/shell-wrapper": (
         "modules/agents/antigravity-cli/",
+        "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
+        "packages/rip/",
+    ),
+    "antigravity-cli/shell-wrapper-atuin": (
+        "modules/agents/antigravity-cli/",
+        "modules/agents/_rm-shim.nix",
+        "modules/agents/_session-tmpdir.nix",
         "modules/shell/",
+        "packages/rip/",
     ),
     "apps/browser-fetch": (
         "packages/browser-fetch/",
@@ -163,6 +170,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "codex/config": (
         "modules/agents/codex/",
+        "modules/agents/_notify.jq",
         "modules/agents/_plugins.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
@@ -306,6 +314,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "script-tests-nh-thin-generations": (
         "modules/meta/script-tests.nix",
         "tests/nh-thin-generations/",
+        "modules/base/nix-package.nix",
         "modules/hosts/common/nh.nix",
         "modules/hosts/common/nh-thin-generations.sh",
         "modules/hosts/songbird/",
@@ -594,6 +603,16 @@ def select_installables(scope: ScopePlan, checks_data: dict[str, Any] | None) ->
 
 def _cmd_plan(args: argparse.Namespace) -> int:
     """Execute the plan subcommand."""
+    if args.changed_files_file is None:
+        dead = find_dead_rule_paths()
+        if dead:
+            print(
+                "check-compliance-scope: RUNTIME_CHECK_RULES names paths missing from"
+                f" the tree: {', '.join(dead)}",
+                file=sys.stderr,
+            )
+            return 1
+
     if args.event != "pull_request":
         plan: ScopePlan = {
             "mode": "full",
@@ -619,14 +638,6 @@ def _cmd_plan(args: argparse.Namespace) -> int:
                 "targeted_checks": [],
             }
         else:
-            dead = find_dead_rule_paths()
-            if dead:
-                print(
-                    "check-compliance-scope: RUNTIME_CHECK_RULES names paths missing from"
-                    f" the tree: {', '.join(dead)}",
-                    file=sys.stderr,
-                )
-                return 1
             plan = plan_scope(changed)
 
     output_path = Path(args.output)

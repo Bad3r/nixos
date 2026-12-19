@@ -199,9 +199,11 @@ class TestPlanScope(unittest.TestCase):
             (
                 "modules/agents/_session-tmpdir.nix",
                 [
+                    "antigravity-cli/proxy-overrides",
                     "antigravity-cli/shell-wrapper",
                     "antigravity-cli/shell-wrapper-atuin",
                     "claude-code/launcher-env",
+                    "claude-code/wrapper-target-contract",
                     "codex/config",
                 ],
             ),
@@ -211,8 +213,9 @@ class TestPlanScope(unittest.TestCase):
                     "agents/hooks/backup-guard",
                     "agents/hooks/round-report",
                     "agents/hooks/scratch-guard",
-                    "antigravity-cli/shell-wrapper-atuin",
+                    "antigravity-cli/shell-wrapper",
                     "claude-code/launcher-env",
+                    "claude-code/wrapper-target-contract",
                 ],
             ),
             ("modules/apps/kitty/home.nix", ["shell/zsh-startup"]),
@@ -224,8 +227,11 @@ class TestPlanScope(unittest.TestCase):
                 "modules/agents/_rm-shim.nix",
                 [
                     "antigravity-cli/agentapi-shims",
+                    "antigravity-cli/proxy-overrides",
                     "antigravity-cli/shell-wrapper",
+                    "antigravity-cli/shell-wrapper-atuin",
                     "claude-code/launcher-env",
+                    "claude-code/wrapper-target-contract",
                     "codex/config",
                 ],
             ),
@@ -233,8 +239,11 @@ class TestPlanScope(unittest.TestCase):
                 "packages/rip/default.nix",
                 [
                     "antigravity-cli/agentapi-shims",
+                    "antigravity-cli/proxy-overrides",
                     "antigravity-cli/shell-wrapper",
+                    "antigravity-cli/shell-wrapper-atuin",
                     "claude-code/launcher-env",
+                    "claude-code/wrapper-target-contract",
                     "codex/config",
                 ],
             ),
@@ -242,6 +251,16 @@ class TestPlanScope(unittest.TestCase):
                 "modules/agents/claude-code/_env.nix",
                 ["claude-code/launcher-env", "codex/config"],
             ),
+            (
+                "modules/agents/_notify.jq",
+                [
+                    "agents/hooks/antigravity-notify",
+                    "claude-code/notify",
+                    "codex/config",
+                    "codex/notify",
+                ],
+            ),
+            ("modules/base/nix-package.nix", ["script-tests-nh-thin-generations"]),
         )
         checks_data = _make_checks_data()
         for changed, expected_names in cases:
@@ -272,19 +291,20 @@ class TestCliAndGit(unittest.TestCase):
             with self.subTest(event=event), tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "scope.json"
                 gh_out = Path(tmp) / "gh_out"
-                rc = scope.main(
-                    [
-                        "plan",
-                        "--event",
-                        event,
-                        "--base-sha",
-                        "",
-                        "--output",
-                        str(out),
-                        "--github-output",
-                        str(gh_out),
-                    ]
-                )
+                with patch.object(scope, "find_dead_rule_paths", return_value=[]):
+                    rc = scope.main(
+                        [
+                            "plan",
+                            "--event",
+                            event,
+                            "--base-sha",
+                            "",
+                            "--output",
+                            str(out),
+                            "--github-output",
+                            str(gh_out),
+                        ]
+                    )
                 self.assertEqual(rc, 0)
                 data = json.loads(out.read_text(encoding="utf-8"))
                 self.assertEqual(data["mode"], "full")
@@ -296,7 +316,10 @@ class TestCliAndGit(unittest.TestCase):
             with self.subTest(base_sha=bad_sha), tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "scope.json"
                 stderr = io.StringIO()
-                with redirect_stderr(stderr):
+                with (
+                    patch.object(scope, "find_dead_rule_paths", return_value=[]),
+                    redirect_stderr(stderr),
+                ):
                     rc = scope.main(
                         [
                             "plan",
@@ -460,7 +483,7 @@ class TestCliAndGit(unittest.TestCase):
                 )
 
     def test_plan_fails_when_rule_path_missing_from_checkout(self) -> None:
-        """Plan exits non-zero in pull_request mode when a rule path is absent."""
+        """Plan exits non-zero on every event when a rule path is absent."""
         script_path = REPO_ROOT / ".github" / "scripts" / "check-compliance-scope.py"
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -473,26 +496,33 @@ class TestCliAndGit(unittest.TestCase):
             base_sha = _git(repo, "rev-parse", "HEAD")
 
             out = repo / "scope.json"
-            proc = subprocess.run(
-                [
-                    sys.executable,
-                    str(script_path),
-                    "plan",
-                    "--event",
-                    "pull_request",
-                    "--base-sha",
-                    base_sha,
-                    "--output",
-                    str(out),
-                ],
-                cwd=repo,
-                check=False,
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(proc.returncode, 1)
-            self.assertIn("paths missing from the tree", proc.stderr)
-            self.assertFalse(out.exists())
+            for event, sha in (
+                ("pull_request", base_sha),
+                ("pull_request", ""),
+                ("push", ""),
+                ("workflow_dispatch", ""),
+            ):
+                with self.subTest(event=event, base_sha=sha):
+                    proc = subprocess.run(
+                        [
+                            sys.executable,
+                            str(script_path),
+                            "plan",
+                            "--event",
+                            event,
+                            "--base-sha",
+                            sha,
+                            "--output",
+                            str(out),
+                        ],
+                        cwd=repo,
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(proc.returncode, 1)
+                    self.assertIn("paths missing from the tree", proc.stderr)
+                    self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":
