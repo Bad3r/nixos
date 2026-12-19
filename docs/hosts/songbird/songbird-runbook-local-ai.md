@@ -2,6 +2,7 @@
 
 - [songbird-local-ai.md](songbird-local-ai.md)
 - [songbird-troubleshooting-local-ai.md](songbird-troubleshooting-local-ai.md)
+- [songbird-runbook-litert-lm.md](songbird-runbook-litert-lm.md#use-pi-with-the-local-model): the local coding agent
 
 ## Check the llama.cpp service
 
@@ -27,40 +28,16 @@ Verification: the unit is `active (running)`, the list shows every preset model,
 
 Precondition: [Check the llama.cpp service](#check-the-llamacpp-service) passes.
 
-1. For one launch, name another preset model:
-
-   ```sh
-   qwen -m <model>
-   ```
-
-   The router unloads the current model before it loads the requested one.
-
-2. To add a model, add an entry to `llamaModels` in [services.nix](../../../modules/hosts/songbird/services.nix), named as clients request it, with its Hugging Face repository in `hf-repo`.
-   To make it the default, set `llamaModel` to that name and move `load-on-startup` to its entry, then switch.
-
-3. Load a model ahead of the first request, which downloads it on first use:
+1. Load another preset model, which unloads the current one and downloads the new one on first use:
 
    ```sh
    curl -s -H "Authorization: Bearer $(cat /run/secrets/llama-cpp/api-key)" -H 'Content-Type: application/json' -d '{"model": "<model>"}' http://127.0.0.1:10100/models/load
    ```
 
+2. To add a model, add an entry to `llamaModels` in [services.nix](../../../modules/hosts/songbird/services.nix), named as clients request it, with its Hugging Face repository in `hf-repo`.
+   To make it the default, set `llamaModel` to that name and move `load-on-startup` to its entry, then switch.
+
 Verification: `/v1/models` shows the model with status `loaded`.
-
-## Use a local model in qwen-code
-
-Precondition: [Check the llama.cpp service](#check-the-llamacpp-service) passes.
-
-1. Start qwen-code in the project directory:
-
-   ```sh
-   qwen
-   ```
-
-   `qwen` reads the API key at launch and asks before every file edit and shell command.
-
-2. To change a default, override its key in `~/.qwen/settings.json`; `/etc/qwen-code/system-defaults.json` holds the Nix-managed values.
-
-Verification: `qwen -p 'Reply with the word ready'` prints `ready`.
 
 ## Open the web UI from the iPhone
 

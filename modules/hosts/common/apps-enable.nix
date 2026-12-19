@@ -287,6 +287,7 @@ let
       libstdcxx.extended.enable = lib.mkOverride 1100 true;
       libvirt.extended.enable = lib.mkOverride 1100 true;
       lief.extended.enable = lib.mkOverride 1100 false;
+      "litert-lm".extended.enable = lib.mkOverride 1100 false;
       "llama-cpp".extended.enable = lib.mkOverride 1100 false;
       lld.extended.enable = lib.mkOverride 1100 false;
       llvm.extended.enable = lib.mkOverride 1100 false;
@@ -407,6 +408,7 @@ let
       pciutils.extended.enable = lib.mkOverride 1100 true;
       "pentesting-devshell".extended.enable = lib.mkOverride 1100 false;
       perf.extended.enable = lib.mkOverride 1100 false;
+      pi.extended.enable = lib.mkOverride 1100 false;
       picom.extended.enable = lib.mkOverride 1100 true;
       pixman.extended.enable = lib.mkOverride 1100 true;
       "pkg-config".extended.enable = lib.mkOverride 1100 true;
