@@ -39,47 +39,13 @@ FULL_TRIGGER_PREFIXES: tuple[str, ...] = (
     "modules/configurations/",
 )
 
-# Exempt files/prefixes outside modules/ that run targeted checks without a full flake eval.
-EVAL_EXEMPT_EXACT_CHECKS: dict[str, tuple[str, ...]] = {
-    "docs/technical-writing/banned-phrases.txt": (
-        "script-tests-docs-style",
-        "script-tests-docs-style-wrapper-inputs",
-    ),
-    ".github/scripts/upstream-tracker.sh": ("script-tests-ci-upstream-tracker",),
-}
-
-# Mapping from tests/<suite>/ directories to targeted runtime check attribute names.
-SUITE_TARGET_CHECKS: dict[str, tuple[str, ...]] = {
-    "backup-guard": ("script-tests-backup-guard",),
-    "camoucat-update": ("script-tests-camoucat-update",),
-    "ci-check-compliance-scope": ("script-tests-ci-check-compliance-scope",),
-    "ci-upstream-tracker": ("script-tests-ci-upstream-tracker",),
-    "docs-style": (
-        "script-tests-docs-style",
-        "script-tests-docs-style-wrapper-inputs",
-    ),
-    "duplicati-r2-generator": ("script-tests-duplicati-r2-generator",),
-    "duplicati-r2-repair": ("script-tests-duplicati-r2-repair",),
-    "flake-ref": ("script-tests-flake-ref",),
-    "git-mirror-sync": ("script-tests-git-mirror-sync",),
-    "git-worktree-remove-safe": ("script-tests-git-worktree-remove-safe",),
-    "i3-window-rules": ("script-tests-i3-window-rules",),
-    "kitty-ssh-url-handler": ("script-tests-kitty-ssh-url-handler",),
-    "nh-thin-generations": ("script-tests-nh-thin-generations",),
-    "pr-comments-mgmt": ("script-tests-pr-comments-mgmt",),
-    "prune-old-stashes": (
-        "script-tests-prune-old-stashes",
-        "script-tests-prune-old-stashes-wrapper-inputs",
-    ),
-    "prune-stale-worktrees": ("script-tests-prune-stale-worktrees",),
-    "python-docs-publisher": ("script-tests-python-docs-publisher",),
-    "run-packages-updaters": ("script-tests-run-packages-updaters",),
-    "secrets-guard": (
-        "script-tests-secrets-guard",
-        "script-tests-secrets-guard-gitignore-contract",
-    ),
-    "sync-pre-commit-hooks": ("script-tests-sync-pre-commit-hooks",),
-}
+# Exempt files outside modules/ that run targeted checks without a full flake eval.
+EVAL_EXEMPT_PATHS: frozenset[str] = frozenset(
+    {
+        "docs/technical-writing/banned-phrases.txt",
+        ".github/scripts/upstream-tracker.sh",
+    }
+)
 
 # Rules ending in "/" match by directory prefix; all others match by exact path.
 RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
@@ -429,13 +395,27 @@ def _targeted_checks_for_exempt_path(path: str) -> tuple[str, ...] | None:
     """Return targeted runtime checks for an eval-exempt path, or None if not exempt."""
     if _is_inert_path(path):
         return ()
-    if path in EVAL_EXEMPT_EXACT_CHECKS:
-        return EVAL_EXEMPT_EXACT_CHECKS[path]
-    if path.startswith("tests/"):
-        parts = path.split("/", 2)
-        if len(parts) >= 3 and parts[1] in SUITE_TARGET_CHECKS:  # noqa: PLR2004
-            return SUITE_TARGET_CHECKS[parts[1]]
+    if path in EVAL_EXEMPT_PATHS or (path.startswith("tests/") and path.count("/") >= 2):  # noqa: PLR2004
+        checks = tuple(
+            name
+            for name, rules in RUNTIME_CHECK_RULES.items()
+            if any(_matches_rule(path, rule) for rule in rules)
+        )
+        return checks or None
     return None
+
+
+def find_dead_rule_paths(repo_root: Path | None = None) -> list[str]:
+    """Return sorted RUNTIME_CHECK_RULES paths missing or of the wrong kind in repo_root."""
+    root = repo_root if repo_root is not None else Path.cwd()
+    dead: set[str] = set()
+    for rules in RUNTIME_CHECK_RULES.values():
+        for rule in rules:
+            target = root / rule
+            exists = target.is_dir() if rule.endswith("/") else target.is_file()
+            if not exists:
+                dead.add(rule)
+    return sorted(dead)
 
 
 def _matches_rule(path: str, rule: str) -> bool:
@@ -547,6 +527,24 @@ def _quote_nix_attr(name: str) -> str:
     return f'"{escaped}"'
 
 
+def _extract_runtime_checks(checks_data: dict[str, Any] | None, mode: str) -> dict[str, Any]:
+    """Validate and return runtimeChecks, failing if any mapped rule key is stale."""
+    if checks_data is None:
+        msg = f"checks JSON is required for mode {mode!r}"
+        raise ValueError(msg)
+
+    runtime_checks = checks_data.get("runtimeChecks")
+    if not isinstance(runtime_checks, dict) or not runtime_checks:
+        msg = "checks JSON contains no runtimeChecks"
+        raise ValueError(msg)
+
+    stale = sorted(set(RUNTIME_CHECK_RULES) - set(runtime_checks))
+    if stale:
+        msg = f"RUNTIME_CHECK_RULES names checks missing from the flake: {', '.join(stale)}"
+        raise ValueError(msg)
+    return runtime_checks
+
+
 def select_installables(scope: ScopePlan, checks_data: dict[str, Any] | None) -> list[str]:
     """Select nix build installables according to the computed scope plan."""
     mode = scope["mode"]
@@ -558,14 +556,7 @@ def select_installables(scope: ScopePlan, checks_data: dict[str, Any] | None) ->
             f"path:.#checks.{SYSTEM}.{_quote_nix_attr(name)}" for name in scope["targeted_checks"]
         ]
 
-    if checks_data is None:
-        msg = f"checks JSON is required for mode {mode!r}"
-        raise ValueError(msg)
-
-    runtime_checks = checks_data.get("runtimeChecks")
-    if not isinstance(runtime_checks, dict) or not runtime_checks:
-        msg = "checks JSON contains no runtimeChecks"
-        raise ValueError(msg)
+    runtime_checks = _extract_runtime_checks(checks_data, mode)
 
     if mode == "full":
         return [str(runtime_checks[name]) for name in sorted(runtime_checks)]
@@ -617,6 +608,14 @@ def _cmd_plan(args: argparse.Namespace) -> int:
                 "targeted_checks": [],
             }
         else:
+            dead = find_dead_rule_paths()
+            if dead:
+                print(
+                    "check-compliance-scope: RUNTIME_CHECK_RULES names paths missing from"
+                    f" the tree: {', '.join(dead)}",
+                    file=sys.stderr,
+                )
+                return 1
             plan = plan_scope(changed)
 
     output_path = Path(args.output)

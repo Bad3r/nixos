@@ -13,6 +13,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -45,6 +46,12 @@ def _git(repo: Path, *args: str) -> str:
         text=True,
     )
     return proc.stdout.strip()
+
+
+def _make_checks_data(*extra: str) -> dict[str, dict[str, str]]:
+    """Build runtimeChecks covering all mapped rule keys plus any extra names."""
+    names = [*scope.RUNTIME_CHECK_RULES, *extra]
+    return {"runtimeChecks": {name: f"/nix/store/{name}.drv^out" for name in names}}
 
 
 class TestPlanScope(unittest.TestCase):
@@ -105,15 +112,14 @@ class TestPlanScope(unittest.TestCase):
         changed = "modules/agents/antigravity-cli/templates/builtin_agents/foo.md"
         plan = scope.plan_scope([changed])
         self.assertEqual(plan["mode"], "scoped")
-        checks_data = {
-            "runtimeChecks": {
-                "antigravity-cli/binary-patches": "/nix/store/bp.drv^out",
-                "antigravity-cli/activation-merge": "/nix/store/am.drv^out",
-                "apps/browser-fetch": "/nix/store/bf.drv^out",
-            }
+        checks_data = _make_checks_data()
+        selected = set(scope.select_installables(plan, checks_data))
+        expected = {
+            checks_data["runtimeChecks"]["antigravity-cli/activation-merge"],
+            checks_data["runtimeChecks"]["antigravity-cli/binary-patches"],
         }
-        selected = scope.select_installables(plan, checks_data)
-        self.assertEqual(selected, ["/nix/store/am.drv^out", "/nix/store/bp.drv^out"])
+        self.assertLessEqual(expected, selected)
+        self.assertNotIn(checks_data["runtimeChecks"]["apps/browser-fetch"], selected)
 
     def test_global_triggers_force_full(self) -> None:
         """Flake, workflow, and scope-script edits force full mode."""
@@ -138,41 +144,38 @@ class TestPlanScope(unittest.TestCase):
         """Editing an app without runtime checks evaluates in scoped mode with zero builds."""
         plan = scope.plan_scope(["modules/apps/wine-tools.nix"])
         self.assertEqual(plan["mode"], "scoped")
-        checks_data = {
-            "runtimeChecks": {
-                name: f"/nix/store/{idx}.drv^out"
-                for idx, name in enumerate(sorted(scope.RUNTIME_CHECK_RULES))
-            }
-        }
+        checks_data = _make_checks_data()
         selected = scope.select_installables(plan, checks_data)
         self.assertEqual(selected, [])
 
     def test_cross_package_coupling_and_gitignore(self) -> None:
         """Shared package and .gitignore edits select dependent checks."""
+        checks_data = _make_checks_data()
         bf_plan = scope.plan_scope(["packages/browser-fetch/browser_fetch/cli.py"])
-        bf_selected = scope.select_installables(
-            bf_plan,
-            {
-                "runtimeChecks": {
-                    "apps/browser-fetch": "/nix/store/bf.drv^out",
-                    "apps/kagi-search": "/nix/store/ks.drv^out",
-                    "apps/warp-devices": "/nix/store/wd.drv^out",
-                }
-            },
+        bf_selected = scope.select_installables(bf_plan, checks_data)
+        self.assertEqual(
+            bf_selected,
+            [
+                checks_data["runtimeChecks"]["apps/browser-fetch"],
+                checks_data["runtimeChecks"]["apps/kagi-search"],
+            ],
         )
-        self.assertEqual(bf_selected, ["/nix/store/bf.drv^out", "/nix/store/ks.drv^out"])
 
         gi_plan = scope.plan_scope([".gitignore"])
-        gi_selected = scope.select_installables(
-            gi_plan,
-            {
-                "runtimeChecks": {
-                    "script-tests-secrets-guard-gitignore-contract": "/nix/store/gi.drv^out",
-                    "script-tests-flake-ref": "/nix/store/fr.drv^out",
-                }
-            },
+        gi_selected = scope.select_installables(gi_plan, checks_data)
+        self.assertEqual(
+            gi_selected,
+            [checks_data["runtimeChecks"]["script-tests-secrets-guard-gitignore-contract"]],
         )
-        self.assertEqual(gi_selected, ["/nix/store/gi.drv^out"])
+
+    def test_secrets_guard_suite_and_unknown_suite_targeting(self) -> None:
+        """Suite targeting derives from rules and unknown suites fall back to scoped."""
+        sg_plan = scope.plan_scope(["tests/secrets-guard/run.sh"])
+        self.assertEqual(sg_plan["mode"], "targeted")
+        self.assertEqual(sg_plan["targeted_checks"], ["script-tests-secrets-guard"])
+
+        unknown_plan = scope.plan_scope(["tests/unknown-suite/run.sh"])
+        self.assertEqual(unknown_plan["mode"], "scoped")
 
     def test_upstream_tracker_markdown_fixture_is_targeted(self) -> None:
         """Markdown fixtures inside a test suite route to that suite instead of skipping."""
@@ -218,11 +221,7 @@ class TestPlanScope(unittest.TestCase):
             ("modules/hosts/common/fonts.nix", ["font-packages"]),
             ("modules/hosts/common/office-fonts.nix", ["font-packages"]),
         )
-        checks_data = {
-            "runtimeChecks": {
-                name: f"/nix/store/{name}.drv^out" for name in scope.RUNTIME_CHECK_RULES
-            }
-        }
+        checks_data = _make_checks_data()
         for changed, expected_names in cases:
             with self.subTest(changed=changed):
                 plan = scope.plan_scope([changed])
@@ -235,17 +234,10 @@ class TestPlanScope(unittest.TestCase):
         """An unmapped runtime check is included and logged to stderr."""
         plan = scope.plan_scope(["modules/apps/wine-tools.nix"])
         stderr = io.StringIO()
+        checks_data = _make_checks_data("brand-new/unmapped-check")
         with redirect_stderr(stderr):
-            selected = scope.select_installables(
-                plan,
-                {
-                    "runtimeChecks": {
-                        "brand-new/unmapped-check": "/nix/store/new.drv^out",
-                        "apps/browser-fetch": "/nix/store/bf.drv^out",
-                    }
-                },
-            )
-        self.assertEqual(selected, ["/nix/store/new.drv^out"])
+            selected = scope.select_installables(plan, checks_data)
+        self.assertEqual(selected, [checks_data["runtimeChecks"]["brand-new/unmapped-check"]])
         self.assertIn("brand-new/unmapped-check", stderr.getvalue())
 
 
@@ -382,6 +374,103 @@ class TestCliAndGit(unittest.TestCase):
                 )
             self.assertEqual(rc, 1)
             self.assertIn("no runtimeChecks", stderr.getvalue())
+
+    def test_select_rejects_stale_rule_key(self) -> None:
+        """Select exits non-zero when RUNTIME_CHECK_RULES names a check missing from the flake."""
+        checks_data = _make_checks_data()
+        del checks_data["runtimeChecks"]["font-packages"]
+        with tempfile.TemporaryDirectory() as tmp:
+            scope_path = Path(tmp) / "scope.json"
+            checks_path = Path(tmp) / "checks.json"
+            scope_path.write_text(
+                json.dumps(
+                    {
+                        "mode": "scoped",
+                        "reason": "test",
+                        "changed_files": ["modules/lib/fonts.nix"],
+                        "targeted_checks": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            checks_path.write_text(json.dumps(checks_data), encoding="utf-8")
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                rc = scope.main(
+                    [
+                        "select",
+                        "--scope",
+                        str(scope_path),
+                        "--checks-json",
+                        str(checks_path),
+                    ]
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("font-packages", stderr.getvalue())
+
+    def test_find_dead_rule_paths_checks_existence_and_kind(self) -> None:
+        """Directory rules require directories and exact rules require files."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "dir-ok").mkdir()
+            (repo / "file-ok.nix").write_text("{}\n", encoding="utf-8")
+            (repo / "dir-actually-file").write_text("{}\n", encoding="utf-8")
+            (repo / "file-actually-dir").mkdir()
+            rules = {
+                "fake/check": (
+                    "dir-ok/",
+                    "file-ok.nix",
+                    "missing.nix",
+                    "missing-dir/",
+                    "dir-actually-file/",
+                    "file-actually-dir",
+                )
+            }
+            with patch.dict(scope.RUNTIME_CHECK_RULES, rules, clear=True):
+                self.assertEqual(
+                    scope.find_dead_rule_paths(repo),
+                    [
+                        "dir-actually-file/",
+                        "file-actually-dir",
+                        "missing-dir/",
+                        "missing.nix",
+                    ],
+                )
+
+    def test_plan_fails_when_rule_path_missing_from_checkout(self) -> None:
+        """Plan exits non-zero in pull_request mode when a rule path is absent."""
+        script_path = REPO_ROOT / ".github" / "scripts" / "check-compliance-scope.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _git(repo, "init", "-b", "main")
+            _git(repo, "config", "user.email", "test@example.invalid")
+            _git(repo, "config", "user.name", "Scope Test")
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "base")
+            base_sha = _git(repo, "rev-parse", "HEAD")
+
+            out = repo / "scope.json"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(script_path),
+                    "plan",
+                    "--event",
+                    "pull_request",
+                    "--base-sha",
+                    base_sha,
+                    "--output",
+                    str(out),
+                ],
+                cwd=repo,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("paths missing from the tree", proc.stderr)
+            self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":
