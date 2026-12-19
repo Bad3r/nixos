@@ -46,7 +46,9 @@ Additions to the root `AGENTS.md` for `scripts/`.
 - A script with a suite:
   `nix build ".#checks.x86_64-linux.script-tests-<name>"`, which supplies
   the suite's Nix-built test subjects; `nix flake check --no-build` only
-  evaluates it. A new suite is registered in `modules/meta/script-tests.nix`.
+  evaluates it. A new suite is registered in `modules/meta/script-tests.nix`,
+  and its inputs in `RUNTIME_CHECK_RULES` in
+  `.github/scripts/check-compliance-scope.py`.
 
 ## Fixtures
 

@@ -21,15 +21,17 @@ and a host actually installs it. License does not determine inclusion; see the
     `modules/hosts/common/apps-enable.nix` or a per-host override;
   - `self'.packages`, when only the devshell surface consumes it;
   - the owning flake input, when a module consumes the input's package
-    directly (context7-mcp);
+    directly (context7-mcp, gfs);
 
 - the host config, listed in `hostOptionPackages`, when the bare
   package-set attribute never produces it or it never reaches
-  `environment.systemPackages` (nemo-with-extensions, nvidia-x11). Write
-  `path` as a `hostConfig: package` function, not an option path: it may
-  reach past the option into a derivation hanging off the package
-  (`hardware.nvidia.package.settings`) or choose between derivations by
-  another option's value (`hardware.nvidia.open`). Give the entry an
+  `environment.systemPackages` (nemo-with-extensions, nvidia-x11), or when the
+  NixOS module installs it without a package option (gnome-keyring). Write
+  `path` as a `{ hostConfig, hostPkgs }: package` function, not an option
+  path: it may reach past the option into a derivation hanging off the package
+  (`hardware.nvidia.package.settings`), choose between derivations by
+  another option's value (`hardware.nvidia.open`), or read the host package
+  set (`hostPkgs.gnome-keyring`). Give the entry an
   `installed` predicate naming the condition under which the host installs
   it; do not assume a sibling `enable` exists, because upstream options such
   as `hardware.nvidia.package` carry a default and stay defined on hosts
