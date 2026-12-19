@@ -54,6 +54,8 @@ let
             "numtide/treefmt"
             "numtide/treefmt-nix"
             "vic/import-tree"
+            "lmmendes/attic"
+            "lmmendes/attic-website" # docs under src/content/docs
 
             # Documentation
             "duplicati/documentation"
