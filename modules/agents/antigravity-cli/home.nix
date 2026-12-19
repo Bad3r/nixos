@@ -145,13 +145,34 @@ _: {
         };
       };
       cliSettings = import ./_settings.nix;
+      # Fail evaluation instead of drifting silently when a CLI setting changes
+      # to a value without a verified Hub userSettings equivalent.
+      mapCliToHub =
+        setting: mapping: value:
+        let
+          key = if builtins.isBool value then (if value then "true" else "false") else value;
+        in
+        assert lib.assertMsg (
+          mapping ? ${key}
+        ) "antigravity-cli: no verified Hub mapping for ${setting} = ${builtins.toJSON value}";
+        mapping.${key};
       # Mirror CLI settings that have verified Hub userSettings equivalents.
       hubSettings = lib.optionalAttrs hubEnabled {
-        autoExecutionPolicy = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER";
+        autoExecutionPolicy = mapCliToHub "toolPermission" {
+          always-proceed = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER";
+        } cliSettings.toolPermission;
         enableSoundsForSpecialEvents = cliSettings.notifications;
         inherit (cliSettings) enableTerminalSandbox;
-        nonWorkspaceFileAccessPolicy = "AGENT_SETTING_POLICY_ALLOW";
-        permissionPreset = "AGENT_PERMISSION_PRESET_TURBO";
+        nonWorkspaceFileAccessPolicy = mapCliToHub "allowNonWorkspaceAccess" {
+          "true" = "AGENT_SETTING_POLICY_ALLOW";
+        } cliSettings.allowNonWorkspaceAccess;
+        permissionPreset = mapCliToHub "toolPermission" {
+          always-proceed = "AGENT_PERMISSION_PRESET_TURBO";
+        } cliSettings.toolPermission;
+        queuedMessageDeliveryStrategy = mapCliToHub "queuedMessages" {
+          queue = "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE";
+          send-immediately = "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION";
+        } cliSettings.queuedMessages;
         verboseConversationSteps = cliSettings.verbosity == "high";
       };
       hubUserSettings = hubTheme // hubSettings;

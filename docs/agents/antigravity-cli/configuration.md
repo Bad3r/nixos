@@ -32,7 +32,7 @@ Activation also deletes manual `herdr` hook blocks that conflict with declarativ
 ## Hub theme and mirrored settings
 
 With `antigravity-hub` enabled, Stylix owns `userSettings.themeMode` and the seeds for its polarity in `config.json`.
-`home.nix` also mirrors the CLI execution, sandbox, access, permission preset, notification sound, and verbosity settings into `userSettings` (`autoExecutionPolicy`, `enableSoundsForSpecialEvents`, `enableTerminalSandbox`, `nonWorkspaceFileAccessPolicy`, `permissionPreset`, and `verboseConversationSteps`).
+`home.nix` also mirrors the CLI execution, sandbox, access, permission preset, queued message delivery, notification sound, and verbosity settings into `userSettings` (`autoExecutionPolicy`, `enableSoundsForSpecialEvents`, `enableTerminalSandbox`, `nonWorkspaceFileAccessPolicy`, `permissionPreset`, `queuedMessageDeliveryStrategy`, and `verboseConversationSteps`).
 `app_storage.json` pins `jetski.typeface` to `system`, so the Hub renders with the fontconfig sans-serif face.
 A preset or color picked in Settings > Appearance lasts until the next switch.
 
