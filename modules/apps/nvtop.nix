@@ -34,7 +34,7 @@ let
           description = "Whether to enable nvtop.";
         };
 
-        package = lib.mkPackageOption pkgs [ "nvtopPackages" "full" ] { };
+        package = lib.mkPackageOption pkgs "nvtop" { };
       };
 
       config = lib.mkIf cfg.enable {
