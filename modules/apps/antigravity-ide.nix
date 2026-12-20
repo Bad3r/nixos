@@ -29,7 +29,15 @@ let
           description = "Whether to enable antigravity-ide.";
         };
 
-        package = lib.mkPackageOption pkgs "antigravity-ide" { };
+        package = lib.mkOption {
+          type = lib.types.package;
+          default = pkgs.antigravity-ide.override {
+            # The i3 session reports no desktop Electron recognizes, so safeStorage skips the Secret Service.
+            commandLineArgs = "--password-store=gnome-libsecret";
+          };
+          defaultText = lib.literalExpression "pkgs.antigravity-ide (with --password-store=gnome-libsecret)";
+          description = "The antigravity-ide package to install.";
+        };
       };
 
       config = lib.mkIf cfg.enable {
