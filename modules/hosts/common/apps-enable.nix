@@ -87,6 +87,7 @@ let
       certbot.extended.enable = lib.mkOverride 1100 true;
       cewl.extended.enable = lib.mkOverride 1100 true;
       cdncheck.extended.enable = lib.mkOverride 1100 true;
+      cf.extended.enable = lib.mkOverride 1100 true;
       "cf-terraforming".extended.enable = lib.mkOverride 1100 false;
       charles.extended.enable = lib.mkOverride 1100 true;
       chatgpt.extended.enable = lib.mkOverride 1100 true;
