@@ -176,7 +176,7 @@ in
           settings = {
             icons = {
               # Octicons over Font Awesome; headphones, microphones, and batteries stay Font Awesome.
-              icons = "awesome6";
+              icons = "awesome7";
               overrides = octicons.status;
             };
             # Icons at about base03 on idle blocks, still legible on warning colors.
