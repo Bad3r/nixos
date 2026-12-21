@@ -3,14 +3,14 @@ let
   symbolFallback = [
     "Symbols Nerd Font"
     "Symbols Nerd Font Mono"
-    "Font Awesome 6 Free"
-    "Font Awesome 6 Brands"
+    "Font Awesome 7 Free"
+    "Font Awesome 7 Brands"
   ];
   monoSymbolFallback = [
     "Symbols Nerd Font Mono"
     "Symbols Nerd Font"
-    "Font Awesome 6 Free"
-    "Font Awesome 6 Brands"
+    "Font Awesome 7 Free"
+    "Font Awesome 7 Brands"
   ];
 
   body =
@@ -37,7 +37,7 @@ let
               # Genuine Microsoft fonts (Arial, Times New Roman, Webdings, ...) so
               # Office documents render their embedded faces instead of substitutes.
               corefonts
-              font-awesome_6
+              font-awesome_7
               material-icons
               nerd-fonts.symbols-only
               (octiconsFont pkgs)
