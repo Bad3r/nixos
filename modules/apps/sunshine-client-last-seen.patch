@@ -309,7 +309,7 @@ index f349a23..bd9696b 100644
  #ifdef _WIN32
    // Restore global NVIDIA control panel settings
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index 8e33cad..7a0a3e1 100644
+index 8e33cad..027919b 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -7,11 +7,16 @@
@@ -626,7 +626,7 @@ index 8e33cad..7a0a3e1 100644
              client.named_devices.emplace_back(named_cert);
            }
          }
-@@ -415,20 +574,35 @@ namespace nvhttp {
+@@ -415,48 +574,399 @@ namespace nvhttp {
          named_cert.cert = el.get_child("cert").get_value<std::string>();
          named_cert.uuid = el.get_child("uuid").get_value<std::string>();
          named_cert.enabled = el.get<bool>("enabled", true);
@@ -664,15 +664,42 @@ index 8e33cad..7a0a3e1 100644
    }
  
    /**
-@@ -448,15 +622,339 @@ namespace nvhttp {
+    * @brief Add authorized client data.
+    *
++   * A completed pairing replaces all records with the same exact X.509 identity so legacy duplicate records cannot make the newly paired client fail authorization.
++   *
+    * @param name Human-readable name to assign.
+    * @param cert Certificate data or object used by the operation.
+    * @return Persistent UUID for the added client, or an empty string when the certificate is invalid.
+    */
+   std::string add_authorized_client(const std::string &name, std::string &&cert) {
+-    auto canonical_certificate = canonical_certificate_pem(cert);
+-    if (canonical_certificate.empty()) {
++    auto certificate = crypto::x509(cert);
++    if (!certificate) {
+       return {};
+     }
+ 
+     named_cert_t named_cert;
      named_cert.name = name;
-     named_cert.cert = std::move(canonical_certificate);
+-    named_cert.cert = std::move(canonical_certificate);
++    named_cert.cert = crypto::pem(certificate);
      named_cert.uuid = uuid_util::uuid_t::generate().string();
 +    named_cert.last_seen = unix_now();
  
 -    std::lock_guard lock {client_auth_mutex()};
 +    std::unique_lock lock {client_auth_mutex()};
 +    const auto uuid = named_cert.uuid;
++    collect_activity();
++    std::erase_if(client_root.named_devices, [&](const named_cert_t &existing_client) {
++      auto existing_certificate = crypto::x509(existing_client.cert);
++      if (!existing_certificate || X509_cmp(existing_certificate.get(), certificate.get()) != 0) {
++        return false;
++      }
++      // A stream opened under the replaced record keeps the new one active.
++      named_cert.activity = existing_client.activity;
++      return true;
++    });
      client_root.named_devices.emplace_back(std::move(named_cert));
      rebuild_client_cert_chain();
  
@@ -1007,7 +1034,7 @@ index 8e33cad..7a0a3e1 100644
    }
  
    /**
-@@ -510,9 +1008,6 @@ namespace nvhttp {
+@@ -510,9 +1020,6 @@ namespace nvhttp {
        launch_session->rtsp_iv_counter = 0;
      }
      launch_session->rtsp_url_scheme = launch_session->rtsp_cipher ? "rtspenc://"s : "rtsp://"s;
@@ -1017,7 +1044,7 @@ index 8e33cad..7a0a3e1 100644
      // Generate the unique identifiers for this connection that we will send later during RTSP handshake
      unsigned char raw_payload[8];
      RAND_bytes(raw_payload, sizeof(raw_payload));
-@@ -1276,14 +1771,23 @@ namespace nvhttp {
+@@ -1276,14 +1783,23 @@ namespace nvhttp {
    nlohmann::json get_all_clients() {
      nlohmann::json named_cert_nodes = nlohmann::json::array();
      std::lock_guard lock {client_auth_mutex()};
@@ -1042,7 +1069,7 @@ index 8e33cad..7a0a3e1 100644
      return named_cert_nodes;
    }
  
-@@ -1374,8 +1878,11 @@ namespace nvhttp {
+@@ -1374,8 +1890,11 @@ namespace nvhttp {
        return;
      }
  
@@ -1056,7 +1083,7 @@ index 8e33cad..7a0a3e1 100644
  
      if (rtsp_stream::session_count() == 0) {
        // The display should be restored in case something fails as there are no other sessions.
-@@ -1421,6 +1928,12 @@ namespace nvhttp {
+@@ -1421,6 +1940,12 @@ namespace nvhttp {
        }
      }
  
@@ -1069,7 +1096,7 @@ index 8e33cad..7a0a3e1 100644
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
-@@ -1433,7 +1946,7 @@ namespace nvhttp {
+@@ -1433,7 +1958,7 @@ namespace nvhttp {
      );
      tree.put("root.gamesession", 1);
  
@@ -1078,7 +1105,7 @@ index 8e33cad..7a0a3e1 100644
  
      // Stream was started successfully, we will revert the config when the app or session terminates
      revert_display_configuration = false;
-@@ -1487,10 +2000,15 @@ namespace nvhttp {
+@@ -1487,10 +2012,15 @@ namespace nvhttp {
      // so we should use it if it's present in the args and there are
      // no active sessions we could be interfering with.
      const bool no_active_sessions {rtsp_stream::session_count() == 0};
@@ -1096,7 +1123,7 @@ index 8e33cad..7a0a3e1 100644
  
      if (no_active_sessions) {
        // We want to prepare display only if there are no active sessions at
-@@ -1522,6 +2040,9 @@ namespace nvhttp {
+@@ -1522,6 +2052,9 @@ namespace nvhttp {
        return;
      }
  
@@ -1106,7 +1133,7 @@ index 8e33cad..7a0a3e1 100644
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
-@@ -1534,7 +2055,7 @@ namespace nvhttp {
+@@ -1534,7 +2067,7 @@ namespace nvhttp {
      );
      tree.put("root.resume", 1);
  
@@ -1115,7 +1142,7 @@ index 8e33cad..7a0a3e1 100644
    }
  
    /**
-@@ -1555,11 +2076,17 @@ namespace nvhttp {
+@@ -1555,11 +2088,17 @@ namespace nvhttp {
        response->close_connection_after_response = true;
      });
  
@@ -1135,7 +1162,7 @@ index 8e33cad..7a0a3e1 100644
      if (proc::proc.running() > 0) {
        proc::proc.terminate();
      }
-@@ -1609,11 +2136,6 @@ namespace nvhttp {
+@@ -1609,11 +2148,6 @@ namespace nvhttp {
      auto port_https = net::map_port(PORT_HTTPS);
      auto address_family = net::af_from_enum_string(config::sunshine.address_family);
  
@@ -1147,7 +1174,7 @@ index 8e33cad..7a0a3e1 100644
  
      auto pkey = file_handler::read_file(config::nvhttp.pkey.c_str());
      auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
-@@ -1628,13 +2150,7 @@ namespace nvhttp {
+@@ -1628,13 +2162,7 @@ namespace nvhttp {
  
      // Verify certificates after establishing connection
      https_server.verify = [](SSL *ssl) {
@@ -1162,7 +1189,7 @@ index 8e33cad..7a0a3e1 100644
        if (!x509) {
          BOOST_LOG(info) << "unknown -- denied"sv;
          return 0;
-@@ -1650,7 +2166,7 @@ namespace nvhttp {
+@@ -1650,7 +2178,7 @@ namespace nvhttp {
          BOOST_LOG(debug) << subject_name << " -- "sv << (verified ? "verified"sv : "denied"sv);
        });
  
@@ -1171,7 +1198,7 @@ index 8e33cad..7a0a3e1 100644
        auto err_str = verify_client_certificate(x509.get());
        if (err_str) {
          BOOST_LOG(warning) << "SSL Verification error :: "sv << err_str;
-@@ -1666,8 +2182,15 @@ namespace nvhttp {
+@@ -1666,8 +2194,15 @@ namespace nvhttp {
          return verified;
        }
  
@@ -1189,7 +1216,7 @@ index 8e33cad..7a0a3e1 100644
        verified = 1;
  
        return verified;
-@@ -1736,6 +2259,26 @@ namespace nvhttp {
+@@ -1736,6 +2271,26 @@ namespace nvhttp {
      std::jthread ssl {accept_and_run, &https_server};
      std::jthread tcp {accept_and_run, &http_server};
  
@@ -1216,7 +1243,7 @@ index 8e33cad..7a0a3e1 100644
      // Wait for any event
      shutdown_event->view();
  
-@@ -1746,15 +2289,22 @@ namespace nvhttp {
+@@ -1746,15 +2301,22 @@ namespace nvhttp {
      tcp.join();
    }
  
@@ -1242,7 +1269,7 @@ index 8e33cad..7a0a3e1 100644
      bool removed = false;
      for (auto it = client_root.named_devices.begin(); it != client_root.named_devices.end();) {
        if ((*it).uuid == uuid) {
-@@ -1766,17 +2316,17 @@ namespace nvhttp {
+@@ -1766,17 +2328,17 @@ namespace nvhttp {
      }
  
      rebuild_client_cert_chain();
@@ -1263,7 +1290,7 @@ index 8e33cad..7a0a3e1 100644
          return true;
        }
      }
-@@ -1806,7 +2356,7 @@ namespace nvhttp {
+@@ -1806,7 +2368,7 @@ namespace nvhttp {
          return {named_cert.enabled, named_cert.name};
        }
      }
@@ -1272,7 +1299,7 @@ index 8e33cad..7a0a3e1 100644
    }
  
  #ifdef SUNSHINE_TESTS
-@@ -1818,9 +2368,38 @@ namespace nvhttp {
+@@ -1818,9 +2380,38 @@ namespace nvhttp {
        pair<SimpleWeb::HTTP>(std::move(response), std::move(request));
      }
  
@@ -1311,7 +1338,30 @@ index 8e33cad..7a0a3e1 100644
        cert_chain.clear();
      }
  
-@@ -1842,6 +2421,11 @@ namespace nvhttp {
+@@ -1832,6 +2423,22 @@ namespace nvhttp {
+       return uuid;
+     }
+ 
++    bool duplicate_client(const std::string_view uuid) {
++      std::unique_lock lock {client_auth_mutex()};
++      const auto client_it = std::ranges::find(client_root.named_devices, uuid, &named_cert_t::uuid);
++      if (client_it == client_root.named_devices.end()) {
++        return false;
++      }
++
++      auto duplicate = *client_it;
++      duplicate.uuid = uuid_util::uuid_t::generate().string();
++      duplicate.activity = std::make_shared<activity_clock_t>();
++      client_root.named_devices.emplace_back(std::move(duplicate));
++      rebuild_client_cert_chain();
++      write_pairings(lock, true);
++      return true;
++    }
++
+     bool authorize_client_certificate(const std::string_view cert) {
+       auto certificate = crypto::x509(cert);
+       if (!certificate) {
+@@ -1842,6 +2449,11 @@ namespace nvhttp {
        return verify_client_certificate(certificate.get()) == nullptr;
      }
  
@@ -1324,7 +1374,7 @@ index 8e33cad..7a0a3e1 100644
        std::scoped_lock lock {map_id_sess_mutex()};
        const auto sess_it = std::ranges::find_if(map_id_sess, [&](const auto &entry) {
 diff --git a/src/nvhttp.h b/src/nvhttp.h
-index fe7e2c6..e31fadb 100644
+index fe7e2c6..1de5faa 100644
 --- a/src/nvhttp.h
 +++ b/src/nvhttp.h
 @@ -9,6 +9,7 @@
@@ -1394,7 +1444,22 @@ index fe7e2c6..e31fadb 100644
     * @return The list of all paired clients.
     * @examples
     * nlohmann::json clients = nvhttp::get_all_clients();
-@@ -401,6 +445,18 @@ namespace nvhttp {
+@@ -393,6 +437,14 @@ namespace nvhttp {
+      */
+     std::string add_client(const std::string &name, std::string cert, bool enabled);
+ 
++    /**
++     * @brief Duplicate a paired-client record to simulate legacy conflicting state.
++     *
++     * @param uuid Persistent UUID of the record to duplicate.
++     * @return `true` when the source record was found and duplicated.
++     */
++    bool duplicate_client(std::string_view uuid);
++
+     /**
+      * @brief Run the production certificate authorization checks against PEM input.
+      *
+@@ -401,6 +453,18 @@ namespace nvhttp {
       */
      bool authorize_client_certificate(std::string_view cert);
  
@@ -1650,7 +1715,7 @@ index c0b0f96..d4a7560 100644
       * @brief Stop a streaming session and prevent more packets from being queued.
       *
 diff --git a/tests/unit/test_nvhttp_client_auth.cpp b/tests/unit/test_nvhttp_client_auth.cpp
-index eddaf20..fac06c9 100644
+index eddaf20..e98ef3e 100644
 --- a/tests/unit/test_nvhttp_client_auth.cpp
 +++ b/tests/unit/test_nvhttp_client_auth.cpp
 @@ -8,12 +8,20 @@
@@ -1710,7 +1775,63 @@ index eddaf20..fac06c9 100644
    fs::path state_file;  ///< Task-specific persisted state fixture.
    std::string original_state_file;  ///< State-file setting restored after each test.
    bool original_fresh_state;  ///< Fresh-state flag restored after each test.
-@@ -162,3 +188,542 @@ TEST_F(ClientAuthorizationTest, ConcurrentStateChangesRemainConsistent) {
+@@ -65,6 +91,7 @@ TEST_F(ClientAuthorizationTest, CanonicalIdentityFailsClosedAndTracksEnableState
+   const auto unknown_credentials = crypto::gen_creds("Sunshine Unknown Client", 2048);
+   const auto uuid = nvhttp::test_support::add_client("paired", crlf_certificate, true);
+ 
++  EXPECT_TRUE(nvhttp::test_support::add_client("invalid", "not a certificate", true).empty());
+   ASSERT_FALSE(uuid.empty());
+   EXPECT_EQ(nvhttp::get_cert_by_uuid(uuid), paired_credentials.x509);
+   EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(paired_credentials.x509));
+@@ -133,12 +160,45 @@ TEST_F(ClientAuthorizationTest, MultipleClientsPersistAndUnpairIndependently) {
+ 
+ TEST_F(ClientAuthorizationTest, DuplicateCertificateIdentityFailsClosed) {
+   const auto credentials = test_utils::certificates::generate_ca_credentials();
+-  ASSERT_FALSE(nvhttp::test_support::add_client("first", credentials.x509, true).empty());
+-  ASSERT_FALSE(nvhttp::test_support::add_client("second", credentials.x509, true).empty());
++  const auto uuid = nvhttp::test_support::add_client("first", credentials.x509, true);
++  ASSERT_FALSE(uuid.empty());
++  EXPECT_FALSE(nvhttp::test_support::duplicate_client("missing"));
++  ASSERT_TRUE(nvhttp::test_support::duplicate_client(uuid));
+ 
+   EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
+ }
+ 
++TEST_F(ClientAuthorizationTest, RePairingReplacesDuplicateCertificateIdentity) {
++  const auto paired_credentials = test_utils::certificates::generate_ca_credentials();
++  const auto other_credentials = test_utils::certificates::generate_ca_credentials("Sunshine Other Client");
++  const auto original_uuid = nvhttp::test_support::add_client("original", paired_credentials.x509, true);
++  const auto other_uuid = nvhttp::test_support::add_client("other", other_credentials.x509, true);
++  ASSERT_FALSE(original_uuid.empty());
++  ASSERT_FALSE(other_uuid.empty());
++  ASSERT_TRUE(nvhttp::test_support::duplicate_client(original_uuid));
++  ASSERT_EQ(nvhttp::get_all_clients().size(), 3);
++  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(paired_credentials.x509));
++
++  const auto repaired_uuid = nvhttp::test_support::add_client(
++    "repaired",
++    test_utils::certificates::to_crlf_pem(paired_credentials.x509),
++    true
++  );
++
++  ASSERT_FALSE(repaired_uuid.empty());
++  EXPECT_NE(repaired_uuid, original_uuid);
++  EXPECT_EQ(nvhttp::get_all_clients().size(), 2);
++  EXPECT_EQ(nvhttp::get_cert_by_uuid(repaired_uuid), paired_credentials.x509);
++  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(paired_credentials.x509));
++  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(other_credentials.x509));
++
++  nvhttp::test_support::reset_client_state();
++  nvhttp::test_support::reload_client_state();
++  EXPECT_EQ(nvhttp::get_all_clients().size(), 2);
++  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(paired_credentials.x509));
++  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(other_credentials.x509));
++}
++
+ TEST_F(ClientAuthorizationTest, ConcurrentStateChangesRemainConsistent) {
+   const auto credentials = test_utils::certificates::generate_ca_credentials();
+   const auto uuid = nvhttp::test_support::add_client("concurrent", credentials.x509, true);
+@@ -162,3 +222,561 @@ TEST_F(ClientAuthorizationTest, ConcurrentStateChangesRemainConsistent) {
    ASSERT_TRUE(nvhttp::set_client_enabled(uuid, false));
    EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
  }
@@ -1981,6 +2102,25 @@ index eddaf20..fac06c9 100644
 +  EXPECT_EQ(last_seen_of(uuid), t0 + 59);
 +  EXPECT_EQ(nvhttp::test_support::unpair_idle_clients(t0 + 178), 0);
 +  EXPECT_EQ(nvhttp::test_support::unpair_idle_clients(t0 + 179), 1);
++}
++
++TEST_F(ClientAuthorizationTest, RePairingDuringAStreamKeepsTheClientActive) {
++  const auto credentials = test_utils::certificates::generate_ca_credentials();
++  const auto original = nvhttp::test_support::add_client("original", credentials.x509, true);
++  auto stream = nvhttp::acquire_client_activity(credentials.x509, original);
++  ASSERT_TRUE(stream);
++  stream->connected();
++
++  const auto repaired = nvhttp::test_support::add_client("repaired", credentials.x509, true);
++  ASSERT_EQ(nvhttp::get_all_clients().size(), 1);
++  EXPECT_FALSE(nvhttp::acquire_client_activity(credentials.x509, original));
++
++  config::nvhttp.client_idle_timeout = 120;
++  const auto later = last_seen_of(repaired) + 600;
++  EXPECT_EQ(nvhttp::test_support::unpair_idle_clients(later), 0);
++  stream->finish();
++  EXPECT_EQ(nvhttp::test_support::unpair_idle_clients(last_seen_of(repaired)), 0);
++  EXPECT_EQ(nvhttp::test_support::unpair_idle_clients(last_seen_of(repaired) + 120), 1);
 +}
 +
 +TEST_F(ClientAuthorizationTest, AdmissionChecksCurrentPairingAndItsGeneration) {
