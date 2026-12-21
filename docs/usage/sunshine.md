@@ -19,6 +19,7 @@ Sunshine streams the active X11 desktop and PipeWire audio to Moonlight clients 
 - Offline time counts toward expiry for idle clients.
   If a crash leaves a stream open on disk, its idle interval starts at recovery because the disconnect time is unknown.
   A client without a saved open-stream marker keeps its recorded deadline, even if storage failed during playback.
+- Re-pairing replaces the earlier record of the same certificate.
 - Trust follows the certificate of a Moonlight install, so a re-paired client stays trusted, while a reinstalled Moonlight needs its new fingerprint listed.
 
 ## Initial host setup
