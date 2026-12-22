@@ -1,20 +1,14 @@
 /*
   Claude Code environment variables. Every entry in `vars` reaches
-  ~/.claude/settings.json `env` (launchOnly and callerOverridable names
-  excepted), the ~/.local/bin/claude launcher, login shells (Home Manager
-  sessionVariables), and the Nix-installed binary. Uncomment a line and set its
-  value to enable it; commenting it out again removes it on the next switch
-  (login shells at the next login). `vars` lists
+  ~/.claude/settings.json `env` (callerOverridable names excepted), the
+  ~/.local/bin/claude launcher, login shells (Home Manager sessionVariables),
+  and the Nix-installed binary. Uncomment a line and set its value to enable it;
+  commenting it out again removes it on the next switch (login shells at the
+  next login). `vars` lists
   https://code.claude.com/docs/en/env-vars as of 2.1.222, then names only the
   2.1.222 binary reads, then unresolved identifiers.
 */
 {
-  # Exported by the launchers unless launchOnlyEscape is set, never written to
-  # settings.json: Remote Control refuses to start under it, and only a value a
-  # wrapper set can be lifted by claude-rc. DISABLE_TELEMETRY stays set there.
-  launchOnly = [ "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" ];
-  # Read only by this repo's launchers; Claude Code never looks at it.
-  launchOnlyEscape = "CLAUDE_CODE_ALLOW_NONESSENTIAL_TRAFFIC";
   # Exported by the launchers only when the caller left them unset, and omitted
   # from settings.json `env` (which otherwise overwrites process.env at
   # startup), so a per-launch value wins: CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0
@@ -201,8 +195,9 @@
     # release notes, model discovery refreshes, and availability checks. Setting
     # it to 0 or false still disables this traffic; unset the variable to allow
     # it again.
-    # Launch-only: see launchOnly.
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+    # Left unset because it blocks Remote Control and cloud sessions; the
+    # narrower DISABLE_* variables below cover telemetry, errors and updates.
+    # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
     # Set to 1 to enable OpenTelemetry data collection for metrics and logging. [1 or unset]
     CLAUDE_CODE_ENABLE_TELEMETRY = ""; # force it just in case
     # Maximum length of content-bearing OpenTelemetry attributes (model

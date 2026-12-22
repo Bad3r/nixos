@@ -19,7 +19,7 @@ let
   rmShim = import ../_rm-shim.nix { inherit lib pkgs; };
   sessionTmpdir = import ../_session-tmpdir.nix { inherit lib scratchDir; };
 
-  # _env.nix vars minus launchOnly, rendered as shell exports.
+  # _env.nix vars rendered as shell exports.
   claudeEnv = import ./_env.nix;
   envExports = lib.concatStringsSep "\n" (
     lib.mapAttrsToList (
@@ -31,24 +31,8 @@ let
         ''if [ -z "''${${name}+x}" ]; then ${assignment}; fi''
       else
         assignment
-    ) (builtins.removeAttrs claudeEnv.vars claudeEnv.launchOnly)
+    ) claudeEnv.vars
   );
-  # Guarded rather than unconditional: claude-rc sets the escape variable to
-  # keep these names out of the launch. The Nix package's own
-  # wrapper repeats this guard (launchOnlyRun in _wrap-flags.nix) and clears the
-  # escape itself, so it must still see the variable.
-  targetReadsEscape = !installMethods.bun.enable && installMethods.nix.enable;
-  launchOnlyBlock = lib.optionalString (claudeEnv.launchOnly != [ ]) ''
-    if [ -z "''${${claudeEnv.launchOnlyEscape}:-}" ]; then
-    ${lib.concatMapStringsSep "\n" (
-      name: "  export ${name}=${lib.escapeShellArg claudeEnv.vars.${name}}"
-    ) claudeEnv.launchOnly}
-    else
-      unset ${lib.concatStringsSep " " claudeEnv.launchOnly}${
-        lib.optionalString (!targetReadsEscape) " ${claudeEnv.launchOnlyEscape}"
-      }
-    fi
-  '';
 
   # Claude runs its shell tool through this via CLAUDE_CODE_SHELL, which requires
   # the path to contain "bash" or "zsh", hence the `bash` name.
@@ -143,11 +127,10 @@ let
     set -euo pipefail
 
     ${envExports}
-    ${launchOnlyBlock}
 
-    # Leading launcher-only flags for per-session observer control (shared by
-    # claude and claude-rc). Stop at the first non-matching argument so `--`
-    # and Claude Code option values pass through untouched.
+    # Leading launcher-only flags for per-session observer control. Stop
+    # at the first non-matching argument so `--` and Claude Code option values
+    # pass through untouched.
     while [ "$#" -gt 0 ]; do
       case "$1" in
         --observer)
@@ -176,17 +159,9 @@ let
     export CLAUDE_CODE_SHELL=${lib.escapeShellArg "${claudeBashWrapper}/bin/bash"}
 
     # tmux and iTerm2 teammates start through this launcher instead of the bare
-    # binary, which would skip everything above. Replace unset, empty, or the
-    # sibling launcher's path so nested sessions do not cross-wire teammates,
-    # while keeping any manual override intact.
-    if [ -n "''${CLAUDE_RC_LAUNCHING-}" ]; then
-      unset CLAUDE_RC_LAUNCHING
-    else
-      case "''${CLAUDE_CODE_TEAMMATE_COMMAND-}" in
-        "" | ${lib.escapeShellArg "${launcherDir}/claude-rc"})
-          export CLAUDE_CODE_TEAMMATE_COMMAND=${lib.escapeShellArg "${launcherDir}/claude"}
-          ;;
-      esac
+    # binary, which would skip everything above. A manual override is kept.
+    if [ -z "''${CLAUDE_CODE_TEAMMATE_COMMAND-}" ]; then
+      export CLAUDE_CODE_TEAMMATE_COMMAND=${lib.escapeShellArg "${launcherDir}/claude"}
     fi
 
     ${targetScript}
@@ -200,31 +175,10 @@ let
   '';
 
   claudeWrapped = pkgs.writeShellScriptBin "claude" wrapperBody;
-
-  # Opt-in launcher for `claude rc`. Remote Control accepts DISABLE_TELEMETRY
-  # but refuses CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC and DISABLE_GROWTHBOOK.
-  # Deliberately not the default launcher: it gives up the nonessential-traffic
-  # opt-out. Every other _env.nix var still applies, DISABLE_TELEMETRY included.
-  claudeRcWrapped = pkgs.writeShellScriptBin "claude-rc" ''
-    set -euo pipefail
-
-    unset ${lib.concatStringsSep " " claudeEnv.launchOnly}
-    unset DISABLE_GROWTHBOOK
-    export ${claudeEnv.launchOnlyEscape}=1
-    case "''${CLAUDE_CODE_TEAMMATE_COMMAND-}" in
-      "" | ${lib.escapeShellArg "${launcherDir}/claude"})
-        export CLAUDE_CODE_TEAMMATE_COMMAND=${lib.escapeShellArg "${launcherDir}/claude-rc"}
-        ;;
-    esac
-    export CLAUDE_RC_LAUNCHING=1
-
-    exec ${lib.getExe claudeWrapped} "$@"
-  '';
 in
 {
   inherit
     claudeWrapped
-    claudeRcWrapped
     wrapperBody
     target
     ;

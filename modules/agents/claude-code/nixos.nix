@@ -59,7 +59,7 @@
             fi
           done
           wrapProgram $out/bin/claude \
-            ${nixWrapFlags.setFlags} ${nixWrapFlags.launchOnlyRun}
+            ${nixWrapFlags.setFlags}
         '';
       });
     in
