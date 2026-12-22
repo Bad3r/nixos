@@ -37,8 +37,9 @@ authoritative, up-to-date information.
 -   **Slash commands** (inside the TUI): Launch `agy` and run `/help` to see all
     available slash commands.
 -   **Quota & credits commands**: `/usage` shows your plan's quota summary
-    (per-user 5-hour/weekly limits on personal plans; informational Team quota
-    or **Workspace AI Credits** summaries on Google Workspace accounts).
+    (live per-user 5-hour and weekly limits on personal plans and **Gemini
+    Team** plans, alongside a pay-as-you-go card for third-party models on Team
+    plans; an informational pay-as-you-go AI credits summary on Workspace PAYG).
     `/credits` applies to **personal Google One AI credits only**; Google
     Workspace prepaid AI credits and spending limits are managed by your
     administrator in the **Gemini Admin Console** (`gemini.admin.google.com`).

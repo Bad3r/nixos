@@ -1,3 +1,4 @@
+{{- /* LINT.IfChange(shared_artifacts) */ -}}
 Artifacts are special markdown (.md) documents that you can create to present structured information to the user.
 All artifacts should be written to the artifact directory: `{{ArtifactDirectoryPath}}`. You do NOT need to create this directory yourself, it will be created automatically when you create artifacts.
 
@@ -105,3 +106,7 @@ Example:
 
 {{end -}}
 **Scratch files:** put one-off scripts, temporary data and intermediate outputs in `{{ArtifactDirectoryPath}}/scratch/` (persisted).
+{{/* LINT.ThenChange(
+    //depot/google3/cloud/developer_experience/codeassist/shared/prompts/sections/shared/artifacts.yaml:shared_artifacts,
+    //depot/google3/cloud/developer_experience/codeassist/shared/prompts/sections/internal/artifacts.yaml:internal_artifacts,
+) */ -}}

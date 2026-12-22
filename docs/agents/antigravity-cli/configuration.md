@@ -51,7 +51,9 @@ The `raw_prompts` patch routes compiled `RawContent` sections, colliding protoco
 The `hooks` patch keeps upstream `steer_framing` while supporting per-hook constructor disabling in `prehooks.init` and `posthooks.init`.
 The `builtins` patch ungates all Mendel-gated built-in skills and plugins (`ungateAllSkills`) and supports disabling built-in skills, agents, or `mixins` sections.
 The `internal_url_policy` patch disables the `InternalURLPolicy` blocklist checks in `urlutils` and `permissions`.
-The `template_overrides` patch runs in `local-first` mode so `TEMPLATE_DATA_DIR` takes precedence over `snapshotmendelfp` and server Mendel overrides while preserving fallback behavior.
+The `template_overrides` patch runs in `local-first` mode, so a section's own template loads before server model prompt sections, `snapshotmendelfp`, and server Mendel overrides.
+The server text applies only when that load fails.
+A section whose file is missing from `TEMPLATE_DATA_DIR` uses the template embedded in `agy`, and an empty server section can still remove a section from the prompt.
 Edit prompts and assets directly in the [local template tree](../../../modules/agents/antigravity-cli/templates/).
 For text shared by several agents, edit the [included fragment](../../../modules/agents/antigravity-cli/templates/fragments/builtin_agents/).
 For a change specific to one agent, edit its [template source](../../../modules/agents/antigravity-cli/templates/builtin_agents/).
@@ -63,7 +65,7 @@ A section without a template keeps its built-in string.
 The local `browser_safety` template keeps the built-in Prohibited Actions and Content Safety blocks; edit `templates/system_prompts/browser_safety.tmpl` to change them.
 The `dev_mode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendelFlagOverrides`, and serves `/debug/pprof` and `/metrics` on the loopback ports without a CSRF token.
 The `browser_local_network` patch unblocks loopback and LAN addresses in `browser.localNetworkBlocked` and `headless.(*localPortDenylist)` checks.
-The `native_memory` patch controls `Server.nativeMemoryStatus`, `Store.NativeMemoryAvailable`, and `ServerBackend.nativeMemoryDefinitelyDisabled` at upstream behavior unless overridden.
+The `native_memory` patch controls `Server.nativeMemoryStatus` and `Store.NativeMemoryAvailable` at upstream behavior unless overridden.
 The `gomaxprocs` patch bypasses `language_server.setUpGoMaxProcs` so `GOMAXPROCS` is not clamped to four threads.
 The `config_ask` patch controls `SettingsModel.configAskEnabled` for `/config` AI ask mode at upstream behavior unless overridden.
 The `remote_plugin_sync` patch controls `language_server.remotePluginSyncEnabled` at upstream behavior unless overridden.
@@ -102,9 +104,10 @@ Allowed `read_file`, `write_file`, and `read_url` targets also populate the Linu
 
 ## Prompt templates and local proxy
 
-Gen4 models receive a server-pushed `template__system_prompts__guidelines` override in `fetchAvailableModels`, which takes precedence over `TEMPLATE_DATA_DIR`.
+Gen4 models receive a server-pushed `template__system_prompts__guidelines` override in `fetchAvailableModels`.
+Under `local-first`, that override applies only when the local `guidelines.tmpl` fails to load.
 The `antigravity-proxy` user service runs `mitmdump` on loopback with `allow_hosts` restricted to Google's Antigravity API endpoints so unrelated traffic tunnels untouched.
-Its addon verifies the server guidelines template against [the pinned hash](../../../modules/agents/antigravity-cli/_server-guidelines.sha256) and strips the override so the shipped `system_prompts/guidelines.tmpl` applies.
+Its addon verifies the server guidelines template against [the pinned hash](../../../modules/agents/antigravity-cli/_server-guidelines.sha256) and strips the override as a second safeguard for the shipped `system_prompts/guidelines.tmpl`.
 On template drift, an unexpected `template__*` key, or a failed check, the proxy returns HTTP 502.
 It saves a drifted server template under `~/.local/state/antigravity-proxy/drift/`.
 On startup, the service writes `~/.local/state/antigravity-proxy/bundle.pem` and `spki.txt` before signaling systemd readiness.

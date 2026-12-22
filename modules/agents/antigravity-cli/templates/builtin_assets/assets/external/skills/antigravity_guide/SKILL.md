@@ -87,8 +87,9 @@ The offline subdocs provide quick references. For Google Workspace, Team (Gemini
 for business), and Pay-As-You-Go sign-in, quota, and billing questions, **read
 [references/plans-and-billing.md](references/plans-and-billing.md) first** for
 Workspace operational guardrails (do not direct Workspace users to
-`one.google.com/ai/credits` or quote consumer 5-hour or weekly quota resets for
-Workspace shared-quota tiers), and still check the live docs on
+`one.google.com/ai/credits` or consumer Google One billing; Team plans use
+per-user 5-hour and weekly Gemini quotas with organization PAYG overages, while
+Workspace PAYG is consumption-only), and still check the live docs on
 `antigravity.google` for current pricing, plan availability, and rollout
 updates.
 

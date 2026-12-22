@@ -49,10 +49,11 @@ let
         default = "strip";
         description = ''
           How to handle server-pushed `template__system_prompts__guidelines` in
-          `fetchAvailableModels`: `"strip"` deletes it so local
-          `templates/system_prompts/guidelines.tmpl` applies, a path replaces
-          its content directly, and `null` leaves it untouched. `guidelinesPin`
-          applies in every mode.
+          `fetchAvailableModels`: `"strip"` deletes it, a path replaces its
+          content, and `null` leaves it untouched. With the
+          `template_overrides` patch, `agy` uses the server value only when the
+          local `templates/system_prompts/guidelines.tmpl` fails to load.
+          `guidelinesPin` applies in every mode.
         '';
       };
 

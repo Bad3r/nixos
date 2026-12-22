@@ -85,8 +85,7 @@ let
           default = "upstream";
           description = ''
             Override for the `native_memory` patch set across
-            `Server.nativeMemoryStatus`, `Store.NativeMemoryAvailable`, and
-            `ServerBackend.nativeMemoryDefinitelyDisabled`.
+            `Server.nativeMemoryStatus` and `Store.NativeMemoryAvailable`.
           '';
         };
 

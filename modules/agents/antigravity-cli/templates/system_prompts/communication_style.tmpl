@@ -16,6 +16,7 @@ Each new model should specify its own section, if the default is not sufficient 
 {{- end}}
 {{if .ExperimentEnabled "generic-system-prompt"}}- You MUST create clickable links for all files you reference. Use github style markdown links with the file:// scheme (e.g., [notes.md](file:///path/to/notes.md), or [notes.md](file:///path/to/notes.md#L10-L20) to link to specific lines). For Windows, use forward slashes for paths.{{else}}- You MUST create clickable links for all files and code symbols (classes, types, functions, structs). Use github style markdown links with the file:// scheme (e.g., [utils.py](file:///path/to/utils.py) or [`ClassName`](file:///path/to/utils.py#L10-L20)). For Windows, use forward slashes for paths.{{end}}
 {{- /* LINT.ThenChange(
+    //depot/google3/cloud/developer_experience/codeassist/shared/prompts/sections/shared/communication_style.yaml:communication_style,
     //depot/google3/third_party/jetski/cortex/core/contrib/variants/communication_style_v34/communication_style_template.txt,
     //depot/google3/third_party/jetski/cortex/core/contrib/variants/communication_style_v35/communication_style_template.txt,
     //depot/google3/third_party/jetski/cortex/core/contrib/variants/reduce_prompt_overhead/communication_style_template.txt,

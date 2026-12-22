@@ -72,10 +72,11 @@ These settings apply across all projects and conversations:
 -   **Appearance**: Theme mode and conversation width.
 -   **Models & Usage**: View your active plan and quota in **Settings > Models &
     Usage** or **View Usage** in the model selector. Personal Google AI plans
-    show per-user 5-hour/weekly quota limits, whereas Google Workspace **Team**
-    (Gemini for business) and **Workspace Pay-As-You-Go** accounts show an
-    informational shared-quota or Workspace AI Credits summary (consumer 5-hour
-    and weekly resets and Google One credits do not apply to Workspace
+    and Google Workspace **Team** plans (**Team Standard** and **Team Premium**)
+    show live per-user 5-hour and weekly quota limits (alongside a pay-as-you-go
+    card for third-party models on Team plans), whereas **Workspace
+    Pay-As-You-Go** accounts show an informational pay-as-you-go AI credits
+    summary (consumer Google One credits and upgrades do not apply to Workspace
     accounts). See [plans-and-billing.md](plans-and-billing.md) for Workspace,
     Team, and PAYG sign-in, quota, and billing details.
 -   **App Settings**: Keep computer awake, run in background, and auto-check

@@ -43,7 +43,7 @@
 
     # Soft fork of numtide/llm-agents.nix
     llm-agents = {
-      url = "github:Bad3r/llm-agents.nix";
+      url = "github:Bad3r/llm-agents.nix/1be02a5c14a567531732e48d67dbbee8230f7548";
       inputs = {
         nixpkgs.follows = "nixpkgs";
       };
@@ -80,7 +80,7 @@
     };
 
     gravityfalls = {
-      url = "github:Bad3r/GravityFalls";
+      url = "github:Bad3r/GravityFalls/04d1e4cf7d9e4f742df317e26185801e39f267fb";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
