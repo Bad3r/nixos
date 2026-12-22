@@ -101,6 +101,7 @@ class TestPlanScope(unittest.TestCase):
         self.assertEqual(
             plan["targeted_checks"],
             [
+                "build-time-shell",
                 "script-tests-ci-check-compliance-scope",
                 "script-tests-docs-style",
                 "script-tests-docs-style-wrapper-inputs",
@@ -172,10 +173,68 @@ class TestPlanScope(unittest.TestCase):
         """Suite targeting derives from rules and unknown suites fall back to scoped."""
         sg_plan = scope.plan_scope(["tests/secrets-guard/run.sh"])
         self.assertEqual(sg_plan["mode"], "targeted")
-        self.assertEqual(sg_plan["targeted_checks"], ["script-tests-secrets-guard"])
+        self.assertEqual(
+            sg_plan["targeted_checks"], ["build-time-shell", "script-tests-secrets-guard"]
+        )
 
         unknown_plan = scope.plan_scope(["tests/unknown-suite/run.sh"])
         self.assertEqual(unknown_plan["mode"], "scoped")
+
+    def test_targeted_shell_change_adds_build_time_shell(self) -> None:
+        """A mapped tests/ shell file stays targeted and also builds build-time-shell."""
+        plan = scope.plan_scope(["docs/apps/foo.md", "tests/prune-old-stashes/run.sh"])
+        self.assertEqual(plan["mode"], "targeted")
+        self.assertEqual(
+            plan["targeted_checks"],
+            [
+                "build-time-shell",
+                "script-tests-prune-old-stashes",
+                "script-tests-prune-old-stashes-wrapper-inputs",
+            ],
+        )
+        self.assertIn(
+            'path:.#checks.x86_64-linux."build-time-shell"',
+            scope.select_installables(plan, None),
+        )
+
+    def test_targeted_change_without_test_shell_omits_build_time_shell(self) -> None:
+        """Targeted paths that build-time-shell does not scan leave it out."""
+        for changed in (
+            "tests/ci-check-compliance-scope/test_scope.py",
+            ".github/scripts/upstream-tracker.sh",
+        ):
+            with self.subTest(changed=changed):
+                plan = scope.plan_scope([changed])
+                self.assertEqual(plan["mode"], "targeted")
+                self.assertNotIn("build-time-shell", plan["targeted_checks"])
+
+    def test_build_time_shell_does_not_cover_unmapped_suite(self) -> None:
+        """An unmapped suite stays scoped, alone or beside a mapped one."""
+        for changed in (
+            ["tests/new-suite/run.sh"],
+            ["tests/new-suite/run.sh", "tests/prune-old-stashes/run.sh"],
+        ):
+            with self.subTest(changed=changed):
+                plan = scope.plan_scope(changed)
+                self.assertEqual(plan["mode"], "scoped")
+                self.assertEqual(plan["targeted_checks"], [])
+
+    def test_scoped_change_selects_build_time_shell(self) -> None:
+        """Scoped PRs confined to one scanned tree still build build-time-shell."""
+        checks_data = _make_checks_data("build-time-shell")
+        for changed in (
+            "modules/apps/wine-tools.nix",
+            "packages/rip/default.nix",
+            "scripts/prune-old-stashes.sh",
+            "tests/new-suite/run.sh",
+        ):
+            with self.subTest(changed=changed), redirect_stderr(io.StringIO()):
+                plan = scope.plan_scope([changed])
+                self.assertEqual(plan["mode"], "scoped")
+                self.assertIn(
+                    checks_data["runtimeChecks"]["build-time-shell"],
+                    scope.select_installables(plan, checks_data),
+                )
 
     def test_upstream_tracker_markdown_fixture_is_targeted(self) -> None:
         """Markdown fixtures inside a test suite route to that suite instead of skipping."""
