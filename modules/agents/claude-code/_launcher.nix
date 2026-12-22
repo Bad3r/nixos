@@ -19,7 +19,7 @@ let
   rmShim = import ../_rm-shim.nix { inherit lib pkgs; };
   sessionTmpdir = import ../_session-tmpdir.nix { inherit lib scratchDir; };
 
-  # _env.nix vars minus launchOnly, rendered as shell exports.
+  # _env.nix vars minus ccOnly, rendered as shell exports.
   claudeEnv = import ./_env.nix;
   envExports = lib.concatStringsSep "\n" (
     lib.mapAttrsToList (
@@ -31,25 +31,19 @@ let
         ''if [ -z "''${${name}+x}" ]; then ${assignment}; fi''
       else
         assignment
-    ) (builtins.removeAttrs claudeEnv.vars claudeEnv.launchOnly)
+    ) (builtins.removeAttrs claudeEnv.vars claudeEnv.ccOnly)
   );
-  # Guarded rather than unconditional: claude-rc sets the escape variable to
-  # keep DISABLE_TELEMETRY out of the launch, which is what re-enables the
-  # GrowthBook evaluation Remote Control requires. The Nix package's own
-  # wrapper repeats this guard (launchOnlyRun in _wrap-flags.nix) and clears the
-  # escape itself, so it must still see the variable.
-  targetReadsEscape = !installMethods.bun.enable && installMethods.nix.enable;
-  launchOnlyBlock = lib.optionalString (claudeEnv.launchOnly != [ ]) ''
-    if [ -z "''${${claudeEnv.launchOnlyEscape}:-}" ]; then
-    ${lib.concatMapStringsSep "\n" (
-      name: "  export ${name}=${lib.escapeShellArg claudeEnv.vars.${name}}"
-    ) claudeEnv.launchOnly}
-    else
-      unset ${lib.concatStringsSep " " claudeEnv.launchOnly}${
-        lib.optionalString (!targetReadsEscape) " ${claudeEnv.launchOnlyEscape}"
-      }
-    fi
+  # Remote Control is gated on vB() in the 2.1.247 binary, which is false when
+  # DISABLE_GROWTHBOOK is set or when x() leaves "default"; x() reads the ccOnly
+  # names and DO_NOT_TRACK. Plain claude clears them all, so a session variable
+  # or an enclosing cc session cannot turn the opt-out back on.
+  telemetryOnBlock = ''
+    unset ${lib.concatStringsSep " " claudeEnv.ccOnly} DO_NOT_TRACK
+    unset DISABLE_GROWTHBOOK CLAUDE_CODE_DISABLE_FEATURE_FLAGS
   '';
+  telemetryOffBlock = lib.concatMapStringsSep "\n" (
+    name: "export ${name}=${lib.escapeShellArg claudeEnv.vars.${name}}"
+  ) claudeEnv.ccOnly;
 
   # Claude runs its shell tool through this via CLAUDE_CODE_SHELL, which requires
   # the path to contain "bash" or "zsh", hence the `bash` name.
@@ -140,93 +134,91 @@ let
     target=${lib.escapeShellArg target}
   '';
 
-  wrapperBody = ''
-    set -euo pipefail
+  # `name` and `sibling` are the two launcher names in launcherDir.
+  mkWrapperBody =
+    {
+      name,
+      sibling,
+      telemetryBlock,
+    }:
+    ''
+      set -euo pipefail
 
-    ${envExports}
-    ${launchOnlyBlock}
+      ${telemetryBlock}
+      ${envExports}
 
-    # Leading launcher-only flags for per-session observer control (shared by
-    # claude and claude-rc). Stop at the first non-matching argument so `--`
-    # and Claude Code option values pass through untouched.
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        --observer)
-          export CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=1
-          shift
-          ;;
-        --no-observer)
-          export CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=0
-          shift
-          ;;
-        *)
-          break
-          ;;
-      esac
-    done
+      # Leading launcher-only flags for per-session observer control (shared by
+      # claude and cc). Stop at the first non-matching argument so `--`
+      # and Claude Code option values pass through untouched.
+      while [ "$#" -gt 0 ]; do
+        case "$1" in
+          --observer)
+            export CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=1
+            shift
+            ;;
+          --no-observer)
+            export CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=0
+            shift
+            ;;
+          *)
+            break
+            ;;
+        esac
+      done
 
-    # Scratch root for Claude's own temp; its shell tool narrows TMPDIR per session.
-    tmpDir=${lib.escapeShellArg scratchDir}
-    mkdir -p "$tmpDir"
-    export TMPDIR="$tmpDir"
+      # Scratch root for Claude's own temp; its shell tool narrows TMPDIR per session.
+      tmpDir=${lib.escapeShellArg scratchDir}
+      mkdir -p "$tmpDir"
+      export TMPDIR="$tmpDir"
 
-    # Covers Claude itself and any fallback shell (if CLAUDE_CODE_SHELL is
-    # rejected); the controlled bash re-asserts the same prepend.
-    export PATH=${rmShim}/bin''${PATH:+:$PATH}
+      # Covers Claude itself and any fallback shell (if CLAUDE_CODE_SHELL is
+      # rejected); the controlled bash re-asserts the same prepend.
+      export PATH=${rmShim}/bin''${PATH:+:$PATH}
 
-    export CLAUDE_CODE_SHELL=${lib.escapeShellArg "${claudeBashWrapper}/bin/bash"}
+      export CLAUDE_CODE_SHELL=${lib.escapeShellArg "${claudeBashWrapper}/bin/bash"}
 
-    # tmux and iTerm2 teammates start through this launcher instead of the bare
-    # binary, which would skip everything above. Replace unset, empty, or the
-    # sibling launcher's path so nested sessions do not cross-wire teammates,
-    # while keeping any manual override intact.
-    if [ -n "''${CLAUDE_RC_LAUNCHING-}" ]; then
-      unset CLAUDE_RC_LAUNCHING
-    else
+      # tmux and iTerm2 teammates start through this launcher instead of the bare
+      # binary, which would skip everything above. Replace unset, empty, or the
+      # sibling launcher's path so nested sessions do not cross-wire teammates,
+      # while keeping any manual override intact.
       case "''${CLAUDE_CODE_TEAMMATE_COMMAND-}" in
-        "" | ${lib.escapeShellArg "${launcherDir}/claude-rc"})
-          export CLAUDE_CODE_TEAMMATE_COMMAND=${lib.escapeShellArg "${launcherDir}/claude"}
+        "" | ${lib.escapeShellArg "${launcherDir}/${sibling}"})
+          export CLAUDE_CODE_TEAMMATE_COMMAND=${lib.escapeShellArg "${launcherDir}/${name}"}
           ;;
       esac
-    fi
 
-    ${targetScript}
+      ${targetScript}
 
-    if [ ! -x "$target" ]; then
-      echo "claude-wrapper: ERROR: Claude Code binary not found or not executable at $target" >&2
-      exit 127
-    fi
+      if [ ! -x "$target" ]; then
+        echo "claude-wrapper: ERROR: Claude Code binary not found or not executable at $target" >&2
+        exit 127
+      fi
 
-    exec "$target" "$@"
-  '';
+      exec "$target" "$@"
+    '';
 
+  # Default launcher: telemetry and nonessential traffic stay on, which Remote
+  # Control needs.
+  wrapperBody = mkWrapperBody {
+    name = "claude";
+    sibling = "cc";
+    telemetryBlock = telemetryOnBlock;
+  };
   claudeWrapped = pkgs.writeShellScriptBin "claude" wrapperBody;
 
-  # Opt-in launcher for `claude rc`. Remote Control is gated on vB() in the
-  # 2.1.247 binary, which is false when DISABLE_GROWTHBOOK is set or when x()
-  # leaves "default"; x() reads the three names cleared here. Deliberately not
-  # the default launcher: it trades the telemetry and nonessential-traffic
-  # opt-outs for feature flags. Every other _env.nix var still applies.
-  claudeRcWrapped = pkgs.writeShellScriptBin "claude-rc" ''
-    set -euo pipefail
-
-    unset ${lib.concatStringsSep " " claudeEnv.launchOnly} DO_NOT_TRACK
-    unset DISABLE_GROWTHBOOK
-    export ${claudeEnv.launchOnlyEscape}=1
-    case "''${CLAUDE_CODE_TEAMMATE_COMMAND-}" in
-      "" | ${lib.escapeShellArg "${launcherDir}/claude"})
-        export CLAUDE_CODE_TEAMMATE_COMMAND=${lib.escapeShellArg "${launcherDir}/claude-rc"}
-        ;;
-    esac
-    export CLAUDE_RC_LAUNCHING=1
-
-    exec ${lib.getExe claudeWrapped} "$@"
-  '';
+  # Same launcher with the ccOnly opt-outs set, so Remote Control is unavailable.
+  # The name shadows the usual C compiler alias; modules/apps/gcc drops that
+  # alias and points build tools at gcc.
+  ccWrapped = pkgs.writeShellScriptBin "cc" (mkWrapperBody {
+    name = "cc";
+    sibling = "claude";
+    telemetryBlock = telemetryOffBlock;
+  });
 in
 {
   inherit
     claudeWrapped
-    claudeRcWrapped
+    ccWrapped
     wrapperBody
     target
     ;

@@ -34,7 +34,7 @@
       basePackage = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
 
       # Baked into the binary so a bare claude that bypasses ~/.local/bin/claude
-      # still gets every _env.nix var.
+      # still gets every _env.nix var but the ccOnly ones.
       claudeSettings = import ./_settings.nix;
       nixWrapFlags = import ./_wrap-flags.nix { inherit lib; };
 
@@ -58,8 +58,7 @@
               exit 1
             fi
           done
-          wrapProgram $out/bin/claude \
-            ${nixWrapFlags.setFlags} ${nixWrapFlags.launchOnlyRun}
+          wrapProgram $out/bin/claude ${nixWrapFlags.setFlags}
         '';
       });
     in

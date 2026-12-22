@@ -136,7 +136,7 @@ _: {
         })
         (import ./_hooks.nix { inherit agents pkgs; })
         {
-          env = builtins.removeAttrs claudeEnv.vars (claudeEnv.launchOnly ++ claudeEnv.callerOverridable);
+          env = builtins.removeAttrs claudeEnv.vars (claudeEnv.ccOnly ++ claudeEnv.callerOverridable);
         }
       ];
       claudeJson = mergeParts [
@@ -159,7 +159,7 @@ _: {
 
       bunInstallDir = "${config.xdg.dataHome}/bun";
 
-      # Home-relative directory of the claude and claude-rc launchers.
+      # Home-relative directory of the claude and cc launchers.
       launcherRelDir = ".local/bin";
       launcherDir = "${config.home.homeDirectory}/${launcherRelDir}";
 
@@ -267,10 +267,10 @@ _: {
               executable = true;
             };
 
-            # Same launcher with the telemetry opt-out lifted, which is what
-            # `claude rc` needs; see launchOnly in _env.nix.
-            "${launcherRelDir}/claude-rc" = {
-              source = lib.getExe claudeRuntime.claudeRcWrapped;
+            # Same launcher with telemetry and nonessential traffic off; see
+            # ccOnly in _env.nix.
+            "${launcherRelDir}/cc" = {
+              source = lib.getExe claudeRuntime.ccWrapped;
               executable = true;
             };
           }
@@ -283,9 +283,9 @@ _: {
           # ~/.local/bin ahead of it so the wrapper shadows a bun-global claude.
           sessionPath = lib.mkBefore [ launcherDir ];
 
-          # launchOnly names stay included: claude-rc unsets them before exec, so
-          # this keeps the opt-out live for a bun binary run outside the launcher.
-          sessionVariables = claudeEnv.vars;
+          # ccOnly names stay out: a login-wide opt-out would reach a claude binary
+          # started outside the launcher, which clears them.
+          sessionVariables = builtins.removeAttrs claudeEnv.vars claudeEnv.ccOnly;
         };
       };
     };

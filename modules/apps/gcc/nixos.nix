@@ -9,6 +9,11 @@
     * Provides the GNU toolchain for compiling C, C++, Objective-C, Fortran, Ada, Go, and D depending on enabled frontends.
     * Includes `gcc`, `g++`, and related utilities such as `gcov`, `gprof`, and `cpp` for development, profiling, and preprocessing.
 
+  Notes:
+    * The `cc` alias is removed: `cc` is the Claude Code launcher
+      (modules/agents/claude-code/_launcher.nix). modules/apps/gcc/home.nix points
+      build tools that default to `cc` at gcc.
+
   Options:
     -O[0-3,s,g]: Control optimization level (from none to aggressive size/performance tuning).
     -g, -ggdb: Emit debug symbols for use with debuggers.
@@ -36,7 +41,16 @@ let
           description = "Whether to enable gcc.";
         };
 
-        package = lib.mkPackageOption pkgs "gcc" { };
+        package = lib.mkOption {
+          type = lib.types.package;
+          default = pkgs.gcc.overrideAttrs (old: {
+            postFixup = (old.postFixup or "") + ''
+              rm "$out/bin/cc"
+            '';
+          });
+          defaultText = lib.literalExpression "pkgs.gcc without bin/cc";
+          description = "The gcc package to use.";
+        };
       };
 
       config = lib.mkIf cfg.enable {
