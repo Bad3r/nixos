@@ -104,9 +104,10 @@ Allowed `read_file`, `write_file`, and `read_url` targets also populate the Linu
 
 ## Prompt templates and local proxy
 
-Gen4 models receive a server-pushed `template__system_prompts__guidelines` override in `fetchAvailableModels`, which takes precedence over `TEMPLATE_DATA_DIR`.
+Gen4 models receive a server-pushed `template__system_prompts__guidelines` override in `fetchAvailableModels`.
+Under `local-first`, that override applies only when the local `guidelines.tmpl` fails to load.
 The `antigravity-proxy` user service runs `mitmdump` on loopback with `allow_hosts` restricted to Google's Antigravity API endpoints so unrelated traffic tunnels untouched.
-Its addon verifies the server guidelines template against [the pinned hash](../../../modules/agents/antigravity-cli/_server-guidelines.sha256) and strips the override so the shipped `system_prompts/guidelines.tmpl` applies.
+Its addon verifies the server guidelines template against [the pinned hash](../../../modules/agents/antigravity-cli/_server-guidelines.sha256) and strips the override as a second safeguard for the shipped `system_prompts/guidelines.tmpl`.
 On template drift, an unexpected `template__*` key, or a failed check, the proxy returns HTTP 502.
 It saves a drifted server template under `~/.local/state/antigravity-proxy/drift/`.
 On startup, the service writes `~/.local/state/antigravity-proxy/bundle.pem` and `spki.txt` before signaling systemd readiness.
