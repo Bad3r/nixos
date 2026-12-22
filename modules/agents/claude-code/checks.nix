@@ -345,8 +345,8 @@
             first = serve "first.json" {
               account = false;
               config.limit = 1;
+              flaky = true;
               fresh = true;
-              retired = true;
             };
             second = serve "second.json" {
               account = false;
@@ -359,8 +359,8 @@
                 cachedGrowthBookFeatures = {
                   account = true;
                   config.limit = 1;
+                  flaky = false;
                   localOnly = "x";
-                  retired = true;
                 };
                 numStartups = 7;
               }
@@ -388,24 +388,27 @@
 
               # The first refresh adds flags and overrides none.
               merge ${first}
-              check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":1},"fresh":true,"localOnly":"x","retired":true}'
+              check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":1},"flaky":false,"fresh":true,"localOnly":"x"}'
               check .numStartups 7
               check '.cachedFeatureFlags == .cachedGrowthBookFeatures' true
               check '.cachedFeatureFlagsAt == .cachedGrowthBookFeaturesAt' true
 
-              # Later refreshes apply upstream changes and removals, and keep the
-              # account value of a flag whose anonymous value did not move.
+              # Later refreshes apply upstream changes, and keep the account value
+              # of a flag whose anonymous value did not move or was not served.
               merge ${second}
-              check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":2},"fresh":false,"localOnly":"x","nullable":null}'
+              check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":2},"flaky":false,"fresh":false,"localOnly":"x","nullable":null}'
               [ "$(stat -c %a "$HOME/.claude.json")" = 600 ]
 
-              # Empty, truncated and non-flag answers leave both files alone.
+              # A flag served again after an omission keeps its account value too.
+              merge ${first}
+              check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":1},"flaky":false,"fresh":true,"localOnly":"x","nullable":null}'
+
+              # Empty and non-flag answers leave both files alone.
               cp "$HOME/.claude.json" before.json
               cp "$HOME/.claude/.nix-flag-base.json" before-base.json
               echo '{"features":{}}' >empty.json
-              echo '{"features":{"account":{"value":false}}}' >partial.json
               echo '<html>' >html.json
-              for bad in empty partial html; do
+              for bad in empty html; do
                 if merge "$bad.json" 2>/dev/null; then
                   echo "FAIL: accepted $bad.json" >&2
                   exit 1
@@ -418,7 +421,7 @@
               export HOME=$PWD/fresh
               mkdir -p "$HOME"
               merge ${first}
-              check .cachedGrowthBookFeatures '{"account":false,"config":{"limit":1},"fresh":true,"retired":true}'
+              check .cachedGrowthBookFeatures '{"account":false,"config":{"limit":1},"flaky":true,"fresh":true}'
               touch $out
             '';
 

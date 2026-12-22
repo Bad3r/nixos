@@ -4,8 +4,9 @@
 # endpoint with no account, organization, email, device id or credential.
 #
 # That answer lacks the rollouts evaluated per account. The merge therefore
-# changes a cached flag only when its anonymous value differs from the one the
-# previous refresh recorded in ~/.claude/.nix-flag-base.json.
+# changes a cached flag only when its anonymous value differs from the one last
+# recorded in ~/.claude/.nix-flag-base.json. Flags missing from an answer stay
+# as they are, because the endpoint intermittently omits some.
 { lib, pkgs }:
 let
   # The client key every Claude Code release ships.
@@ -37,15 +38,13 @@ let
       mkdir -p "$HOME/.claude"
       if [ -s "$base" ]; then cat -- "$base"; else printf '{}\n'; fi >"$work/base.json"
 
-      # A truncated answer would read as upstream removing flags.
-      jq -e --slurpfile base "$work/base.json" '
+      jq -e '
         .features
         | with_entries(
             select(.value | type == "object" and (has("value") or has("defaultValue")))
             | .value |= (if has("value") then .value else .defaultValue end)
           )
-        | if length == 0 or length * 2 < ($base[0] | length)
-          then error("only \(length) flags served") else . end
+        | if length == 0 then error("no flags served") else . end
       ' "$response" >"$work/served.json"
 
       new_json=$(mktemp "$claude_json.nix-XXXXXX")
@@ -56,7 +55,7 @@ let
           | $base[0] as $base | $served[0] as $served
           | (.cachedGrowthBookFeatures // .cachedFeatureFlags // {}) as $cached
           | (
-              ($cached | with_entries(select(.key as $k | ($base | has($k) | not) or ($served | has($k)))))
+              $cached
               + ($served | with_entries(select(
                   .key as $k
                   | ($cached | has($k) | not) or (($base | has($k)) and $base[$k] != .value)
@@ -74,11 +73,11 @@ let
       new_json=
 
       new_base=$(mktemp "$base.nix-XXXXXX")
-      cat -- "$work/served.json" >"$new_base"
+      jq --slurp '.[0] + .[1]' "$work/base.json" "$work/served.json" >"$new_base"
       mv -f -- "$new_base" "$base"
       new_base=
 
-      echo "Claude Code: $(jq length "$base") feature flags refreshed"
+      echo "Claude Code: $(jq length "$work/served.json") feature flags refreshed"
     '';
   };
 
@@ -92,7 +91,7 @@ let
       mergeFlags
     ];
     text = ''
-      binary=$(readlink -e -- "$1")
+      binary=$(readlink -ev -- "$1")
       switch=CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF
       if [[ $(head -c 2 -- "$binary") != '#!' ]] && ! LC_ALL=C grep -qaF -- "$switch" "$binary"; then
         echo "claude-code-refresh-flags: this Claude Code no longer reads $switch, so cached flags are ignored" >&2
