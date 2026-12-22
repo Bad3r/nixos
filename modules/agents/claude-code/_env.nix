@@ -981,7 +981,9 @@
     # OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT = ""; # int {min:0}
 
     # Remote control, cloud, sharing
-    # CCR_ENABLE_BUNDLE = ""; # bool
+    # Let a cloud session start from an upload of the local working tree. The
+    # feature flag for this is not read from the cache while telemetry is off.
+    CCR_ENABLE_BUNDLE = "1"; # bool
     # CCR_ON_BRANCH_DEFAULT_GUARD = ""; # enum ["enforce","observe","off"]
     # CLAUDE_BRIDGE_REATTACH_GROUPING = ""; # string
     # CLAUDE_BRIDGE_REATTACH_OUTBOUND_ONLY = ""; # bool
