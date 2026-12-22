@@ -426,10 +426,11 @@
               # A native binary that no longer reads the cache switch is refused
               # before any request.
               printf '\177ELF' >old-claude
-              if ${lib.getExe refreshFlags} ./old-claude 2>/dev/null; then
+              if ${lib.getExe refreshFlags} ./old-claude 2>refresh.err; then
                 echo "FAIL: refresh accepted a binary without the cache switch" >&2
                 exit 1
               fi
+              grep -qF 'no longer reads CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF' refresh.err
               touch $out
             '';
 
