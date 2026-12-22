@@ -6,12 +6,14 @@ You Go** and **Gemini Enterprise**. Sign-in, quota behavior, third-party model
 availability, and billing differ sharply between personal and Workspace
 accounts.
 
-> [!IMPORTANT] **Do not apply consumer Google One billing or reset rules to
-> Google Workspace accounts.** Google Workspace accounts do **not** use Google
-> One plans, `one.google.com/ai/credits`, or the CLI `/credits` purchase links,
-> and consumer 5-hour/weekly quota resets do **not** apply to Workspace
-> shared-quota tiers (Team plans and Workspace Pay-As-You-Go). Organization
-> Antigravity policies, pay-as-you-go AI credits, and spending limits are
+> [!IMPORTANT] **Do not apply consumer Google One billing rules to Google
+> Workspace accounts.** Google Workspace accounts do **not** use Google One
+> plans, `one.google.com/ai/credits`, or the CLI `/credits` purchase links.
+> **Team Standard** and **Team Premium** plans use per-user 5-hour and weekly
+> Gemini quotas with optional organization pay-as-you-go overages (not consumer
+> Google One credits), and **Workspace Pay-As-You-Go** is consumption-only with
+> no 5-hour/weekly quota buckets. Organization Antigravity policies,
+> pay-as-you-go AI credits, per-user quota activity, and spending limits are
 > managed by your administrator in the **Gemini Admin Console**
 > (`gemini.admin.google.com`), while Workspace domain users and subscriptions
 > are managed in the **Google Admin console** (`admin.google.com`).
@@ -24,8 +26,8 @@ accounts.
 | :--- | :--- | :--- | :--- |
 | **Personal Google Account** (Free / AI Plus / AI Pro / AI Ultra) | Individual `@gmail.com` or unmanaged personal Google Accounts | Per-user baseline quota (weekly on Free/Plus; 5-hour and weekly on Pro/Ultra) with optional Google One AI Credit Overages on paid Pro/Ultra | Included on paid Pro/Ultra tiers |
 | **Antigravity Starter Quota** (unlicensed Workspace) | Google Workspace accounts without a paid seat or Workspace PAYG | Limited starter quota by default (unless disabled by admin); no consumer AI credits | Not included; requires admin upgrade or PAYG |
-| **Team Standard** (Gemini for business) | Google Workspace teams (1-200 seats, self-serve, mix-and-match) | Per-seat baseline Gemini quota (~1x Google AI Pro, not pooled), shared across Gemini for business products and Antigravity; no consumer 5h/weekly resets; optional PAYG overages | Requires organization PAYG AI credits enabled by admin (billed at API pricing) |
-| **Team Premium** (Gemini for business) | Google Workspace teams needing higher capacity (1-200 seats, self-serve, mix-and-match) | Per-seat baseline Gemini quota (5x Team Standard, not pooled), shared across Gemini for business products and Antigravity; no consumer 5h/weekly resets; optional PAYG overages | Requires organization PAYG AI credits enabled by admin (billed at API pricing) |
+| **Team Standard** (Gemini for business) | Google Workspace teams (1-200 seats, self-serve, mix-and-match) | Per-user 5-hour and weekly baseline Gemini quota (~1x Google AI Pro, not pooled), shared across Gemini for business products and Antigravity; optional organization PAYG overages | Requires organization PAYG AI credits enabled by admin (billed at API pricing) |
+| **Team Premium** (Gemini for business) | Google Workspace teams needing higher capacity (1-200 seats, self-serve, mix-and-match) | Per-user 5-hour and weekly baseline Gemini quota (5x Team Standard, not pooled), shared across Gemini for business products and Antigravity; optional organization PAYG overages | Requires organization PAYG AI credits enabled by admin (billed at API pricing) |
 | **Workspace Pay-As-You-Go (PAYG)** | Google Workspace orgs (1+ seats, self-serve) paying purely for usage | No included baseline quota; all usage billed per token at API pricing via organization Workspace pay-as-you-go AI credits | Available on non-Starter Workspace editions when enabled by admin (billed at API pricing); not available on Business Starter or Enterprise Starter |
 | **Google Cloud Project Pay As You Go** | Developers connecting their own Google Cloud project (Gemini platform API) | No included quota; all usage billed per token to Cloud Billing at API pricing; Google Cloud Terms of Service | Available if enabled in Model Garden on that GCP project |
 | **Gemini Enterprise** | Enterprise deployments with Google Cloud Terms of Service | Seat licenses with pooled included quotas (or PAYG edition) and API-priced overages; centralized enterprise admin controls | Managed by enterprise configuration and billing |
@@ -75,8 +77,7 @@ accounts.
         Google AI Ultra). Included seat quotas are **per-seat and not pooled**
         across users (unlike Gemini Enterprise, which pools seat quotas);
         "shared" refers to a user's entitlement being shared across Gemini for
-        business products and Antigravity, even though the current in-product
-        summary wording may mention an "organization's shared quota pool".
+        business products and Antigravity.
     -   **Free trials**: Organizations on a Team plan free trial (such as
         30-day trial seats) can use Antigravity.
 -   **Self-serve Google Workspace Pay-As-You-Go (PAYG)**:
@@ -94,22 +95,29 @@ accounts.
         pay-as-you-go AI credits in the **Gemini Admin Console**
         (`gemini.admin.google.com`).
 
-### Shared Quota & No Consumer 5h/Weekly Resets
+### Per-User 5-Hour & Weekly Quotas (Team Plans) vs. Workspace PAYG
 
--   Team plan entitlements are shared across Gemini for business products and
-    Antigravity.
--   **No 5-hour or weekly resets on Workspace shared quota**: Consumer 5-hour
-    and weekly quota reset buckets are not used for Workspace shared quota, so
-    5-hour/weekly reset timers do not apply to Workspace Team plan or Workspace
-    PAYG users.
+-   Team plan entitlements are **per-user** (not pooled across seats) and shared
+    across Gemini for business products and Antigravity.
+-   **Rolling 5-hour and weekly windows (Team Standard & Team Premium)**: Each
+    licensed user gets independent 5-hour and 7-day Gemini quota windows that
+    start on their first prompt and reset back to 0% used (100% remaining in
+    Antigravity) when each window expires. At 100% usage, requests spill over
+    seamlessly to organization pay-as-you-go prepaid AI credits when PAYG is
+    enabled, or pause until the displayed reset time when PAYG is off.
+-   **Workspace PAYG**: Consumption-only with no 5-hour or weekly quota buckets.
 -   **Where to view usage**:
     -   **Antigravity App**: Open **Settings > Models & Usage** or **View
         Usage** in the model selector.
     -   **Antigravity CLI (`agy`)**: Run `/usage`.
-    -   Instead of per-user 5-hour/weekly countdown bars, Team plan accounts
-        display an informational Team quota summary (currently labeled **Gemini
-        Teams Quota** in-product), and Workspace PAYG accounts display an
-        informational **Workspace AI Credits** summary.
+    -   **Team plan accounts** display live per-user 5-hour and weekly Gemini
+        quota burn-down bars with reset times alongside a pay-as-you-go card for
+        third-party models. **Workspace PAYG** accounts display an informational
+        pay-as-you-go AI credits summary.
+    -   **Admins** can view live per-user quota percentages, Near limit / At
+        limit / Using pay-as-you-go status, and local reset times under
+        **Usage & spend** in the **Gemini Admin Console**
+        (`gemini.admin.google.com`), even when PAYG is off.
 
 ### Third-Party Models, Overages & Billing Troubleshooting
 

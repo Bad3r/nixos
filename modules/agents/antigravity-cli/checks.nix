@@ -823,10 +823,10 @@ in
               ab_off = edits_by_va[iup["apply_policy_branch"]]
               assert patched_b[ab_off : ab_off + 5] == b"\x0f\x1f\x44\x00\x00", patched_b[ab_off : ab_off + 5].hex()
 
-              # template_overrides routes TEMPLATE_DATA_DIR ahead of Mendel overrides (local-first).
+              # template_overrides routes TEMPLATE_DATA_DIR ahead of server model prompt sections and Mendel overrides (local-first).
               to = m["discovered"]["template_overrides"]
               assert m["config"]["template_overrides"] == "local-first", m["config"]
-              for hook_key in ("resolve_entry_hook", "resolve_post_override_hook", "resolve_post_load_hook"):
+              for hook_key in ("resolve_local_first_hook", "resolve_post_load_hook"):
                   h_va = int(to[hook_key], 16)
                   h_off = edits_by_va[to[hook_key]]
                   assert patched_b[h_off] == 0xE9, hook_key
@@ -842,13 +842,12 @@ in
                   f_off = edits_by_va[bln[fn_key]]
                   assert patched_b[f_off : f_off + 5] == b"\x31\xc0\x31\xdb\xc3", fn_key
 
-              # native_memory keeps upstream behavior (identity check across all 3 sites).
+              # native_memory keeps upstream behavior (identity check across both sites).
               nm = m["discovered"]["native_memory"]
               assert m["config"]["native_memory"] == "upstream", m["config"]
               for fn_key, nbytes in (
                   ("native_memory_status_fn", 7),
                   ("native_memory_available_fn", 3),
-                  ("native_memory_definitely_disabled_fn", 3),
               ):
                   nm_off = edits_by_va[nm[fn_key]]
                   assert patched_b[nm_off : nm_off + nbytes] == unpatched_b[nm_off : nm_off + nbytes], fn_key
@@ -887,8 +886,6 @@ in
               assert patched_b[st_off : st_off + 7] == b"\xb0\x01\xb3\x01\x30\xc9\xc3", patched_b[st_off : st_off + 7].hex()
               av_off = edits_by_va[nm["native_memory_available_fn"]]
               assert patched_b[av_off : av_off + 3] == b"\xb0\x01\xc3", patched_b[av_off : av_off + 3].hex()
-              dd_off = edits_by_va[nm["native_memory_definitely_disabled_fn"]]
-              assert patched_b[dd_off : dd_off + 3] == b"\x31\xc0\xc3", patched_b[dd_off : dd_off + 3].hex()
               ca_off = edits_by_va[m["discovered"]["config_ask"]["config_ask_enabled_fn"]]
               assert patched_b[ca_off : ca_off + 3] == b"\x31\xc0\xc3", patched_b[ca_off : ca_off + 3].hex()
               rps_off = edits_by_va[m["discovered"]["remote_plugin_sync"]["remote_plugin_sync_enabled_fn"]]
@@ -898,7 +895,7 @@ in
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
               ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" >"$TMPDIR/extract.json"
-              [ "$(jq -r .count "$TMPDIR/extract.json")" -eq 188 ] || fail "extract-templates count mismatch"
+              [ "$(jq -r .count "$TMPDIR/extract.json")" -eq 189 ] || fail "extract-templates count mismatch"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
               [ -s "$TMPDIR/extracted/extracted/browser_webview_identity.tmpl" ] || fail "missing browser_webview_identity.tmpl"
@@ -911,6 +908,7 @@ in
               [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm_coordination/SKILL.md" ] || fail "missing native_swarm_coordination/SKILL.md"
               [ -s "$TMPDIR/extracted/builtin_assets/assets/shared/skills/native_swarm_sizing/SKILL.md" ] || fail "missing native_swarm_sizing/SKILL.md"
               [ -s "$TMPDIR/extracted/raw_sections/model_overrides/MODEL_PLACEHOLDER_M525/guidelines.tmpl" ] || fail "missing MODEL_PLACEHOLDER_M525/guidelines.tmpl"
+              [ -s "$TMPDIR/extracted/raw_sections/model_overrides/base/work_efficiently.tmpl" ] || fail "missing base/work_efficiently.tmpl"
               [ -s "$TMPDIR/extracted/voice/mixed_tape_prompts/voice/voice_system_instruction.tmpl" ] || fail "missing voice_system_instruction.tmpl"
 
               # Every installed prompt must be reproducible from the editable checkout alone.

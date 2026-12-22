@@ -34,11 +34,11 @@ let
     "builtins"
     # Disables the embedded and Mendel InternalURLPolicy host blocklist checks.
     "internal_url_policy"
-    # Prioritizes TEMPLATE_DATA_DIR ahead of snapshotmendelfp and server Mendel overrides.
+    # Prioritizes TEMPLATE_DATA_DIR ahead of server model prompt sections, snapshotmendelfp, and server Mendel overrides.
     "template_overrides"
     # Unblocks localhost/loopback/LAN URLs and guestPolicyProxy port-denylist dials in browser tools.
     "browser_local_network"
-    # Controls Server.nativeMemoryStatus, Store.NativeMemoryAvailable, and ServerBackend.nativeMemoryDefinitelyDisabled gating (upstream default).
+    # Controls Server.nativeMemoryStatus and Store.NativeMemoryAvailable gating (upstream default).
     "native_memory"
     # Bypasses language_server.setUpGoMaxProcs 4-thread clamping.
     "gomaxprocs"
