@@ -8,8 +8,10 @@
   pass on every run while checking nothing. `declare -F`, `declare -p` and a
   `shopt -s nullglob` array are plain builtins and cover the same ground.
 
-  Scoped to the trees whose shell text a Nix build executes. scripts/ runs under
-  the user's own bash, where the builtin exists.
+  Scoped to the trees whose shell text a Nix build or a writeShellApplication
+  wrapper executes. scripts/ is included because several of its files are
+  packaged through builtins.readFile and run under runtimeShell, which lacks the
+  builtin as well.
 
   Matched at command positions only, so the prose in this file and in the
   comments that explain the rule are not themselves hits, and planted against a
@@ -26,6 +28,7 @@
         fileset = lib.fileset.unions [
           (lib.fileset.fileFilter (file: file.hasExt "nix") ../../modules)
           (lib.fileset.fileFilter (file: file.hasExt "nix") ../../packages)
+          (lib.fileset.fileFilter (file: file.hasExt "sh") ../../scripts)
           (lib.fileset.fileFilter (file: file.hasExt "sh") ../../tests)
         ];
       };
@@ -91,7 +94,7 @@
               exit 1
             fi
 
-            hits=$(scan ${sources}/modules ${sources}/packages ${sources}/tests)
+            hits=$(scan ${sources}/modules ${sources}/packages ${sources}/scripts ${sources}/tests)
             if [ -n "$hits" ]; then
               printf '%s\n' "$hits" >&2
               echo "build-time-shell: compgen needs programmable completion, which the bash a runCommand builder runs is built without; use declare -F or a nullglob array" >&2
