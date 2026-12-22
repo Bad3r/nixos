@@ -26,8 +26,8 @@
       sources = lib.fileset.toSource {
         root = ../..;
         fileset = lib.fileset.unions [
-          (lib.fileset.fileFilter (file: file.hasExt "nix") ../../modules)
-          (lib.fileset.fileFilter (file: file.hasExt "nix") ../../packages)
+          (lib.fileset.fileFilter (file: file.hasExt "nix" || file.hasExt "sh") ../../modules)
+          (lib.fileset.fileFilter (file: file.hasExt "nix" || file.hasExt "sh") ../../packages)
           (lib.fileset.fileFilter (file: file.hasExt "sh") ../../scripts)
           (lib.fileset.fileFilter (file: file.hasExt "sh") ../../tests)
         ];
