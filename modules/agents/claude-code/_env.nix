@@ -10,14 +10,11 @@
 */
 {
   # Exported by the launchers unless launchOnlyEscape is set, never written to
-  # settings.json: either name blocks the feature-flag evaluation `claude rc`
-  # needs, and only a value a wrapper set can be lifted by claude-rc.
-  launchOnly = [
-    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
-    "DISABLE_TELEMETRY"
-  ];
+  # settings.json: Remote Control refuses to start under it, and only a value a
+  # wrapper set can be lifted by claude-rc. DISABLE_TELEMETRY stays set there.
+  launchOnly = [ "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" ];
   # Read only by this repo's launchers; Claude Code never looks at it.
-  launchOnlyEscape = "CLAUDE_CODE_ALLOW_FEATURE_FLAGS";
+  launchOnlyEscape = "CLAUDE_CODE_ALLOW_NONESSENTIAL_TRAFFIC";
   # Exported by the launchers only when the caller left them unset, and omitted
   # from settings.json `env` (which otherwise overwrites process.env at
   # startup), so a per-launch value wins: CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0
@@ -233,7 +230,6 @@
     # Set to any non-empty value, such as 1, to opt out of telemetry. **Setting
     # it to 0 or false still opts out**, unlike most on/off variables; unset the
     # variable to turn telemetry back on.
-    # Launch-only: see launchOnly.
     DISABLE_TELEMETRY = "1";
     # Set to 1 to block all updates including manual claude update and claude install. [1 or unset]
     DISABLE_UPDATES = "1";
@@ -974,7 +970,9 @@
     # CLAUDE_CODE_ENHANCED_TELEMETRY_BETA = ""; # bool
     # CLAUDE_CODE_FORCE_FULL_LOGO = ""; # bool
     # CLAUDE_CODE_FRAME_TIMING_LOG = ""; # string
-    # CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF = ""; # bool
+    # Serve feature flags from ~/.claude.json while telemetry is off, instead of
+    # the code default for every flag. _flag-cache.nix refreshes them.
+    CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF = "1"; # bool
     # CLAUDE_CODE_PERFETTO_TRACE = ""; # string
     # CLAUDE_DEBUG = ""; # bool
     # CLAUDE_GATEWAY_LOG_LEVEL = ""; # string

@@ -206,8 +206,25 @@ _: {
           claudeJsonConfigFile
           ;
       };
+      flagCache = import ./_flag-cache.nix { inherit lib pkgs; };
       activation =
         activationResult.activation
+        // {
+          # A failed refresh keeps the flags already cached.
+          claudeCodeRefreshFlags =
+            lib.hm.dag.entryAfter
+              (
+                [
+                  "writeBoundary"
+                  "claudeCodeSetup"
+                ]
+                ++ lib.optional installMethods.bun.enable "installClaudeCodeViaBun"
+              )
+              ''
+                run ${lib.getExe flagCache.refreshFlags} ${lib.escapeShellArg claudeRuntime.target} \
+                  || echo "warning: claudeCodeRefreshFlags: feature flags not refreshed (see error above)" >&2
+              '';
+        }
         // lib.optionalAttrs kagiWebsearch {
           claudeCodeWebsearchCheck =
             lib.hm.dag.entryAfter
@@ -267,8 +284,8 @@ _: {
               executable = true;
             };
 
-            # Same launcher with the telemetry opt-out lifted, which is what
-            # `claude rc` needs; see launchOnly in _env.nix.
+            # Same launcher with the nonessential-traffic opt-out lifted, which is
+            # what `claude rc` needs; see launchOnly in _env.nix.
             "${launcherRelDir}/claude-rc" = {
               source = lib.getExe claudeRuntime.claudeRcWrapped;
               executable = true;

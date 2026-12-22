@@ -228,7 +228,7 @@
                 "''${CLAUDE_CODE_TEAMMATE_COMMAND-<unset>}" \
                 "''${CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC-<unset>}" \
                 "''${DISABLE_TELEMETRY-<unset>}" \
-                "''${CLAUDE_CODE_ALLOW_FEATURE_FLAGS-<unset>}" \
+                "''${CLAUDE_CODE_ALLOW_NONESSENTIAL_TRAFFIC-<unset>}" \
                 "''${CLAUDE_RC_LAUNCHING-<unset>}" \
                 "''${CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS-<unset>}" \
                 "''${CLAUDE_CODE_EXPERIMENTAL_CODE_MODE-<unset>}" \
@@ -295,9 +295,9 @@
             got=$(env -i PATH="$PATH" "$claudeBin")
             assert_env "fresh claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
-            # Fresh claude-rc sets itself, clears launchOnly, and unsets internal markers.
+            # Fresh claude-rc sets itself, clears launchOnly, keeps telemetry off, and unsets internal markers.
             got=$(env -i PATH="$PATH" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_TELEMETRY=1 "$claudeRcBin")
-            assert_env "fresh claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "fresh claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
             # Plain claude nested inside claude-rc resets teammate command and restores launchOnly.
             got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND=/home/test/.local/bin/claude-rc "$claudeBin")
@@ -305,27 +305,27 @@
 
             # claude-rc nested inside plain claude switches teammate command to claude-rc.
             got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND=/home/test/.local/bin/claude "$claudeRcBin")
-            assert_env "claude-rc inside claude" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "claude-rc inside claude" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
             # Explicit empty CLAUDE_CODE_TEAMMATE_COMMAND is replaced by each launcher.
             got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND="" "$claudeBin")
             assert_env "empty teammate claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
             got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND="" "$claudeRcBin")
-            assert_env "empty teammate claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "empty teammate claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
             # Manual override is preserved by both launchers.
             got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND=/custom/bin/claude "$claudeBin")
             assert_env "custom override claude" $'TEAMMATE=/custom/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
             got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND=/custom/bin/claude "$claudeRcBin")
-            assert_env "custom override claude-rc" $'TEAMMATE=/custom/bin/claude\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "custom override claude-rc" $'TEAMMATE=/custom/bin/claude\nNONESS=<unset>\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
             # A Nix-package target receives the escape from claude-rc, and real launchOnlyRun clears it.
             got=$(env -i PATH="$PATH" "$nixClaudeRcBin")
-            assert_env "nix raw claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=1\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "nix raw claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=1\nESCAPE=1\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
             got=$(env -i PATH="$PATH" "$nixClaudeBin")
             assert_env "nix raw claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
             got=$(env -i PATH="$PATH" "$nixWrappedClaudeRcBin")
-            assert_env "nix wrapped claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "nix wrapped claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
             got=$(env -i PATH="$PATH" "$nixWrappedClaudeBin")
             assert_env "nix wrapped claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
@@ -333,11 +333,11 @@
             got=$(env -i PATH="$PATH" "$claudeBin" --no-observer -p hi)
             assert_env "claude --no-observer" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
             got=$(env -i PATH="$PATH" "$claudeRcBin" --no-observer -p hi)
-            assert_env "claude-rc --no-observer" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
+            assert_env "claude-rc --no-observer" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
             got=$(env -i PATH="$PATH" "$nixWrappedClaudeBin" --no-observer -p hi)
             assert_env "nix wrapped claude --no-observer" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
             got=$(env -i PATH="$PATH" "$nixWrappedClaudeRcBin" --no-observer -p hi)
-            assert_env "nix wrapped claude-rc --no-observer" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
+            assert_env "nix wrapped claude-rc --no-observer" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
 
             got=$(env -i PATH="$PATH" CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=0 "$claudeBin" --observer)
             assert_env "claude --observer overrides env" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
@@ -373,6 +373,95 @@
                 exit 1
               fi
               touch "$out"
+            '';
+
+        # Runs the real claude-code-merge-flags against a fake HOME.
+        "claude-code/flag-merge" =
+          let
+            inherit (import ./_flag-cache.nix { inherit lib pkgs; }) mergeFlags;
+            serve =
+              name: flags:
+              pkgs.writeText name (
+                builtins.toJSON { features = lib.mapAttrs (_: value: { inherit value; }) flags; }
+              );
+            first = serve "first.json" {
+              account = false;
+              config.limit = 1;
+              fresh = true;
+              retired = true;
+            };
+            second = serve "second.json" {
+              account = false;
+              config.limit = 2;
+              fresh = false;
+              nullable = null;
+            };
+            live = pkgs.writeText "live.json" (
+              builtins.toJSON {
+                cachedGrowthBookFeatures = {
+                  account = true;
+                  config.limit = 1;
+                  localOnly = "x";
+                  retired = true;
+                };
+                numStartups = 7;
+              }
+            );
+          in
+          pkgs.runCommandLocal "claude-code-flag-merge"
+            {
+              passthru.runtimeCheck = true;
+              nativeBuildInputs = [ pkgs.jq ];
+            }
+            ''
+              merge() { ${lib.getExe mergeFlags} "$1"; }
+              check() {
+                local actual
+                actual=$(jq -cS "$1" "$HOME/.claude.json")
+                if [ "$actual" != "$2" ]; then
+                  echo "FAIL: $1: expected $2, got $actual" >&2
+                  exit 1
+                fi
+              }
+
+              export HOME=$PWD/live
+              mkdir -p "$HOME"
+              install -m 600 ${live} "$HOME/.claude.json"
+
+              # The first refresh adds flags and overrides none.
+              merge ${first}
+              check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":1},"fresh":true,"localOnly":"x","retired":true}'
+              check .numStartups 7
+              check '.cachedFeatureFlags == .cachedGrowthBookFeatures' true
+              check '.cachedFeatureFlagsAt == .cachedGrowthBookFeaturesAt' true
+
+              # Later refreshes apply upstream changes and removals, and keep the
+              # account value of a flag whose anonymous value did not move.
+              merge ${second}
+              check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":2},"fresh":false,"localOnly":"x","nullable":null}'
+              [ "$(stat -c %a "$HOME/.claude.json")" = 600 ]
+
+              # Empty, truncated and non-flag answers leave both files alone.
+              cp "$HOME/.claude.json" before.json
+              cp "$HOME/.claude/.nix-flag-base.json" before-base.json
+              echo '{"features":{}}' >empty.json
+              echo '{"features":{"account":{"value":false}}}' >partial.json
+              echo '<html>' >html.json
+              for bad in empty partial html; do
+                if merge "$bad.json" 2>/dev/null; then
+                  echo "FAIL: accepted $bad.json" >&2
+                  exit 1
+                fi
+                cmp before.json "$HOME/.claude.json"
+                cmp before-base.json "$HOME/.claude/.nix-flag-base.json"
+              done
+
+              # A machine without a cache takes the served flags as they are.
+              export HOME=$PWD/fresh
+              mkdir -p "$HOME"
+              merge ${first}
+              check .cachedGrowthBookFeatures '{"account":false,"config":{"limit":1},"fresh":true,"retired":true}'
+              touch $out
             '';
 
         # Runs the real claude-code-apply-config against a fake HOME. This opts

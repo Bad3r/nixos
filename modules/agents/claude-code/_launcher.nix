@@ -34,8 +34,7 @@ let
     ) (builtins.removeAttrs claudeEnv.vars claudeEnv.launchOnly)
   );
   # Guarded rather than unconditional: claude-rc sets the escape variable to
-  # keep DISABLE_TELEMETRY out of the launch, which is what re-enables the
-  # GrowthBook evaluation Remote Control requires. The Nix package's own
+  # keep these names out of the launch. The Nix package's own
   # wrapper repeats this guard (launchOnlyRun in _wrap-flags.nix) and clears the
   # escape itself, so it must still see the variable.
   targetReadsEscape = !installMethods.bun.enable && installMethods.nix.enable;
@@ -202,15 +201,14 @@ let
 
   claudeWrapped = pkgs.writeShellScriptBin "claude" wrapperBody;
 
-  # Opt-in launcher for `claude rc`. Remote Control is gated on vB() in the
-  # 2.1.247 binary, which is false when DISABLE_GROWTHBOOK is set or when x()
-  # leaves "default"; x() reads the three names cleared here. Deliberately not
-  # the default launcher: it trades the telemetry and nonessential-traffic
-  # opt-outs for feature flags. Every other _env.nix var still applies.
+  # Opt-in launcher for `claude rc`. Remote Control accepts DISABLE_TELEMETRY
+  # but refuses CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC and DISABLE_GROWTHBOOK.
+  # Deliberately not the default launcher: it gives up the nonessential-traffic
+  # opt-out. Every other _env.nix var still applies, DISABLE_TELEMETRY included.
   claudeRcWrapped = pkgs.writeShellScriptBin "claude-rc" ''
     set -euo pipefail
 
-    unset ${lib.concatStringsSep " " claudeEnv.launchOnly} DO_NOT_TRACK
+    unset ${lib.concatStringsSep " " claudeEnv.launchOnly}
     unset DISABLE_GROWTHBOOK
     export ${claudeEnv.launchOnlyEscape}=1
     case "''${CLAUDE_CODE_TEAMMATE_COMMAND-}" in
