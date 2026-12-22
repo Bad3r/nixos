@@ -193,11 +193,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797920128,
-        "narHash": "sha256-3C4duHpgTf0dPaw/k+EIc7F/6prEgJZHM4fgfL+eUjo=",
+        "lastModified": 1797972891,
+        "narHash": "sha256-1SPi54uPmIW1oTgpgQvbNwNapJbzxLDSoKxXppzfySk=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "d1d48b8aacf1c33f369e4e455033ee36cdca55c7",
+        "rev": "35d4267d3dccdbab1239579eaa89323adf5b6786",
         "type": "github"
       },
       "original": {
@@ -263,11 +263,11 @@
         "nixpkgs-stable": "nixpkgs-stable"
       },
       "locked": {
-        "lastModified": 1797920393,
-        "narHash": "sha256-1a9zFagVLCMhrGUe7eG2Rq3ZsO6H6GMi/swU7q6iuSE=",
+        "lastModified": 1797955831,
+        "narHash": "sha256-IDkJllKMBrQdqJp+IXeK1f9h4zAkYngwYVXXT2V+4nU=",
         "owner": "nix-community",
         "repo": "emacs-overlay",
-        "rev": "58630e63c735d999dc2ccd032233e71261ce8412",
+        "rev": "18db09877da197398f5c022eb5107dea70dd872d",
         "type": "github"
       },
       "original": {
@@ -286,11 +286,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797776033,
-        "narHash": "sha256-8yABfBdDBStIaikA6talai2imoi7eIcpUWfuTIfphH4=",
+        "lastModified": 1797920393,
+        "narHash": "sha256-1a9zFagVLCMhrGUe7eG2Rq3ZsO6H6GMi/swU7q6iuSE=",
         "owner": "nix-community",
         "repo": "emacs-overlay",
-        "rev": "07a3f90d4ab069fd06985b9955da39555da0706f",
+        "rev": "58630e63c735d999dc2ccd032233e71261ce8412",
         "type": "github"
       },
       "original": {
@@ -611,11 +611,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797918426,
-        "narHash": "sha256-MhXgWgHNnPACv490t3lhSQzwa3N4DglyMM3bGUjpVAY=",
+        "lastModified": 1797952925,
+        "narHash": "sha256-8YFiOj9L0QMU/09TfyE/ovVVEBaJqY8vrMlWZ74/AeQ=",
         "owner": "Bad3r",
         "repo": "home-manager",
-        "rev": "298b892562ac0deb6c24426a77fbc8c9ef260738",
+        "rev": "347071529154fa17054d2ff6852c1b328367f65a",
         "type": "github"
       },
       "original": {
@@ -721,11 +721,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797917514,
-        "narHash": "sha256-Ej0+Nw0uXPGmk9Fg8AdascoAStkslywXIGP736Lrse0=",
+        "lastModified": 1797970996,
+        "narHash": "sha256-ko0kOE1Low0NBmXZOIveeUh3piDJ2uMoGKkmGpifpTk=",
         "ref": "refs/heads/master",
-        "rev": "a1798caa4710c4e0a59bdad63f2e8aae69e1b65f",
-        "revCount": 13598,
+        "rev": "cbe12fcefd4a7380bc3fafce8b91f6309e0f79f4",
+        "revCount": 13638,
         "type": "git",
         "url": "https://github.com/ggml-org/llama.cpp"
       },
@@ -801,11 +801,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797917015,
-        "narHash": "sha256-qHjoCzQ/dWWxfhSmkvtTOPhIj+swUZnZYhVnY63ObPE=",
+        "lastModified": 1797945725,
+        "narHash": "sha256-7tN1ATRO+1xsQCVYgCi1x0MZQzvswBx0pM8o/xvjIjA=",
         "owner": "natsukium",
         "repo": "mcp-servers-nix",
-        "rev": "03f80d9741fe143cc200993d3dd912b5e47874ac",
+        "rev": "2cc8e3aa476ac779df4749881938057fda92418c",
         "type": "github"
       },
       "original": {
@@ -868,11 +868,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797777591,
-        "narHash": "sha256-0SfaIgC/q85RMVTOyAhWQAG3ups+zuBUnmWXT/uTFIk=",
+        "lastModified": 1797934877,
+        "narHash": "sha256-hJgW58Z/DAlmk4bY+GkdKkWKZDDFmE35Y/ioGTCS4H8=",
         "owner": "marienz",
         "repo": "nix-doom-emacs-unstraightened",
-        "rev": "befc8410190e56a70cf8218d1021a094dedee746",
+        "rev": "8fafc604b0bf72cfc6c72e825ffd361c5a60e27b",
         "type": "github"
       },
       "original": {
@@ -933,11 +933,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797885235,
-        "narHash": "sha256-cTXYf3vrET1tdazd6alHm7/BD+uv3P1EQyZPnpH+RC4=",
+        "lastModified": 1797933450,
+        "narHash": "sha256-xjuiIqhOLyxfK163UxnnctDbedzKKRkDQzD9FY74Fig=",
         "owner": "NixOS",
         "repo": "nixos-hardware",
-        "rev": "a0cca0b566343d6e5c76ad8c1a1b1e768b72b5cb",
+        "rev": "aad6797258890a23f1199530403b552d09c75ac6",
         "type": "github"
       },
       "original": {
