@@ -224,18 +224,15 @@
           let
             nixWrapFlags = import ./_wrap-flags.nix { inherit lib; };
             probeText = ''
-              printf 'TEAMMATE=%s\nNONESS=%s\nTELEM=%s\nESCAPE=%s\nRCLAUNCH=%s\nOBSERVER=%s\nCODEMODE=%s\nARGS=%s\n' \
+              printf 'TEAMMATE=%s\nNONESS=%s\nTELEM=%s\nOBSERVER=%s\nCODEMODE=%s\nARGS=%s\n' \
                 "''${CLAUDE_CODE_TEAMMATE_COMMAND-<unset>}" \
                 "''${CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC-<unset>}" \
                 "''${DISABLE_TELEMETRY-<unset>}" \
-                "''${CLAUDE_CODE_ALLOW_FEATURE_FLAGS-<unset>}" \
-                "''${CLAUDE_RC_LAUNCHING-<unset>}" \
                 "''${CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS-<unset>}" \
                 "''${CLAUDE_CODE_EXPERIMENTAL_CODE_MODE-<unset>}" \
                 "$*"
             '';
             probeTarget = pkgs.writeShellScript "claude-env-probe" probeText;
-            # Stands in for the raw target to verify the launcher keeps the escape.
             probePackage = pkgs.writeShellScriptBin "claude" probeText;
             # Stands in for the Nix-wrapped package with nixos.nix's real wrapProgram flags.
             probePackageWrapped =
@@ -244,17 +241,8 @@
                   mkdir -p "$out/bin"
                   cp ${lib.getExe probePackage} "$out/bin/claude"
                   chmod 0755 "$out/bin/claude"
-                  wrapProgram "$out/bin/claude" ${nixWrapFlags.setFlags} ${nixWrapFlags.launchOnlyRun}
+                  wrapProgram "$out/bin/claude" ${nixWrapFlags.setFlags}
                 '';
-            nixLauncher = import ./_launcher.nix {
-              inherit lib pkgs;
-              installMethods = installMethodVariants.nix;
-              claudePkg = "${probePackage}";
-              bunInstallDir = "/nix/store/test-bun";
-              externalBinary = "/nix/store/test-external/bin/claude";
-              scratchDir = "./scratch";
-              launcherDir = "/home/test/.local/bin";
-            };
             nixWrappedLauncher = import ./_launcher.nix {
               inherit lib pkgs;
               installMethods = installMethodVariants.nix;
@@ -277,11 +265,7 @@
           pkgs.runCommandLocal "claude-code-launcher-env-check" { passthru.runtimeCheck = true; } ''
             set -euo pipefail
             claudeBin=${lib.getExe launcher.claudeWrapped}
-            claudeRcBin=${lib.getExe launcher.claudeRcWrapped}
-            nixClaudeBin=${lib.getExe nixLauncher.claudeWrapped}
-            nixClaudeRcBin=${lib.getExe nixLauncher.claudeRcWrapped}
             nixWrappedClaudeBin=${lib.getExe nixWrappedLauncher.claudeWrapped}
-            nixWrappedClaudeRcBin=${lib.getExe nixWrappedLauncher.claudeRcWrapped}
             bareNixWrappedBin=${lib.getExe' probePackageWrapped "claude"}
             assert_env() {
               local label=$1 expected=$2 actual=$3
@@ -291,67 +275,41 @@
               fi
             }
 
-            # Fresh plain launcher sets itself and keeps launchOnly opt-outs on.
+            # Telemetry stays off without the variable that blocks Remote Control.
             got=$(env -i PATH="$PATH" "$claudeBin")
-            assert_env "fresh claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "fresh claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
-            # Fresh claude-rc sets itself, clears launchOnly, and unsets internal markers.
-            got=$(env -i PATH="$PATH" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_TELEMETRY=1 "$claudeRcBin")
-            assert_env "fresh claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
-
-            # Plain claude nested inside claude-rc resets teammate command and restores launchOnly.
-            got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND=/home/test/.local/bin/claude-rc "$claudeBin")
-            assert_env "claude inside claude-rc" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
-
-            # claude-rc nested inside plain claude switches teammate command to claude-rc.
-            got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND=/home/test/.local/bin/claude "$claudeRcBin")
-            assert_env "claude-rc inside claude" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
-
-            # Explicit empty CLAUDE_CODE_TEAMMATE_COMMAND is replaced by each launcher.
+            # Explicit empty CLAUDE_CODE_TEAMMATE_COMMAND is replaced.
             got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND="" "$claudeBin")
-            assert_env "empty teammate claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
-            got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND="" "$claudeRcBin")
-            assert_env "empty teammate claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "empty teammate claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
-            # Manual override is preserved by both launchers.
+            # Manual override is preserved.
             got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND=/custom/bin/claude "$claudeBin")
-            assert_env "custom override claude" $'TEAMMATE=/custom/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
-            got=$(env -i PATH="$PATH" CLAUDE_CODE_TEAMMATE_COMMAND=/custom/bin/claude "$claudeRcBin")
-            assert_env "custom override claude-rc" $'TEAMMATE=/custom/bin/claude\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "custom override claude" $'TEAMMATE=/custom/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
-            # A Nix-package target receives the escape from claude-rc, and real launchOnlyRun clears it.
-            got=$(env -i PATH="$PATH" "$nixClaudeRcBin")
-            assert_env "nix raw claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=1\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
-            got=$(env -i PATH="$PATH" "$nixClaudeBin")
-            assert_env "nix raw claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
-            got=$(env -i PATH="$PATH" "$nixWrappedClaudeRcBin")
-            assert_env "nix wrapped claude-rc" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            # The Nix-wrapped package behind the launcher.
             got=$(env -i PATH="$PATH" "$nixWrappedClaudeBin")
-            assert_env "nix wrapped claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "nix wrapped claude" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
-            # Per-session observer flags and callerOverridable env overrides on both launchers.
+            # Per-session observer flags and callerOverridable env overrides.
             got=$(env -i PATH="$PATH" "$claudeBin" --no-observer -p hi)
-            assert_env "claude --no-observer" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
-            got=$(env -i PATH="$PATH" "$claudeRcBin" --no-observer -p hi)
-            assert_env "claude-rc --no-observer" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
+            assert_env "claude --no-observer" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
             got=$(env -i PATH="$PATH" "$nixWrappedClaudeBin" --no-observer -p hi)
-            assert_env "nix wrapped claude --no-observer" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
-            got=$(env -i PATH="$PATH" "$nixWrappedClaudeRcBin" --no-observer -p hi)
-            assert_env "nix wrapped claude-rc --no-observer" $'TEAMMATE=/home/test/.local/bin/claude-rc\nNONESS=<unset>\nTELEM=<unset>\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
+            assert_env "nix wrapped claude --no-observer" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=0\nCODEMODE=true\nARGS=-p hi' "$got"
 
             got=$(env -i PATH="$PATH" CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=0 "$claudeBin" --observer)
-            assert_env "claude --observer overrides env" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
+            assert_env "claude --observer overrides env" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=1\nCODEMODE=true\nARGS=' "$got"
 
             got=$(env -i PATH="$PATH" CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=0 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 "$claudeBin")
-            assert_env "callerOverridable external" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=0\nARGS=' "$got"
+            assert_env "callerOverridable external" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=0\nCODEMODE=0\nARGS=' "$got"
             got=$(env -i PATH="$PATH" CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=0 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 "$nixWrappedClaudeBin")
-            assert_env "callerOverridable nix wrapped" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=0\nARGS=' "$got"
+            assert_env "callerOverridable nix wrapped" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=0\nCODEMODE=0\nARGS=' "$got"
             got=$(env -i PATH="$PATH" CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=0 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 "$bareNixWrappedBin")
-            assert_env "callerOverridable bare nix wrapped" $'TEAMMATE=<unset>\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=0\nCODEMODE=0\nARGS=' "$got"
+            assert_env "callerOverridable bare nix wrapped" $'TEAMMATE=<unset>\nNONESS=<unset>\nTELEM=1\nOBSERVER=0\nCODEMODE=0\nARGS=' "$got"
 
             # Flag parsing stops at the first non-matching argument.
             got=$(env -i PATH="$PATH" "$claudeBin" -- --no-observer)
-            assert_env "claude stops after --" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=1\nTELEM=1\nESCAPE=<unset>\nRCLAUNCH=<unset>\nOBSERVER=1\nCODEMODE=true\nARGS=-- --no-observer' "$got"
+            assert_env "claude stops after --" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=1\nCODEMODE=true\nARGS=-- --no-observer' "$got"
 
             echo "ok: claude-code launcher env contract" >"$out"
           '';
@@ -373,6 +331,107 @@
                 exit 1
               fi
               touch "$out"
+            '';
+
+        # Runs the real claude-code-merge-flags against a fake HOME.
+        "claude-code/flag-merge" =
+          let
+            inherit (import ./_flag-cache.nix { inherit lib pkgs; }) mergeFlags refreshFlags;
+            serve =
+              name: flags:
+              pkgs.writeText name (
+                builtins.toJSON { features = lib.mapAttrs (_: value: { inherit value; }) flags; }
+              );
+            first = serve "first.json" {
+              account = false;
+              config.limit = 1;
+              flaky = true;
+              fresh = true;
+            };
+            second = serve "second.json" {
+              account = false;
+              config.limit = 2;
+              fresh = false;
+              nullable = null;
+            };
+            live = pkgs.writeText "live.json" (
+              builtins.toJSON {
+                cachedGrowthBookFeatures = {
+                  account = true;
+                  config.limit = 1;
+                  flaky = false;
+                  localOnly = "x";
+                };
+                numStartups = 7;
+              }
+            );
+          in
+          pkgs.runCommandLocal "claude-code-flag-merge"
+            {
+              passthru.runtimeCheck = true;
+              nativeBuildInputs = [ pkgs.jq ];
+            }
+            ''
+              merge() { ${lib.getExe mergeFlags} "$1"; }
+              check() {
+                local actual
+                actual=$(jq -cS "$1" "$HOME/.claude.json")
+                if [ "$actual" != "$2" ]; then
+                  echo "FAIL: $1: expected $2, got $actual" >&2
+                  exit 1
+                fi
+              }
+
+              export HOME=$PWD/live
+              mkdir -p "$HOME"
+              install -m 600 ${live} "$HOME/.claude.json"
+
+              # The first refresh adds flags and overrides none.
+              merge ${first}
+              check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":1},"flaky":false,"fresh":true,"localOnly":"x"}'
+              check .numStartups 7
+              check '.cachedFeatureFlags == .cachedGrowthBookFeatures' true
+              check '.cachedFeatureFlagsAt == .cachedGrowthBookFeaturesAt' true
+
+              # Later refreshes apply upstream changes, and keep the account value
+              # of a flag whose anonymous value did not move or was not served.
+              merge ${second}
+              check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":2},"flaky":false,"fresh":false,"localOnly":"x","nullable":null}'
+              [ "$(stat -c %a "$HOME/.claude.json")" = 600 ]
+
+              # A flag served again after an omission keeps its account value too.
+              merge ${first}
+              check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":1},"flaky":false,"fresh":true,"localOnly":"x","nullable":null}'
+
+              # Empty and non-flag answers leave both files alone.
+              cp "$HOME/.claude.json" before.json
+              cp "$HOME/.claude/.nix-flag-base.json" before-base.json
+              echo '{"features":{}}' >empty.json
+              echo '<html>' >html.json
+              for bad in empty html; do
+                if merge "$bad.json" 2>/dev/null; then
+                  echo "FAIL: accepted $bad.json" >&2
+                  exit 1
+                fi
+                cmp before.json "$HOME/.claude.json"
+                cmp before-base.json "$HOME/.claude/.nix-flag-base.json"
+              done
+
+              # A machine without a cache takes the served flags as they are.
+              export HOME=$PWD/fresh
+              mkdir -p "$HOME"
+              merge ${first}
+              check .cachedGrowthBookFeatures '{"account":false,"config":{"limit":1},"flaky":true,"fresh":true}'
+
+              # A native binary that no longer reads the cache switch is refused
+              # before any request.
+              printf '\177ELF' >old-claude
+              if ${lib.getExe refreshFlags} ./old-claude 2>refresh.err; then
+                echo "FAIL: refresh accepted a binary without the cache switch" >&2
+                exit 1
+              fi
+              grep -qF 'no longer reads CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF' refresh.err
+              touch $out
             '';
 
         # Runs the real claude-code-apply-config against a fake HOME. This opts

@@ -136,7 +136,7 @@ _: {
         })
         (import ./_hooks.nix { inherit agents pkgs; })
         {
-          env = builtins.removeAttrs claudeEnv.vars (claudeEnv.launchOnly ++ claudeEnv.callerOverridable);
+          env = builtins.removeAttrs claudeEnv.vars claudeEnv.callerOverridable;
         }
       ];
       claudeJson = mergeParts [
@@ -159,7 +159,7 @@ _: {
 
       bunInstallDir = "${config.xdg.dataHome}/bun";
 
-      # Home-relative directory of the claude and claude-rc launchers.
+      # Home-relative directory of the claude launcher.
       launcherRelDir = ".local/bin";
       launcherDir = "${config.home.homeDirectory}/${launcherRelDir}";
 
@@ -206,8 +206,25 @@ _: {
           claudeJsonConfigFile
           ;
       };
+      flagCache = import ./_flag-cache.nix { inherit lib pkgs; };
       activation =
         activationResult.activation
+        // {
+          # A failed refresh keeps the flags already cached.
+          claudeCodeRefreshFlags =
+            lib.hm.dag.entryAfter
+              (
+                [
+                  "writeBoundary"
+                  "claudeCodeSetup"
+                ]
+                ++ lib.optional installMethods.bun.enable "installClaudeCodeViaBun"
+              )
+              ''
+                run ${lib.getExe flagCache.refreshFlags} ${lib.escapeShellArg claudeRuntime.target} \
+                  || echo "warning: claudeCodeRefreshFlags: feature flags not refreshed (see error above)" >&2
+              '';
+        }
         // lib.optionalAttrs kagiWebsearch {
           claudeCodeWebsearchCheck =
             lib.hm.dag.entryAfter
@@ -266,13 +283,6 @@ _: {
               source = lib.getExe claudeRuntime.claudeWrapped;
               executable = true;
             };
-
-            # Same launcher with the telemetry opt-out lifted, which is what
-            # `claude rc` needs; see launchOnly in _env.nix.
-            "${launcherRelDir}/claude-rc" = {
-              source = lib.getExe claudeRuntime.claudeRcWrapped;
-              executable = true;
-            };
           }
           // claudeSkillFiles
           // claudeAgentFiles;
@@ -283,8 +293,7 @@ _: {
           # ~/.local/bin ahead of it so the wrapper shadows a bun-global claude.
           sessionPath = lib.mkBefore [ launcherDir ];
 
-          # launchOnly names stay included: claude-rc unsets them before exec, so
-          # this keeps the opt-out live for a bun binary run outside the launcher.
+          # Reaches a bun binary run outside the launcher.
           sessionVariables = claudeEnv.vars;
         };
       };
