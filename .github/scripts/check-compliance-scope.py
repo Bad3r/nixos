@@ -368,6 +368,12 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# Scans every tests/**/*.sh. Deliberately absent from RUNTIME_CHECK_RULES: a
+# "tests/" rule there would mark every suite as covered, so a new unmapped suite
+# would skip the flake evaluation, and mapping it at all would drop it from
+# scoped runs that match none of its rules.
+BUILD_TIME_SHELL_CHECK = "build-time-shell"
+
 EXEMPT_WORKFLOW_KEEP_FULL_EVAL: frozenset[str] = frozenset(
     {
         ".github/workflows/check.yml",
@@ -498,6 +504,10 @@ def plan_scope(changed_paths: Sequence[str]) -> ScopePlan:
             "changed_files": files,
             "targeted_checks": [],
         }
+
+    # Added only once the mode is settled, so it never counts as path coverage.
+    if any(path.startswith("tests/") and path.endswith(".sh") for path in files):
+        targeted.add(BUILD_TIME_SHELL_CHECK)
 
     return {
         "mode": "targeted",
