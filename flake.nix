@@ -80,7 +80,7 @@
     };
 
     gravityfalls = {
-      url = "github:Bad3r/GravityFalls/f9b12cc9b32d27d2e385c25493a865e0c8cc5e41";
+      url = "github:Bad3r/GravityFalls/04d1e4cf7d9e4f742df317e26185801e39f267fb";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
