@@ -422,6 +422,14 @@
               mkdir -p "$HOME"
               merge ${first}
               check .cachedGrowthBookFeatures '{"account":false,"config":{"limit":1},"flaky":true,"fresh":true}'
+
+              # A native binary that no longer reads the cache switch is refused
+              # before any request.
+              printf '\177ELF' >old-claude
+              if ${lib.getExe refreshFlags} ./old-claude 2>/dev/null; then
+                echo "FAIL: refresh accepted a binary without the cache switch" >&2
+                exit 1
+              fi
               touch $out
             '';
 
