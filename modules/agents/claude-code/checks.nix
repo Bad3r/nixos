@@ -336,7 +336,7 @@
         # Runs the real claude-code-merge-flags against a fake HOME.
         "claude-code/flag-merge" =
           let
-            inherit (import ./_flag-cache.nix { inherit lib pkgs; }) mergeFlags;
+            inherit (import ./_flag-cache.nix { inherit lib pkgs; }) mergeFlags refreshFlags;
             serve =
               name: flags:
               pkgs.writeText name (
