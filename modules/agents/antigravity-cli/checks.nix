@@ -674,10 +674,14 @@ in
             }
             ''
               set -euo pipefail
+              fail() { echo "FAIL: $*" >&2; exit 1; }
               manifest=${patched}/share/antigravity-cli/agy.patch.json
               unpatched_elf=${unpatched}/bin/.agy-wrapped
-              [ -e "$unpatched_elf" ] || unpatched_elf=${unpatched}/bin/agy
-              fail() { echo "FAIL: $*" >&2; exit 1; }
+              patched_elf=${patched}/bin/.agy-wrapped
+              patched_overrides_elf=${patchedOverrides}/bin/.agy-wrapped
+              for elf in "$unpatched_elf" "$patched_elf" "$patched_overrides_elf"; do
+                [ -x "$elf" ] || fail "missing executable ELF $elf"
+              done
 
               [ "$(jq -r .discovery "$manifest")" = "dynamic" ] || fail "expected dynamic discovery"
               [ "$(jq -r '.patches | join(",")' "$manifest")" = ${lib.escapeShellArg (lib.concatStringsSep "," binaryPatches.patchSets)} ] || fail "manifest patch sets"
@@ -686,14 +690,14 @@ in
                 || fail "dev_mode and telemetry ls_hook mismatch"
               [ "$(jq -r .input_sha256 "$manifest")" = "$(sha256sum "$unpatched_elf" | cut -d' ' -f1)" ] \
                 || fail "input checksum"
-              [ "$(jq -r .output_sha256 "$manifest")" = "$(sha256sum ${patched}/bin/agy | cut -d' ' -f1)" ] \
+              [ "$(jq -r .output_sha256 "$manifest")" = "$(sha256sum "$patched_elf" | cut -d' ' -f1)" ] \
                 || fail "output checksum"
               ! grep -q ${lib.escapeShellArg (builtins.unsafeDiscardStringContext (toString unpatched))} "$manifest" \
                 || fail "manifest references the unpatched package"
 
               # The binaries differ in exactly the bytes the manifest's edits change.
               expected=$(jq '[.edits[] | . as $e | [range(0; $e.orig | length; 2) | select($e.orig[.:.+2] != $e.new[.:.+2])] | length] | add' "$manifest")
-              actual=$(cmp -l "$unpatched_elf" ${patched}/bin/agy | wc -l || true)
+              actual=$(cmp -l "$unpatched_elf" "$patched_elf" | wc -l || true)
               [ "$actual" -eq "$expected" ] || fail "$actual bytes differ, manifest edits change $expected"
 
               # static_prompts routes every listed pure-static PromptSection.Content through
@@ -871,7 +875,7 @@ in
               assert m["config"]["gomaxprocs"] == "uncapped", m["config"]
               gp_off = edits_by_va[gp["setup_gomaxprocs_fn"]]
               assert patched_b[gp_off : gp_off + 3] == b"\xc3\x90\x90", "setup_gomaxprocs_fn"
-              ' "$manifest" "$unpatched_elf" ${patched}/bin/agy || fail "binary patch manifest check"
+              ' "$manifest" "$unpatched_elf" "$patched_elf" || fail "binary patch manifest check"
 
               # Explicit overrides for native_memory, config_ask, and remote_plugin_sync emit inline entry returns without a cave.
               python3 -I -c '
@@ -892,7 +896,7 @@ in
               assert patched_b[ca_off : ca_off + 3] == b"\x31\xc0\xc3", patched_b[ca_off : ca_off + 3].hex()
               rps_off = edits_by_va[m["discovered"]["remote_plugin_sync"]["remote_plugin_sync_enabled_fn"]]
               assert patched_b[rps_off : rps_off + 3] == b"\x31\xc0\xc3", patched_b[rps_off : rps_off + 3].hex()
-              ' ${patchedOverrides}/share/antigravity-cli/agy.patch.json ${patchedOverrides}/bin/agy || fail "override binary patch check"
+              ' ${patchedOverrides}/share/antigravity-cli/agy.patch.json "$patched_overrides_elf" || fail "override binary patch check"
 
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
@@ -927,10 +931,20 @@ in
                 || fail "wrappedDefault missing TEMPLATE_DATA_DIR guard"
               grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${gravityFallsFlake.packages.${system}.templates}"}"} ${wrappedDefault}/bin/agy \
                 || fail "wrappedDefault missing shipped default templates"
+              grep -Fq "${wrappedDefault}/libexec/agy-upstream" ${wrappedDefault}/bin/agy \
+                || fail "wrappedDefault missing agy-upstream exec target"
+              grep -Fq "export AGY_CLI_DISABLE_AUTO_UPDATE='true'" ${wrappedDefault}/libexec/agy-upstream \
+                || fail "wrappedDefault missing preserved AGY_CLI_DISABLE_AUTO_UPDATE"
+              grep -Fq "${wrappedDefault}/libexec/agy" ${wrappedDefault}/libexec/agy-upstream \
+                || fail "wrappedDefault agy-upstream missing patched ELF target"
               grep -Fq 'if [ -z "''${TEMPLATE_DATA_DIR:-}" ]; then' ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing TEMPLATE_DATA_DIR guard"
               grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${wrappedCustom.templatesDir}"}"} ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing customTemplates override"
+              grep -Fq "export AGY_CLI_DISABLE_AUTO_UPDATE='true'" ${wrappedCustom}/libexec/agy-upstream \
+                || fail "wrappedCustom missing preserved AGY_CLI_DISABLE_AUTO_UPDATE"
+              grep -Fq "${wrappedCustom}/libexec/agy" ${wrappedCustom}/libexec/agy-upstream \
+                || fail "wrappedCustom agy-upstream missing patched ELF target"
               printf 'custom\n' | cmp - "${wrappedCustom.templatesDir}/builtin_agents/custom.tmpl" || fail "custom fragment render"
               HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep 'Usage of agy' || fail "wrappedDefault --help"
 
@@ -984,7 +998,7 @@ in
               fi
               [ ! -e "$TMPDIR/mutated-out" ] || fail "wrote output for a mutated site"
 
-              if ${lib.getExe gravityFalls} agy patch ${patched}/bin/agy "$TMPDIR/repatch-out" 2>"$TMPDIR/repatch.err"; then
+              if ${lib.getExe gravityFalls} agy patch "$patched_elf" "$TMPDIR/repatch-out" 2>"$TMPDIR/repatch.err"; then
                 fail "re-patched an already patched binary"
               fi
               [ ! -e "$TMPDIR/repatch-out" ] || fail "wrote output on repatch"
@@ -996,18 +1010,25 @@ in
               [ ! -e "$TMPDIR/badset-out" ] || fail "wrote output for unknown patch set"
               rm -f "$TMPDIR/bad-elf" "$TMPDIR/agy-mutated"
 
-              # The patched binary still starts.
+              # Preserved upstream wrapper with wrapTemplates = false keeps AGY_CLI_DISABLE_AUTO_UPDATE='true'
+              # and executes the patched ELF; the patched binary still starts.
+              grep -Fq "export AGY_CLI_DISABLE_AUTO_UPDATE='true'" ${patched}/bin/agy \
+                || fail "patched missing preserved AGY_CLI_DISABLE_AUTO_UPDATE"
+              grep -Fq "$patched_elf" ${patched}/bin/agy \
+                || fail "patched wrapper missing patched ELF target"
               HOME="$TMPDIR" ${patched}/bin/agy --help 2>&1 | grep 'Usage of agy' || fail "agy --help"
 
               # Offline print mode, signed out: the unpatched binary reaches the updater (which skips a
               # read-only store directory) and fails to flush Clearcut telemetry at exit; the patched
-              # one does neither.
+              # ELF does neither; wrappedDefault (autoUpdate = "upstream") keeps auto-update disabled
+              # via the preserved upstream wrapper.
               run_print() {
                 mkdir -p "$TMPDIR/home-$2"
                 HOME="$TMPDIR/home-$2" timeout 25 "$1" -p hi --log-file "$TMPDIR/$2.log" </dev/null >/dev/null 2>&1 || true
               }
               run_print "$unpatched_elf" unpatched
-              run_print ${patched}/bin/agy patched
+              run_print "$patched_elf" patched
+              run_print ${wrappedDefault}/bin/agy wrapped-default
               grep -q -E 'Spawned background update process|is not fully accessible.*skipping update' "$TMPDIR/unpatched.log" \
                 || fail "unpatched: updater not reached (test is blind)"
               grep -q 'telemetry client' "$TMPDIR/unpatched.log" || fail "unpatched: no telemetry flush (test is blind)"
@@ -1016,6 +1037,9 @@ in
                 || fail "patched: updater reached"
               ! grep -q 'telemetry client' "$TMPDIR/patched.log" || fail "patched: telemetry client active"
               ! grep -q 'skipping empty or temp file' "$TMPDIR/patched.log" || fail "patched: file_watcher log line"
+              grep -q 'Auto-update disabled' "$TMPDIR/wrapped-default.log" || fail "wrappedDefault: updater not disabled"
+              ! grep -q -E 'Spawned background update process|is not fully accessible.*skipping update' "$TMPDIR/wrapped-default.log" \
+                || fail "wrappedDefault: updater reached"
 
               echo "ok: agy binary patches ($expected bytes)" >$out
             '';
