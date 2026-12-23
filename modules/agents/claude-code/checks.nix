@@ -434,6 +434,66 @@
               touch $out
             '';
 
+        "claude-code/cached-flag-gates" =
+          let
+            inherit
+              (import ./_activation.nix {
+                inherit lib pkgs;
+                osConfig = { };
+                config.xdg.dataHome = "/var/empty";
+                claudeSettingsFile = null;
+                claudeJsonConfigFile = null;
+                stateFile = null;
+              })
+              cachedFlagGatesPatch
+              ;
+          in
+          pkgs.runCommandLocal "claude-code-cached-flag-gates-check" { passthru.runtimeCheck = true; } ''
+            patch() { ${lib.getExe cachedFlagGatesPatch} "$1"; }
+
+            # The gate as 2.1.357 compiles it. The jump at offset 14 is the only
+            # change allowed: it lands on the `return true` at offset 105.
+            head='\x55\xe8\x94\xdc\xf1\xfa\x85\xc0\x0f\x84\x89\x00\x00\x00'
+            tail='\xb5\x68\xb2\xd5\xff\x48\x89\x34\x24\xe8\xea\xb8\x7b\xfa\x49\x85\x45\x68\x75\x4b\x81\x78\x0c\xaf\xb9\xff\xff\x75\x42\x41\xf6\x85\xbd\xfe\xd9\xff\x01\x75\x38\x48\x89\xc7\x41\x8d\x4e\x0a\x41\x8d\x56\x06\x48\x8b\x34\x24\x49\x89\xc8\xe8\x92\x65\x7c\xfa\xbf\xfc\x9d\x73\x01\xe8\xbc\x5f\x34\xfa\x49\xbapaylload\xe8\xbf\x2d\x3a\xfa\x75\x2e\x41\x8d\x46\x01\xeb\x2a'
+            stock=$head'\x49\x8b'$tail
+            patched=$head'\xeb\x59'$tail
+            # binary NAME EXIT_STATUS GATE...: a script that carries gate bytes.
+            binary() {
+              local name=$1 status=$2
+              shift 2
+              printf '#!%s\nexit %s\n' ${pkgs.runtimeShell} "$status" >"$name"
+              printf '%b' "$@" >>"$name"
+              chmod 755 "$name"
+            }
+
+            binary claude 0 "$stock"
+            binary expected 0 "$patched"
+            patch claude
+            cmp claude expected
+            [ -x claude ]
+
+            # A second switch finds the patch in place and rewrites nothing.
+            inode=$(stat -c %i claude)
+            patch claude
+            [ "$(stat -c %i claude)" = "$inode" ]
+
+            # A missing gate, two candidates, or a copy that does not start leaves
+            # the binary alone.
+            binary missing 0 "$tail"
+            binary double 0 "$stock" "$stock"
+            binary broken 1 "$stock"
+            for bad in missing double broken; do
+              cp "$bad" before
+              if patch "$bad" 2>/dev/null; then
+                echo "FAIL: patched $bad" >&2
+                exit 1
+              fi
+              cmp before "$bad"
+            done
+            [ -z "$(find . -name '*.cached-flag-gates-*')" ]
+            touch $out
+          '';
+
         # Runs the real claude-code-apply-config against a fake HOME. This opts
         # into .github/workflows/check.yml's "Run runtime check suites" step via
         # passthru.runtimeCheck; without it CI only forces the drvPath.

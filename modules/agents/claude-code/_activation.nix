@@ -154,9 +154,34 @@ let
       esac
     '';
   };
+
+  # Patches the gates that refuse a cached flag, such as `code-review eval run`.
+  cachedFlagGatesPatch = pkgs.writeShellApplication {
+    name = "claude-code-cached-flag-gates";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      bin=$(readlink -f "$1")
+
+      # A new file renamed over the binary leaves bun's hardlinked cache copy intact.
+      tmp=$(mktemp "$bin.cached-flag-gates-XXXXXX")
+      trap 'rm -f -- "$tmp"' EXIT
+      status=0
+      ${lib.getExe pkgs.python3} -I ${./cached-flag-gates.py} "$bin" "$tmp" || status=$?
+      case $status in
+        0)
+          chmod --reference="$bin" -- "$tmp"
+          # A copy that cannot start never replaces the working binary.
+          "$tmp" --version >/dev/null
+          mv -f -- "$tmp" "$bin"
+          ;;
+        3) ;;
+        *) exit "$status" ;;
+      esac
+    '';
+  };
 in
 {
-  inherit applyConfig;
+  inherit applyConfig cachedFlagGatesPatch;
   activation = {
     claudeCodeSetup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       run ${lib.getExe applyConfig} ${claudeSettingsFile} ${claudeJsonConfigFile} ${stateFile}
@@ -186,6 +211,12 @@ in
       if [ -x "${bunInstallDir}/bin/claude" ]; then
         run ${lib.getExe replWallClockPatch} "${bunInstallDir}/bin/claude" \
           || echo "warning: patchClaudeCodeReplWallClock: Claude Code keeps its stock REPL wall clock (see error above)" >&2
+      fi
+    '';
+    patchClaudeCodeCachedFlagGates = lib.hm.dag.entryAfter [ "patchClaudeCodeReplWallClock" ] ''
+      if [ -x "${bunInstallDir}/bin/claude" ]; then
+        run ${lib.getExe cachedFlagGatesPatch} "${bunInstallDir}/bin/claude" \
+          || echo "warning: patchClaudeCodeCachedFlagGates: Claude Code still refuses features that need a live flag download (see error above)" >&2
       fi
     '';
   };

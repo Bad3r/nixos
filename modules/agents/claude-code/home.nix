@@ -41,7 +41,8 @@
         _theme.nix             ~/.claude/themes/<slug>.json, the `theme` in _settings.nix
         _agents.nix            ~/.claude/agents/<name>.md custom agent definitions
       Plumbing: _activation.nix (jq merge, optional bun install, and the
-      bun binary's REPL wall clock patch through repl-wall-clock.mjs),
+      bun binary's patches: the REPL wall clock through repl-wall-clock.mjs
+      and the gates that refuse cached flags through cached-flag-gates.py),
       _wrap-flags.nix (wrapper env flags shared by nixos.nix and checks.nix),
       and _launcher.nix (launcher environment and binary selection).
 */
