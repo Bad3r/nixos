@@ -88,7 +88,7 @@
               }
             ];
           };
-          unenrolled = mkNixos { secretsRoot = "${./module-check-fixtures}/missing"; };
+          unenrolled = mkNixos { secretsRoot = ./module-check-fixtures/missing; };
           unregistered = mkNixos {
             secretsRoot = ./module-check-fixtures;
             hostName = "unregistered";
