@@ -9,11 +9,14 @@ let
 
   validSources = [
     "nix"
+    "nixpkgs"
     "http"
     "sse"
     "npx"
     "app"
   ];
+
+  validAuthModes = [ "gh" ];
 
   registry = import ./_registry.nix { inherit lib; };
   inherit (registry) validClients;
@@ -38,6 +41,7 @@ let
 
   requiredFields = {
     nix = [ "package" ];
+    nixpkgs = [ "package" ];
     http = [ "url" ];
     sse = [ "url" ];
     npx = [ "package" ];
@@ -49,6 +53,15 @@ let
 
   optionalFields = {
     nix = [ "secretEnvVar" ];
+    nixpkgs = [
+      "program"
+      "args"
+      "timeout"
+      "toolTimeout"
+      "autoApprove"
+      "envVars"
+      "auth"
+    ];
     http = [ "timeout" ];
     sse = [ "timeout" ];
     npx = [
@@ -98,6 +111,22 @@ let
       throw "Agent MCP server '${serverName}' requires all '${field}' entries to be non-empty strings"
     else
       builtins.sort builtins.lessThan (lib.unique values);
+
+  validateOrderedStringList =
+    serverName: field: values:
+    if !builtins.isList values then
+      throw "Agent MCP server '${serverName}' requires list field '${field}'"
+    else if !lib.all (value: builtins.isString value && value != "") values then
+      throw "Agent MCP server '${serverName}' requires all '${field}' entries to be non-empty strings"
+    else
+      values;
+
+  validateAuth =
+    serverName: auth:
+    if lib.elem auth validAuthModes then
+      auth
+    else
+      throw "Agent MCP server '${serverName}' has invalid auth '${toString auth}'. Valid: ${toString validAuthModes}";
 
   validateNetwork =
     serverName: network:
@@ -195,6 +224,15 @@ let
               mode = "limited";
               allowedDomains = [ ];
             };
+      }
+      // lib.optionalAttrs (validatedServer ? args) {
+        args = validateOrderedStringList serverName "args" validatedServer.args;
+      }
+      // lib.optionalAttrs (validatedServer ? envVars) {
+        envVars = validateStringList serverName "envVars" validatedServer.envVars;
+      }
+      // lib.optionalAttrs (validatedServer ? auth) {
+        auth = validateAuth serverName validatedServer.auth;
       };
 
   validatedServers = lib.mapAttrs validateServer rawServers;
@@ -272,6 +310,52 @@ let
               type = "stdio";
             }
             // timeouts;
+
+        nixpkgs =
+          let
+            pkg = pkgs.${meta.package};
+            binPath = if meta ? program then lib.getExe' pkg meta.program else lib.getExe pkg;
+            toolTimeouts = lib.optionalAttrs (meta ? toolTimeout) (mkToolTimeouts meta.toolTimeout);
+          in
+          if (meta.auth or null) == "gh" then
+            let
+              wrapper = pkgs.writeShellApplication {
+                name = "${name}-mcp-wrapper";
+                runtimeInputs = [
+                  pkgs.gh
+                  pkg
+                ];
+                text = /* bash */ ''
+                  if [ -z "''${GITHUB_PERSONAL_ACCESS_TOKEN:-}" ]; then
+                    if ! token="$(gh auth token)"; then
+                      echo "${name} MCP: failed to read token from 'gh auth token' (run 'gh auth login')" >&2
+                      exit 1
+                    fi
+                    if [ -z "$token" ]; then
+                      echo "${name} MCP: 'gh auth token' returned an empty token (run 'gh auth login')" >&2
+                      exit 1
+                    fi
+                    export GITHUB_PERSONAL_ACCESS_TOKEN="$token"
+                  fi
+                  exec ${binPath} "$@"
+                '';
+              };
+            in
+            {
+              command = lib.getExe wrapper;
+              args = meta.args or [ ];
+              type = "stdio";
+            }
+            // timeouts
+            // toolTimeouts
+          else
+            {
+              command = binPath;
+              args = meta.args or [ ];
+              type = "stdio";
+            }
+            // timeouts
+            // toolTimeouts;
 
         http = {
           inherit (meta) url;
@@ -480,6 +564,9 @@ let
         ]
         // lib.optionalAttrs validatedServers.${name}.autoApprove {
           default_tools_approval_mode = "approve";
+        }
+        // lib.optionalAttrs (validatedServers.${name} ? envVars) {
+          env_vars = validatedServers.${name}.envVars;
         }
       ) servers
     else if client == "antigravity" then

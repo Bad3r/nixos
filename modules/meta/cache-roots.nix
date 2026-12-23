@@ -273,6 +273,19 @@ let
       path = { hostPkgs, ... }: hostPkgs.gnome-keyring;
       installed = { hostConfig, ... }: hostConfig.services.gnome.gnome-keyring.enable;
     };
+    # Bad3r/nixpkgs bumps github-mcp-server ahead of cache.nixos.org for
+    # pull_request_artifacts support (v2.3.0+).
+    github-mcp-server = {
+      path = { hostPkgs, ... }: hostPkgs.github-mcp-server;
+      installed =
+        { hostConfig, ... }:
+        lib.any (app: lib.attrByPath [ "programs" app "extended" "enable" ] false hostConfig) [
+          "antigravity-cli"
+          "antigravity-hub"
+          "claude-code"
+          "codex"
+        ];
+    };
   };
 
   appEnabled =
