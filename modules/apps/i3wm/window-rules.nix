@@ -117,7 +117,7 @@ in
                 command = "floating enable, focus";
               };
               one-password = {
-                criteria.class = "(?i)^1password$";
+                criteria.class = "(?i)^com\\.onepassword\\.OnePassword$";
                 command = "floating enable, ${onePassword}";
               };
               popup = {
