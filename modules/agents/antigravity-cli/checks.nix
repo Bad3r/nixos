@@ -930,7 +930,8 @@ in
               grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${wrappedCustom.templatesDir}"}"} ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing customTemplates override"
               printf 'custom\n' | cmp - "${wrappedCustom.templatesDir}/builtin_agents/custom.tmpl" || fail "custom fragment render"
-              HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "wrappedDefault --help"
+              # No -q: an early grep exit kills agy with SIGPIPE.
+              HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep 'Usage of agy' || fail "wrappedDefault --help"
 
               # Standalone dev_mode and telemetry subsets share ls_hook cleanly.
               ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/dev-mode-only" --patches dev_mode --dev-mode force-enable >/dev/null
@@ -995,7 +996,8 @@ in
               rm -f "$TMPDIR/bad-elf" "$TMPDIR/agy-mutated"
 
               # The patched binary still starts.
-              HOME="$TMPDIR" ${patched}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "agy --help"
+              # No -q: an early grep exit kills agy with SIGPIPE.
+              HOME="$TMPDIR" ${patched}/bin/agy --help 2>&1 | grep 'Usage of agy' || fail "agy --help"
 
               # Offline print mode, signed out: the unpatched binary reaches the updater (which skips a
               # read-only store directory) and fails to flush Clearcut telemetry at exit; the patched
