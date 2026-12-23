@@ -1687,9 +1687,10 @@ in
                 fail "agy -p succeeded without proxy CA artifacts"
               fi
               grep -q 'antigravity-proxy CA artifacts missing' "$TMPDIR/missing.err" || fail "missing CA error text"
-              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy --help | grep -q '^ARGS:--help$' || fail "agy --help blocked without proxy"
-              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy plugin install foo | grep -q '^ARGS:plugin install foo$' || fail "agy plugin blocked without proxy"
-              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy agentapi status | grep -q '^ARGS:agentapi status$' || fail "agy agentapi blocked without proxy"
+              # No -q: an early grep exit closes the pipe while agy still writes.
+              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy --help | grep '^ARGS:--help$' || fail "agy --help blocked without proxy"
+              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy plugin install foo | grep '^ARGS:plugin install foo$' || fail "agy plugin blocked without proxy"
+              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy agentapi status | grep '^ARGS:agentapi status$' || fail "agy agentapi blocked without proxy"
 
               # 5. agy wrapper exports TEMPLATE_DATA_DIR + proxy env, and _shell.nix restores original env for child commands.
               cli_out=$(
