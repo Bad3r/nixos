@@ -42,7 +42,7 @@
         _agents.nix            ~/.claude/agents/<name>.md custom agent definitions
       Plumbing: _activation.nix (jq merge, optional bun install, and the
       bun binary's patches: the REPL wall clock through repl-wall-clock.mjs
-      and the gates that refuse cached flags through cached-flag-gates.py),
+      and the gates that refuse without telemetry through cached-flag-gates.py),
       _wrap-flags.nix (wrapper env flags shared by nixos.nix and checks.nix),
       and _launcher.nix (launcher environment and binary selection).
 */

@@ -155,7 +155,7 @@ let
     '';
   };
 
-  # Patches the gates that refuse a cached flag, such as `code-review eval run`.
+  # Patches the gates that refuse only because telemetry is off.
   cachedFlagGatesPatch = pkgs.writeShellApplication {
     name = "claude-code-cached-flag-gates";
     runtimeInputs = [ pkgs.coreutils ];
@@ -167,16 +167,15 @@ let
       trap 'rm -f -- "$tmp"' EXIT
       status=0
       ${lib.getExe pkgs.python3} -I ${./cached-flag-gates.py} "$bin" "$tmp" || status=$?
-      case $status in
-        0)
-          chmod --reference="$bin" -- "$tmp"
-          # A copy that cannot start never replaces the working binary.
-          "$tmp" --version >/dev/null
-          mv -f -- "$tmp" "$bin"
-          ;;
-        3) ;;
-        *) exit "$status" ;;
-      esac
+      # 4: a release moved one gate, the others are patched.
+      [ "$status" = 0 ] || [ "$status" = 4 ] || exit "$status"
+      if [ -s "$tmp" ]; then
+        chmod --reference="$bin" -- "$tmp"
+        # A copy that cannot start never replaces the working binary.
+        "$tmp" --version >/dev/null
+        mv -f -- "$tmp" "$bin"
+      fi
+      exit "$status"
     '';
   };
 in
@@ -216,7 +215,7 @@ in
     patchClaudeCodeCachedFlagGates = lib.hm.dag.entryAfter [ "patchClaudeCodeReplWallClock" ] ''
       if [ -x "${bunInstallDir}/bin/claude" ]; then
         run ${lib.getExe cachedFlagGatesPatch} "${bunInstallDir}/bin/claude" \
-          || echo "warning: patchClaudeCodeCachedFlagGates: Claude Code still refuses features that need a live flag download (see error above)" >&2
+          || echo "warning: patchClaudeCodeCachedFlagGates: Claude Code still refuses some features because telemetry is off (see error above)" >&2
       fi
     '';
   };
