@@ -99,7 +99,7 @@
               mailboxPasswordRef,
               authSource ? "onePassword",
               otpRef ? "op://check/protondrive/one-time password",
-              secretsRoot ? "${./proton-drive-check-fixtures}/missing",
+              secretsRoot ? ./proton-drive-check-fixtures/missing,
             }:
             inputs.home-manager.lib.homeManagerConfiguration {
               inherit pkgs;

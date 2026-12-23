@@ -150,7 +150,7 @@
           # The op:// source authenticates through the activation script at run
           # time, so no secret exists at eval and secretsRoot must not matter.
           onePasswordHm = mkHm {
-            secretsRoot = "${./proton-drive-check-fixtures}/missing";
+            secretsRoot = ./proton-drive-check-fixtures/missing;
             protonDrive = {
               enable = true;
               authSource = "onePassword";
@@ -166,7 +166,7 @@
           # otp_secret_key and mailbox_password are per-account optional (2FA
           # / two-password accounts only); an empty ref must still be ready.
           onePasswordNoOtpHm = mkHm {
-            secretsRoot = "${./proton-drive-check-fixtures}/missing";
+            secretsRoot = ./proton-drive-check-fixtures/missing;
             protonDrive = {
               enable = true;
               authSource = "onePassword";
