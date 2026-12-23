@@ -930,7 +930,6 @@ in
               grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${wrappedCustom.templatesDir}"}"} ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing customTemplates override"
               printf 'custom\n' | cmp - "${wrappedCustom.templatesDir}/builtin_agents/custom.tmpl" || fail "custom fragment render"
-              # No -q: an early grep exit kills agy with SIGPIPE.
               HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep 'Usage of agy' || fail "wrappedDefault --help"
 
               # Standalone dev_mode and telemetry subsets share ls_hook cleanly.
@@ -996,7 +995,6 @@ in
               rm -f "$TMPDIR/bad-elf" "$TMPDIR/agy-mutated"
 
               # The patched binary still starts.
-              # No -q: an early grep exit kills agy with SIGPIPE.
               HOME="$TMPDIR" ${patched}/bin/agy --help 2>&1 | grep 'Usage of agy' || fail "agy --help"
 
               # Offline print mode, signed out: the unpatched binary reaches the updater (which skips a
@@ -1687,7 +1685,6 @@ in
                 fail "agy -p succeeded without proxy CA artifacts"
               fi
               grep -q 'antigravity-proxy CA artifacts missing' "$TMPDIR/missing.err" || fail "missing CA error text"
-              # No -q: an early grep exit closes the pipe while agy still writes.
               XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy --help | grep '^ARGS:--help$' || fail "agy --help blocked without proxy"
               XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy plugin install foo | grep '^ARGS:plugin install foo$' || fail "agy plugin blocked without proxy"
               XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy agentapi status | grep '^ARGS:agentapi status$' || fail "agy agentapi blocked without proxy"
