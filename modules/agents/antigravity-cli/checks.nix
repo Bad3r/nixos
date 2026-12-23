@@ -930,7 +930,7 @@ in
               grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${wrappedCustom.templatesDir}"}"} ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing customTemplates override"
               printf 'custom\n' | cmp - "${wrappedCustom.templatesDir}/builtin_agents/custom.tmpl" || fail "custom fragment render"
-              HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "wrappedDefault --help"
+              HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep 'Usage of agy' || fail "wrappedDefault --help"
 
               # Standalone dev_mode and telemetry subsets share ls_hook cleanly.
               ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/dev-mode-only" --patches dev_mode --dev-mode force-enable >/dev/null
@@ -995,7 +995,7 @@ in
               rm -f "$TMPDIR/bad-elf" "$TMPDIR/agy-mutated"
 
               # The patched binary still starts.
-              HOME="$TMPDIR" ${patched}/bin/agy --help 2>&1 | grep -q 'Usage of agy' || fail "agy --help"
+              HOME="$TMPDIR" ${patched}/bin/agy --help 2>&1 | grep 'Usage of agy' || fail "agy --help"
 
               # Offline print mode, signed out: the unpatched binary reaches the updater (which skips a
               # read-only store directory) and fails to flush Clearcut telemetry at exit; the patched
@@ -1685,9 +1685,9 @@ in
                 fail "agy -p succeeded without proxy CA artifacts"
               fi
               grep -q 'antigravity-proxy CA artifacts missing' "$TMPDIR/missing.err" || fail "missing CA error text"
-              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy --help | grep -q '^ARGS:--help$' || fail "agy --help blocked without proxy"
-              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy plugin install foo | grep -q '^ARGS:plugin install foo$' || fail "agy plugin blocked without proxy"
-              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy agentapi status | grep -q '^ARGS:agentapi status$' || fail "agy agentapi blocked without proxy"
+              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy --help | grep '^ARGS:--help$' || fail "agy --help blocked without proxy"
+              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy plugin install foo | grep '^ARGS:plugin install foo$' || fail "agy plugin blocked without proxy"
+              XDG_STATE_HOME="$empty_state" ${wrappedDummyAgy}/bin/agy agentapi status | grep '^ARGS:agentapi status$' || fail "agy agentapi blocked without proxy"
 
               # 5. agy wrapper exports TEMPLATE_DATA_DIR + proxy env, and _shell.nix restores original env for child commands.
               cli_out=$(
