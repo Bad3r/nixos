@@ -675,6 +675,8 @@ in
             ''
               set -euo pipefail
               manifest=${patched}/share/antigravity-cli/agy.patch.json
+              unpatched_elf=${unpatched}/bin/.agy-wrapped
+              [ -e "$unpatched_elf" ] || unpatched_elf=${unpatched}/bin/agy
               fail() { echo "FAIL: $*" >&2; exit 1; }
 
               [ "$(jq -r .discovery "$manifest")" = "dynamic" ] || fail "expected dynamic discovery"
@@ -682,7 +684,7 @@ in
               [ "$(jq -r '.discovered.dev_mode.dev_mode_offset' "$manifest")" != "null" ] || fail "missing dev_mode_offset"
               [ "$(jq -r '.discovered.dev_mode.ls_hook' "$manifest")" = "$(jq -r '.discovered.telemetry.ls_hook' "$manifest")" ] \
                 || fail "dev_mode and telemetry ls_hook mismatch"
-              [ "$(jq -r .input_sha256 "$manifest")" = "$(sha256sum ${unpatched}/bin/agy | cut -d' ' -f1)" ] \
+              [ "$(jq -r .input_sha256 "$manifest")" = "$(sha256sum "$unpatched_elf" | cut -d' ' -f1)" ] \
                 || fail "input checksum"
               [ "$(jq -r .output_sha256 "$manifest")" = "$(sha256sum ${patched}/bin/agy | cut -d' ' -f1)" ] \
                 || fail "output checksum"
@@ -691,7 +693,7 @@ in
 
               # The binaries differ in exactly the bytes the manifest's edits change.
               expected=$(jq '[.edits[] | . as $e | [range(0; $e.orig | length; 2) | select($e.orig[.:.+2] != $e.new[.:.+2])] | length] | add' "$manifest")
-              actual=$(cmp -l ${unpatched}/bin/agy ${patched}/bin/agy | wc -l || true)
+              actual=$(cmp -l "$unpatched_elf" ${patched}/bin/agy | wc -l || true)
               [ "$actual" -eq "$expected" ] || fail "$actual bytes differ, manifest edits change $expected"
 
               # static_prompts routes every listed pure-static PromptSection.Content through
@@ -869,7 +871,7 @@ in
               assert m["config"]["gomaxprocs"] == "uncapped", m["config"]
               gp_off = edits_by_va[gp["setup_gomaxprocs_fn"]]
               assert patched_b[gp_off : gp_off + 3] == b"\xc3\x90\x90", "setup_gomaxprocs_fn"
-              ' "$manifest" ${unpatched}/bin/agy ${patched}/bin/agy || fail "binary patch manifest check"
+              ' "$manifest" "$unpatched_elf" ${patched}/bin/agy || fail "binary patch manifest check"
 
               # Explicit overrides for native_memory, config_ask, and remote_plugin_sync emit inline entry returns without a cave.
               python3 -I -c '
@@ -894,7 +896,7 @@ in
 
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
-              ${lib.getExe gravityFalls} agy extract-templates ${unpatched}/bin/agy "$TMPDIR/extracted" >"$TMPDIR/extract.json"
+              ${lib.getExe gravityFalls} agy extract-templates "$unpatched_elf" "$TMPDIR/extracted" >"$TMPDIR/extract.json"
               [ "$(jq -r .count "$TMPDIR/extract.json")" -eq 189 ] || fail "extract-templates count mismatch"
               [ -s "$TMPDIR/extracted/system_prompts/Computer Use Instructions.tmpl" ] || fail "missing Computer Use Instructions.tmpl"
               [ -s "$TMPDIR/extracted/system_prompts/MCP Connection Troubleshooting.tmpl" ] || fail "missing MCP Connection Troubleshooting.tmpl"
@@ -933,16 +935,16 @@ in
               HOME="$TMPDIR" ${wrappedDefault}/bin/agy --help 2>&1 | grep 'Usage of agy' || fail "wrappedDefault --help"
 
               # Standalone dev_mode and telemetry subsets share ls_hook cleanly.
-              ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/dev-mode-only" --patches dev_mode --dev-mode force-enable >/dev/null
+              ${lib.getExe gravityFalls} agy patch "$unpatched_elf" "$TMPDIR/dev-mode-only" --patches dev_mode --dev-mode force-enable >/dev/null
               [ "$(jq -r '.discovered | has("dev_mode") and (has("telemetry") | not)' "$TMPDIR/dev-mode-only.patch.json")" = "true" ] \
                 || fail "standalone dev_mode manifest"
-              ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/telemetry-only" --patches telemetry --telemetry force-disable >/dev/null
+              ${lib.getExe gravityFalls} agy patch "$unpatched_elf" "$TMPDIR/telemetry-only" --patches telemetry --telemetry force-disable >/dev/null
               [ "$(jq -r '.discovered | has("telemetry") and (has("dev_mode") | not)' "$TMPDIR/telemetry-only.patch.json")" = "true" ] \
                 || fail "standalone telemetry manifest"
               rm -f "$TMPDIR/dev-mode-only" "$TMPDIR/dev-mode-only.patch.json" "$TMPDIR/telemetry-only" "$TMPDIR/telemetry-only.patch.json"
 
               # Disabling map-registered/direct skills, hooks, agents, and sections succeeds without a cave.
-              ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/disable-overrides" \
+              ${lib.getExe gravityFalls} agy patch "$unpatched_elf" "$TMPDIR/disable-overrides" \
                 --patches hooks,builtins \
                 --disable-hooks content_filter_check \
                 --disable-skills native_swarm,swarm \
@@ -953,7 +955,7 @@ in
               rm -f "$TMPDIR/disable-overrides" "$TMPDIR/disable-overrides.patch.json"
 
               # Forcing native_swarm_variant succeeds without a cave (in-place stubs on rel_path + tool).
-              ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/nsv-coord" \
+              ${lib.getExe gravityFalls} agy patch "$unpatched_elf" "$TMPDIR/nsv-coord" \
                 --patches builtins \
                 --native-swarm-variant coordination >/dev/null
               [ "$(jq -r '(.discovered | has("cave") | not) and (.config.builtins.native_swarm_variant == "coordination") and (.edits | length == 2) and ((.discovered.builtins.native_swarm_variants | map(.name) | sort) == ["coordination", "sizing"])' "$TMPDIR/nsv-coord.patch.json")" = "true" ] \
@@ -961,7 +963,7 @@ in
               rm -f "$TMPDIR/nsv-coord" "$TMPDIR/nsv-coord.patch.json"
 
               # Static inspection succeeds cleanly on unpatched agy.
-              ${lib.getExe gravityFalls} agy inspect ${unpatched}/bin/agy --json >"$TMPDIR/inspect.json"
+              ${lib.getExe gravityFalls} agy inspect "$unpatched_elf" --json >"$TMPDIR/inspect.json"
               [ "$(jq -r '(.discovery_probes.all_ok == true) and ((.embed_fs_tables | length) >= 9) and ((.embed_fs_tables | map(.entries | length) | add) >= 159) and (.registered_hooks | length >= 43) and (.registered_builtins | length >= 17)' "$TMPDIR/inspect.json")" = "true" ] \
                 || fail "agy inspect check"
               rm -f "$TMPDIR/inspect.json"
@@ -973,7 +975,7 @@ in
               fi
               [ ! -e "$TMPDIR/bad-out" ] || fail "wrote output for a non-ELF input"
 
-              cp ${unpatched}/bin/agy "$TMPDIR/agy-mutated"
+              cp "$unpatched_elf" "$TMPDIR/agy-mutated"
               chmod u+w "$TMPDIR/agy-mutated"
               gate_off=$(jq -r '.discovered.auto_update.update_gate as $v | .edits[] | select(.vaddr == $v) | .offset' "$manifest")
               printf '\x00' | dd of="$TMPDIR/agy-mutated" bs=1 seek="$((gate_off))" conv=notrunc status=none
@@ -987,7 +989,7 @@ in
               fi
               [ ! -e "$TMPDIR/repatch-out" ] || fail "wrote output on repatch"
 
-              if ${lib.getExe gravityFalls} agy patch ${unpatched}/bin/agy "$TMPDIR/badset-out" --patches nonexistent 2>"$TMPDIR/badset.err"; then
+              if ${lib.getExe gravityFalls} agy patch "$unpatched_elf" "$TMPDIR/badset-out" --patches nonexistent 2>"$TMPDIR/badset.err"; then
                 fail "accepted unknown patch set"
               fi
               grep -q 'unknown patch set' "$TMPDIR/badset.err" || fail "missing unknown patch set error message"
@@ -1004,7 +1006,7 @@ in
                 mkdir -p "$TMPDIR/home-$2"
                 HOME="$TMPDIR/home-$2" timeout 25 "$1" -p hi --log-file "$TMPDIR/$2.log" </dev/null >/dev/null 2>&1 || true
               }
-              run_print ${unpatched}/bin/agy unpatched
+              run_print "$unpatched_elf" unpatched
               run_print ${patched}/bin/agy patched
               grep -q -E 'Spawned background update process|is not fully accessible.*skipping update' "$TMPDIR/unpatched.log" \
                 || fail "unpatched: updater not reached (test is blind)"

@@ -19,7 +19,7 @@ name collisions, and lifecycle).
 
 ```text
 ~/.gemini/config/plugins/<dir>/
-  plugin.json               # { "name": "<name>", "description": "..." }
+  plugin.json               # { "name": "<name>", "category": "themes", "description": "..." }
   themes/<id>.json          # JSONC, <= 64 KiB each; up to 32 per plugin (sorted by id)
   assets/<wallpaper>.svg    # optional wallpaper assets referenced by themes
 ```
