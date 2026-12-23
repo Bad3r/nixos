@@ -77,6 +77,6 @@ in
         lib.nameValuePair "desktop-files-valid-${hostName}" (
           mkHostDesktopFilesCheck hostName hostConfig pkgs
         )
-      ) (lib.filterAttrs (_: hostConfig: hostConfig.pkgs.stdenv.isLinux) nixosConfigurations);
+      ) (lib.filterAttrs (_: host: host.pkgs.stdenv.hostPlatform.isLinux) nixosConfigurations);
     };
 }
