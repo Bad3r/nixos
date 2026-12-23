@@ -25,6 +25,8 @@ let
         enable = true;
         maxtime = "48h";
       };
+      # Follow the journal directory: the default pins file names that a rotation can remove.
+      jails.DEFAULT.settings.backend = lib.mkForce "systemd[rotated=on]";
     };
 
     services.clamav = {
