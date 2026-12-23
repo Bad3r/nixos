@@ -447,20 +447,16 @@ cases:
         line: 185
         severity: important
         summary: >-
-          Limiting the chrome-devtools server to codex takes Claude off the
-          repo's wrapped DevTools server and its --isolated and
-          --no-usage-statistics flags, while the docs in the same change still
-          say the flags are kept. Claude then either runs the plugin's bare npx
-          chrome-devtools-mcp@latest, which sends usage statistics by default
-          and shares one persistent browser profile across sessions, or, where
-          that plugin's marketplace is not registered (the repo does not declare
-          it), has no DevTools server at all.
+          Limiting the chrome-devtools server to codex moves Claude from the
+          repo's wrapper to the plugin's bare npx chrome-devtools-mcp@latest,
+          which drops --isolated and --no-usage-statistics. The repo turns
+          telemetry off for its agents and passes both flags to this server on
+          purpose, but Claude sessions now send usage statistics and share one
+          persistent browser profile.
         failure_scenario: >-
-          A Claude session that needs the DevTools MCP either starts Chrome with
-          the shared persistent profile from an earlier session's logins and
-          sends usage statistics upstream, or finds no chrome-devtools server
-          because the chrome-devtools-plugins marketplace is not registered on
-          that machine.
+          A Claude session logs in to a site through the DevTools server. A
+          later session starts Chrome with the same profile and is still logged
+          in, and both sessions send usage statistics upstream.
     source: fixed in PR 738
   - name: sha-e72ca0da
     base: 656a8f8dd87edabcaf7abb5e2076f11fe0719e91
