@@ -69,7 +69,7 @@ _: {
               extraOptions = portOptions;
               settings.aw-watcher-window = {
                 exclude_apps = [
-                  "(?i)1password"
+                  "(?i)^com\\.onepassword\\.OnePassword$"
                   "(?i)bitwarden"
                   "(?i)keepassxc"
                   "(?i)tor.?browser"
