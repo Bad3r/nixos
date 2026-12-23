@@ -154,9 +154,33 @@ let
       esac
     '';
   };
+
+  # Patches the gates that refuse only because telemetry is off.
+  telemetryGatesPatch = pkgs.writeShellApplication {
+    name = "claude-code-telemetry-gates";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      bin=$(readlink -f "$1")
+
+      # A new file renamed over the binary leaves bun's hardlinked cache copy intact.
+      tmp=$(mktemp "$bin.telemetry-gates-XXXXXX")
+      trap 'rm -f -- "$tmp"' EXIT
+      status=0
+      ${lib.getExe pkgs.python3} -I ${./telemetry-gates.py} "$bin" "$tmp" || status=$?
+      # 4: a release moved one gate, the others are patched.
+      [ "$status" = 0 ] || [ "$status" = 4 ] || exit "$status"
+      if [ -s "$tmp" ]; then
+        chmod --reference="$bin" -- "$tmp"
+        # A copy that cannot start never replaces the working binary.
+        "$tmp" --version >/dev/null
+        mv -f -- "$tmp" "$bin"
+      fi
+      exit "$status"
+    '';
+  };
 in
 {
-  inherit applyConfig;
+  inherit applyConfig telemetryGatesPatch;
   activation = {
     claudeCodeSetup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       run ${lib.getExe applyConfig} ${claudeSettingsFile} ${claudeJsonConfigFile} ${stateFile}
@@ -186,6 +210,12 @@ in
       if [ -x "${bunInstallDir}/bin/claude" ]; then
         run ${lib.getExe replWallClockPatch} "${bunInstallDir}/bin/claude" \
           || echo "warning: patchClaudeCodeReplWallClock: Claude Code keeps its stock REPL wall clock (see error above)" >&2
+      fi
+    '';
+    patchClaudeCodeTelemetryGates = lib.hm.dag.entryAfter [ "patchClaudeCodeReplWallClock" ] ''
+      if [ -x "${bunInstallDir}/bin/claude" ]; then
+        run ${lib.getExe telemetryGatesPatch} "${bunInstallDir}/bin/claude" \
+          || echo "warning: patchClaudeCodeTelemetryGates: Claude Code still refuses some features because telemetry is off (see error above)" >&2
       fi
     '';
   };
