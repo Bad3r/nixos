@@ -47,6 +47,20 @@ EVAL_EXEMPT_PATHS: frozenset[str] = frozenset(
     }
 )
 
+CODEX_CONFIG_INPUTS = (
+    "modules/agents/codex/",
+    "modules/agents/_notify.jq",
+    "modules/agents/_plugin-options.nix",
+    "modules/agents/_plugins.nix",
+    "modules/agents/_rm-shim.nix",
+    "modules/agents/_session-tmpdir.nix",
+    "modules/agents/claude-code/_env.nix",
+    "modules/agents/mcp.nix",
+    "modules/agents/mcp/",
+    "modules/agents/hooks/",
+    "packages/rip/",
+)
+
 # Rules ending in "/" match by directory prefix; all others match by exact path.
 RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "agents/hooks/antigravity-notify": (
@@ -168,20 +182,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "packages/tweakcc/",
         "modules/apps/tweakcc/",
     ),
-    "codex/config": (
-        "modules/agents/codex/",
-        "modules/agents/_notify.jq",
-        "modules/agents/_plugins.nix",
-        "modules/agents/_rm-shim.nix",
-        "modules/agents/_session-tmpdir.nix",
-        "modules/agents/claude-code/_env.nix",
-        "modules/agents/mcp.nix",
-        "modules/agents/mcp/",
-        "modules/agents/hooks/",
-        "packages/rip/",
-    ),
+    "codex/browser-cache": CODEX_CONFIG_INPUTS,
+    "codex/config": CODEX_CONFIG_INPUTS,
     "codex/no-openai-telemetry": (
         "modules/agents/codex/",
+        "modules/agents/_plugin-options.nix",
         "modules/agents/_plugins.nix",
         "modules/agents/mcp.nix",
         "modules/agents/mcp/",

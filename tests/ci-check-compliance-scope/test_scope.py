@@ -252,8 +252,12 @@ class TestPlanScope(unittest.TestCase):
         cases = (
             ("modules/agents/hooks/round-report.py", ["agents/hooks/round-report"]),
             (
+                "modules/agents/_plugin-options.nix",
+                ["codex/browser-cache", "codex/config", "codex/no-openai-telemetry"],
+            ),
+            (
                 "modules/agents/mcp/servers.nix",
-                ["codex/config", "codex/no-openai-telemetry"],
+                ["codex/browser-cache", "codex/config", "codex/no-openai-telemetry"],
             ),
             (
                 "modules/agents/_session-tmpdir.nix",
