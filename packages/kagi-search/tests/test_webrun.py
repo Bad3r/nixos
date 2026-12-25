@@ -510,7 +510,7 @@ class SearchTest(WebRunTestCase):
             blocks = output(emulator.call({"search_query": queries})).split(SEPARATOR)
         self.assertIn('search_query({"q":"late"})', blocks[0])
         self.assertEqual(len(blocks), len(GUIX_HITS) + 2)
-        self.assertTrue(blocks[-1].endswith('No results were found for "nothing"'))
+        self.assertTrue(blocks[1].endswith('No results were found for "nothing"'))
 
 
 class ViewTest(WebRunTestCase):

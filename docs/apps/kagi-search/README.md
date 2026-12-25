@@ -49,21 +49,30 @@ A mismatch prints a warning, writes `~/.local/state/kagi-search/claude-code-chec
 Codex runs its own `web.run` tool with the `standalone_web_search` feature, and `kagi-search-webrun` answers it in place of OpenAI's search service ([feature flags](../../../modules/agents/codex/_features.nix)).
 The Codex source, a Bad3r/codex release, carries the patch that sends the commands `kagi-search-webrun` serves to the program named by `CODEX_WEB_RUN_COMMAND`, `/run/current-system/sw/bin/kagi-search-webrun`.
 Those commands are `search_query`, `open`, `click`, `find`, `screenshot`, and `time`; `CODEX_WEB_RUN_COMMAND_SERVES`, a comma-separated list, replaces that set.
+
 Codex sends the other commands (`image_query`, `finance`, `weather`, `sports`, `literature_search_query`) to OpenAI's search service and joins both answers into one, the local blocks first.
 A call that mixes both kinds fails as a whole when either side fails, as one failed service call does.
 Page operations on a ref the service minted, such as `turn0image0`, run locally on the page the service's answer named; Codex passes that page in the request's `refs` field, and the emulator keeps it with its own refs.
 A service ref whose answer named no page, such as a `finance` one, goes back to the service.
+
 Search uses Kagi; `open`, `click`, and `find` fetch pages directly, loopback and private addresses included.
-They read the first 5 MiB of a larger page; a line under the page's header then says that it was cut off and at which line, and that the line total and `find` do not cover the rest.
 They answer a PDF as not accessible.
+They read only the first 5 MiB of a larger page.
+A line under the page's header then says at which line it was cut off, and that the line total and `find` stop there.
+
 Codex sees the service's own wording, failures included; the real reasons go to `~/.local/state/kagi-search/web-run.log`.
 The exceptions are a page cut off at 5 MiB and a query the call had no time left to run, which the service has no wording for.
-The query's block says it was not run and stands first in the output, where the output limit does not cut it; a query that found nothing beside it is named.
+The query's block says it was not run.
+It stands first in the output with the names of any queries that found nothing, so the output limit cuts neither.
+
 `screenshot` reads PDFs up to 32 MiB and adds the page as an image after the service's text, rendered by PDFium in a child process that bubblewrap confines, with no network and no files but the Nix store, under memory and time limits ([renderer](../../../packages/kagi-search/kagi_search/pdf.py)).
 The image travels in the response's `content` items, which the patch passes to the model.
 `CODEX_WEB_RUN_IMAGES=0` in Codex's environment turns the images off, and a screenshot then answers as a failed one.
+
 Reference ids such as `turn0search0` persist per Codex session under `~/.local/state/kagi-search/web-run/`.
-A call whose new ids cannot be saved, for example on a full disk, fails as a whole, so the next call can open every search hit and page view an answer names.
+A call whose new ids cannot be saved, for example on a full disk, fails as a whole.
+The next call can therefore open every search hit and page view an answer names.
+
 The `codex/web-run-contract` flake check fails a Codex update that drops either part of the patch, renames the feature, or changes the tool's description or search schema ([checks](../../../modules/agents/codex/checks.nix)).
 
 ## A PDF screenshot answers Failed to fetch
