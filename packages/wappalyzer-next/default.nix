@@ -5,7 +5,7 @@
 }:
 
 python3Packages.buildPythonApplication rec {
-  pname = "wappalyzer-next";
+  pname = "wappalyzer";
   version = "2.0.5";
 
   format = "setuptools";
