@@ -71,7 +71,9 @@ worktree_state() {
     git status --porcelain=v1 --untracked-files=all --ignored=matching |
       sed -E "${sed_script}" |
       sed "s#^\(...\)#\1${displaypath}/#"
-    git log --format="unpushed commit in ${displaypath}: %h %s" HEAD --branches --not --remotes
+    # The reflog has the commits that a detached HEAD has moved away from.
+    git log --format="unpushed commit in ${displaypath}: %h %s" \
+      HEAD $(git reflog show --format=%H HEAD) --branches --not --remotes
     git stash list --format="stash in ${displaypath}: %gs"
   '
 }
