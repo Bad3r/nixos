@@ -16,8 +16,9 @@
 
         initContent = lib.mkMerge [
           (lib.mkOrder 1000 ''
-            cp() { rsync -lav -HAX -hhh --progress "$@" }
-            cpv() { rsync -av -HAX -hhh --out-format="[%t] %o: '%n', size %''''b, Last Modified: %M" "$@" }
+            # rsync skips a file whose size and mtime match the target unless told not to.
+            cp() { rsync -lav --ignore-times -HAX -hhh --progress "$@" }
+            cpv() { rsync -av --ignore-times -HAX -hhh --out-format="[%t] %o: '%n', size %''''b, Last Modified: %M" "$@" }
             mv() { if (( $# == 1 )); then command mv -vi "$1" .; else command mv -vi "$@"; fi }
             compdef _files cp cpv
           '')
