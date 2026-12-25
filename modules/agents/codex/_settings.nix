@@ -150,6 +150,10 @@ let
           "/run/user/1000/bus" = "read";
           "/data/git" = "read";
           "/data/projects" = "write";
+          # Codex creates an empty .git in a writable root without one, and a killed
+          # run leaves it behind. Claude's Remote Control refuses such a folder.
+          "/data/projects/.git" = "write";
+          "/data/projects/igit/.git" = "write";
           "${homeDir}/.cache/nix" = "write";
           "${homeDir}/trees" = "write";
           "${homeDir}/.cache/uv" = "write";
