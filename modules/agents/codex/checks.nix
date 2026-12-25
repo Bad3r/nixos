@@ -13,21 +13,42 @@ in
     let
       # The variant the llm-agents fork builds and pushes to bad3r-nixos.
       codexPkg = inputs.llm-agents.packages.${system}.codex-voice;
-      osConfig.programs.codex.extended.model = "codex-config-check-model";
-      osConfig.programs.codex.extended.plugins = lib.mapAttrs (_: plugin: plugin.codex) (
-        lib.filterAttrs (_: plugin: plugin ? codex) (import ../_plugins.nix)
+      # Exercise the shared plugin options without building the requested programs.
+      pluginPrograms = [
+        "codex"
+        "chatgpt"
+      ]
+      ++ lib.concatMap (p: lib.optional (p ? program) p.program) (
+        builtins.attrValues (import ../_plugins.nix)
       );
-      # Include app-backed MCP entries in parser validation without building their services.
-      osConfig.programs.sbx.extended = {
-        enable = true;
-        finalPackage = pkgs.emptyDirectory;
-        limits.maxTtl = 1;
-      };
-      osConfig.programs.chatgpt.extended = {
-        enable = true;
-        finalPackage = {
-          unwrapped = pkgs.emptyDirectory;
-          version = "1";
+      mkPrograms = desktopEnabled: {
+        codex.extended.model = "codex-config-check-model";
+        codex.extended.plugins =
+          (lib.evalModules {
+            modules = [
+              (import ../_plugin-options.nix "codex")
+              {
+                options.programs = lib.genAttrs pluginPrograms (name: {
+                  extended.enable = lib.mkEnableOption name;
+                });
+                config.programs.codex.extended.enable = true;
+                config.programs.chatgpt.extended.enable = desktopEnabled;
+              }
+            ];
+          }).config.programs.codex.extended.plugins;
+        sbx.extended = {
+          enable = true;
+          finalPackage = pkgs.emptyDirectory;
+          limits.maxTtl = 1;
+        };
+        chatgpt.extended = {
+          enable = desktopEnabled;
+        }
+        // lib.optionalAttrs desktopEnabled {
+          finalPackage = {
+            unwrapped = pkgs.emptyDirectory;
+            version = "1";
+          };
         };
       };
       codexNotify = import ./_notify.nix {
@@ -35,16 +56,16 @@ in
         icon = pkgs.emptyFile;
       };
       mkSettings =
-        telemetry:
+        desktopEnabled: telemetry:
         import ./_settings.nix {
           inherit telemetry;
+          osConfig.programs = mkPrograms desktopEnabled;
           configDir = "/home/codex-config-check/.config/codex";
           cacheHome = "/home/codex-config-check/.cache";
           profileDirectory = "/etc/profiles/per-user/codex-config-check";
           inherit
             agents
             lib
-            osConfig
             pkgs
             ;
           homeDir = "/home/codex-config-check";
@@ -70,7 +91,7 @@ in
         map
           (enabled: {
             name = if enabled then "local telemetry on" else "local telemetry off";
-            settings = (mkSettings (import ./_telemetry.nix { inherit pkgs enabled; })).baseSettings;
+            settings = (mkSettings true (import ./_telemetry.nix { inherit pkgs enabled; })).baseSettings;
           })
           [
             true
@@ -80,10 +101,18 @@ in
         name: settings:
         let
           runtime = mkRuntime settings;
+          configTest = pkgs.replaceVars ./_config-check.py {
+            executable = lib.getExe codexPkg;
+            wrapper = lib.getExe runtime.codexWrapped;
+            cliBase = (mkRuntime (mkSettings false telemetry)).baseConfigFile;
+          };
         in
         pkgs.runCommandLocal name
           {
-            nativeBuildInputs = [ pkgs.uv ];
+            nativeBuildInputs = [
+              pkgs.uv
+              pkgs.bubblewrap
+            ];
             UV_PYTHON = lib.getExe pkgs.python314;
             UV_NO_MANAGED_PYTHON = "1";
             UV_OFFLINE = "1";
@@ -94,11 +123,15 @@ in
             mkdir -p "$PWD/generated"
             ln -s ${runtime.baseConfigFile} "$PWD/generated/config.base.toml"
             ln -s ${runtime.nixProjectsFile} "$PWD/generated/projects.nix.toml"
-            uv run --no-project ${./_config-check.py} \
-              ${lib.getExe codexPkg} ${lib.getExe runtime.codexWrapped}
+            uv run --no-project ${configTest}
             touch "$out"
           '';
-      configCheck = mkConfigCheck "codex-config-check" (mkSettings telemetry);
+      configCheck = mkConfigCheck "codex-config-check" (mkSettings true telemetry);
+      desktopRuntime = mkRuntime (mkSettings true telemetry);
+      browserCacheTest = pkgs.replaceVars ./_browser-cache-check.py {
+        checker = desktopRuntime.browserCacheChecker "config.base.toml" "wrapper";
+        generated = desktopRuntime.baseConfigFile;
+      };
       telemetryCheck = pkgs.replaceVars ./_telemetry-check.py {
         collector = lib.getExe pkgs.opentelemetry-collector-contrib;
         config = telemetry.collectorConfigFile;
@@ -117,7 +150,7 @@ in
               # The description every model outside ext/web-search/src/description.rs's list gets.
               "ext/web-search/web_run_compact_description.md" =
                 "d16a5a257ea1f2e1e939ef4b48a315d44e25279a0f4249a7e7d63c31787546f5";
-              "codex-api/src/search.rs" = "b93d58df19b0bc31773d16b326fb988176e9b0d2f80a82c727b847576ef2a5c4";
+              "codex-api/src/search.rs" = "07ded7e075e774555d712072529df327f086ef613487525d42c64038b47943b4";
             };
             # Hosted web_search stays off while web.run is registered. A thread that
             # selects Search MCP gets neither while apps are enabled and
@@ -234,6 +267,12 @@ in
             '';
 
         "codex/config" = configCheck;
+        "codex/browser-cache" =
+          pkgs.runCommandLocal "codex-browser-cache-check" { passthru.runtimeCheck = true; }
+            ''
+              ${pkgs.python314.interpreter} -I ${browserCacheTest}
+              touch "$out"
+            '';
 
         # Fails when the settings would let Codex send telemetry to OpenAI, with
         # local telemetry on or off. Codex defaults analytics events and Statsig
@@ -267,6 +306,10 @@ in
                     {
                       leaks = settings.analytics.enabled or true;
                       why = "analytics.enabled is not false, so analytics events, and Statsig metrics when metrics_exporter is unset, reach OpenAI";
+                    }
+                    {
+                      leaks = settings.features.backend_first_thread_delete or true;
+                      why = "features.backend_first_thread_delete must be false to keep local thread deletion receipts off";
                     }
                     {
                       leaks = settings.feedback.enabled or true;
@@ -305,6 +348,7 @@ in
             endpointFiles = [
               "analytics/src/client.rs"
               "app-server/src/turn_cost_worker.rs"
+              "backend-client/src/client.rs"
               "backend-client/src/client/chatgpt_turn_cost.rs"
               "backend-client/src/client/statsig.rs"
               "backend-client/src/client/turn_usage.rs"

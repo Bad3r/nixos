@@ -13,7 +13,7 @@
     * Runs the Codex CLI wrapper from `$CODEX_CLI_PATH` (modules/agents/codex/home.nix), not its bundled codex.
     * Draws the tray icon as the OpenAI mark in the bar's status text color.
 */
-{ inputs, ... }:
+{ inputs, metaOwner, ... }:
 {
   flake.nixosModules.apps.chatgpt =
     {
@@ -32,6 +32,12 @@
         extension = ".svg";
       };
       themedPackage = cfg.package.override {
+        # A login session can still export the previous generation's store path.
+        codexCliPath =
+          if config.programs.codex.extended.enable then
+            "${config.home-manager.users.${metaOwner.username}.home.profileDirectory}/bin/codex"
+          else
+            null;
         chatgpt-unwrapped = cfg.package.unwrapped.overrideAttrs (old: {
           postInstall = (old.postInstall or "") + ''
             resources="$out/lib/chatgpt/resources"

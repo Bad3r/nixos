@@ -35,8 +35,9 @@
       The nix-managed layer is written to codex/rules/20-managed.rules.
     * ~/.config/Codex (capitalized) is the desktop app's Electron profile
       (modules/apps/chatgpt/nixos.nix), not CODEX_HOME.
-    * CODEX_CLI_PATH points the desktop app at the wrapper, so its app-server
-      runs this build with the merged config instead of the bundled codex.
+    * CODEX_CLI_PATH follows the profile across switches. The desktop app-server
+      uses the merged config for credential storage. Activation warns if the
+      desktop app needs to refresh the bundled browser runtime.
     * To trust a new project, add it to ~/.config/codex/trusted-projects.toml:
         [projects."/path/to/project"]
         trust_level = "trusted"
@@ -141,8 +142,21 @@ in
         home = {
           packages = [ codexRuntime.codexWrapped ];
 
-          # Seed user-managed trusted projects file on first activation
           activation = {
+            codex-browser-cache = lib.mkIf (codexSettings.baseSettings.mcp_servers ? node_repl) (
+              lib.hm.dag.entryAfter [ "linkGeneration" "installPackages" ] ''
+                pending=${lib.escapeShellArg "${configDir}/runtime/browser-cache-warning"}
+                if ! run ${lib.getExe' pkgs.coreutils "timeout"} 10s \
+                  ${pkgs.python314.interpreter} -I ${codexRuntime.browserCacheChecker codexRuntime.baseConfigFile (lib.getExe codexRuntime.codexWrapped)}; then
+                  warnEcho ${lib.escapeShellArg codexRuntime.cacheWarning}
+                  run mkdir -p "$pending" || warnEcho "Could not queue the Codex browser cache warning."
+                elif [[ -d "$pending" ]]; then
+                  run rmdir -- "$pending" || warnEcho "Could not clear the Codex browser cache warning."
+                fi
+              ''
+            );
+
+            # Seed user-managed trusted projects on first activation.
             codexTrustedProjectsSeed = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
               userProjects="${configDir}/trusted-projects.toml"
               if [ ! -f "$userProjects" ]; then
@@ -178,7 +192,7 @@ in
             // {
               CODEX_HOME = lib.mkDefault configDir;
               # The desktop app runs this codex instead of its bundled copy.
-              CODEX_CLI_PATH = lib.getExe codexRuntime.codexWrapped;
+              CODEX_CLI_PATH = "${config.home.profileDirectory}/bin/codex";
             };
         };
 

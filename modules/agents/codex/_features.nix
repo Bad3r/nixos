@@ -50,6 +50,9 @@
   # Prompt Codex Apps connector auth failures through MCP URL elicitations.
   auth_elicitation = false; # Stable; upstream: true
 
+  # Deletion receipts send thread, user and account IDs independently of analytics.
+  backend_first_thread_delete = false; # UnderDevelopment; upstream: false
+
   # Migrate legacy local rollout files to paginated history in the background.
   # background_paginated_rollout_migration = false; # UnderDevelopment; upstream: false
 
@@ -532,9 +535,8 @@
   # Normalize prompt images with the reviewed image sanitizer.
   # safe_image_decoder = false; # UnderDevelopment; upstream: false
 
-  # Store CLI auth in the encrypted local secrets backend when keyring storage is
-  # selected.
-  # secret_auth_storage = false; # Stable; upstream: false
+  # CLI and desktop share the existing direct keyring entry.
+  secret_auth_storage = false; # Stable; upstream: false
 
   # Allow root agents to send async user messages without model catalog support.
   # send_message_to_user_async = false; # UnderDevelopment; upstream: false

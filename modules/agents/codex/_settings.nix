@@ -43,6 +43,7 @@ let
   codexDefaultSettings = import ./_default-settings.nix;
 
   pluginSettings = import ./_plugins.nix {
+    desktopEnabled = osConfig.programs.chatgpt.extended.enable or false;
     enabledPlugins = osConfig.programs.codex.extended.plugins;
     inherit
       lib

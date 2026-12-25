@@ -1,4 +1,11 @@
 # Omit a client to leave the plugin out of its generated config.
+let
+  # An app supplies its plugins only where the host already enables it.
+  chatgptPlugin = {
+    app = "chatgpt";
+    codex = true;
+  };
+in
 {
   "cc-plugin-you-should-know@builtin" = {
     claude-code = true;
@@ -93,36 +100,16 @@
     program = "kagi-search";
     commandOption = "searchCommand";
   };
-  "browser@openai-bundled" = {
-    codex = true;
-  };
-  "chrome@openai-bundled" = {
-    codex = true;
-  };
-  "codex-app-tools@openai-bundled" = {
-    codex = true;
-  };
-  "unified-computer-use@openai-bundled" = {
-    codex = true;
-  };
-  "visualize@openai-bundled" = {
-    codex = true;
-  };
-  "documents@openai-primary-runtime" = {
-    codex = true;
-  };
-  "pdf@openai-primary-runtime" = {
-    codex = true;
-  };
-  "presentations@openai-primary-runtime" = {
-    codex = true;
-  };
-  "spreadsheets@openai-primary-runtime" = {
-    codex = true;
-  };
-  "template-creator@openai-primary-runtime" = {
-    codex = true;
-  };
+  "browser@openai-bundled" = chatgptPlugin;
+  "chrome@openai-bundled" = chatgptPlugin;
+  "codex-app-tools@openai-bundled" = chatgptPlugin;
+  "unified-computer-use@openai-bundled" = chatgptPlugin;
+  "visualize@openai-bundled" = chatgptPlugin;
+  "documents@openai-primary-runtime" = chatgptPlugin;
+  "pdf@openai-primary-runtime" = chatgptPlugin;
+  "presentations@openai-primary-runtime" = chatgptPlugin;
+  "spreadsheets@openai-primary-runtime" = chatgptPlugin;
+  "template-creator@openai-primary-runtime" = chatgptPlugin;
   # Account-synced remote plugin; the bundle stays under the Codex plugin cache.
   "codex-security@openai-curated-remote" = {
     codex = true;

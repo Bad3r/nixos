@@ -21,7 +21,13 @@ in
         }
       ) catalog;
     };
-    apply = lib.filterAttrs (_: enabled: enabled != null);
+    apply = lib.filterAttrs (
+      key: enabled:
+      let
+        app = catalog.${key}.app or null;
+      in
+      enabled != null && (app == null || config.programs.${app}.extended.enable or false)
+    );
   };
 
   config = lib.mkIf cfg.enable (
