@@ -114,7 +114,7 @@ The output row count is the exact number of damaged paths, and the `bad_blocks /
 
 ## Verification
 
-`services.duplicati-r2.verify` enables shared verification timers for every backup target. The unit calls `duplicati-cli test <dest> --samples=<n>` on each `verify.onCalendar` tick; each sample downloads one random dlist, dindex, and dblock and checks recorded sizes and content hashes (the AES Crypt HMAC-SHA256 tag is verified during decryption). Failures surface as a non-zero exit status in the journal (3 when sampled volumes fail verification) long before the next backup attempt. Caveat: upstream `duplicati-cli test` takes the sample count as a positional argument (`test <dest> <n>`) and recognizes no `--samples` option, so the unit's flag is ignored (one sample per tick) and manual runs must use the positional form.
+`services.duplicati-r2.verify` enables shared verification timers for every backup target. The unit calls `duplicati-cli test <dest> <n>` with the target's database on each `verify.onCalendar` tick; each sample downloads one random dlist, dindex, and dblock and checks recorded sizes and content hashes (the AES Crypt HMAC-SHA256 tag is verified during decryption). Failures surface as a non-zero exit status in the journal (3 or 100 when sampled volumes fail verification) long before the next backup attempt. A unit without a local database fails, since the test compares volumes with the hashes recorded there. Verification and backup of one target take turns on that database.
 
 Recommended cadence:
 

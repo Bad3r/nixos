@@ -135,6 +135,29 @@ let
         '')
       ];
     };
+    duplicati-r2-units = {
+      dir = ../../tests/duplicati-r2-units;
+      subjects = [ ];
+      extraInputs = pkgs: [
+        pkgs.jq
+        pkgs.gnused
+        pkgs.gnugrep
+        pkgs.util-linux
+        pkgs.duplicati
+      ];
+      packages =
+        { pkgs, ... }:
+        let
+          cfg = nixosConfigurations.songbird.config.services.duplicati-r2;
+        in
+        [
+          (pkgs.runCommand "duplicati-r2-units-test-subjects" { } ''
+            mkdir -p "$out/bin"
+            cp ${cfg.backupPackage}/bin/duplicati-r2-backup "$out/bin/duplicati-r2-backup-test-subject"
+            cp ${cfg.verifyPackage}/bin/duplicati-r2-verify "$out/bin/duplicati-r2-verify-test-subject"
+          '')
+        ];
+    };
     prune-old-stashes = {
       dir = ../../tests/prune-old-stashes;
       subjects = [
