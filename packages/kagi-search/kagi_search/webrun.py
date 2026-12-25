@@ -923,7 +923,7 @@ def _search(call: _Call, request: Request, search: Searcher, group: Group) -> No
     call.put_first(skipped)
     if not skipped and not found:
         call.blocks.append(EMPTY_SEARCH)
-    elif not found and empty:
+    elif skipped and empty:
         call.blocks.append(empty_search_block(empty))
 
 
