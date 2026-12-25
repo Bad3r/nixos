@@ -94,11 +94,12 @@ browser-fetch --browser never https://example.org/
 Take a screenshot of a page, which always renders in Camoucat:
 
 ```sh
-browser-fetch --screenshot page.png https://example.org/
-browser-fetch --screenshot page.png --full-page https://example.org/
+browser-fetch --screenshot https://example.org/
+browser-fetch --screenshot --full-page https://example.org/
 ```
 
-It prints the path instead of the page's text; with `--json`, the record keeps the text and names the path in `screenshot`.
+The PNG is saved where [binary bodies](#content-types) are, and its path is printed instead of the page's text.
+With `--json`, the record keeps the text and names the path in `screenshot`.
 The image has the size of the fingerprint's window in CSS pixels, or that width and the page's full height with `--full-page`.
 A redirect to another host or an HTTP error writes no image.
 

@@ -89,6 +89,8 @@ class Page:
     retry_after: str | None = None
     saved_path: str | None = None
     saved_bytes: int | None = None
+    # Where the command line saved the render's image.
+    screenshot: str | None = None
     # Whether a document converter wrote the text, rather than raw bytes.
     converted: bool = False
     # What the fetch did without, for BROWSER_FETCH_DEBUG.
@@ -282,7 +284,8 @@ class Client:
         return self._run.warnings
 
 
-def _save_binary(body: bytes, content_type: str, save_dir: Path) -> Path:
+def save_body(body: bytes, content_type: str, save_dir: Path) -> Path:
+    """Write a body, or a page's screenshot, to a new private file in save_dir."""
     save_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     extension = _EXTENSIONS.get(convert.media_type(content_type), "bin")
     name = f"webfetch-{time.time_ns() // 1_000_000}-{secrets.token_hex(3)}.{extension}"
@@ -300,7 +303,7 @@ def _content(run: _Fetch, page: Page, body: bytes) -> None:
         page.text = convert.html_to_markdown(convert.decode(body, content_type), run.left())
         return
     if convert.is_binary(content_type):
-        saved = _save_binary(body, content_type, run.settings.save_dir)
+        saved = save_body(body, content_type, run.settings.save_dir)
         page.saved_path, page.saved_bytes = str(saved), len(body)
         if convert.has_converter(content_type):
             page.text = convert.document_to_markdown(body, content_type, run.left())
