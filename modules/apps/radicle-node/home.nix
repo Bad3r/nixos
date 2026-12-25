@@ -36,7 +36,7 @@ _: {
         };
         systemd.user.services.radicle-node.Service = {
           # --force would also take the socket from a node started by hand.
-          ExecCondition = "${notRunning}";
+          ExecStartPre = "${notRunning}";
           ImportCredential = [ "dev.radicle.node.passphrase" ];
         };
 
