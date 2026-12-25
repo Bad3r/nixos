@@ -307,6 +307,17 @@ class FetchTest(unittest.TestCase):
         self.assertEqual((page.via, page.text), ("curl", PAGE))
         self.assertEqual((page.url, page.final_url), (URL, "https://a.example/deep/"))
 
+    def test_raw_survives_a_failed_conversion(self) -> None:
+        """A page the converter cannot read still has a source, returned with a warning."""
+        self.fake.serve({URL: {"status": 200, "headers": HTML, "body": PAGE}})
+        broken = convert.ConversionError("no converter")
+        with unittest.mock.patch.object(convert, "html_to_markdown", side_effect=broken):
+            page = fetch.fetch(URL, dataclasses.replace(self.settings, raw=True))
+            self.assertEqual((page.via, page.text), ("curl", PAGE))
+            self.assertIn("no converter", page.warnings[0])
+            with self.assertRaises(convert.ConversionError):
+                fetch.fetch(URL, self.settings)
+
     def test_raw_gives_the_rendered_dom(self) -> None:
         """With raw, a page its scripts build still goes to the browser, whose DOM is the text."""
         self.fake.serve(
