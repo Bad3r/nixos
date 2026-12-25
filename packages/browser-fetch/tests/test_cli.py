@@ -100,18 +100,6 @@ class MainTest(unittest.TestCase):
         self.assertEqual(json.loads(out)["text"], "hi")
         self.assertEqual(list(self.runtime.iterdir()), [])
 
-    def test_raw_prints_the_source(self) -> None:
-        """--raw prints an HTML page's source; without it the page is Markdown."""
-        url = "https://example.org/"
-        body = "<h1>Hi</h1><p>" + "words " * 40 + "</p>"
-        headers = {"Content-Type": "text/html"}
-        self.fake.serve({url: {"status": 200, "headers": headers, "body": body}})
-        self.assertEqual(self.run_main("--raw", url)[:2], (0, f"{body}\n"))
-        status, out, _ = self.run_main("--json", url)
-        self.assertEqual(status, 0)
-        self.assertIn("# Hi", json.loads(out)["text"])
-        self.assertNotIn("finalUrl", json.loads(out))
-
     def test_text_output_takes_the_window(self) -> None:
         """Without --json, --offset and --max-chars still choose the code units printed."""
         self.fake.serve(
@@ -127,6 +115,18 @@ class MainTest(unittest.TestCase):
         self.assertEqual((status, out), (0, "bc\n"))
         status, out, _ = self.run_main("--offset", "2", "--max-chars", "2", "https://example.org/")
         self.assertEqual((status, out), (0, "?b\n"))
+
+    def test_raw_prints_the_source(self) -> None:
+        """--raw prints an HTML page's source; without it the page is Markdown."""
+        url = "https://example.org/"
+        body = "<h1>Hi</h1><p>" + "words " * 40 + "</p>"
+        headers = {"Content-Type": "text/html"}
+        self.fake.serve({url: {"status": 200, "headers": headers, "body": body}})
+        self.assertEqual(self.run_main("--raw", url)[:2], (0, f"{body}\n"))
+        status, out, _ = self.run_main("--json", url)
+        self.assertEqual(status, 0)
+        self.assertIn("# Hi", json.loads(out)["text"])
+        self.assertNotIn("finalUrl", json.loads(out))
 
     def test_failure_leaves_no_work_directory_and_no_cookie(self) -> None:
         """A failed fetch exits 4, masks the cookie and removes its work directory."""
