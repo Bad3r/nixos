@@ -82,7 +82,8 @@ let
                 case "''${1:-help}" in
                   list)
                     echo -e "''${BLUE}System generations:''${NC}"
-                    nix-env --list-generations -p /nix/var/nix/profiles/system
+                    # Listing takes the profile lock, which only root can open.
+                    sudo nix-env --list-generations -p /nix/var/nix/profiles/system
                     ;;
 
                   current)
