@@ -35,12 +35,26 @@ _: {
     }:
     let
       inherit (lib) mkDefault;
-      dark2026Nvim = pkgs.vimUtils.buildVimPlugin {
-        pname = "dark-2026-nvim";
-        version = inputs.dark-2026-nvim.shortRev or "unstable";
-        src = inputs.dark-2026-nvim;
-        meta.homepage = "https://github.com/boonyarit-iamsaard/dark-2026.nvim";
-      };
+      mkFlakePlugin =
+        pname: input: homepage:
+        pkgs.vimUtils.buildVimPlugin {
+          inherit pname;
+          version = input.shortRev or "unstable";
+          src = input;
+          meta.homepage = homepage;
+        };
+      dark2026Nvim =
+        mkFlakePlugin "dark-2026-nvim" inputs.dark-2026-nvim
+          "https://github.com/boonyarit-iamsaard/dark-2026.nvim";
+      refjumpNvim =
+        mkFlakePlugin "refjump-nvim" inputs.refjump-nvim
+          "https://github.com/mawkler/refjump.nvim";
+      smartScrolloffNvim =
+        mkFlakePlugin "smart-scrolloff-nvim" inputs.smart-scrolloff-nvim
+          "https://github.com/tonymajestro/smart-scrolloff.nvim";
+      vimAutoread =
+        mkFlakePlugin "vim-autoread" inputs.vim-autoread
+          "https://github.com/djoshea/vim-autoread";
       nixdFlake = import ../_nixd-flake.nix;
       nvimEnabled = lib.attrByPath [ "programs" "neovim" "extended" "enable" ] false osConfig;
       nvimPkg = lib.attrByPath [
@@ -116,7 +130,7 @@ _: {
                 termguicolors = true;
                 signcolumn = "yes";
                 cursorline = true;
-                scrolloff = 8;
+                # scrolloff is managed dynamically by smart-scrolloff.nvim.
                 sidescrolloff = 8;
                 wrap = false;
 
@@ -517,6 +531,8 @@ _: {
                 vim.treesitter.language.register("json", "jsonl")
 
                 require("cheatsheet").setup({})
+                require("refjump").setup({})
+                require("smart-scrolloff").setup({ scrolloff_percentage = 0.2 })
               '';
 
               # plenary.nvim is added explicitly because the pinned nixvim/nixpkgs
@@ -524,6 +540,9 @@ _: {
               # onto the packpath.
               extraPlugins = [
                 dark2026Nvim
+                refjumpNvim
+                smartScrolloffNvim
+                vimAutoread
                 pkgs.vimPlugins.cheatsheet-nvim
                 pkgs.vimPlugins.plenary-nvim
               ];
