@@ -1,6 +1,6 @@
 name: Install flake-eval
 description: >-
-  Install flake-eval, a pure flake evaluation for a review agent, after Nix.
+  Install flake-eval, a pure flake evaluation for a review agent, after Nix, and drop the Nix token. Later steps cannot fetch private inputs.
 inputs:
   flake:
     description: Directory of the flake that flake-eval evaluates.
@@ -30,15 +30,15 @@ runs:
         printf '#!/bin/bash\nexec /usr/local/libexec/flake-eval %q "$@"\n' \
           "$flake" | sudo tee /usr/local/bin/flake-eval >/dev/null
         sudo chmod 0755 /usr/local/bin/flake-eval
-    - name: Fetch flake inputs
+    - name: Fetch flake inputs and drop the Nix token
       shell: bash
       env:
         FLAKE: ${{ inputs.flake }}
       # Before the session, so the agent's first evaluation fits the Bash
       # tool's default timeout. A flake the pull request breaks still gets its
       # review, and the agent meets the same error through flake-eval.
-      # The private inputs need the Nix token, which drop-nix-token removes before
-      # the session, so all of them are fetched here.
+      # The private inputs need the Nix token, which the agent must not read, so
+      # every input is fetched before the token goes.
       run: |-
         if ! nix flake prefetch-inputs --no-accept-flake-config \
           "path:$(realpath -e "$FLAKE")"; then
@@ -47,3 +47,4 @@ runs:
         if ! flake-eval --json nixosConfigurations builtins.attrNames; then
           echo "::warning::flake-eval failed on the pull request's flake"
         fi
+        "$GITHUB_ACTION_PATH/../drop-nix-token/drop-nix-token.sh"

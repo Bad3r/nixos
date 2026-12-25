@@ -50,8 +50,6 @@ jobs:
       - name: Install flake-eval
         id: flake-eval
         uses: ./.github/actions/flake-eval
-      - name: Drop the Nix token
-        uses: ./.github/actions/drop-nix-token
       # /code-review takes no instructions of its own and runs in a subagent, so
       # what this workflow adds goes into the subagent system prompt.
       - name: Write review instructions

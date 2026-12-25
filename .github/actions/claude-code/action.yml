@@ -10,8 +10,8 @@ runs:
   steps:
     # Claude Code itself maps a model alias such as `opus` to a model, and
     # claude-code-action installs the version its own release was cut with, so
-    # the alias stays on an older model until the action moves. This is the
-    # version the hosts run, and `nix flake update llm-agents` moves both.
+    # the alias stays on an older model until the action moves. Here it follows
+    # `nix flake update llm-agents` instead.
     - name: Build Claude Code
       id: build
       shell: bash

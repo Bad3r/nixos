@@ -100,8 +100,6 @@ jobs:
         uses: ./.github/actions/flake-eval
         with:
           flake: pr-head
-      - name: Drop the Nix token
-        uses: ./.github/actions/drop-nix-token
       - name: Review under OCR delegation
         id: claude
         uses: anthropics/claude-code-action@cfc3eb22bfed5c26ef66e3223c982af27e4524de # v1.0.231

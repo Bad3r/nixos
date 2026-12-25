@@ -18,13 +18,12 @@ if [ "${#tokens[@]}" -eq 0 ]; then
 fi
 
 sudo find "$conf" -type f -exec sed -i '/access-tokens/d' {} +
-# The receipt holds the installer's whole configuration, and only an uninstall
-# reads it.
-if [ -e "$receipt" ]; then
-	sudo chmod 0600 "$receipt"
-fi
 
 for token in "${tokens[@]}"; do
+	# The receipt records the configuration that the installer was given.
+	if [ -e "$receipt" ]; then
+		sudo sed -i "s|$token|removed|g" "$receipt"
+	fi
 	if grep -rqsF -- "$token" "$conf" "$receipt"; then
 		echo "::error::a file still holds the Nix token"
 		exit 1
