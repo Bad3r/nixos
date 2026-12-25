@@ -8,7 +8,13 @@
   Notes:
     * Home Manager links a VS Code Dark 2026 theme and merges it and the Stylix fonts into settings.json.
 */
-{ inputs, ... }:
+{ config, inputs, ... }:
+let
+  inherit (config.flake.lib) vscodeDark2026;
+  vscode = vscodeDark2026.hex;
+  vscodeAlpha = vscodeDark2026.alpha;
+  vscodeAnsi = vscodeDark2026.ansi;
+in
 {
   flake.nixosModules.apps.herdr-app =
     {
@@ -45,8 +51,6 @@
     }:
     let
       colors = config.lib.stylix.colors.withHashtag;
-      vscode = import ../stylix/_vscode-dark-2026.nix;
-      vscodeAnsi = import ../stylix/_vscode-dark-2026-ansi.nix;
       themeName = "vscode-dark-2026";
       dim = vscode."editorLineNumber.foreground";
       # VS Code Dark 2026 (2026-dark.json) over every herdr-app theme token.
@@ -62,8 +66,8 @@
           canvas = colors.base01; # panel.background
           popover = vscode."editorWidget.background";
           raised = vscode."checkbox.background";
-          hover = "#ffffff14"; # list.hoverBackground
-          selected = "#ffffff22"; # list.activeSelectionBackground
+          hover = vscodeAlpha."list.hoverBackground";
+          selected = vscodeAlpha."list.activeSelectionBackground";
           border = colors.base02; # widget.border
           input = vscode."input.border";
           muted = colors.base04; # descriptionForeground
@@ -72,7 +76,7 @@
           accent_foreground = vscode."button.foreground";
           solid = vscode."button.background";
           solid_foreground = vscode."button.foreground";
-          ring = "${vscode."statusBarItem.prominentBackground"}b3"; # focusBorder
+          ring = vscodeAlpha.focusBorder;
           working = vscode."list.warningForeground";
           blocked = vscode.errorForeground;
           done = vscode."charts.blue";

@@ -1,6 +1,10 @@
 # Claude Code theme after VS Code Dark 2026 (2026-dark.json); Stylix slots
 # where the palette has the color, VS Code values where it has none.
-{ lib, colors }:
+{
+  lib,
+  colors,
+  vscode,
+}:
 let
   channels =
     hex:
@@ -28,7 +32,6 @@ let
       )
     );
   shimmer = c: over colors.base07 89 c;
-  vscode = import ../../stylix/_vscode-dark-2026.nix;
 
   editor = colors.base00; # editor.background
   accent = vscode."statusBarItem.prominentBackground";

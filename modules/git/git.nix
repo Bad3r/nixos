@@ -1,4 +1,12 @@
-{ lib, metaOwner, ... }:
+{
+  config,
+  lib,
+  metaOwner,
+  ...
+}:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
 {
   flake.homeManagerModules.base =
     {
@@ -14,7 +22,6 @@
       githubUnsignedEmail = "github@unsigned.sh";
       githubUnsignedSigningKey = metaOwner.gitSigningPublicKey;
       gitAllowedSignersPath = "${config.xdg.configHome}/git/allowed_signers";
-      vscode = import ../stylix/_vscode-dark-2026.nix;
 
       # Home Manager defines git-maintenance@ only under both switches.
       maintenanceEnabled = config.programs.git.enable && config.programs.git.maintenance.enable;

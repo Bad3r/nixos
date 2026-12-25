@@ -11,9 +11,10 @@
   through /etc/xdg/kdeglobals, which KConfig cascades under each user's own
   kdeglobals, so a scheme picked in an app still wins.
 */
-{ lib, ... }:
+{ config, lib, ... }:
 let
-  vscode = import ./_vscode-dark-2026.nix;
+  inherit (config.flake.lib) vscodeDark2026;
+  vscode = vscodeDark2026.hex;
 
   KdeColorSchemeModule =
     { config, pkgs, ... }:
@@ -22,13 +23,7 @@ let
       name = config.lib.stylix.colors.scheme;
       id = lib.concatStrings (lib.filter lib.isString (builtins.split "[^a-zA-Z0-9]" name));
 
-      triple =
-        hex:
-        lib.concatMapStringsSep "," (i: toString (lib.fromHexString (builtins.substring i 2 hex))) [
-          1
-          3
-          5
-        ];
+      triple = vscodeDark2026.toRgbCsv;
 
       accent = vscode."menu.selectionBorder";
       roles = {

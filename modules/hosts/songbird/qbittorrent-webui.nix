@@ -3,19 +3,24 @@
 # stock Web UI the service serves in place of its built-in one.
 { config, lib, ... }:
 let
-  inherit (config.flake.lib) octicons;
+  inherit (config.flake.lib) octicons vscodeDark2026;
   webuiIcons = import ./qbittorrent-webui/_icons.nix;
-  vscode = import ../../stylix/_vscode-dark-2026.nix;
+  vscode = vscodeDark2026.hex;
+  vscodeCss = vscodeDark2026.cssRgb;
 
-  # theme.css.mustache with {{vscode-<id>}} filled in before the Stylix render.
+  # theme.css.mustache with {{vscode-rgb-<id>}} and {{vscode-<id>}} filled in
+  # before the Stylix render.
   themeTemplate =
     let
-      ids = builtins.attrNames vscode;
-      sheet = builtins.replaceStrings (map (id: "{{vscode-${id}}}") ids) (map (id: vscode.${id}) ids) (
-        builtins.readFile ./qbittorrent-webui/theme.css.mustache
-      );
+      hexIds = builtins.attrNames vscode;
+      rgbIds = builtins.attrNames vscodeCss;
+      sheet =
+        builtins.replaceStrings
+          ((map (id: "{{vscode-rgb-${id}}}") rgbIds) ++ (map (id: "{{vscode-${id}}}") hexIds))
+          ((map (id: vscodeCss.${id}) rgbIds) ++ (map (id: vscode.${id}) hexIds))
+          (builtins.readFile ./qbittorrent-webui/theme.css.mustache);
       unknown = lib.unique (
-        lib.concatLists (lib.filter lib.isList (builtins.split "\\{\\{vscode-([A-Za-z0-9.]*)" sheet))
+        map builtins.head (lib.filter lib.isList (builtins.split "\\{\\{(vscode-[^}[:space:]]*)" sheet))
       );
     in
     if unknown == [ ] then

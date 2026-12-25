@@ -133,6 +133,11 @@
       };
     };
 
+    dark-2026-nvim = {
+      flake = false;
+      url = "github:boonyarit-iamsaard/dark-2026.nvim";
+    };
+
     refjump-nvim = {
       flake = false;
       url = "github:mawkler/refjump.nvim";

@@ -16,7 +16,11 @@
     * User instructions (~/.gemini/config/AGENTS.md) come from flake.lib.agents.systemPrompt (modules/agents/system-prompt.nix).
     * Marketplace plugin selections come from programs."antigravity-cli".extended.plugins (defaults in modules/agents/_plugins.nix).
 */
-_: {
+{ config, ... }:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
+{
   flake.homeManagerModules.apps."antigravity-cli" =
     {
       config,
@@ -141,7 +145,7 @@ _: {
         ${if light then "customThemeSeedsLight" else "customThemeSeedsDark"} = {
           background = colors.base00;
           foregroundOverride = colors.base05;
-          primary = (import ../../stylix/_vscode-dark-2026.nix)."statusBarItem.prominentBackground";
+          primary = vscode."statusBarItem.prominentBackground";
         };
       };
       cliSettings = import ./_settings.nix;

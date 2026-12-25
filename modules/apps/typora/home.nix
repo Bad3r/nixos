@@ -10,7 +10,11 @@
     * Links the theme CSS into ~/.config/Typora/themes/ and merges the default theme keys into
       Typora's mutable hex-encoded profile.data at activation.
 */
-_: {
+{ config, ... }:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
+{
   flake.homeManagerModules.apps.typora =
     {
       config,
@@ -28,6 +32,7 @@ _: {
           config
           pkgs
           themeName
+          vscode
           ;
       };
       managedSettings = (pkgs.formats.json { }).generate "typora-profile-settings.json" {

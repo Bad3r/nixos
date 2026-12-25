@@ -15,7 +15,11 @@
       palette change lands after the next garbage collection or on a manual reapply.
 */
 
-_: {
+{ config, ... }:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
+{
   flake.homeManagerModules.apps.telegram-desktop =
     {
       config,
@@ -34,7 +38,6 @@ _: {
       inherit (osConfig.programs.telegram-desktop.extended.package.unwrapped) src;
       colors = config.lib.stylix.colors.withHashtag;
 
-      vscode = import ../../stylix/_vscode-dark-2026.nix;
       palette = {
         accent = vscode."statusBarItem.prominentBackground";
         link = vscode."textLink.foreground";

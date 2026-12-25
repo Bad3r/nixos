@@ -1,4 +1,7 @@
-{ inputs, ... }:
+{ config, inputs, ... }:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
 {
   flake.homeManagerModules.apps.tuicr =
     {
@@ -12,7 +15,6 @@
       enabled = lib.attrByPath [ "programs" "tuicr" "extended" "enable" ] false osConfig;
       colors = config.lib.stylix.colors;
       hex = name: "#${colors.${name}}";
-      vscode = import ../../stylix/_vscode-dark-2026.nix;
 
       # tuicr has no Stylix target. Diff backgrounds tint the editor background
       # with the add/delete color, as the bundled themes do.

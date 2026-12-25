@@ -42,7 +42,10 @@
         trust_level = "trusted"
 */
 
-{ inputs, ... }:
+{ config, inputs, ... }:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
 {
   flake.homeManagerModules.apps.codex =
     {
@@ -208,7 +211,12 @@
           "codex/rules/20-managed.rules".source = execPolicy.execPolicyManagedRulesFile;
 
           "codex/themes/base16-stylix.tmTheme".source = import ./_theme.nix {
-            inherit config inputs pkgs;
+            inherit
+              config
+              inputs
+              pkgs
+              vscode
+              ;
           };
 
           # User-level Codex instructions under XDG config home

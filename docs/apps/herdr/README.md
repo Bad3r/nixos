@@ -13,7 +13,7 @@ Set additional TOML fields through `programs.herdr.extended.settings`; its `them
 
 ## Theme
 
-The managed `[theme.custom]` table sets every Herdr palette token from the Stylix scheme and the VS Code Dark 2026 colors in [the shared palette](../../../modules/stylix/_vscode-dark-2026.nix), with the accent, blue, and teal tokens desaturated.
+The managed `[theme.custom]` table sets every Herdr palette token from the Stylix scheme and the VS Code Dark 2026 colors in [the shared palette](../../../modules/stylix/vscode-dark-2026.nix), with the accent, blue, and teal tokens desaturated.
 The sidebar and tab bar use the terminal's default background (`reset`), so they share Kitty's translucency, and the sidebar edge is the faint `surface_dim` separator; popups use the same background inside their accent border.
 Herdr has no theme files and applies these overrides over any selected built-in theme, so the theme picker in Settings has no visible effect.
 Run `herdr server reload-config` after switching to apply palette changes to a running server.
@@ -55,8 +55,8 @@ The system-wide `herdr-core` comes first on PATH; both come from the same llm-ag
 ## herdr-app theme and fonts
 
 The app module links `~/.config/herdr-app/themes/vscode-dark-2026.json`.
-The theme maps every herdr-app color token to the Stylix scheme and the VS Code Dark 2026 colors in [the shared palette](../../../modules/stylix/_vscode-dark-2026.nix).
-Its terminal ANSI colors come from [the shared VS Code Dark 2026 ANSI palette](../../../modules/stylix/_vscode-dark-2026-ansi.nix) that Kitty uses.
+The theme maps every herdr-app color token to the Stylix scheme and the VS Code Dark 2026 colors in [the shared palette](../../../modules/stylix/vscode-dark-2026.nix).
+Its terminal ANSI colors come from [the shared VS Code Dark 2026 ANSI palette](../../../modules/stylix/vscode-dark-2026.nix) that Kitty uses.
 
 herdr-app writes `settings.json` from its zoom keys, Settings screen, and first-run setup.
 Activation therefore merges the managed keys from [the app module](../../../modules/apps/herdr-app.nix) into that file instead of linking it.

@@ -10,7 +10,10 @@
     * The launcher disables Herdr diagnostic logging with HERDR_LOG=off.
     * Agents and user-installed plugins retain their own network behavior.
 */
-{ inputs, ... }:
+{ config, inputs, ... }:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
 {
   flake.nixosModules.apps.herdr =
     {
@@ -62,7 +65,6 @@
     let
       cfg = osConfig.programs.herdr.extended;
       colors = config.lib.stylix.colors.withHashtag;
-      vscode = import ../stylix/_vscode-dark-2026.nix;
       # VS Code Dark 2026 (2026-dark.json) over every Herdr palette token, with
       # desaturated blues. "reset" inherits the terminal's default background.
       theme.custom = {

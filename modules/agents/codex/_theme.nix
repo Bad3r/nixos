@@ -2,10 +2,11 @@
   config,
   inputs,
   pkgs,
+  vscode,
 }:
 let
   colors = config.lib.stylix.colors.withHashtag;
-  ui = import ../../stylix/_vscode-dark-2026.nix;
+  ui = vscode;
   syntaxTheme = config.lib.stylix.colors {
     template = builtins.readFile "${inputs.stylix}/modules/bat/base16-stylix.tmTheme.mustache";
     extension = ".tmTheme";

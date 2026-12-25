@@ -8,7 +8,7 @@
 :root,
 :root.dark {
     color-scheme: dark;
-    scrollbar-color: rgb(168 169 170 / 52%) transparent; /* scrollbarSlider.background */
+    scrollbar-color: {{vscode-rgb-scrollbarSlider.background}} transparent; /* scrollbarSlider.background */
 
     --color-accent-blue: {{vscode-statusBarItem.prominentBackground}};
     --color-text-blue: {{vscode-textLink.foreground}};
@@ -23,7 +23,7 @@
     --color-background-blue: {{vscode-button.background}};
     --color-background-popup: {{vscode-editorWidget.background}};
     --color-background-default: #{{base01-hex}};
-    --color-background-hover: rgb(255 255 255 / 8%); /* list.hoverBackground */
+    --color-background-hover: {{vscode-rgb-list.hoverBackground}}; /* list.hoverBackground */
     --color-border-blue: {{vscode-menu.selectionBorder}};
     --color-border-default: #{{base02-hex}};
     /* Icons are drawn in icon.foreground; hover lifts them to foreground. */
@@ -93,7 +93,7 @@
 }
 
 :root #mochaToolbar .mochaToolButton:hover {
-    background-color: rgb(255 255 255 / 8%); /* list.hoverBackground */
+    background-color: {{vscode-rgb-list.hoverBackground}}; /* list.hoverBackground */
 }
 
 /* Menus: the menu bar's, the context menus, and the tag picker. */
@@ -104,7 +104,7 @@
     background-color: {{vscode-menu.background}};
     border: 1px solid #{{base02-hex}}; /* menu.border */
     border-radius: 6px;
-    box-shadow: rgb(0 0 0 / 36%) 0 0 8px 2px; /* widget.shadow */
+    box-shadow: {{vscode-rgb-widget.shadow}} 0 0 8px 2px; /* widget.shadow */
     padding: 4px;
 }
 
@@ -117,7 +117,7 @@
 :root #desktopNavbar li ul li div.anchor:hover,
 :root .contextMenu li a:hover,
 :root .vsb-menu li:hover {
-    background-color: rgb(57 148 188 / 15%); /* menu.selectionBackground */
+    background-color: {{vscode-rgb-menu.selectionBackground}}; /* menu.selectionBackground */
     border-radius: 4px;
     color: #{{base05-hex}}; /* menu.selectionForeground */
     outline: 1px solid {{vscode-menu.selectionBorder}};
@@ -161,7 +161,7 @@
 }
 
 :root ul.filterList span.link:hover {
-    background-color: rgb(255 255 255 / 8%); /* list.hoverBackground */
+    background-color: {{vscode-rgb-list.hoverBackground}}; /* list.hoverBackground */
     color: #{{base05-hex}};
 }
 
@@ -179,7 +179,7 @@
 :root .dynamicTableDiv table.dynamicTable tbody tr:hover,
 :root #torrentFilesTableDiv .dynamicTable tr.nonAlt:hover,
 :root #addTorrentFilesTableDiv .dynamicTable tr.nonAlt:hover {
-    background-color: rgb(255 255 255 / 8%); /* list.hoverBackground */
+    background-color: {{vscode-rgb-list.hoverBackground}}; /* list.hoverBackground */
     color: #{{base05-hex}};
 }
 
@@ -189,7 +189,7 @@
 }
 
 :root .altRowColors tbody tr:nth-child(odd of :not(.invisible)) {
-    background-color: rgb(255 255 255 / 3%);
+    background-color: {{vscode-rgb-tree.tableOddRowsBackground}};
 }
 
 :root table,
@@ -211,7 +211,7 @@
     background-color: #{{base01-hex}}; /* panel.background */
     border: 1px solid #{{base02-hex}}; /* editorWidget.border */
     border-radius: 6px;
-    box-shadow: rgb(0 0 0 / 36%) 0 0 8px 2px; /* widget.shadow */
+    box-shadow: {{vscode-rgb-widget.shadow}} 0 0 8px 2px; /* widget.shadow */
 }
 
 :root .mochaOverlay,
@@ -246,7 +246,7 @@
 }
 
 :root #modalOverlay {
-    background: rgb(0 0 0 / 40%);
+    background: {{vscode-rgb-dialog.modalBackdrop}};
 }
 
 :root fieldset {
@@ -385,7 +385,7 @@
 :root button:hover:not(:disabled),
 :root input[type="button"]:hover:not(:disabled),
 :root input[type="reset"]:hover:not(:disabled) {
-    background-color: rgb(255 255 255 / 6%); /* button.secondaryHoverBackground */
+    background-color: {{vscode-rgb-button.secondaryHoverBackground}}; /* button.secondaryHoverBackground */
 }
 
 :root button[type="submit"],
@@ -473,5 +473,5 @@
 }
 
 :root #contextCategoryList img.highlightedCategoryIcon {
-    background-color: rgb(255 255 255 / 13%); /* list.activeSelectionBackground */
+    background-color: {{vscode-rgb-list.activeSelectionBackground}}; /* list.activeSelectionBackground */
 }

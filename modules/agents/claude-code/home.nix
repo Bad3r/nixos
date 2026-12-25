@@ -47,7 +47,11 @@
       and _launcher.nix (launcher environment and binary selection).
 */
 
-_: {
+{ config, ... }:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
+{
   flake.homeManagerModules.apps."claude-code" =
     {
       config,
@@ -73,7 +77,7 @@ _: {
       claudeEnv = import ./_env.nix;
       themeSlug = lib.removePrefix "custom:" (import ./_settings.nix).theme;
       claudeTheme = import ./_theme.nix {
-        inherit lib;
+        inherit lib vscode;
         colors = config.lib.stylix.colors.withHashtag;
       };
       sbxEnabled = agents.skills.sbx.enabledOn osConfig;
