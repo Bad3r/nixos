@@ -336,7 +336,14 @@ def _via_browser(run: _Fetch, url: str, page_url: str, reason: str) -> Page:
             redirect_to=rendered.blocked.target,
         )
     if not _successful(rendered.status):
-        return Page("http_error", url, rendered.status, via="browser", reason=reason)
+        return Page(
+            "http_error",
+            url,
+            rendered.status,
+            final_url=rendered.url,
+            via="browser",
+            reason=reason,
+        )
     page = Page(
         "ok",
         url,
@@ -394,7 +401,7 @@ def _follow(run: _Fetch, url: str, target: str) -> Page:
         if response.status in urls.REDIRECT_STATUSES:
             location = (response.header("location") or "").strip()
             if not location:
-                return Page("http_error", url, response.status)
+                return Page("http_error", url, response.status, final_url=current)
             following = urljoin(current, location)
             if urls.redirect_allowed(current, following):
                 current = following
@@ -446,7 +453,13 @@ def _answer(run: _Fetch, url: str, current: str, response: curl.Response) -> Pag
                 f"the browser could not render the page, so curl's copy stands: {error}"
             )
     if not ok:
-        return Page("http_error", url, response.status, retry_after=_retry_after(response))
+        return Page(
+            "http_error",
+            url,
+            response.status,
+            final_url=current,
+            retry_after=_retry_after(response),
+        )
     if html is None:
         _content(run, page, body)
     elif run.settings.raw:

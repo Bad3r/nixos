@@ -128,6 +128,28 @@ class MainTest(unittest.TestCase):
         self.assertIn("# Hi", json.loads(out)["text"])
         self.assertNotIn("finalUrl", json.loads(out))
 
+    def test_raw_keeps_an_http_error_off_stdout(self) -> None:
+        """With --raw, a page that failed is an error, so stdout holds only a page's source."""
+        url = "https://example.org/"
+        self.fake.serve({url: {"status": 404}})
+        status, out, err = self.run_main("--raw", url)
+        self.assertEqual((status, out), (cli.FETCH_EXIT, ""))
+        self.assertIn(f"{url} answered HTTP 404 Not Found", err)
+
+    def test_final_url_names_only_a_redirects_end(self) -> None:
+        """Another spelling of the URL is no redirect; an HTTP error after one is."""
+        self.fake.serve(
+            {
+                "https://example.org": {"status": 200, "headers": {"Content-Type": "text/plain"}},
+                "https://example.org/old": {"status": 301, "headers": {"Location": "/new"}},
+                "https://example.org/new": {"status": 404},
+            }
+        )
+        _, out, _ = self.run_main("--json", "https://Example.org")
+        self.assertNotIn("finalUrl", json.loads(out))
+        _, out, _ = self.run_main("--json", "https://example.org/old")
+        self.assertEqual(json.loads(out)["finalUrl"], "https://example.org/new")
+
     def test_failure_leaves_no_work_directory_and_no_cookie(self) -> None:
         """A failed fetch exits 4, masks the cookie and removes its work directory."""
         self.fake.serve(
