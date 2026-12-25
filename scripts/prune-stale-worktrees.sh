@@ -343,7 +343,8 @@ load_worktree_map() {
 	while IFS= read -r -d '' entry; do
 		case "${entry}" in
 		worktree\ *)
-			current_path="$(canonical "${entry#worktree }")"
+			# -m: the worktree and its parent directories can be gone.
+			current_path="$(readlink -m -- "${entry#worktree }")"
 			if ${first}; then
 				main_worktree="${current_path}"
 				first=false
@@ -514,8 +515,7 @@ process_branch() {
 			return
 		fi
 		if [[ ! -d ${worktree} ]]; then
-			# Registration survives but the directory is gone; branch-only cleanup,
-			# 'git worktree prune' clears the stale registration afterwards.
+			# Dry run only: otherwise 'git worktree prune' has cleared the registration.
 			worktree=missing
 		fi
 	fi
@@ -593,6 +593,12 @@ process_repo() {
 	fi
 	record_repo "${repo}" ok
 
+	# Git refuses to delete a branch whose worktree is registered but gone.
+	if [[ ${mode} != dry-run ]] && ! git -C "${repo}" worktree prune; then
+		error_msg "worktree prune failed for ${repo}"
+		count_blocked=$((count_blocked + 1))
+	fi
+
 	load_worktree_map "${repo}"
 	repo_default_branch="$(default_branch_of "${repo}")"
 
@@ -613,10 +619,6 @@ process_repo() {
 		--format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
 
 	if [[ ${mode} != dry-run ]]; then
-		if ! git -C "${repo}" worktree prune; then
-			error_msg "worktree prune failed for ${repo}"
-			count_blocked=$((count_blocked + 1))
-		fi
 		if ! expire_backup_refs "${repo}"; then
 			error_msg "backup ref expiry failed for ${repo}"
 			count_blocked=$((count_blocked + 1))

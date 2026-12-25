@@ -360,6 +360,31 @@ test_gone_branch_without_worktree_is_deleted() {
 	pass
 }
 
+test_missing_worktree_directories_do_not_stop_the_run() {
+	local out branch
+	make_fixture missingdir
+	add_worktree_branch feat/dir-gone "${root}/proj/dir-gone"
+	add_worktree_branch feat/parent-gone "${root}/other/parent-gone"
+	rm -r "${root}/proj/dir-gone" "${root}/other"
+	delete_on_origin feat/dir-gone
+	delete_on_origin feat/parent-gone
+
+	out="${tmpdir}/missingdir.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}"
+	[[ ${sut_status} -eq 0 ]] || fail "missing-dir: dry run: expected exit 0, got ${sut_status}" "${out}"
+	for branch in feat/dir-gone feat/parent-gone; do
+		assert_contains "${out}" "branch=${branch} .*worktree=missing .*state=would-remove" "missing-dir"
+	done
+
+	run_sut "${out}" --repo "${repo}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "missing-dir: expected exit 0, got ${sut_status}" "${out}"
+	for branch in feat/dir-gone feat/parent-gone; do
+		assert_contains "${out}" "branch=${branch} .*state=removed" "missing-dir"
+		assert_branch_absent "${branch}" "missing-dir"
+	done
+	pass
+}
+
 test_still_remote_and_no_upstream_branches_untouched() {
 	local out
 	make_fixture untouched
@@ -597,6 +622,7 @@ test_force_stashes_dirty_and_removes
 test_flake_lock_only_drift_is_discarded_in_safe_apply
 test_flake_lock_plus_other_dirt_is_skipped
 test_gone_branch_without_worktree_is_deleted
+test_missing_worktree_directories_do_not_stop_the_run
 test_still_remote_and_no_upstream_branches_untouched
 test_already_gone_upstream_removed_with_unverified_backup
 test_helper_is_final_arbiter_for_ignored_state
