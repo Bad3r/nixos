@@ -46,7 +46,7 @@ jq -n --arg root "$test_root" '{
   targets: {photos: {
     path: ($root + "/source"),
     stateDir: ($root + "/state/photos"),
-    extraArgs: ["--exclude=*.tmp", "--disable-module=console-password-input"]
+    extraArgs: ["", "--exclude=*.tmp", "--disable-module=console-password-input"]
   }}
 }' >"$test_root/config.json"
 

@@ -221,7 +221,7 @@ let
           dest_subpath="$slug"
         fi
 
-        mapfile -t extra_args < <(jq -r '.extraArgs // [] | .[]' <<<"$target_json")
+        mapfile -t extra_args < <(jq -r '.extraArgs // [] | .[] | select(. != "")' <<<"$target_json")
 
         state_dir=$(jq -r '.stateDir // empty' <<<"$target_json")
         if [ -z "$state_dir" ]; then
