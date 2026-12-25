@@ -1,6 +1,6 @@
 # browser-fetch
 
-`browser-fetch` fetches a web page the way Firefox does and prints it as Markdown ([module](../../../modules/apps/browser-fetch.nix), [package](../../../packages/browser-fetch/default.nix)).
+`browser-fetch` fetches a web page the way Firefox does and prints it as Markdown, or with `--raw` as its source, which is the DOM when Camoucat rendered it ([module](../../../modules/apps/browser-fetch.nix), [package](../../../packages/browser-fetch/default.nix)).
 It requests the page through curl-impersonate's Firefox profile, which sets the TLS handshake, the HTTP/2 settings and the headers.
 Once a render or login has drawn the fingerprint of the current Camoucat release, the User-Agent and Accept-Language are the fingerprint's instead, so cookies Camoucat earned hold for curl too; until then curl sends its profile's own ([Camoucat's state](#camoucats-state)).
 curl, Camoucat and [kagi-search](../kagi-search/README.md) share one cookie jar under the profile lock, the `cookies.sqlite` of Camoucat's profile, so what one earns, the others send.
@@ -22,7 +22,7 @@ The [package](../../../packages/camoucat/default.nix) checks at build time that 
    browser-fetch --json https://nixos.org/
    ```
 
-Verify that the record's `via` is `curl` and its `status` is `200`.
+Verify that the record's `via` is `curl` and its `status` is `200`; when redirects end on another URL, `finalUrl` names it.
 
 ## Sign in to a site
 

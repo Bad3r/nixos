@@ -21,7 +21,10 @@ _: {
             # Mesh and workload clients; sandboxes keep using loopback
             bind_address = "0.0.0.0:${toString gatewayPort}";
           };
-          drivers.podman.health_check_interval_secs = 10;
+          drivers.podman = {
+            health_check_interval_secs = 10;
+            sandbox_runtime_path = lib.getExe pkgs.openshell-sandbox;
+          };
         };
       };
     in
