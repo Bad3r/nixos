@@ -11,7 +11,8 @@ let
 
         Runtime credentials are rendered from secrets/r2.yaml to:
           /run/secrets/r2/credentials.env
-        This file is owner-readable and can be sourced directly.
+        This file is owner-readable. Export its variables to the shell with:
+          set -a; . /run/secrets/r2/credentials.env; set +a
 
         R2 Docs: https://developers.cloudflare.com/r2/
       '';
@@ -25,7 +26,8 @@ let
         # Recommended: provide credentials via env at runtime
         # export AWS_ACCESS_KEY_ID=...
         # export AWS_SECRET_ACCESS_KEY=...
-        # Alternatively uncomment and place in a user config outside Nix:
+        env_auth = true
+        # Alternatively remove env_auth and place in a user config outside Nix:
         # access_key_id = <ACCESS_KEY_ID>
         # secret_access_key = <SECRET_ACCESS_KEY>
       '';
