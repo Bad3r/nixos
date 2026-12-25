@@ -18,7 +18,7 @@
   Notes:
     * `rm` is aliased to `rip`; the agent `rm` shim runs it with rm's own flags only.
     * An operand that is itself a mount point is skipped: trash-put cannot move it intact.
-    * Home-filesystem trash entries expire after ten days.
+    * Home-filesystem trash entries expire ten days after they were trashed.
 */
 let
   ripModule =
@@ -34,6 +34,34 @@ let
       owner = metaOwner.username;
 
       ripWrapper = pkgs.rip.override { trash-cli = cfg.package; };
+
+      expireTrash = pkgs.writeShellApplication {
+        name = "rip-expire-trash";
+        runtimeInputs = [
+          cfg.package
+          pkgs.coreutils
+          pkgs.findutils
+        ];
+        text = ''
+          trash_dir=$1
+          trash-empty -f --trash-dir "$trash_dir" 10
+
+          # trash-empty cannot delete from read-only directories, such as those of
+          # a Go module cache. It drops their .trashinfo file and deletes whatever
+          # has none on the next run.
+          [[ -d $trash_dir/files ]] || exit 0
+          retry=false
+          while IFS= read -r -d "" entry; do
+            if [[ ! -e $trash_dir/info/''${entry##*/}.trashinfo ]]; then
+              chmod -R u+rwX -- "$entry" || true
+              retry=true
+            fi
+          done < <(find "$trash_dir/files" -mindepth 1 -maxdepth 1 -type d -print0)
+          if "$retry"; then
+            trash-empty -f --trash-dir "$trash_dir" 10
+          fi
+        '';
+      };
 
       ripCompletion = pkgs.writeTextFile {
         name = "rip-zsh-completion";
@@ -127,12 +155,18 @@ let
             remove `~/.local/share/Trash` manually, then rebuild, to pick up
             the new value.
 
-            The directory is created via `systemd.tmpfiles` with the `10d`
-            age qualifier, so entries older than ten days are cleaned up
-            automatically. Override that rule directly if longer retention is
-            required.
+            `rip-expire-trash.timer` deletes entries daily, ten days after they
+            were trashed.
           '';
           example = "/home/alice/.local/share/Trash";
+        };
+
+        expirePackage = lib.mkOption {
+          type = lib.types.package;
+          internal = true;
+          readOnly = true;
+          default = expireTrash;
+          description = "Script that deletes expired entries from the trash directory in its first argument.";
         };
       };
 
@@ -149,12 +183,13 @@ let
         # store sits on the same filesystem as the files being trashed (see
         # `trashPath` above), so it survives reboots outside the `/tmp` tmpfs.
         systemd.tmpfiles.settings."rip-trash" = {
-          # Create the trash directory; clean entries older than 10 days.
+          # No age: tmpfiles ages each nested file by its own timestamps, which
+          # trashing a directory does not change, so it would empty a directory
+          # of old files right after it was trashed.
           ${cfg.trashPath}.d = {
             mode = "0700";
             user = owner;
             group = "users";
-            age = "10d";
           };
           # Bootstrap the XDG data parent so the symlink below can be placed
           # on freshly provisioned users. Without this, `L` is a no-op when
@@ -170,6 +205,25 @@ let
           # migrating from another trash implementation must move it aside
           # before this symlink takes effect.
           "/home/${owner}/.local/share/Trash".L.argument = cfg.trashPath;
+        };
+
+        systemd.services.rip-expire-trash = {
+          description = "Delete trash entries older than ten days";
+          serviceConfig = {
+            Type = "oneshot";
+            User = owner;
+            ExecStart = lib.escapeShellArgs [
+              (lib.getExe cfg.expirePackage)
+              cfg.trashPath
+            ];
+          };
+        };
+        systemd.timers.rip-expire-trash = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = "daily";
+            Persistent = true;
+          };
         };
       };
     };

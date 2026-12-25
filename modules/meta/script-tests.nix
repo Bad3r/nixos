@@ -32,6 +32,15 @@ let
       packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
       extraInputs = pkgs: [ pkgs.nixVersions.latest ];
     };
+    rip-expire-trash = {
+      dir = ../../tests/rip-expire-trash;
+      subjects = [ ];
+      packages = _: [ nixosConfigurations.songbird.config.programs.rip.extended.expirePackage ];
+      extraInputs = pkgs: [
+        pkgs.trash-cli
+        pkgs.gnused
+      ];
+    };
     backup-guard = {
       dir = ../../tests/backup-guard;
       subjects = [
