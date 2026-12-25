@@ -128,6 +128,9 @@ writeShellApplication {
       exit 1
     fi
 
+    # The cache holds absolute paths, the same ones from any working directory.
+    VIDEO_DIR="$(realpath -- "$VIDEO_DIR")"
+
     # Cache setup
     CACHE_DIR="$VIDEO_DIR/.cache"
     CACHE_FILE="$CACHE_DIR/video-durations.tsv"
@@ -142,7 +145,7 @@ writeShellApplication {
       : > "$ERROR_LOG"
     fi
 
-    # Remove deleted files from cache
+    # Remove deleted files and paths outside VIDEO_DIR from cache
     removed=0
     if [[ -s "$CACHE_FILE" ]]; then
       tmp_file=$(mktemp "$CACHE_DIR/.video-durations.XXXXXX")
@@ -158,7 +161,7 @@ writeShellApplication {
           continue
         fi
         filepath="''${record#*$'\t'}"
-        if [[ -f "$filepath" ]]; then
+        if [[ "$filepath" == "''${VIDEO_DIR%/}"/* && -f "$filepath" ]]; then
           printf '%s\n' "$record"
         else
           ((removed++)) || true
@@ -281,6 +284,8 @@ writeShellApplication {
     # Play matching videos with mpv (bounds are inclusive)
     mapfile -t videos < <(LC_ALL=C awk -F'\t' \
       -v min="$MIN" -v max="$MAX" '
+        # ffprobe prints N/A for a file without a duration; no range matches it.
+        (min != "" || max != "") && $1 !~ /^[0-9]/ { next }
         {
           path = substr($0, index($0, "\t") + 1)
           if ((min == "" || ($1+0) >= (min+0)) &&
