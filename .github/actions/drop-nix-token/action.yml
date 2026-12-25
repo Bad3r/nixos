@@ -1,6 +1,6 @@
 name: Drop the Nix token
 description: >-
-  Remove install-nix's github.com token from every file an agent can read.
+  Remove install-nix's token from the files an agent can read.
 runs:
   using: composite
   steps:

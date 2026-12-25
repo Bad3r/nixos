@@ -24,8 +24,13 @@ for token in "${tokens[@]}"; do
 	if [ -e "$receipt" ]; then
 		sudo sed -i "s|$token|removed|g" "$receipt"
 	fi
-	if grep -rqsF -- "$token" "$conf" "$receipt"; then
-		echo "::error::a file still holds the Nix token"
+	files=("$conf")
+	if [ -e "$receipt" ]; then files+=("$receipt"); fi
+	# 1 is "no match"; 2 is a file that grep could not read.
+	status=0
+	sudo grep -rqF -- "$token" "${files[@]}" || status=$?
+	if [ "$status" -ne 1 ]; then
+		echo "::error::the Nix token may still be in ${files[*]}"
 		exit 1
 	fi
 done

@@ -1,6 +1,6 @@
 name: Install flake-eval
 description: >-
-  Install flake-eval, a pure flake evaluation for a review agent, after Nix, and drop the Nix token. Later steps cannot fetch private inputs.
+  Install flake-eval and a guarded git for a review agent, after Nix.
 inputs:
   flake:
     description: Directory of the flake that flake-eval evaluates.
@@ -19,10 +19,9 @@ runs:
       shell: bash
       env:
         FLAKE: ${{ inputs.flake }}
-      # Root-owned and outside the workspace: the git commands the agents are
-      # allowed can write files as the runner user through --output. The
-      # launcher fixes the flake, so the agent cannot point the evaluation at
-      # another directory.
+      # Root-owned and outside the workspace, because the agent runs as the
+      # runner user. The launcher fixes the flake, so the agent cannot point the
+      # evaluation at another directory.
       run: |-
         flake=$(realpath -e "$FLAKE")
         sudo install -D -m 0755 "$GITHUB_ACTION_PATH/flake-eval.sh" \
@@ -30,6 +29,22 @@ runs:
         printf '#!/bin/bash\nexec /usr/local/libexec/flake-eval %q "$@"\n' \
           "$flake" | sudo tee /usr/local/bin/flake-eval >/dev/null
         sudo chmod 0755 /usr/local/bin/flake-eval
+        # /usr/local/bin comes before git's own directory on PATH.
+        git=$(command -v git)
+        if [ "$git" = /usr/local/bin/git ]; then
+          echo "::error::git is already in /usr/local/bin"
+          exit 1
+        fi
+        sudo install -D -m 0755 "$GITHUB_ACTION_PATH/git-guard.sh" \
+          /usr/local/libexec/git-guard
+        printf '#!/bin/bash\nexec /usr/local/libexec/git-guard %q "$@"\n' \
+          "$git" | sudo tee /usr/local/bin/git >/dev/null
+        sudo chmod 0755 /usr/local/bin/git
+        hash -r
+        if git log -1 --output=/dev/null 2>/dev/null; then
+          echo "::error::git-guard is not the first git on PATH"
+          exit 1
+        fi
     - name: Fetch flake inputs and drop the Nix token
       shell: bash
       env:
@@ -42,7 +57,7 @@ runs:
       run: |-
         if ! nix flake prefetch-inputs --no-accept-flake-config \
           "path:$(realpath -e "$FLAKE")"; then
-          echo "::warning::could not fetch every input of the pull request's flake"
+          echo "::warning::could not fetch every flake input"
         fi
         if ! flake-eval --json nixosConfigurations builtins.attrNames; then
           echo "::warning::flake-eval failed on the pull request's flake"
