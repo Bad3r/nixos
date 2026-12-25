@@ -37,13 +37,8 @@ _: {
       inherit (lib) mkDefault;
       dark2026Nvim = pkgs.vimUtils.buildVimPlugin {
         pname = "dark-2026-nvim";
-        version = "0-unstable-2026-11-15";
-        src = pkgs.fetchFromGitHub {
-          owner = "boonyarit-iamsaard";
-          repo = "dark-2026.nvim";
-          rev = "4d19b8f1c1af75ae67d58506fb144e6b09d68e1f";
-          hash = "sha256-RoP+6+Akvl+QFUdfwkwYo++BrKdxtBP3tcXBBvuNx94=";
-        };
+        version = inputs.dark-2026-nvim.shortRev or "unstable";
+        src = inputs.dark-2026-nvim;
         meta.homepage = "https://github.com/boonyarit-iamsaard/dark-2026.nvim";
       };
       nixdFlake = import ../_nixd-flake.nix;
