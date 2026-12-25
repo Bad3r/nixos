@@ -9,6 +9,7 @@ permissions:
 jobs:
   update-librewolf-ubo-lists:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       LISTS_FILE: modules/browsers/_librewolf-ubo-default-lists.json
     steps:
