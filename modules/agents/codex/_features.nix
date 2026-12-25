@@ -532,9 +532,8 @@
   # Normalize prompt images with the reviewed image sanitizer.
   # safe_image_decoder = false; # UnderDevelopment; upstream: false
 
-  # Store CLI auth in the encrypted local secrets backend when keyring storage is
-  # selected.
-  # secret_auth_storage = false; # Stable; upstream: false
+  # CLI and desktop share the existing direct keyring entry.
+  secret_auth_storage = false; # Stable; upstream: false
 
   # Allow root agents to send async user messages without model catalog support.
   # send_message_to_user_async = false; # UnderDevelopment; upstream: false

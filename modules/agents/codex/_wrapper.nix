@@ -256,6 +256,22 @@ let
     fi
 
     prepareBashShellOverride
+    # Desktop appends its rollout flag after app-server. Let the merged
+    # configuration choose the same credential backend as the CLI.
+    if [[ "''${CODEX_INTERNAL_ORIGINATOR_OVERRIDE-}" == "Codex Desktop" &&
+          ( "$1" == app-server || ( "$1" == -c && "$2" == features.code_mode_host=true && "$3" == app-server ) ) ]]; then
+      args=()
+      while (( $# )); do
+        [[ "$1" == -- ]] && break
+        if [[ ( "$1" == -c || "$1" == --config ) && "$2" == features.secret_auth_storage=true ]]; then
+          shift 2
+          continue
+        fi
+        args+=("$1")
+        shift
+      done
+      set -- "''${args[@]}" "$@"
+    fi
     exec ${lib.getExe codexPkg} --no-daemon "$@"
   '';
 in

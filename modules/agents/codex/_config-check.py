@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Bad3r
 
 import copy
+import json
 import os
 import subprocess
 import sys
@@ -39,6 +40,10 @@ generated = Path.cwd() / "generated"
 result = launch(generated)
 require(condition=result.returncode == 0, message=result.stderr)
 config = read_config(generated / "config.toml")
+require(
+    condition=config["features"]["secret_auth_storage"] is False,
+    message="The generated config must select the direct keyring backend",
+)
 features = subprocess.run(
     [executable, "features", "list"],
     env=dict(os.environ, CODEX_HOME=str(generated)),
@@ -52,6 +57,69 @@ for line in features.stdout.splitlines():
     if name in config.get("features", {}):
         require(condition=" ".join(stage) != "removed", message=line)
 print("Generated configuration accepted; no configured feature is marked removed.")
+
+
+def check_auth_backend(
+    originator: str, *, expected_secret: bool, server_first: bool = False
+) -> None:
+    host = ["-c", "features.code_mode_host=true"]
+    args = [
+        *(["app-server", *host] if server_first else [*host, "app-server"]),
+        "--analytics-default-enabled",
+        "--config" if server_first else "-c",
+        "features.secret_auth_storage=true",
+        "-c",
+        "features.shell_snapshot=false",
+    ]
+    env = dict(os.environ, CODEX_HOME=str(auth), CODEX_INTERNAL_ORIGINATOR_OVERRIDE=originator)
+    with subprocess.Popen(
+        ["timeout", "30", wrapper, *args],
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as server:
+        # Closing stdin before the reply can cancel config/read during shutdown.
+        server.stdin.write(
+            '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"}}}\n'
+            '{"method":"initialized"}\n'
+            '{"id":"read","method":"config/read","params":{}}\n'
+        )
+        server.stdin.flush()
+        reply = next((r for r in map(json.loads, server.stdout) if r.get("id") == "read"), {})
+        server.stdin.close()
+        require(
+            condition=server.wait() == 0 and "result" in reply, message=f"{originator}: {reply}"
+        )
+    flags = reply["result"]["config"]["features"]
+    expected_flags = {
+        "secret_auth_storage": expected_secret,
+        "code_mode_host": True,
+        "shell_snapshot": False,
+    }
+    for key, value in expected_flags.items():
+        require(
+            condition=flags.get(key) is value,
+            message=f"{originator}: expected {key}={value}, got {flags.get(key)}",
+        )
+
+
+auth = Path.cwd() / "auth"
+auth.mkdir()
+(auth / "config.base.toml").write_text("""cli_auth_credentials_store = "ephemeral"
+[analytics]
+enabled = false
+[features]
+secret_auth_storage = false
+code_mode_host = false
+shell_snapshot = true
+""")
+check_auth_backend("codex_cli_rs", expected_secret=True)
+check_auth_backend("Codex Desktop", expected_secret=False)
+check_auth_backend("Codex Desktop", expected_secret=False, server_first=True)
+(auth / "overrides.toml").write_text("[features]\nsecret_auth_storage = true\n")
+check_auth_backend("Codex Desktop", expected_secret=True)
+print("Desktop follows the merged auth backend and preserves unrelated CLI overrides.")
 
 fixture = Path.cwd() / "merge"
 fixture.mkdir()

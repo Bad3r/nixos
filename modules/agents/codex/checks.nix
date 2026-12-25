@@ -83,7 +83,10 @@ in
         in
         pkgs.runCommandLocal name
           {
-            nativeBuildInputs = [ pkgs.uv ];
+            nativeBuildInputs = [
+              pkgs.uv
+              pkgs.bubblewrap
+            ];
             UV_PYTHON = lib.getExe pkgs.python314;
             UV_NO_MANAGED_PYTHON = "1";
             UV_OFFLINE = "1";
@@ -234,6 +237,13 @@ in
             '';
 
         "codex/config" = configCheck;
+        "codex/browser-cache" =
+          pkgs.runCommandLocal "codex-browser-cache-check" { passthru.runtimeCheck = true; }
+            ''
+              ${pkgs.python314.interpreter} -I ${./_browser-cache-check.py} \
+                ${./_browser-cache.py} ${(mkRuntime (mkSettings telemetry)).baseConfigFile}
+              touch "$out"
+            '';
 
         # Fails when the settings would let Codex send telemetry to OpenAI, with
         # local telemetry on or off. Codex defaults analytics events and Statsig
