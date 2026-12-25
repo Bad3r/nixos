@@ -92,8 +92,6 @@ in
               kitty = {
                 enable = true;
                 package = null;
-                # Included ahead of settings, so the colors below override it.
-                themeFile = "GitHub_Dark";
                 # Ensure kitty is set as default terminal in user session
                 settings = {
                   # Font and glyph handling
@@ -287,7 +285,8 @@ in
             '';
           }
           (lib.optionalAttrs (options ? stylix) {
-            # GitHub Dark ANSI colors under VS Code Dark 2026 greys, as in Neovim.
+            # VS Code Dark 2026 colors: Stylix greys plus VS Code's built-in dark
+            # ANSI defaults (2026-dark.json overrides no terminal.ansi* keys).
             stylix.targets.kitty = {
               colors.enable = false;
               opacity.enable = false;
@@ -307,6 +306,22 @@ in
               active_tab_foreground = colors.base07;
               inactive_tab_background = colors.base01;
               inactive_tab_foreground = colors.base04;
+              color0 = "#000000";
+              color1 = "#cd3131";
+              color2 = "#0dbc79";
+              color3 = "#e5e510";
+              color4 = "#2472c8";
+              color5 = "#bc3fbc";
+              color6 = "#11a8cd";
+              color7 = "#e5e5e5";
+              color8 = "#666666";
+              color9 = "#f14c4c";
+              color10 = "#23d18b";
+              color11 = "#f5f543";
+              color12 = "#3b8eea";
+              color13 = "#d670d6";
+              color14 = colors.base0C; # terminal.ansiBrightCyan
+              color15 = "#e5e5e5";
             };
           })
         ]
