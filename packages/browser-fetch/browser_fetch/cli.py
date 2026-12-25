@@ -57,6 +57,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("url")
     parser.add_argument("--json", action="store_true", help="print the WebFetch record as JSON")
     parser.add_argument(
+        "--raw",
+        action="store_true",
+        help="give an HTML page's source, or its DOM after a render, instead of Markdown",
+    )
+    parser.add_argument(
         "--offset", type=int, default=0, help="first UTF-16 code unit of the text to print"
     )
     parser.add_argument(
@@ -218,6 +223,7 @@ def record(page: fetch.Page, offset: int, max_chars: int | None) -> dict[str, An
     if page.warnings:
         out["warnings"] = page.warnings
     optional = {
+        "finalUrl": page.final_url if page.final_url != page.url else None,
         "reason": page.reason,
         "redirectFrom": page.redirect_from,
         "redirectTo": page.redirect_to,
@@ -274,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
                 save_dir=save_dir(),
                 use_cookies=not args.no_cookies,
                 browser_mode=args.browser,
+                raw=args.raw,
                 deadline=args.deadline,
             )
             page = fetch.fetch(args.url, settings)

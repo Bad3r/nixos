@@ -23,6 +23,13 @@ The [package](../../../packages/camoucat/default.nix) checks at build time that 
    ```
 
 Verify that the record's `via` is `curl` and its `status` is `200`.
+When redirects end on another URL, the record's `finalUrl` names it.
+
+Print an HTML page's source instead of Markdown, or the DOM when Camoucat renders the page:
+
+```sh
+browser-fetch --raw https://nixos.org/
+```
 
 ## Sign in to a site
 
