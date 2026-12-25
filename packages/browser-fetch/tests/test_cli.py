@@ -100,6 +100,26 @@ class MainTest(unittest.TestCase):
         self.assertEqual(json.loads(out)["text"], "hi")
         self.assertEqual(list(self.runtime.iterdir()), [])
 
+    def test_a_binary_body_is_saved_where_save_dir_says(self) -> None:
+        """--save-dir names the directory, made private with its parents; the cache is untouched."""
+        url = "https://example.org/font"
+        self.fake.serve(
+            {url: {"status": 200, "headers": {"Content-Type": "font/woff2"}, "body": "FONT"}}
+        )
+        cache = self.runtime / "cache"
+        target = self.runtime / "session" / "tool-results"
+        with unittest.mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache)}):
+            status, out, _ = self.run_main("--json", "--save-dir", str(target), "--", url)
+            self.assertEqual(status, 0)
+            (saved,) = target.iterdir()
+            self.assertEqual(json.loads(out)["savedPath"], str(saved))
+            self.assertEqual((saved.suffix, saved.read_bytes()), (".woff2", b"FONT"))
+            self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o700)
+            self.assertFalse(cache.exists())
+            self.run_main("--json", url)
+            self.assertEqual(len(list((cache / "browser-fetch").iterdir())), 1)
+
     def test_text_output_takes_the_window(self) -> None:
         """Without --json, --offset and --max-chars still choose the code units printed."""
         self.fake.serve(
