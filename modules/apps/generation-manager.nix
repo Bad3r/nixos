@@ -108,7 +108,7 @@ let
                     echo -e "''${BLUE}Generation $2 Information:''${NC}"
                     echo "Path: $gen_path"
                     echo "Date: $(stat -c %y "$gen_path" | cut -d' ' -f1,2)"
-                    echo "Kernel: $(readlink "$gen_path/kernel" | xargs basename)"
+                    echo "Kernel: $(basename "$gen_path"/kernel-modules/lib/modules/*)"
                     echo "NixOS Version: $(cat "$gen_path/nixos-version" 2>/dev/null || echo "Unknown")"
                     ;;
 
@@ -120,6 +120,8 @@ let
 
                   gc)
                     echo -e "''${YELLOW}Running garbage collection...''${NC}"
+                    # Boot entries of deleted generations would lose their store paths.
+                    execute_cmd sudo /nix/var/nix/profiles/system/bin/switch-to-configuration boot
                     execute_cmd sudo nix-collect-garbage
                     ;;
 
