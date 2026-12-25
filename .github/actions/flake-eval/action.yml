@@ -46,7 +46,7 @@ runs:
             break
           fi
           echo "::warning::attempt $attempt did not fetch every flake input"
-          sleep $((attempt * 10))
+          if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
         done
         if ! flake-eval --json nixosConfigurations builtins.attrNames; then
           echo "::warning::flake-eval failed on the pull request's flake"
