@@ -100,40 +100,6 @@ class MainTest(unittest.TestCase):
         self.assertEqual(json.loads(out)["text"], "hi")
         self.assertEqual(list(self.runtime.iterdir()), [])
 
-    def test_screenshot_renders_and_saves_the_image(self) -> None:
-        """--screenshot always renders, saves the PNG as binary bodies are and prints its path."""
-        url = "https://example.org/"
-        saved = self.runtime / "cache" / "browser-fetch"
-
-        def camoucat(workdir: Path, screenshot: str | None = None) -> FakeBrowser:
-            (workdir / browser.SCREENSHOT).write_bytes(b"PNG " + str(screenshot).encode())
-            return self.browser
-
-        self.browser.rendered = browser.Rendered(url, 200, "text/html", "<p>hi</p>")
-        environ = {"XDG_CACHE_HOME": str(saved.parent)}
-        with (
-            unittest.mock.patch.object(cli, "camoucat", camoucat),
-            unittest.mock.patch.dict(os.environ, environ),
-        ):
-            status, out, _ = self.run_main("--screenshot", url)
-            (image,) = saved.iterdir()
-            self.assertEqual((status, out), (0, f"{image}\n"))
-            self.assertEqual((image.suffix, image.read_bytes()), (".png", b"PNG window"))
-            self.assertEqual(image.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(self.fake.calls(), [])
-            _, out, _ = self.run_main("--json", "--full-page", "--screenshot", url)
-            self.assertEqual(Path(json.loads(out)["screenshot"]).read_bytes(), b"PNG full")
-            self.browser.rendered = browser.Rendered(url, 404, "text/html", "<p>no</p>")
-            status, out, _ = self.run_main("--screenshot", url)
-            self.assertEqual((status, out), (0, f"{url} answered HTTP 404 Not Found\n"))
-            self.assertEqual(len(list(saved.iterdir())), 2)
-
-    def test_screenshot_options_that_contradict(self) -> None:
-        """A full page without a screenshot, or a screenshot without the browser, is refused."""
-        for given in (["--full-page"], ["--screenshot", "--browser", "never"]):
-            with self.subTest(given=given), self.assertRaises(SystemExit):
-                self.run_main(*given, "https://example.org/")
-
     def test_text_output_takes_the_window(self) -> None:
         """Without --json, --offset and --max-chars still choose the code units printed."""
         self.fake.serve(
@@ -196,6 +162,40 @@ class MainTest(unittest.TestCase):
             os.close(cli.claim(workdir))
         self.assertEqual(named_at_lock, [False])
         self.assertTrue((workdir / cli.OWNER).exists())
+
+    def test_screenshot_renders_and_saves_the_image(self) -> None:
+        """--screenshot always renders, saves the PNG as binary bodies are and prints its path."""
+        url = "https://example.org/"
+        saved = self.runtime / "cache" / "browser-fetch"
+
+        def camoucat(workdir: Path, screenshot: str | None = None) -> FakeBrowser:
+            (workdir / browser.SCREENSHOT).write_bytes(b"PNG " + str(screenshot).encode())
+            return self.browser
+
+        self.browser.rendered = browser.Rendered(url, 200, "text/html", "<p>hi</p>")
+        environ = {"XDG_CACHE_HOME": str(saved.parent)}
+        with (
+            unittest.mock.patch.object(cli, "camoucat", camoucat),
+            unittest.mock.patch.dict(os.environ, environ),
+        ):
+            status, out, _ = self.run_main("--screenshot", url)
+            (image,) = saved.iterdir()
+            self.assertEqual((status, out), (0, f"{image}\n"))
+            self.assertEqual((image.suffix, image.read_bytes()), (".png", b"PNG window"))
+            self.assertEqual(image.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(self.fake.calls(), [])
+            _, out, _ = self.run_main("--json", "--full-page", "--screenshot", url)
+            self.assertEqual(Path(json.loads(out)["screenshot"]).read_bytes(), b"PNG full")
+            self.browser.rendered = browser.Rendered(url, 404, "text/html", "<p>no</p>")
+            status, out, _ = self.run_main("--screenshot", url)
+            self.assertEqual((status, out), (0, f"{url} answered HTTP 404 Not Found\n"))
+            self.assertEqual(len(list(saved.iterdir())), 2)
+
+    def test_screenshot_options_that_contradict(self) -> None:
+        """A full page without a screenshot, or a screenshot without the browser, is refused."""
+        for given in (["--full-page"], ["--screenshot", "--browser", "never"]):
+            with self.subTest(given=given), self.assertRaises(SystemExit):
+                self.run_main(*given, "https://example.org/")
 
     def test_invalid_url(self) -> None:
         """An invalid URL exits 2 before any request."""

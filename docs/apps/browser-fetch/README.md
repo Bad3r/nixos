@@ -84,24 +84,12 @@ The browser navigates only once the guard addon that cancels it reports its list
 A navigation that never commits a document is a browser failure, not an empty page.
 Firefox shows its own error page for an empty 4xx or 5xx document, which comes back at once with that status; any other Firefox error page, such as an unreachable proxy's, is a browser failure.
 
-Force or skip the browser:
+Force or skip the browser, or [take a screenshot](screenshots.md):
 
 ```sh
 browser-fetch --browser always https://example.org/
 browser-fetch --browser never https://example.org/
 ```
-
-Take a screenshot of a page, which always renders in Camoucat:
-
-```sh
-browser-fetch --screenshot https://example.org/
-browser-fetch --screenshot --full-page https://example.org/
-```
-
-The PNG is saved where [binary bodies](#content-types) are, and its path is printed instead of the page's text.
-With `--json`, the record keeps the text and names the path in `screenshot`.
-The image has the size of the fingerprint's window in CSS pixels, or that width and the page's full height with `--full-page`.
-A redirect to another host or an HTTP error writes no image.
 
 ## Camoucat's state
 
