@@ -462,6 +462,28 @@ class SearchTest(WebRunTestCase):
         response = self.late_after_first(GUIX_HITS, max_output_tokens=80)
         self.assertIn(webrun.SEARCH_NOT_RUN, output(response))
 
+    def test_a_long_page_does_not_push_out_a_skipped_search(self) -> None:
+        """A page opened earlier in the call fills the budget; the notice still shows."""
+        url = "https://wiki.lix.systems/long"
+        body = "".join(f"<p>paragraph {number} of a long page</p>" for number in range(500))
+        emulator = self.emulator(GUIX_HITS)
+        clock = unittest.mock.Mock(return_value=0.0)
+
+        def slow(_url: str, _deadline: float) -> fetch.Page:
+            clock.return_value = webrun.CALL_DEADLINE_SECONDS
+            return html(url, body)
+
+        emulator.fetch = cast("FakeFetch", slow)
+        with unittest.mock.patch.object(webrun.time, "monotonic", clock):
+            response = emulator.call(
+                {"open": [{"ref_id": url}], "search_query": [{"q": "late"}]},
+                max_output_tokens=200,
+            )
+        self.assertEqual(emulator.search.calls, [])
+        self.assertIn(webrun.SEARCH_NOT_RUN, output(response))
+        self.assertIn("paragraph 0", output(response))
+        self.assertLessEqual(len(output(response)), 200 * webrun.CHARS_PER_TOKEN)
+
     def test_a_skipped_search_beside_an_empty_one(self) -> None:
         """Only the query that ran is reported as finding nothing."""
         skipped, empty = output(self.late_after_first([])).split(SEPARATOR)
@@ -729,6 +751,29 @@ class ScreenshotTest(WebRunTestCase):
         self.assertIn(f"Failed to fetch {PDF_URL}: Internal Error", texts[1])
         self.assertTrue(texts[2].startswith(SEPARATOR + "\ue200cite\ue202turn0time0\ue201"))
         self.assertEqual(emulator.fetch.urls, ["https://x.org/", PDF_URL])
+
+    def test_an_image_stays_with_its_block_behind_a_skipped_search(self) -> None:
+        """The notice goes first, and the image still follows the page's block."""
+        emulator = self.pdf_emulator()
+        render = emulator.render
+        clock = unittest.mock.Mock(return_value=0.0)
+
+        def slow(data: bytes, pageno: int, deadline: float) -> pdf.Image:
+            clock.return_value = webrun.CALL_DEADLINE_SECONDS
+            return render(data, pageno, deadline)
+
+        emulator.render = cast("FakeRender", slow)
+        with unittest.mock.patch.object(webrun.time, "monotonic", clock):
+            response = emulator.call(
+                {
+                    "screenshot": [{"ref_id": PDF_URL, "pageno": 0}],
+                    "search_query": [{"q": "late"}],
+                }
+            )
+        text, image = cast("list[dict[str, str]]", response["content"])
+        self.assertIn(webrun.SEARCH_NOT_RUN, text["text"])
+        self.assertTrue(text["text"].endswith(f" ({PDF_URL})\n{CITE_VIEW.format(0)} "))
+        self.assertEqual(image, shot(PDF_BYTES, 0))
 
     def test_a_page_that_cannot_be_rendered_fails_as_the_service_does(self) -> None:
         """A page past the last one answers with the service's failure; the log has the reason."""

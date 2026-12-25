@@ -2,7 +2,8 @@
 """Codex's web.run search service, answered from Kagi and locally fetched pages.
 
 The output reproduces the service's own wording, failures included; the real
-reasons behind a failure go only to the log file. A screenshot adds what the
+reasons behind a failure go only to the log file. SEARCH_NOT_RUN is the one
+exception, as the service has no wording for it. A screenshot adds what the
 service's response does not carry: the page's image, as a content item.
 """
 
@@ -86,11 +87,6 @@ UNKNOWN_REF = (
     "url='http://search.openai.svc.cluster.local.:8000/internal/tool_call/process_stateless'"
 )
 INTERNAL_ERROR = "Internal Error"
-# The service has no wording for a query it did not run.
-SEARCH_NOT_RUN = (
-    "This query was not run: the call ran out of time. Its results are unknown; "
-    "run it again in a new call."
-)
 CLICK_INVALID = "Unable to resolve click call due to invalid arguments"
 SCREENSHOT_NOT_PDF = (
     "Unable to resolve screenshot call because content type is not application/pdf "
@@ -102,6 +98,12 @@ SCHEMA_ERROR = (
 )
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 NARROW_NO_BREAK_SPACE = "\u202f"
+
+# The service has no wording for a query it did not run.
+SEARCH_NOT_RUN = (
+    "This query was not run: the call ran out of time. Its results are unknown; "
+    "run it again in a new call."
+)
 
 PAGE_KINDS = frozenset({"open", "click", "find", "screenshot"})
 
@@ -764,6 +766,11 @@ class _Call:
     kept_pdfs: dict[str, int] = field(default_factory=dict[str, int])
     image_bytes: int = 0
 
+    def put_first(self, blocks: list[str]) -> None:
+        """Put blocks ahead of the call's others, which the output budget cuts first."""
+        self.blocks[:0] = blocks
+        self.shots = {index + len(blocks): shot for index, shot in self.shots.items()}
+
     def next_id(self, kind: str) -> str:
         """Return the next ref_id of the kind (search, view, time) in this turn."""
         count = self.counts.get(kind, 0)
@@ -880,7 +887,6 @@ def _query(call: _Call, request: Request, search: Searcher, query: Query) -> lis
 
 def _search(call: _Call, request: Request, search: Searcher, group: Group) -> None:
     found = False
-    start = len(call.blocks)
     empty: list[str] = []
     skipped: list[str] = []
     for query in group.queries:
@@ -898,8 +904,7 @@ def _search(call: _Call, request: Request, search: Searcher, group: Group) -> No
             call.blocks.append(search_block(hit, ref_id))
             call.results.append(text_result(ref_id, hit.url, hit.title, hit.snippet))
             call.new_refs[ref_id] = Ref(hit.url, hit.title)
-    # Ahead of the hits, which could otherwise push them out of the output budget.
-    call.blocks[start:start] = skipped
+    call.put_first(skipped)
     if not skipped and not found:
         call.blocks.append(EMPTY_SEARCH)
     elif not found and empty:
