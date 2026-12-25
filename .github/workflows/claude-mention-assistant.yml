@@ -46,8 +46,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      # The job token, not PRIVATE_INPUTS_TOKEN: install-nix records it in
-      # nix.conf, which the assistant can read, and Claude Code's flake input is
+      # The job token, not PRIVATE_INPUTS_TOKEN: Claude Code's flake input is
       # public.
       - name: Install Nix
         uses: ./.github/actions/install-nix
@@ -56,6 +55,8 @@ jobs:
       - name: Install Claude Code
         id: claude-code
         uses: ./.github/actions/claude-code
+      - name: Drop the Nix token
+        uses: ./.github/actions/drop-nix-token
       - name: Run Claude Mention Assistant
         id: claude
         uses: anthropics/claude-code-action@cfc3eb22bfed5c26ef66e3223c982af27e4524de # v1.0.231

@@ -32,10 +32,18 @@ runs:
         sudo chmod 0755 /usr/local/bin/flake-eval
     - name: Fetch flake inputs
       shell: bash
+      env:
+        FLAKE: ${{ inputs.flake }}
       # Before the session, so the agent's first evaluation fits the Bash
       # tool's default timeout. A flake the pull request breaks still gets its
       # review, and the agent meets the same error through flake-eval.
+      # The private inputs need the Nix token, which drop-nix-token removes before
+      # the session, so all of them are fetched here.
       run: |-
+        if ! nix flake prefetch-inputs --no-accept-flake-config \
+          "path:$(realpath -e "$FLAKE")"; then
+          echo "::warning::could not fetch every input of the pull request's flake"
+        fi
         if ! flake-eval --json nixosConfigurations builtins.attrNames; then
           echo "::warning::flake-eval failed on the pull request's flake"
         fi

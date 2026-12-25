@@ -1,0 +1,13 @@
+name: Drop the Nix token
+description: >-
+  Remove install-nix's github.com token from every file an agent can read.
+runs:
+  using: composite
+  steps:
+    # An agent's Read tool reaches the Nix configuration and the installer's
+    # receipt, and text on a pull request can ask it to repeat what it finds.
+    # Nix fetches public inputs without the token; private ones have to be
+    # fetched before this step.
+    - name: Drop the token
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/drop-nix-token.sh"
