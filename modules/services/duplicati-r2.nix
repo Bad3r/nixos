@@ -259,8 +259,8 @@ let
         db_slug=$(jq -nr --arg s "$slug" '$s | gsub("[^A-Za-z0-9_\\-]"; "-")')
         db_path="$state_dir/duplicati-r2-$db_slug.sqlite"
 
-        # Backup, verification and scripts/duplicati-r2-repair.sh write the same
-        # database. The lock is closed to stateDirReadableBy users, who could
+        # Backup, verification, scripts/duplicati-r2-repair.sh and
+        # scripts/duplicati/duplicati-r2-restore.sh use the same database. The lock is closed to stateDirReadableBy users, who could
         # otherwise hold it.
         lock_dir="''${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2}"
         mkdir -p "$lock_dir"

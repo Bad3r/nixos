@@ -132,7 +132,7 @@ sleep 1
 flock -u 8
 wait "$waiting"
 exec 8>&-
-grep -Fq 'Waiting for a running backup or verification of photos' "$test_root/stderr"
+grep -Fq 'Waiting for another operation on photos' "$test_root/stderr"
 printf 'PASS repair waits for a running unit\n'
 
 for value in false true '"string"' '{}' 42 '[false]' '[null]' '[{}]' '[1]' '["ok",false]' '["nul\u0000value"]'; do

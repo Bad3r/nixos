@@ -231,7 +231,7 @@ mkdir -p "$lock_dir"
 (umask 077 && : >>"$lock_dir/$db_slug.lock")
 exec 9>>"$lock_dir/$db_slug.lock"
 if ! flock --nonblock 9; then
-	echo "Waiting for a running backup or verification of ${target} to finish." >&2
+	echo "Waiting for another operation on ${target} to finish." >&2
 	flock 9
 fi
 

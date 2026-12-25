@@ -65,6 +65,8 @@ Options:
 Environment variables:
   DUPLICATI_R2_CONFIG      Override path to /run/duplicati-r2/config.json.
   DUPLICATI_R2_LOG_LEVEL   Default for --log-level.
+  DUPLICATI_R2_LOCK_DIR    Override directory of the per-target locks
+                           (default: /run/duplicati-r2).
 
 Exit codes:
   0    success (or dry-run completed)
@@ -139,6 +141,7 @@ require_cmd grep
 require_cmd awk
 require_cmd wc
 require_cmd find
+require_cmd flock
 require_cmd numfmt
 require_cmd hostname
 require_cmd date
@@ -601,6 +604,17 @@ SQL
 fi
 
 # === Real-run path ===
+
+# modules/services/duplicati-r2.nix takes the same lock for backup and verify
+# units. Taken before the restore marker, which must not include the wait.
+lock_dir="${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2}"
+mkdir -p "$lock_dir"
+(umask 077 && : >>"$lock_dir/$db_slug.lock")
+exec 9>>"$lock_dir/$db_slug.lock"
+if ! flock --nonblock 9; then
+	echo "Waiting for another operation on ${slug} to finish." >&2
+	flock 9
+fi
 
 if [[ ! -r $db_path ]]; then
 	echo "WARNING: local db at $db_path is missing or unreadable."
