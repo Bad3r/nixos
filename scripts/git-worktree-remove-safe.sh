@@ -17,6 +17,8 @@ Remove a linked git worktree after checking that it holds no local state.
 Runs from any directory against the repository that owns the worktree. Refuses
 the primary worktree, the worktree containing the current directory, and dirty,
 untracked, or non-disposable ignored files, in the worktree or any submodule.
+Also refuses a submodule commit or stash that is on no remote: a linked
+worktree has its own submodule repositories, which go with it.
 Git itself refuses a locked worktree.
 
 Options:
@@ -54,7 +56,8 @@ primary_worktree_root() {
 	readlink -f "${entry#worktree }"
 }
 
-# Porcelain status of the worktree and its submodules, submodule paths prefixed.
+# Porcelain status of the worktree and its submodules, submodule paths prefixed,
+# then the submodule commits and stashes that are on no remote.
 # Lines matching sed script $2 are dropped; an empty script keeps everything.
 worktree_state() {
 	local sed_script
@@ -68,6 +71,8 @@ worktree_state() {
     git status --porcelain=v1 --untracked-files=all --ignored=matching |
       sed -E "${sed_script}" |
       sed "s#^\(...\)#\1${displaypath}/#"
+    git log --format="unpushed commit in ${displaypath}: %h %s" HEAD --branches --not --remotes
+    git stash list --format="stash in ${displaypath}: %gs"
   '
 }
 
@@ -75,7 +80,7 @@ require_clean_worktree() {
 	local state
 	state="$(worktree_state "$1" "${disposable_status_sed_script}")"
 	if [[ -n ${state} ]]; then
-		error_msg "refusing to remove worktree with dirty, untracked, or ignored local state: $1"
+		error_msg "refusing to remove worktree with dirty, untracked, ignored, or unpushed local state: $1"
 		printf '%s\n' "${state}" >&2
 		exit 1
 	fi

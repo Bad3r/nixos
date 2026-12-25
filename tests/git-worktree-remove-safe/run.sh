@@ -187,6 +187,53 @@ test_force_removes_dirty_worktree_with_submodules() {
 	done
 }
 
+test_refuses_unpushed_submodule_commits_and_stashes() {
+	local repo submodule_source worktree stderr_file sub kind
+	repo="${tmpdir}/unpushed"
+	worktree="${tmpdir}/unpushed-worktree"
+	stderr_file="${tmpdir}/unpushed.stderr"
+	sub="${worktree}/deps/sub"
+
+	mkdir -p "${repo}"
+	init_repo "${repo}"
+	printf '%s\n' root >"${repo}/README.md"
+	commit_all "${repo}" "initial root"
+	submodule_source="$(make_submodule_source unpushed)"
+	add_submodule "${repo}" "${submodule_source}"
+
+	for kind in commit stash; do
+		git -C "${repo}" worktree add -q -b "unpushed-${kind}" "${worktree}"
+		git -C "${worktree}" -c protocol.file.allow=always submodule update -q --init --recursive
+		git -C "${sub}" config user.email tests@example.invalid
+		git -C "${sub}" config user.name "git-worktree-remove-safe tests"
+		printf '%s\n' secret >>"${sub}/README.md"
+		if [[ ${kind} == commit ]]; then
+			commit_all "${sub}" "only copy"
+			commit_all "${worktree}" "bump submodule"
+		else
+			git -C "${sub}" stash push -q -m "only copy"
+		fi
+
+		if (cd "${repo}" && "${SUT}" "${worktree}") 2>"${stderr_file}"; then
+			printf 'FAIL: removed a submodule with an unpushed %s\n' "${kind}" >&2
+			exit 1
+		fi
+		assert_worktree_kept "${repo}" "${worktree}"
+		grep -q "${kind} in deps/sub: .*only copy" "${stderr_file}" || {
+			printf 'FAIL: the unpushed %s was not named\n' "${kind}" >&2
+			exit 1
+		}
+
+		if [[ ${kind} == commit ]]; then
+			git -C "${sub}" push -q origin HEAD:refs/heads/pushed
+			(cd "${repo}" && "${SUT}" "${worktree}")
+		else
+			(cd "${repo}" && "${SUT}" --force "${worktree}") 2>/dev/null
+		fi
+		assert_worktree_removed "${repo}" "${worktree}"
+	done
+}
+
 test_force_still_refuses_the_primary_worktree() {
 	local repo
 	repo="${tmpdir}/force-primary"
@@ -244,8 +291,9 @@ test_ignored_root_precommit_config_allows_removal
 test_tracked_root_precommit_config_refuses_removal_with_submodules
 test_ignored_submodule_precommit_config_allows_removal
 test_force_removes_dirty_worktree_with_submodules
+test_refuses_unpushed_submodule_commits_and_stashes
 test_force_still_refuses_the_primary_worktree
 test_removes_from_outside_the_owning_repository
 test_refuses_the_worktree_containing_the_current_directory
 
-printf '7 passed\n'
+printf '8 passed\n'
