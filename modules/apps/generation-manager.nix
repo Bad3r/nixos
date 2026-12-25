@@ -58,6 +58,12 @@ let
                   fi
                 }
 
+                # Any garbage collection, also one that min-free starts, deletes the
+                # store paths of deleted generations, so drop their boot entries.
+                refresh_boot_menu() {
+                  execute_cmd sudo /nix/var/nix/profiles/system/bin/switch-to-configuration boot
+                }
+
                 print_help() {
                   cat <<HELP
         ''${BLUE}Generation Manager - NixOS generation management tool''${NC}
@@ -117,12 +123,12 @@ let
                     keep="''${2:-5}"
                     echo -e "''${YELLOW}Keeping $keep most recent generations...''${NC}"
                     execute_cmd sudo nix-env --delete-generations "+$keep" -p /nix/var/nix/profiles/system
+                    refresh_boot_menu
                     ;;
 
                   gc)
                     echo -e "''${YELLOW}Running garbage collection...''${NC}"
-                    # Boot entries of deleted generations would lose their store paths.
-                    execute_cmd sudo /nix/var/nix/profiles/system/bin/switch-to-configuration boot
+                    refresh_boot_menu
                     execute_cmd sudo nix-collect-garbage
                     ;;
 
