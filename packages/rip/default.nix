@@ -316,8 +316,9 @@ writeShellApplication {
     fi
 
     if $EMPTY_TRASH; then
+      # -f: trash-empty would otherwise ask again on a terminal.
       if $FORCE; then
-        trash-empty "''${TRASH_DIR_ARGS[@]}"
+        trash-empty -f "''${TRASH_DIR_ARGS[@]}"
       else
         if [[ ! -t 0 ]]; then
           echo "rip: refusing to prompt with non-tty stdin; pass --force to confirm" >&2
@@ -325,7 +326,7 @@ writeShellApplication {
         fi
         read -r -p "Permanently delete all trashed files? [y/N] " confirm
         if [[ "''${confirm,,}" == y ]]; then
-          trash-empty "''${TRASH_DIR_ARGS[@]}"
+          trash-empty -f "''${TRASH_DIR_ARGS[@]}"
         fi
       fi
       exit 0
@@ -348,7 +349,8 @@ writeShellApplication {
 
     if $UNBURY; then
       if (( ''${#UNBURY_FILES[@]} == 0 )); then
-        trash-restore "''${TRASH_DIR_ARGS[@]}"
+        # Without a path trash-restore offers only what came from the current directory.
+        trash-restore "''${TRASH_DIR_ARGS[@]}" /
         exit 0
       fi
       # `realpath -ms` mirrors `os.path.abspath` semantics used by
@@ -359,7 +361,13 @@ writeShellApplication {
       unbury_rc=0
       for f in "''${UNBURY_FILES[@]}"; do
         rc=0
-        trash-restore "''${TRASH_DIR_ARGS[@]}" -- "$(realpath -ms -- "$f")" || rc=$?
+        target="$(realpath -ms -- "$f")"
+        trash-restore "''${TRASH_DIR_ARGS[@]}" -- "$target" || rc=$?
+        # trash-restore exits 0 when the trash has no such file.
+        if (( rc == 0 )) && [[ ! -e "$target" && ! -L "$target" ]]; then
+          echo "rip: '$f' was not restored" >&2
+          rc=1
+        fi
         # Preserve the first non-zero rc so the eventual exit status
         # matches the failure the operator is most likely debugging;
         # later failures are often cascades from the same root cause.
