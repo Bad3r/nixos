@@ -59,6 +59,23 @@ GitHub stores that same key in both roles, as [its documentation requires](https
 - Tailscale is off in the common baseline; a host that opts back in keeps the `tailscale0` firewall rule and the `primary` alias mechanism in `modules/apps/tailscale.nix`.
 - IPv6 is disabled at the kernel on every host, so WARP carries IPv4 only here; the client can still log an IPv6 error against that disabled parameter (see [troubleshooting.md](troubleshooting.md)).
 
+## Checking for DNS leaks
+
+`dnsleak` looks up a name through systemd-resolved, uncached, that answers with the address of the resolver that asked for it.
+It reaches a verdict only when that address and systemd-resolved's routing agree.
+
+| Exit | Verdict        | Evidence                                                                                                     |
+| ---- | -------------- | ------------------------------------------------------------------------------------------------------------ |
+| 0    | no leak seen   | WARP is on, every name is routed to its proxy, and a Cloudflare address asked                                |
+| 2    | leak           | WARP is on, names can bypass its proxy, and the address that asked is outside Cloudflare's published ranges  |
+| 1    | could not tell | WARP is off, a probe failed or answered oddly, or the routing and the address point to different conclusions |
+
+A Cloudflare address does not identify Gateway: 1.1.1.1 asks from the same ranges, and only the Gateway DNS log shows that Gateway handled a query.
+The check covers public names looked up through systemd-resolved.
+Browsers with their own DoH, the qBittorrent namespace, VMs, and programs that read `/etc/resolv.conf` themselves are out of its scope.
+
+Akamai sees the resolver's address, and Cloudflare sees the address the host leaves from when `dnsleak` fetches `cdn-cgi/trace` and `ips-v4` from `www.cloudflare.com`.
+
 ## Secrets
 
 `secrets/cloudflare-warp.yaml` holds `organization`, each `mesh.hosts.<host>` address, and one token section per host named after its `networking.hostName`.

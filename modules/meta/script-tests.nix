@@ -386,6 +386,41 @@ let
       packages = { config, ... }: [ config.packages.hook-docs-style ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
     };
+    dnsleak = {
+      dir = ../../tests/dnsleak;
+      subjects = [ ];
+      packages =
+        { config, pkgs }:
+        let
+          resolvectlStub = pkgs.writeShellApplication {
+            name = "resolvectl";
+            text = ''
+              case "$1" in
+                status) cat "$DNSLEAK_STUBS/status" ;;
+                query)
+                  printf '%s\n' "$*" >"$DNSLEAK_STUBS/query.argv"
+                  cat "$DNSLEAK_STUBS/answer"
+                  ;;
+                *) exit 64 ;;
+              esac
+            '';
+          };
+          curlStub = pkgs.writeShellApplication {
+            name = "curl";
+            text = ''
+              url=''${!#}
+              cat "$DNSLEAK_STUBS/''${url##*/}"
+            '';
+          };
+        in
+        [
+          (config.packages.dnsleak.override {
+            systemd = resolvectlStub;
+            curl = curlStub;
+          })
+        ];
+      extraInputs = pkgs: [ pkgs.gnugrep ];
+    };
     kitty-ssh-url-handler = {
       dir = ../../tests/kitty-ssh-url-handler;
       subjects = [ ];
