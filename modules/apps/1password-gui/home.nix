@@ -35,7 +35,6 @@ _: {
           "itemDetails.showWebFormDetails" = true;
           "keybinds.autoFill" = "CommandOrControl+Shift+[l]L";
           "keybinds.lock" = "CommandOrControl+[/]/";
-          "keybinds.open" = "CommandOrControl+Shift+[p]P";
           "privacy.checkHibp" = true;
           "security.authenticatedUnlock.enabled" = true;
           "security.autolock.minutes" = 60;
