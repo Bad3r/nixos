@@ -14,7 +14,7 @@
     rollback [N]: Roll back N generations.
     diff <g1> <g2>: Compare two generations.
     current: Show current generation information.
-    gc: Garbage collect after cleaning.
+    gc: Delete store paths that no generation uses.
     info <gen>: Show detailed information about a generation.
 
   Notes:
@@ -42,11 +42,11 @@ let
                 DRY_RUN="''${DRY_RUN:-false}"
 
                 # Color codes for output
-                RED='\033[0;31m'
-                GREEN='\033[0;32m'
-                YELLOW='\033[1;33m'
-                BLUE='\033[0;34m'
-                NC='\033[0m' # No Color
+                RED=$'\033[0;31m'
+                GREEN=$'\033[0;32m'
+                YELLOW=$'\033[1;33m'
+                BLUE=$'\033[0;34m'
+                NC=$'\033[0m' # No Color
 
                 execute_cmd() {
                   if [ "$DRY_RUN" = "true" ]; then
@@ -71,7 +71,7 @@ let
           ''${GREEN}rollback [N]''${NC}      Rollback N generations (default: 1)
           ''${GREEN}diff <g1> <g2>''${NC}    Compare two generations
           ''${GREEN}current''${NC}           Show current generation info
-          ''${GREEN}gc''${NC}                Garbage collect after cleaning
+          ''${GREEN}gc''${NC}                Delete store paths no generation uses
           ''${GREEN}info <gen>''${NC}        Show detailed info about a generation
 
         Environment:
@@ -120,9 +120,7 @@ let
 
                   gc)
                     echo -e "''${YELLOW}Running garbage collection...''${NC}"
-                    execute_cmd nix-collect-garbage -d
-                    echo -e "''${YELLOW}Running system garbage collection...''${NC}"
-                    execute_cmd sudo nix-collect-garbage -d
+                    execute_cmd sudo nix-collect-garbage
                     ;;
 
                   switch)
