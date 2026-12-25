@@ -50,4 +50,4 @@ runs:
         if ! flake-eval --json nixosConfigurations builtins.attrNames; then
           echo "::warning::flake-eval failed on the pull request's flake"
         fi
-        sudo bash "$GITHUB_ACTION_PATH/../drop-nix-token/drop-nix-token.sh"
+        sudo "$GITHUB_ACTION_PATH/../drop-nix-token/drop-nix-token.sh"
