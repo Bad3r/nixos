@@ -179,7 +179,15 @@ writeShellApplication {
             run_cmd sudo nix-store --verify --check-contents --repair
           else
             sudo nix-store --verify --check-contents --repair 2>&1 | tee "$VERIFY_LOG" || VERIFY_RC=$?
-            sed -n "s/.*cannot repair path '\\([^']*\\)'.*/\\1/p" "$VERIFY_LOG" | sort -u > "$BAD_PATHS"
+            # Nix reports neither a failed rebuild nor its exit status, so check
+            # every path that it found damaged again.
+            sed -nE "s/.*path '([^']*)' (was modified|disappeared, but).*/\\1/p" "$VERIFY_LOG" | sort -u |
+              while IFS= read -r damaged; do
+                sudo nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 || printf '%s\n' "$damaged"
+              done > "$BAD_PATHS"
+            if [ -s "$BAD_PATHS" ] && [ "$VERIFY_RC" -eq 0 ]; then
+              VERIFY_RC=1
+            fi
           fi
 
           if [ "$TRUST_VERIFY" -eq 1 ]; then

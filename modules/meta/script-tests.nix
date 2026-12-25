@@ -177,7 +177,7 @@ let
       dir = ../../tests/sss-nix-repair;
       subjects = [ ];
       extraInputs = pkgs: [
-        pkgs.nix
+        pkgs.nixVersions.latest
         pkgs.gnugrep
       ];
       packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/sss-nix-repair { }) ];

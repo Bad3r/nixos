@@ -62,5 +62,19 @@ damage "$local_only"
 repair 1
 [[ $(<"$test_root/root$cached") == cached ]] || fail 'an unrepairable path stopped the other repair'
 grep -Fxq "  $local_only" "$test_root/output" || fail 'the unrepairable path was not listed'
-! grep -Fxq "  $cached" "$test_root/output" || fail 'the repaired path was listed as unrepaired'
+if grep -Fxq "  $cached" "$test_root/output"; then fail 'the repaired path was listed as unrepaired'; fi
 printf 'PASS only unrepairable paths are listed\n'
+
+# A path with a valid derivation is rebuilt; this one cannot build here.
+echo local-only >"$test_root/root$local_only"
+drv=$(nix-instantiate -E 'derivation { name = "unbuildable"; system = "none"; builder = "none"; }' 2>/dev/null)
+unbuildable=$(nix-store -q --outputs "$drv")
+echo built >"$test_root/root$unbuildable"
+nix-store --dump "$test_root/root$unbuildable" >"$test_root/nar"
+printf '%s\n' "$unbuildable" "$(sha256sum "$test_root/nar" | cut -d ' ' -f 1)" "$(stat -c %s "$test_root/nar")" "$drv" 0 |
+	nix-store --load-db
+nix-store --verify-path "$unbuildable" || fail 'the fixture path is not valid'
+damage "$unbuildable"
+repair 1
+grep -Fxq "  $unbuildable" "$test_root/output" || fail 'a path whose rebuild failed was not listed'
+printf 'PASS a failed rebuild is listed\n'
