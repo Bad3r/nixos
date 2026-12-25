@@ -317,6 +317,8 @@ class FetchTest(unittest.TestCase):
             self.assertIn("no converter", page.warnings[0])
             with self.assertRaises(convert.ConversionError):
                 fetch.fetch(URL, self.settings)
+            never = dataclasses.replace(self.settings, raw=True, browser_mode="never")
+            self.assertEqual(fetch.fetch(URL, never).warnings, [])
 
     def test_raw_gives_the_rendered_dom(self) -> None:
         """With raw, a page its scripts build still goes to the browser, whose DOM is the text."""

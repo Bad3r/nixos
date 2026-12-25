@@ -440,12 +440,12 @@ def _answer(run: _Fetch, url: str, current: str, response: curl.Response) -> Pag
     )
     ok = _successful(response.status)
     visible = None
-    if html is not None and ok:
+    # Raw needs the Markdown only to spot a page its scripts have yet to build.
+    if html is not None and ok and (not run.settings.raw or run.settings.browser_mode == "auto"):
         try:
             page.text = convert.html_to_markdown(html, run.left())
             visible = convert.visible_length(page.text)
         except convert.ConversionError as error:
-            # Raw needs the Markdown only to spot a page its scripts have yet to build.
             if not run.settings.raw:
                 raise
             run.warnings.append(f"whether scripts build the page was not checked: {error}")
