@@ -8,7 +8,7 @@ concurrency:
   group: claude-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
-  review:
+  claude-code-review:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -62,7 +62,7 @@ jobs:
 
           - Before posting, read the pull request's existing comments with these two commands, each run alone and exactly as written: \`gh api repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/comments --paginate\` and \`gh pr view $PR_NUMBER --comments\`. Do not post an inline comment for a finding that one of them already raises, whether or not it was later resolved.
           - $FLAKE_EVAL
-          - The workflow posts your final reply on the pull request as the review summary, so keep it short: the line about REVIEW.md, one line per finding with its file and line, and what you could not check. It replaces the summary of the previous push, so also list each finding from the earlier inline comments and summary that the code at this head still has. When neither kind is left, say "No issues found."
+          - The workflow posts your final reply on the pull request as the review summary, so keep it short: the line about REVIEW.md, one line per finding with its file and line, and what you could not check. It replaces the summary of the previous push, so also list each finding from that summary and from your own earlier inline comments (they open with "Important:", "Pre-existing" or "Nit (optional):") that the code at this head still has, except one that a reply declines. When neither kind is left, say "No issues found."
           EOF
       - name: Review
         id: claude
