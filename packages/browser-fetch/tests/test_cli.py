@@ -143,12 +143,24 @@ class MainTest(unittest.TestCase):
                 "https://example.org": {"status": 200, "headers": {"Content-Type": "text/plain"}},
                 "https://example.org/old": {"status": 301, "headers": {"Location": "/new"}},
                 "https://example.org/new": {"status": 404},
+                "https://example.org/a%2Fb": {"status": 301, "headers": {"Location": "/a/b"}},
+                "https://example.org/a/b": {"status": 404},
             }
         )
         _, out, _ = self.run_main("--json", "https://Example.org")
         self.assertNotIn("finalUrl", json.loads(out))
         _, out, _ = self.run_main("--json", "https://example.org/old")
         self.assertEqual(json.loads(out)["finalUrl"], "https://example.org/new")
+        _, out, _ = self.run_main("--json", "https://example.org/a%2Fb")
+        self.assertEqual(json.loads(out)["finalUrl"], "https://example.org/a/b")
+
+    def test_raw_failure_still_prints_the_warnings(self) -> None:
+        """A page that failed under --raw keeps the warnings of its fetch."""
+        page = fetch.Page("http_error", "https://example.org/", 404, warnings=["not saved"])
+        with unittest.mock.patch.object(fetch, "fetch", return_value=page):
+            status, out, err = self.run_main("--raw", page.url)
+        self.assertEqual((status, out), (cli.FETCH_EXIT, ""))
+        self.assertIn("warning: not saved", err)
 
     def test_failure_leaves_no_work_directory_and_no_cookie(self) -> None:
         """A failed fetch exits 4, masks the cookie and removes its work directory."""
