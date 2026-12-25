@@ -691,27 +691,34 @@ def drive(
         return {"blocked": _blocked(policy.blocked, document), "cookies": added}
     result = _document(page, Path(str(request["workdir"])), state, document, failure)
     result["cookies"] = added
-    shot = request.get("screenshot")
-    if shot and 200 <= result["status"] < 300:  # noqa: PLR2004 - no page to show otherwise
-        image = Path(str(request["workdir"])) / browser.SCREENSHOT
-        shown = len(document)
-        warning = _capture(page, image, until, full=shot == "full")
-        _verify(page, policy, document)
-        if policy.blocked is not None:
-            return {"blocked": _blocked(policy.blocked, document), "cookies": added}
-        if len(document) != shown:
-            image.unlink(missing_ok=True)
-            warning = "no screenshot was kept: the page navigated while it was taken"
-        if warning is not None:
-            result["warnings"] = [warning]
+    good = 200 <= result["status"] < 300  # noqa: PLR2004 - no page to show otherwise
+    if good and request.get("screenshot"):
+        result |= _shoot(page, request, policy, document, until)
+    if policy.blocked is not None:
+        return {"blocked": _blocked(policy.blocked, document), "cookies": added}
     return result
 
 
-def _capture(page: Page, image: Path, until: float, *, full: bool) -> str | None:
-    """Write the page's PNG to image; return what kept it from being written or whole."""
+def _shoot(
+    page: Page, request: dict[str, Any], policy: Policy, document: list[Response], until: float
+) -> dict[str, Any]:
+    """Take the screenshot asked for, and drop one of a page that moved on meanwhile."""
+    shown = len(document)
+    image = Path(str(request["workdir"])) / browser.SCREENSHOT
+    taken = _capture(page, image, until, full=request["screenshot"] == "full")
+    _verify(page, policy, document)
+    if len(document) != shown:
+        moved = "no screenshot was kept: the page navigated while it was taken"
+        return {"screenshot": False, "warnings": [moved]}
+    return taken
+
+
+def _capture(page: Page, image: Path, until: float, *, full: bool) -> dict[str, Any]:
+    """Write the page's PNG to image; return whether it is there and what it lacks."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
-    warning = clip = None
+    warnings: list[str] = []
+    clip = None
     try:
         if full:
             size = cast("list[int] | None", page.evaluate(PAGE_SIZE))
@@ -720,7 +727,7 @@ def _capture(page: Page, image: Path, until: float, *, full: bool) -> str | None
             elif max(size) > SCREENSHOT_PIXELS:
                 width, height = (min(side, SCREENSHOT_PIXELS) for side in size)
                 clip = {"x": 0, "y": 0, "width": width, "height": height}
-                warning = (
+                warnings.append(
                     f"the screenshot shows the first {width}x{height} pixels of a page of "
                     f"{size[0]}x{size[1]}"
                 )
@@ -733,9 +740,9 @@ def _capture(page: Page, image: Path, until: float, *, full: bool) -> str | None
             timeout=_ms(until, SCREENSHOT_SECONDS),
         )
     except PlaywrightError as error:
-        image.unlink(missing_ok=True)
-        return f"no screenshot was taken: {str(error).partition(chr(10))[0][:200]}"
-    return warning
+        reason = str(error).partition("\n")[0][:200]
+        return {"screenshot": False, "warnings": [f"no screenshot was taken: {reason}"]}
+    return {"screenshot": True, "warnings": warnings}
 
 
 def _blocked(blocked: dict[str, Any], document: list[Response]) -> dict[str, Any]:

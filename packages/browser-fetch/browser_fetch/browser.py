@@ -99,6 +99,8 @@ class Rendered:
     html: str | None = None
     body: bytes = b""
     blocked: Blocked | None = None
+    # The page's PNG, when one was asked for and taken.
+    screenshot: bytes | None = None
     # What the session could not do that the fetch should report.
     warnings: tuple[str, ...] = ()
 
@@ -157,8 +159,8 @@ class Camoucat:
     ) -> None:
         """Remember where the state lives; nothing is created yet.
 
-        With screenshot, a render also writes SCREENSHOT to workdir: the
-        part of the page a window shows, or the full page.
+        With screenshot, a render also returns an image: the part of the
+        page a window shows, or the full page.
         """
         self.tools = tools
         self.state = state
@@ -362,12 +364,14 @@ class Camoucat:
             html = (self.workdir / "page.html").read_text(encoding="utf-8", errors="surrogatepass")
         else:
             body = (self.workdir / "page.body").read_bytes()
+        shot = (self.workdir / SCREENSHOT).read_bytes() if result.get("screenshot") else None
         return Rendered(
             url=str(result["url"]),
             status=int(result.get("status") or 200),
             content_type=str(result.get("contentType") or "text/html"),
             html=html,
             body=body,
+            screenshot=shot,
             warnings=warnings,
         )
 

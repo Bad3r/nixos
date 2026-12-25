@@ -317,11 +317,11 @@ class DriveTest(unittest.TestCase):
                 page.size = size
                 result = self.drive(page, "full")
                 self.assertEqual((page.shots[0]["full_page"], page.shots[0]["clip"]), (full, clip))
-                self.assertEqual("warnings" in result, clip is not None)
+                self.assertTrue(result["screenshot"])
+                self.assertEqual(bool(result["warnings"]), clip is not None)
 
     def test_a_failed_screenshot_keeps_the_page(self) -> None:
         """An image the browser refuses, or of a page that moved on, is only a warning."""
-        image = self.work / "page.png"
 
         def refuse() -> None:
             msg = "Protocol error"
@@ -335,7 +335,7 @@ class DriveTest(unittest.TestCase):
                 result = self.drive(page, "window")
                 self.assertEqual((result["url"], result["status"]), (TARGET, 200))
                 self.assertIn(reason, result["warnings"][0])
-                self.assertFalse(image.exists())
+                self.assertFalse(result["screenshot"])
 
     def test_navigation_blocked_during_the_screenshot_is_reported(self) -> None:
         """A page that leaves the host while it is captured is a redirect, not a page."""

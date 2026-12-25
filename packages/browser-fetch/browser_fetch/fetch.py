@@ -91,7 +91,7 @@ class Page:
     retry_after: str | None = None
     saved_path: str | None = None
     saved_bytes: int | None = None
-    # Where the command line saved the render's image.
+    # Where the render's image was saved.
     screenshot: str | None = None
     # Whether a document converter wrote the text, rather than raw bytes.
     converted: bool = False
@@ -288,7 +288,7 @@ class Client:
         return self._run.warnings
 
 
-def save_body(body: bytes, content_type: str, save_dir: Path) -> Path:
+def _save_binary(body: bytes, content_type: str, save_dir: Path) -> Path:
     """Write a body, or a page's screenshot, to a new private file in save_dir."""
     save_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     extension = _EXTENSIONS.get(convert.media_type(content_type), "bin")
@@ -298,6 +298,14 @@ def save_body(body: bytes, content_type: str, save_dir: Path) -> Path:
     with os.fdopen(fd, "wb") as handle:
         handle.write(body)
     return path
+
+
+def _keep_screenshot(run: _Fetch, page: Page, image: bytes) -> None:
+    """Save the render's image; the page stands without it."""
+    try:
+        page.screenshot = str(_save_binary(image, "image/png", run.settings.save_dir))
+    except OSError as error:
+        run.warnings.append(f"the screenshot could not be saved: {error}")
 
 
 def _html_text(run: _Fetch, html: str) -> str:
@@ -312,7 +320,7 @@ def _content(run: _Fetch, page: Page, body: bytes) -> None:
         page.text = _html_text(run, convert.decode(body, content_type))
         return
     if convert.is_binary(content_type):
-        saved = save_body(body, content_type, run.settings.save_dir)
+        saved = _save_binary(body, content_type, run.settings.save_dir)
         page.saved_path, page.saved_bytes = str(saved), len(body)
         if convert.has_converter(content_type):
             page.text = convert.document_to_markdown(body, content_type, run.left())
@@ -356,6 +364,8 @@ def _via_browser(run: _Fetch, url: str, page_url: str, reason: str) -> Page:
         via="browser",
         reason=reason,
     )
+    if rendered.screenshot is not None:
+        _keep_screenshot(run, page, rendered.screenshot)
     if rendered.html is not None:
         # The DOM is text already; its meta charset no longer applies.
         page.bytes = len(rendered.html.encode("utf-8", "surrogatepass"))
