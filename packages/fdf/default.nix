@@ -46,7 +46,8 @@ writeShellApplication {
   text = /* bash */ ''
     # Initial query and search directory (optional arguments)
     INITIAL_QUERY="''${1:-}"
-    SEARCH_DIR="''${2:-.}"
+    # Quoted for the shell that fzf runs the reload command in
+    printf -v SEARCH_DIR '%q' "''${2:-.}"
 
     # Ripgrep command template for fzf reload
     # {q} is replaced by fzf with the current query
@@ -58,8 +59,8 @@ writeShellApplication {
       fzf --ansi \
           --disabled \
           --query "$INITIAL_QUERY" \
-          --bind "start:reload:$RG_PREFIX {q} $SEARCH_DIR || true" \
-          --bind "change:reload:sleep 0.1; $RG_PREFIX {q} $SEARCH_DIR || true" \
+          --bind "start:reload:$RG_PREFIX -e {q} -- $SEARCH_DIR || true" \
+          --bind "change:reload:sleep 0.1; $RG_PREFIX -e {q} -- $SEARCH_DIR || true" \
           --delimiter : \
           --preview 'bat --style=numbers --color=always --terminal-width "$FZF_PREVIEW_COLUMNS" --highlight-line {2} {1} 2>/dev/null || echo "No preview available"' \
           --preview-window 'right:60%:+{2}-5:wrap' \
