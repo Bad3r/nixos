@@ -58,5 +58,6 @@ Sign in with ChatGPT sends OpenAI a stable identifier for the installation, kept
 ## Pull request reviews
 
 [ocr-review.yml](../../../.github/workflows/ocr-review.yml) runs the delegation mode in CI: Claude Code reviews the pull request on the `CLAUDE_CODE_OAUTH_TOKEN` subscription token.
+The [claude-code action](../../../.github/actions/claude-code/action.yml) installs the Claude Code version that `flake.lock` pins, so the workflow's `opus` alias follows that version, and the summary comment names the model that ran.
 A trusted author comments `/ocr-review` on a pull request to run it again.
 The ChatGPT sign-in stays off CI: its refresh token rotates on use, and OpenAI's terms limit it to one person's local use.

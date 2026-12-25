@@ -1,6 +1,6 @@
-# Mirror of anthropics/claude-code-action examples/pr-review-comprehensive.yml.
-# Diff against upstream when bumping the action version.
-name: PR Review with Progress Tracking
+# Runs Claude Code's bundled /code-review on every push to a pull request, with
+# the rules in REVIEW.md on the default branch.
+name: Claude Code Review
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
@@ -8,11 +8,10 @@ concurrency:
   group: claude-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
-  review-with-tracking:
+  review:
     runs-on: ubuntu-latest
-    # Local addition: the Nix install and the input fetch precede the review.
     timeout-minutes: 30
-    # Local policy (not from the upstream mirror): trusted authors and dependabot.
+    # Trusted authors and dependabot.
     if: >-
       github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository && (
 
@@ -29,47 +28,61 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Local addition (not from the upstream mirror): the agent evaluates the
-      # flake through flake-eval and gets no other Nix command.
+      # /code-review reads REVIEW.md from origin/HEAD, which actions/checkout
+      # leaves unset. Without it the review asks for a git fetch that the tool
+      # list below refuses, and goes on without REVIEW.md.
+      - name: Set origin/HEAD
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git remote set-head origin "$DEFAULT_BRANCH"
       - name: Install Nix
         uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Install Claude Code
+        id: claude-code
+        uses: ./.github/actions/claude-code
+      # The agent evaluates the flake through flake-eval and gets no other Nix
+      # command.
       - name: Install flake-eval
         id: flake-eval
         uses: ./.github/actions/flake-eval
-      - name: PR Review with Progress Tracking
+      # /code-review takes no instructions of its own and runs in a subagent, so
+      # what this workflow adds goes into the subagent system prompt.
+      - name: Write review instructions
+        env:
+          FLAKE_EVAL: ${{ steps.flake-eval.outputs.instructions }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          cat >"$RUNNER_TEMP/review-instructions.md" <<EOF
+          Rules for a /code-review run in this repository's CI:
+
+          - Before posting, read the pull request's existing comments with these two commands, each run alone and exactly as written: \`gh api repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/comments --paginate\` and \`gh pr view $PR_NUMBER --comments\`. Leave out a finding that one of them already raises, whether or not it was later resolved.
+          - $FLAKE_EVAL
+          - The workflow posts your final reply on the pull request as the review summary, so keep it short: the line about REVIEW.md, one line per finding with its file and line, and what you could not check. When there are no findings, say "No issues found."
+          EOF
+      - name: Review
+        id: claude
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          track_progress: true
-          use_sticky_comment: true
+          path_to_claude_code_executable: ${{ steps.claude-code.outputs.executable }}
           allowed_bots: "dependabot[bot]"
-          prompt: |
-            REPO: ${{ github.repository }}
-            PR NUMBER: ${{ github.event.pull_request.number }}
-
-            Review this pull request. Report problems that need fixing and concrete enhancements worth making.
-
-            Tag every comment with one of these in brackets:
-
-            1. [ISSUE] something the author should fix: correctness bug, security hole, data corruption or loss risk, broken build, broken module evaluation, regression in existing behavior, logic flaw, off-by-one, race condition, wrong abstraction, hidden coupling, unsafe default, missing input validation at a trust boundary, missing test for new branching logic, missing docs for a new public option/API/CLI flag/env var, a documentation or comment claim about code or module behavior that the source contradicts (open the cited source to confirm before flagging).
-            2. [ENHANCEMENT] non-blocking improvement with measurable impact: performance, maintainability, security hardening, error-handling robustness, reduced complexity, clearer error messages, safer defaults, better ergonomics, reduced foot-gun, simpler call sites.
-
-            Pre-existing bugs or issues surfaced by the diff are in scope. Report them under [ISSUE] regardless of who introduced them or when.
-
-            Rules:
-            - Before drafting findings, read this PR's existing inline comments via `gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments --paginate` and its top-level comments via `gh pr view ${{ github.event.pull_request.number }} --comments`. Skip a finding that one of them already raises, whether or not it was later resolved.
-            - ${{ steps.flake-eval.outputs.instructions }}
-            - No speculative concerns ("this might break if X happens later"). Comment only on problems that are concretely identifiable in the code as it stands.
-            - Do not flag issues that depend on unstated assumptions about the codebase or the author's intent.
-            - Every comment must propose a concrete fix or specific change. Vague "consider X" is not allowed; state what to change and why.
-            - Testing and documentation gaps count only when substantive: new public API without docs, new branching logic without tests, new failure mode without coverage. Otherwise skip.
-            - Do not pad with speculative or trivial items to inflate the count. If nothing is found, post a single top-level comment containing exactly: "No issues found."
-            - Post inline comments for line-specific findings. Prefix with the bracketed tag. Give a fix to lines in the diff as a ```suggestion block, not a plain code block.
-            - Top-level comments only for cross-cutting findings that span multiple files or hunks.
-            - Be terse.
+          # The level and the limit are explicit because a CI run remembers
+          # neither.
+          prompt: /code-review high --comment --max-findings all ${{ github.event.pull_request.number }}
           claude_args: |
             --model opus
             --effort high
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments --paginate),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git diff:*),Bash(flake-eval:*),mcp__github__get_file_contents,Read,Grep,Glob"
+            --append-subagent-system-prompt-file ${{ runner.temp }}/review-instructions.md
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments --paginate),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git diff:*),Bash(flake-eval:*),Read,Grep,Glob"
+      - name: Post summary
+        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
+        uses: ./.github/actions/post-review-summary
+        with:
+          title: Claude Code Review
+          execution-file: ${{ steps.claude.outputs.execution_file }}
+          pr-number: ${{ github.event.pull_request.number }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          github-token: ${{ github.token }}
+          sticky: "true"
