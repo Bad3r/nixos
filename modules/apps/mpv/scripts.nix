@@ -13,6 +13,16 @@ let
     overrideEnv = "MPV_YTDLP_BROWSER";
     browserEnv = "BROWSER";
     logPrefix = "ytdlp_cookies";
+    browsers = [
+      "brave"
+      "chrome"
+      "chromium"
+      "edge"
+      "firefox"
+      "opera"
+      "vivaldi"
+      "whale"
+    ];
   };
 
   playlistFilter = {
@@ -74,15 +84,26 @@ let
     local browser_env = ${luaString ytdlpCookies.browserEnv}
     local log_prefix = ${luaString ytdlpCookies.logPrefix}
 
+    local utils = require("mp.utils")
+    local ytdlp_browsers = ${luaStringSet ytdlpCookies.browsers}
+
     local function resolve_browser()
       local override = os.getenv(override_env)
       if override ~= nil then
         return override
       end
-      local xdg = os.getenv(browser_env)
-      if xdg and xdg ~= "" then
-        return (xdg:match("^(%S+)") or xdg)
+      local command = (os.getenv(browser_env) or ""):match("^%S+") or ""
+      local name = command:match("[^/]+$") or ""
+      if name == "librewolf" then
+        -- yt-dlp does not know LibreWolf, but reads its profiles as Firefox ones.
+        local profile = os.getenv("HOME") .. "/.librewolf/primary"
+        if utils.file_info(profile .. "/cookies.sqlite") then
+          return "firefox:" .. profile
+        end
+      elseif ytdlp_browsers[name] then
+        return name
       end
+      -- yt-dlp fails on a browser that it does not know.
       return ""
     end
 
@@ -91,7 +112,7 @@ let
       local browser = resolve_browser()
       if browser ~= "" then
         mp.msg.info(log_prefix .. ": " .. option_name .. "=" .. browser)
-        mp.set_property("ytdl-raw-options-append", option_name .. "=" .. browser)
+        mp.commandv("change-list", "ytdl-raw-options", "append", option_name .. "=" .. browser)
       else
         mp.msg.verbose(log_prefix .. ": no browser resolved, skipping cookie passthrough")
       end

@@ -34,7 +34,7 @@ Streaming URLs that need session cookies, such as members-only videos or region-
 Resolution order:
 
 - `MPV_YTDLP_BROWSER`, the dedicated override: a browser name forces the value, and the empty string disables cookie passthrough entirely.
-- `$BROWSER`, set by the XDG defaults machinery: the fallback when `MPV_YTDLP_BROWSER` is unset, so it picks up the host's default web browser.
+- `$BROWSER`, set by the XDG defaults machinery: the fallback when `MPV_YTDLP_BROWSER` is unset, so it picks up the host's default web browser. yt-dlp has no `librewolf` browser, so the script passes `firefox:$HOME/.librewolf/primary` for it. A browser that yt-dlp cannot read, or a LibreWolf profile without cookies, is skipped.
 - `--ytdl-raw-options=cookies-from-browser=<browser>` on the mpv command line: the script detects it, treats it as authoritative, and suppresses its own append.
 
 With neither variable set and no flag passed, the script logs at verbose level and leaves `ytdl-raw-options` untouched, so mpv runs without cookies rather than failing.
