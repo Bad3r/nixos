@@ -4,7 +4,7 @@
 #   flake.lib.nixos.hosts.<host>.firewallLocalTcpPortRanges
 #     Additional TCP port ranges open from 10.0.0.0/8, from 192.168.0.0/16,
 #     and on the CloudflareWARP interface.
-{ config, ... }:
+{ config, lib, ... }:
 let
   hostsRegistry = config.flake.lib.nixos.hosts or { };
   localNetworkCidrs = [
@@ -12,6 +12,13 @@ let
     "192.168.0.0/16"
   ];
   meshInterface = "CloudflareWARP";
+
+  # An nftables input rule that accepts proto on ports from the local networks.
+  localAcceptRule =
+    proto: ports:
+    "ip saddr { ${lib.concatStringsSep ", " localNetworkCidrs} } ${proto} dport { ${
+      lib.concatMapStringsSep ", " toString ports
+    } } accept\n";
 
   # Restores what 99-default.link supplies minus its "mac" altname token.
   stableNamePolicyLinkConfig = {
@@ -25,16 +32,14 @@ let
       hostFlags = hostsRegistry.${hostName} or { };
       extraTcpPortRanges = hostFlags.firewallExtraTcpPortRanges or [ ];
       localTcpPortRanges = hostFlags.firewallLocalTcpPortRanges or [ ];
-      localTcpPorts = lib.concatStringsSep ", " (
-        [ "22" ] ++ map (range: "${toString range.from}-${toString range.to}") localTcpPortRanges
-      );
+      localTcpPorts = [
+        22
+      ]
+      ++ map (range: "${toString range.from}-${toString range.to}") localTcpPortRanges;
     in
     {
       networking.firewall = {
         enable = true;
-        allowedTCPPorts = [
-          9999 # Stash default port
-        ];
         allowedTCPPortRanges = extraTcpPortRanges;
         interfaces = {
           tailscale0.allowedTCPPorts = [ 22 ];
@@ -54,7 +59,7 @@ let
             allowedTCPPortRanges = localTcpPortRanges;
           };
         };
-        extraInputRules = "ip saddr { ${lib.concatStringsSep ", " localNetworkCidrs} } tcp dport { ${localTcpPorts} } accept";
+        extraInputRules = localAcceptRule "tcp" localTcpPorts;
       };
       networking.nftables = {
         enable = true;
@@ -66,6 +71,7 @@ in
 {
   flake = {
     lib.nixos = {
+      _firewallLocalAcceptRule = localAcceptRule;
       _firewallLocalNetworkCidrs = localNetworkCidrs;
       _firewallMeshInterface = meshInterface;
       _firewallStableNamePolicyLinkConfig = stableNamePolicyLinkConfig;
