@@ -56,12 +56,18 @@ pkgs.writeShellApplication {
       git -C "$dir" -c maintenance.commit-graph.auto=1 maintenance run --auto || { log "$spec: maintenance failed"; exit 1; }
     }
 
+    clone_partial() {
+      rm -rf "$partial"
+      git clone "$url" "$partial"
+    }
+
     clear_stale_locks() {
       # A run killed mid-fetch or mid-reset leaves ref and index locks that git
-      # never clears. A ref lock fails every later prune of its ref, and the
-      # index lock fails every later stash and reset. A live lock exists for
-      # seconds at most.
-      stale="$(find "$dir/.git" \( -path "$dir/.git/refs/*" -o -path "$dir/.git/index.lock" \) \
+      # never clears. A ref lock fails every later prune of its ref, the
+      # packed-refs lock every later prune, and the HEAD and index locks every
+      # later stash and reset. A live lock exists for seconds at most.
+      stale="$(find "$dir/.git" \( -path "$dir/.git/refs/*" -o -path "$dir/.git/packed-refs.lock" \
+        -o -path "$dir/.git/HEAD.lock" -o -path "$dir/.git/index.lock" \) \
         -name '*.lock' -type f -mmin +60 -print -delete)"
       if [ -n "$stale" ]; then
         log "$spec: removed stale locks: $stale"
@@ -143,8 +149,12 @@ pkgs.writeShellApplication {
 
     # Clone if missing
     if [ ! -d "$dir" ]; then
-      retry_git "clone" git clone "$url" "$dir" || exit 1
-      chmod g+s "$dir" || { log "$spec: chmod failed"; exit 1; }
+      # A clone killed during checkout would look like a mirror full of local
+      # changes, so it only gets its name once it is complete.
+      partial="$GIT_MIRROR_ROOT/.partial-''${dir##*/}"
+      retry_git "clone" clone_partial || exit 1
+      chmod g+s "$partial" || { log "$spec: chmod failed"; exit 1; }
+      mv -T "$partial" "$dir" || { log "$spec: rename failed"; exit 1; }
       run_maintenance
       log "$spec: cloned"
       exit 0

@@ -196,14 +196,46 @@ git -C "$mirror" fetch -q origin
 git -C "$upstream" branch -D -q topic
 touch -d '2 hours ago' "$mirror/.git/refs/remotes/origin/topic.lock"
 touch "$mirror/.git/refs/remotes/origin/live.lock"
-touch -d '2 hours ago' "$mirror/.git/index.lock"
+touch -d '2 hours ago' "$mirror/.git/index.lock" "$mirror/.git/HEAD.lock" "$mirror/.git/packed-refs.lock"
 sync_ok
 [[ ! -e $mirror/.git/refs/remotes/origin/topic.lock ]] || fail 'stale ref lock survived'
 [[ ! -e $mirror/.git/index.lock ]] || fail 'stale index lock survived'
+[[ ! -e $mirror/.git/HEAD.lock && ! -e $mirror/.git/packed-refs.lock ]] || fail 'stale HEAD or packed-refs lock survived'
 [[ -e $mirror/.git/refs/remotes/origin/live.lock ]] || fail 'fresh ref lock removed'
 git -C "$mirror" rev-parse --verify -q refs/remotes/origin/topic >/dev/null && fail 'pruned branch survived'
 grep -Fq 'removed stale locks' "$case_root/sync.log" || fail 'stale lock removal not logged'
 printf '%s\n' 'ok: stale ref and index locks are cleared and a fresh ref lock is kept'
+
+# The Nix sandbox refuses setgid bits.
+sed 's/chmod g+s/true/' "$worker" >"$test_root/worker"
+chmod +x "$test_root/worker"
+real_worker="$worker"
+worker="$test_root/worker"
+new_case interrupted-clone
+rm -r "$mirror"
+printf '*.txt filter=stall\n' >"$upstream/.gitattributes"
+printf 'last\n' >"$upstream/zz-last"
+git -C "$upstream" add .gitattributes zz-last
+git -C "$upstream" commit -qm attributes
+git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
+set -m
+"$worker" "$spec" >"$case_root/sync.log" 2>&1 &
+clone_pid=$!
+set +m
+for _ in {1..100}; do
+	[[ ! -e $case_root/stalled ]] || break
+	sleep 0.1
+done
+[[ -e $case_root/stalled ]] || fail 'the clone did not reach its checkout'
+kill -KILL -- "-$clone_pid"
+wait "$clone_pid" 2>/dev/null || true
+git config --global --remove-section filter.stall
+sync_ok
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after an interrupted clone'
+[[ $(ls -A "$GIT_MIRROR_ROOT") == "$GIT_MIRROR_STAMP_NAME"$'\n'"${mirror##*/}" ]] || fail 'a partial clone was left behind'
+sync_ok
+printf '%s\n' 'ok: an interrupted first clone is repeated'
+worker="$real_worker"
 
 add_gitlink() {
 	git -C "$upstream" update-index --add --cacheinfo "160000,$(git -C "$upstream" rev-parse HEAD),$1"
