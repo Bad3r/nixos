@@ -774,7 +774,8 @@ in
 
   #app .sidebar-header {
     height: 38px;
-    padding: 0 8px 0 14px;
+    /* Reserve space on the left for the floating top-left menu button. */
+    padding: 0 8px 0 42px;
     border-bottom: 1px solid ${colors.base02};
     box-sizing: border-box;
   }
@@ -894,6 +895,24 @@ in
     color: ${vscode."list.activeSelectionForeground"};
   }
 
+  /* When the Files sidebar is hidden, shift the outline toggle right to clear
+     the floating top-left menu button (expanded) or below it (collapsed). */
+  #app .side-bar[style*="display: none"] ~ .editor-middle .document-outline.is-expanded .outline-toggle {
+    margin-left: 42px;
+  }
+
+  #app .side-bar[style*="display: none"] ~ .editor-middle .document-outline.is-expanded .outline-title {
+    padding-left: 74px;
+  }
+
+  #app .side-bar[style*="display: none"] ~ .editor-middle .document-outline.is-floating .outline-toggle {
+    margin-top: 42px;
+  }
+
+  #app .side-bar[style*="display: none"] ~ .editor-middle .document-outline.is-floating .outline-body {
+    top: 42px;
+  }
+
   #app .document-outline.is-expanded .outline-bulk-anchor {
     top: 6px;
     right: 8px;
@@ -931,26 +950,76 @@ in
     color: ${vscode."list.activeSelectionForeground"};
   }
 
+  /* Collapse the empty titlebar spacer so sidebars start flush at the top edge. */
+  #app .title-bar-editor-bg:not(.tabs-visible) {
+    display: none;
+  }
+
   .title-bar-editor-bg {
     background-color: var(--editorBgColor);
   }
 
-  .title-bar {
+  #app .title-bar {
     color: ${vscode.foreground} !important;
+    background: transparent !important;
+    pointer-events: none;
+    z-index: 12;
   }
 
-  /* Native titlebar mode hides custom window buttons; let clicks reach the
-     sidebar header underneath the fixed titlebar container. */
-  .title-bar:not(.frameless) {
+  #app .title-bar .title,
+  #app .title-bar .window-controls {
+    display: none !important;
+  }
+
+  #app .title-bar .left-toolbar {
+    width: auto;
+    height: auto;
+    padding: 0;
     pointer-events: none;
   }
 
-  .title-bar:not(.frameless) .right-toolbar {
+  #app .title-bar .frameless-titlebar-menu {
+    position: fixed;
+    top: 6px;
+    left: 8px;
+    width: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    color: ${colors.base04};
     pointer-events: auto;
+    -webkit-app-region: no-drag;
   }
 
-  .title-bar .window-controls {
-    display: none !important;
+  #app .title-bar .frameless-titlebar-menu:hover {
+    background-color: var(--sideBarItemHoverBgColor);
+    color: ${vscode."list.activeSelectionForeground"};
+  }
+
+  #app .document-statistics-trigger {
+    position: fixed;
+    right: 16px;
+    bottom: 10px;
+    z-index: 20;
+    height: 24px;
+    margin: 0;
+    padding: 0 8px;
+    border: 1px solid ${colors.base02} !important;
+    border-radius: 4px;
+    background-color: var(--sideBarBgColor) !important;
+    color: ${colors.base04} !important;
+    font-size: 12px;
+    line-height: 22px;
+    pointer-events: auto;
+    -webkit-app-region: no-drag;
+  }
+
+  #app .document-statistics-trigger:hover,
+  #app .document-statistics-trigger:focus-visible {
+    background-color: var(--sideBarItemHoverBgColor) !important;
+    color: ${vscode."list.activeSelectionForeground"} !important;
   }
 
   .editor-tabs {
