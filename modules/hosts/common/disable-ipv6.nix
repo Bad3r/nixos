@@ -1,22 +1,19 @@
 { lib, ... }:
 let
-  # The default route on these hosts is an IPv4-only ProtonVPN WireGuard tunnel
-  # that sinks every IPv6 destination into its ipv6leakintrf0 blackhole. With
-  # IPv6 left on, resolvers still hand out AAAA records, so Nix substituter
-  # fetches and Tailscale open IPv6 sockets that never complete the handshake
-  # and stall until connect-timeout. Disabling IPv6 keeps only reachable IPv4
-  # addresses in play.
+  # IPv6 stays off because no workload here needs it. That reduces kernel attack
+  # surface and removes a network path that could bypass the VPN or expose a
+  # stable address.
   #
-  # enableIPv6 = false only writes net.ipv6.conf.{all,default}.disable_ipv6,
-  # which an interface reads once at creation. NetworkManager then writes
-  # disable_ipv6 = 0 back onto every interface it activates with an ipv6.method
-  # other than "disabled", so wifi0 and eth0 held a global address and an RA
-  # default route while the all/default keys still read 1; tailscale0, whose
-  # profile does say "disabled", was the only managed interface left at 1.
-  # Those profiles are imperative state outside this repo, so the kernel
-  # parameter is what keeps the runtime equal to this declaration: it returns
-  # from inet6_init() before registering AF_INET6, leaving no
-  # /proc/sys/net/ipv6 for NetworkManager or anything else to flip back.
+  # Both settings are needed. enableIPv6 = false tells NixOS modules to leave
+  # IPv6 out of the configuration they generate, but in the kernel it only sets
+  # the net.ipv6.conf.{all,default}.disable_ipv6 sysctls. NetworkManager writes
+  # disable_ipv6 = 0 on each interface it activates with an IPv6 method such as
+  # "auto". ipv6.disable=1 stops the kernel from registering AF_INET6, so there
+  # is no per-interface setting to turn back on.
+  #
+  # Revisit this when something needed requires IPv6. Before turning it back on,
+  # check that the firewall and the VPN cover IPv6. The change takes effect only
+  # after a reboot.
   body = {
     networking.enableIPv6 = lib.mkDefault false;
     boot.kernelParams = [ "ipv6.disable=1" ];
