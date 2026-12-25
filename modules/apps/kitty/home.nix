@@ -52,6 +52,7 @@ in
       nixosEnabled = lib.attrByPath [ "programs" "kitty" "extended" "enable" ] false osConfig;
       colors = config.lib.stylix.colors.withHashtag;
       vscode = import ../../stylix/_vscode-dark-2026.nix;
+      vscodeAnsi = import ../../stylix/_vscode-dark-2026-ansi.nix;
       arabicRanges = lib.concatStringsSep "," [
         "U+0600-U+06FF"
         "U+0750-U+077F"
@@ -285,8 +286,7 @@ in
             '';
           }
           (lib.optionalAttrs (options ? stylix) {
-            # VS Code Dark 2026 colors: Stylix greys plus VS Code's built-in dark
-            # ANSI defaults (2026-dark.json overrides no terminal.ansi* keys).
+            # VS Code Dark 2026 colors: Stylix greys plus the shared ANSI defaults.
             stylix.targets.kitty = {
               colors.enable = false;
               opacity.enable = false;
@@ -306,23 +306,8 @@ in
               active_tab_foreground = colors.base07;
               inactive_tab_background = colors.base01;
               inactive_tab_foreground = colors.base04;
-              color0 = "#000000";
-              color1 = "#cd3131";
-              color2 = "#0dbc79";
-              color3 = "#e5e510";
-              color4 = "#2472c8";
-              color5 = "#bc3fbc";
-              color6 = "#11a8cd";
-              color7 = "#e5e5e5";
-              color8 = "#666666";
-              color9 = "#f14c4c";
-              color10 = "#23d18b";
-              color11 = "#f5f543";
-              color12 = "#3b8eea";
-              color13 = "#d670d6";
-              color14 = colors.base0C; # terminal.ansiBrightCyan
-              color15 = "#e5e5e5";
-            };
+            }
+            // lib.listToAttrs (lib.imap0 (i: color: lib.nameValuePair "color${toString i}" color) vscodeAnsi);
           })
         ]
       );

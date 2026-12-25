@@ -46,6 +46,7 @@
     let
       colors = config.lib.stylix.colors.withHashtag;
       vscode = import ../stylix/_vscode-dark-2026.nix;
+      vscodeAnsi = import ../stylix/_vscode-dark-2026-ansi.nix;
       themeName = "vscode-dark-2026";
       dim = vscode."editorLineNumber.foreground";
       # VS Code Dark 2026 (2026-dark.json) over every herdr-app theme token.
@@ -79,22 +80,10 @@
           unknown = dim;
         };
       };
-      # The ANSI colors come from the GitHub Dark palette that Kitty uses.
-      themeFile =
-        pkgs.runCommand "herdr-app-${themeName}.json"
-          {
-            nativeBuildInputs = [ pkgs.jq ];
-            theme = builtins.toJSON theme;
-            kittyTheme = "${pkgs.kitty-themes}/share/kitty-themes/themes/GitHub_Dark.conf";
-          }
-          ''
-            jq --null-input --raw-input --argjson theme "$theme" '
-              [inputs | capture("^color(?<i>[0-9]+)\\s+(?<c>#[0-9a-fA-F]{6})") | {i: (.i | tonumber), c}]
-              | sort_by(.i)
-              | if map(.i) == [range(16)] then $theme + {ansi: map(.c)}
-                else error("expected color0 to color15 in GitHub_Dark.conf") end
-            ' "$kittyTheme" >"$out"
-          '';
+      # VS Code Dark 2026 terminal ANSI defaults shared with Kitty.
+      themeFile = (pkgs.formats.json { }).generate "herdr-app-${themeName}.json" (
+        theme // { ansi = vscodeAnsi; }
+      );
       managedSettings = (pkgs.formats.json { }).generate "herdr-app-settings.json" {
         theme = themeName;
         appearance = if config.stylix.polarity == "light" then "light" else "dark";
