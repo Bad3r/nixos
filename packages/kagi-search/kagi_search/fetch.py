@@ -122,7 +122,12 @@ def _page(target: str, fetched: browser_fetch.Page, warnings: list[str]) -> Page
     body = data = None
     cut = False
     if content_type == PDF_TYPE and fetched.saved_path is not None:
-        data = Path(fetched.saved_path).read_bytes()
+        saved = Path(fetched.saved_path)
+        # curl's own limit does not cover a PDF that came through the browser.
+        if saved.stat().st_size > MAX_PDF_BYTES:
+            msg = f"the PDF is larger than {MAX_PDF_BYTES} bytes"
+            raise FetchError(msg)
+        data = saved.read_bytes()
     elif not convert.is_binary(content_type):
         body, cut = _cut(fetched.text)
     return Page(

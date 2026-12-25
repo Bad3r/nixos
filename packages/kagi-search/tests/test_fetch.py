@@ -237,6 +237,21 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(render.render(page).lines, ["rendered"])
         self.assertEqual(page.warnings, ("not saved",))
 
+    def test_a_browser_pdf_past_the_size_limit_is_refused(self) -> None:
+        """The limit holds for a PDF that the browser, and not curl, received."""
+        rendered = browser.Rendered(f"{self.base}/challenge", 200, fetch.PDF_TYPE, body=PDF_BODY)
+        with (
+            unittest.mock.patch.object(browser.Camoucat, "identity", return_value=None),
+            unittest.mock.patch.object(browser.Camoucat, "render", return_value=rendered),
+        ):
+            page = fetch.fetch_page(f"{self.base}/challenge")
+            self.assertEqual(page.data, PDF_BODY)
+            with (
+                unittest.mock.patch.object(fetch, "MAX_PDF_BYTES", len(PDF_BODY) - 1),
+                self.assertRaisesRegex(fetch.FetchError, "larger than"),
+            ):
+                fetch.fetch_page(f"{self.base}/challenge")
+
     def test_a_browser_that_fails_fails_the_page(self) -> None:
         """A challenge the browser could not answer is a FetchError with the browser's reason."""
         broken = browser.BrowserError("no display")
