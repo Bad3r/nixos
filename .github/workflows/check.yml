@@ -117,9 +117,8 @@ jobs:
           git config --global url."$URL".insteadOf git@github.com:
           git config --global url."$URL".insteadOf ssh://git@github.com/
       # An evaluation fetches each input when it first needs it, one at a
-      # time. This fetches them in parallel, in less than half the time. An
-      # input that fails here is fetched again by the evaluation, which reports
-      # the error.
+      # time. This fetches them in parallel. An input that fails here is fetched
+      # again by the evaluation, which reports the error.
       - name: Fetch flake inputs
         if: steps.scope.outputs.mode == 'full' || steps.scope.outputs.mode == 'scoped'
         run: |
