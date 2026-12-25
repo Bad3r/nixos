@@ -44,8 +44,8 @@ writeShellApplication {
       --keep-since <duration>  Retention window for nh clean (default: 14d)
       --keep <count>           Minimum generations kept by nh clean (default: 3)
       --no-clean               Skip nh clean phase
-      --no-verify              Skip nix store verify phase
-      --trust                  Include trust/signature checks in verify
+      --no-verify              Skip store verification and repair
+      --trust                  Also report store paths without a trusted signature
       --yes                    Auto-approve generation deletion prompts
       --dry-run                Print mutating commands without executing them
       -h, --help               Show this help
@@ -156,6 +156,7 @@ writeShellApplication {
 
         OVERALL_RC=0
         VERIFY_RC=0
+        TRUST_RC=0
         DELETED_ANY=0
 
         if [ "$RUN_CLEAN" -eq 1 ]; then
@@ -172,38 +173,25 @@ writeShellApplication {
         fi
 
         if [ "$RUN_VERIFY" -eq 1 ]; then
-          log ":: Running nix store verify"
+          log ":: Verifying and repairing the Nix store"
+          # nix store verify only reports: its --repair applies to evaluation and builds.
           if [ "$DRY_RUN" -eq 1 ]; then
-            if [ "$TRUST_VERIFY" -eq 1 ]; then
-              run_cmd sudo nix store verify --all --repair
-            else
-              run_cmd sudo nix store verify --all --repair --no-trust
-            fi
+            run_cmd sudo nix-store --verify --check-contents --repair
           else
-            # verify exits non-zero exactly when it finds bad paths; disable
-            # errexit so the triage below still runs on that outcome.
-            set +e
-            if [ "$TRUST_VERIFY" -eq 1 ]; then
-              # shellcheck disable=SC2024
-              sudo nix store verify --all --repair >"$VERIFY_LOG" 2>&1
-            else
-              # shellcheck disable=SC2024
-              sudo nix store verify --all --repair --no-trust >"$VERIFY_LOG" 2>&1
-            fi
-            VERIFY_RC=$?
-            set -e
-            cat "$VERIFY_LOG"
+            sudo nix-store --verify --check-contents --repair 2>&1 | tee "$VERIFY_LOG" || VERIFY_RC=$?
+            sed -n "s/.*cannot repair path '\\([^']*\\)'.*/\\1/p" "$VERIFY_LOG" | sort -u > "$BAD_PATHS"
+          fi
+
+          if [ "$TRUST_VERIFY" -eq 1 ]; then
+            log ":: Checking store path signatures"
+            run_cmd sudo nix store verify --all --no-contents || TRUST_RC=$?
           fi
         else
-          log ":: Skipping nix store verify (--no-verify)"
-        fi
-
-        if [ "$RUN_VERIFY" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ -s "$VERIFY_LOG" ]; then
-          sed -n "s/.*path '\\([^']*\\)'.*/\\1/p" "$VERIFY_LOG" | sort -u > "$BAD_PATHS"
+          log ":: Skipping store verification (--no-verify)"
         fi
 
         if [ -s "$BAD_PATHS" ]; then
-          log ":: Corrupted store paths"
+          log ":: Store paths that could not be repaired"
           while IFS= read -r store_path; do
             [ -n "$store_path" ] || continue
             printf '  %s\n' "$store_path"
@@ -220,7 +208,7 @@ writeShellApplication {
           sort -u -o "$USER_GENS" "$USER_GENS"
           sort -u -o "$SYSTEM_GENS" "$SYSTEM_GENS"
         else
-          log ":: No corrupted paths detected in verify output"
+          log ":: No unrepaired store paths"
         fi
 
         USER_PROFILE="$HOME/.local/state/nix/profiles/profile"
@@ -315,7 +303,14 @@ writeShellApplication {
 
         if [ "$VERIFY_RC" -ne 0 ]; then
           OVERALL_RC="$VERIFY_RC"
-          warn "nix store verify returned non-zero exit code: $VERIFY_RC"
+          warn "store verification returned non-zero exit code: $VERIFY_RC"
+        fi
+
+        if [ "$TRUST_RC" -ne 0 ]; then
+          if [ "$OVERALL_RC" -eq 0 ]; then
+            OVERALL_RC="$TRUST_RC"
+          fi
+          warn "some store paths have no trusted signature"
         fi
 
         if [ "$OVERALL_RC" -eq 0 ]; then

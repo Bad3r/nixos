@@ -372,6 +372,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
     ),
+    "script-tests-sss-nix-repair": (
+        "modules/meta/script-tests.nix",
+        "tests/sss-nix-repair/",
+        "packages/sss-nix-repair/",
+    ),
     "script-tests-sync-pre-commit-hooks": (
         "modules/meta/script-tests.nix",
         "tests/sync-pre-commit-hooks/",

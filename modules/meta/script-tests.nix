@@ -173,6 +173,15 @@ let
       ];
       extraInputs = pkgs: [ pkgs.gnused ];
     };
+    sss-nix-repair = {
+      dir = ../../tests/sss-nix-repair;
+      subjects = [ ];
+      extraInputs = pkgs: [
+        pkgs.nix
+        pkgs.gnugrep
+      ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/sss-nix-repair { }) ];
+    };
     sync-pre-commit-hooks = {
       dir = ../../tests/sync-pre-commit-hooks;
       subjects = [

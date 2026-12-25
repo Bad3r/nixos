@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Damages a store in a private root and lets sss-nix-repair repair it from a
+# local binary cache with the real Nix.
+test_root=$(mktemp -d)
+trap 'chmod -R u+w "$test_root"; rm -r "$test_root"' EXIT
+mkdir -p "$test_root/bin" "$test_root/home" "$test_root/paths"
+printf '#!%s\nexec "$@"\n' "$(command -v bash)" >"$test_root/bin/sudo"
+chmod +x "$test_root/bin/sudo"
+
+export PATH="$test_root/bin:$PATH" HOME="$test_root/home" TMPDIR="$test_root"
+export NIX_REMOTE="local?root=$test_root/root"
+export NIX_CONF_DIR="$test_root" NIX_CONFIG="substituters = file://$test_root/cache
+require-sigs = false
+build-users-group =
+experimental-features = nix-command"
+
+fail() {
+	printf 'FAIL: %s\n' "$*" >&2
+	cat "$test_root/output" >&2 || true
+	exit 1
+}
+
+add() {
+	printf '%s\n' "$1" >"$test_root/paths/$1"
+	nix-store --add "$test_root/paths/$1"
+}
+
+damage() {
+	chmod u+w "$test_root/root$1"
+	echo damaged >"$test_root/root$1"
+}
+
+repair() {
+	local expected=$1 status=0
+	shift
+	sss-nix-repair --no-clean "$@" >"$test_root/output" 2>&1 </dev/null || status=$?
+	[[ $status == "$expected" ]] || fail "expected status $expected, got $status: $*"
+}
+
+cached=$(add cached)
+missing=$(add missing)
+local_only=$(add local-only)
+# Nix restores a missing path only while another one refers to it.
+nix-instantiate -E "derivation { name = \"referrer\"; system = \"none\"; builder = \"none\"; src = $test_root/paths/missing; }" >/dev/null 2>&1
+nix copy --to "file://$test_root/cache" "$cached" "$missing"
+
+damage "$cached"
+repair 0 --dry-run
+[[ $(<"$test_root/root$cached") == damaged ]] || fail '--dry-run changed the store'
+printf 'PASS a dry run leaves the store alone\n'
+
+rm -f "$test_root/root$missing"
+repair 0
+[[ $(<"$test_root/root$cached") == cached ]] || fail 'the damaged path was not repaired'
+[[ $(<"$test_root/root$missing") == missing ]] || fail 'the missing path was not restored'
+printf 'PASS damaged and missing paths are repaired\n'
+
+damage "$cached"
+damage "$local_only"
+repair 1
+[[ $(<"$test_root/root$cached") == cached ]] || fail 'an unrepairable path stopped the other repair'
+grep -Fxq "  $local_only" "$test_root/output" || fail 'the unrepairable path was not listed'
+! grep -Fxq "  $cached" "$test_root/output" || fail 'the repaired path was listed as unrepaired'
+printf 'PASS only unrepairable paths are listed\n'
