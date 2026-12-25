@@ -301,6 +301,10 @@ in
                       why = "analytics.enabled is not false, so analytics events, and Statsig metrics when metrics_exporter is unset, reach OpenAI";
                     }
                     {
+                      leaks = settings.features.backend_first_thread_delete or true;
+                      why = "features.backend_first_thread_delete must be false to keep local thread deletion receipts off";
+                    }
+                    {
                       leaks = settings.feedback.enabled or true;
                       why = "feedback.enabled is not false, so /feedback uploads to OpenAI's Sentry";
                     }
@@ -337,6 +341,7 @@ in
             endpointFiles = [
               "analytics/src/client.rs"
               "app-server/src/turn_cost_worker.rs"
+              "backend-client/src/client.rs"
               "backend-client/src/client/chatgpt_turn_cost.rs"
               "backend-client/src/client/statsig.rs"
               "backend-client/src/client/turn_usage.rs"

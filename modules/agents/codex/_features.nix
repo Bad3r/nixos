@@ -50,6 +50,9 @@
   # Prompt Codex Apps connector auth failures through MCP URL elicitations.
   auth_elicitation = false; # Stable; upstream: true
 
+  # Deletion receipts send thread, user and account IDs independently of analytics.
+  backend_first_thread_delete = false; # UnderDevelopment; upstream: false
+
   # Migrate legacy local rollout files to paginated history in the background.
   # background_paginated_rollout_migration = false; # UnderDevelopment; upstream: false
 
