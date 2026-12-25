@@ -68,16 +68,16 @@
 
 let
   pname = "brave-origin";
-  version = "1.101.66";
+  version = "1.101.68";
 
   sources = {
     x86_64-linux = fetchurl {
       url = "https://github.com/brave/brave-browser/releases/download/v${version}/brave-origin_${version}_amd64.deb";
-      hash = "sha256-JE19oO6OFMytJQv15T9JiWZnaJz5rSSbG/08T77mk7A=";
+      hash = "sha256-qlt/Qy4VhN+QamFhoxRrMHM3zRCNCjZOHBr6KtAMhs8=";
     };
     aarch64-linux = fetchurl {
       url = "https://github.com/brave/brave-browser/releases/download/v${version}/brave-origin_${version}_arm64.deb";
-      hash = "sha256-vGFQRFfDzaAcGu8vSF4svzkL/Q1Drj/akQH2C7I8h2U=";
+      hash = "sha256-Wd0l9Hqg6wAF3XsOTR2R3YmP+LO9N+I6+LqiprZereA=";
     };
   };
 

@@ -59,7 +59,7 @@
 # Note: Java 17+ Swing rendering relies on native X11 libraries for hardware acceleration.
 
 let
-  version = "5.2.3";
+  version = "5.2.4";
 
   heapSize = "8192M";
   directMemorySize = "4096M";
@@ -130,7 +130,7 @@ stdenv.mkDerivation {
       "--user-agent"
       "Mozilla/5.0"
     ];
-    hash = "sha256-r+IuJxwcc13+8sSnbikaXMtzY0saD344cAmRGKxd6qk=";
+    hash = "sha256-1S+/0uDQ0maSfOAkvN9vkECNChlNQBAehU/fG98iwTg=";
   };
 
   passthru.updateScript = ./update.py;
