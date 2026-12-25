@@ -6,9 +6,8 @@
 
 # Wordlists shipped in the xmendez/wfuzz source tree, installed on their own so
 # `pkgs.wordlists` (and csec.wordlists) no longer realize the full wfuzz Python
-# application closure (pycurl, pyparsing, Python 3.13 compat patches) just to
-# expose share/wordlists/wfuzz. Keep the src pin aligned with packages/wfuzz so
-# the fetchFromGitHub output is shared instead of downloaded twice.
+# application closure (pycurl, pyparsing, compat patches) just to expose
+# share/wordlists/wfuzz.
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "wfuzz-wordlists";
   version = "3.1.1";
