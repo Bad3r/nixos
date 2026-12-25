@@ -1,5 +1,5 @@
 # VS Code Dark 2026 colors with no base16 slot, by VS Code color id
-# (theme-defaults/themes/2026-dark.json, VS Code 1.144). Translucent colors
+# (theme-defaults/themes/2026-dark.json, VS Code 1.151). Translucent colors
 # are blended over editor.background (base00).
 {
   "foreground" = "#bfbfbf";
@@ -27,6 +27,11 @@
   "list.focusBackground" = "#383939"; # over sideBar.background (base01)
   "badge.background" = "#307e9f";
   "editor.selectionBackground" = "#245c73";
+  "editor.inactiveSelectionBackground" = "#1a333e"; # #27678260 over editor.background (base00)
+  "editorBracketMatch.background" = "#1f3e4c"; # #3994bc55 over editor.background (base00)
+  "editorGutter.addedBackground" = "#72c892";
+  "editorGutter.deletedBackground" = "#f28772";
+  "editorIndentGuide.background1" = "#343536"; # #8384854d over editor.background (base00)
   "editorLineNumber.foreground" = "#858889";
   "disabledForeground" = "#555555";
   "input.placeholderForeground" = "#555555";
@@ -46,6 +51,12 @@
   "charts.purple" = "#ad80d7";
   "list.warningForeground" = "#e5ba7d";
   "notificationsWarningIcon.foreground" = "#cca700";
+  "notificationsInfoIcon.foreground" = "#3a94bc";
+  "token.comment" = "#8b949e"; # comment token
+  "token.debug" = "#b267e6"; # token.debug-token
+  "token.error" = "#f44747"; # token.error-token
+  "token.info" = "#6796e6"; # token.info-token
+  "token.string" = "#a5d6ff"; # string token
   "gitDecoration.addedResourceForeground" = "#73c991";
   "diffEditor.insertedLineBackground" = "#17231a";
   "diffEditor.removedLineBackground" = "#2d1919";

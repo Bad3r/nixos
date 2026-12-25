@@ -27,7 +27,6 @@ _: {
 
   flake.homeManagerModules.apps.nixvim =
     {
-      config,
       inputs,
       lib,
       pkgs,
@@ -36,8 +35,17 @@ _: {
     }:
     let
       inherit (lib) mkDefault;
-      colors = config.lib.stylix.colors.withHashtag;
-      vscode = import ../../stylix/_vscode-dark-2026.nix;
+      dark2026Nvim = pkgs.vimUtils.buildVimPlugin {
+        pname = "dark-2026-nvim";
+        version = "0-unstable-2026-11-15";
+        src = pkgs.fetchFromGitHub {
+          owner = "boonyarit-iamsaard";
+          repo = "dark-2026.nvim";
+          rev = "4d19b8f1c1af75ae67d58506fb144e6b09d68e1f";
+          hash = "sha256-RoP+6+Akvl+QFUdfwkwYo++BrKdxtBP3tcXBBvuNx94=";
+        };
+        meta.homepage = "https://github.com/boonyarit-iamsaard/dark-2026.nvim";
+      };
       nixdFlake = import ../_nixd-flake.nix;
       nvimEnabled = lib.attrByPath [ "programs" "neovim" "extended" "enable" ] false osConfig;
       nvimPkg = lib.attrByPath [
@@ -56,7 +64,7 @@ _: {
           {
             # Stylix's nixvim target is disabled at module level in
             # modules/stylix/stylix.nix (disabledModules), so we cannot set
-            # stylix.targets.nixvim.enable here. Theming uses projekt0n/github-nvim-theme.
+            # stylix.targets.nixvim.enable here. Theming uses boonyarit-iamsaard/dark-2026.nvim.
             programs.nixvim = {
               enable = true;
               package = nvimPkg;
@@ -73,47 +81,7 @@ _: {
                 taplo
               ];
 
-              colorschemes.github-theme = {
-                enable = true;
-                # VS Code Dark 2026 greys over GitHub's dark syntax colors.
-                settings = {
-                  palettes.github_dark_default.border = {
-                    default = colors.base02;
-                    muted = colors.base02;
-                  };
-                  specs.github_dark_default = {
-                    bg0 = colors.base01;
-                    bg1 = colors.base00;
-                    bg2 = vscode."editorWidget.background";
-                    bg3 = vscode."editor.lineHighlightBackground";
-                    bg4 = vscode.disabledForeground;
-                    fg0 = vscode."editorLineNumber.foreground";
-                    fg1 = colors.base05;
-                    fg2 = colors.base04;
-                    fg3 = vscode."editorLineNumber.foreground";
-                    sel0 = vscode."editor.selectionBackground";
-                    sel1 = vscode."editorSuggestWidget.selectedBackground";
-                    sel2 = "#1a3540";
-                    syntax = {
-                      bracket = colors.base05;
-                      ident = colors.base06;
-                      param = colors.base06;
-                      variable = colors.base06;
-                    };
-                  };
-                  groups.github_dark_default = {
-                    Pmenu = {
-                      fg = "fg1";
-                      bg = vscode."editorWidget.background";
-                    };
-                    Underlined = {
-                      fg = vscode."textLink.foreground";
-                      style = "underline";
-                    };
-                  };
-                };
-              };
-              colorscheme = "github_dark_default";
+              colorscheme = "dark-2026";
 
               # Nixvim builds its own pkgs instance, so the system-level
               # allowUnfreePredicate doesn't apply. Forward it so unfree
@@ -214,6 +182,37 @@ _: {
               dependencies.glow.enable = true;
 
               extraConfigLuaPre = ''
+                -- Configure before nixvim runs `:colorscheme dark-2026`.
+                require("dark-2026").setup({
+                  on_highlights = function(hl, p)
+                    local nvim_tree = {
+                      NvimTreeNormal = { fg = p.fg_ui, bg = p.bg_panel },
+                      NvimTreeNormalNC = { fg = p.fg_ui, bg = p.bg_panel },
+                      NvimTreeWinSeparator = { fg = p.border, bg = p.bg_panel },
+                      NvimTreeEndOfBuffer = { fg = p.bg_panel, bg = p.bg_panel },
+                      NvimTreeRootFolder = { fg = p.fg_ui, bold = true },
+                      NvimTreeFolderName = { fg = p.fg_ui },
+                      NvimTreeOpenedFolderName = { fg = p.fg_ui, bold = true },
+                      NvimTreeEmptyFolderName = { fg = p.fg_dim },
+                      NvimTreeFolderIcon = { fg = p.fg_dim },
+                      NvimTreeIndentMarker = { fg = p.fg_gutter },
+                      NvimTreeCursorLine = { bg = p.bg_sel_list },
+                      NvimTreeSymlink = { fg = p.link },
+                      NvimTreeSpecialFile = { fg = p.type },
+                      NvimTreeGitNew = { fg = p.git_add },
+                      NvimTreeGitDirty = { fg = p.git_change },
+                      NvimTreeGitDeleted = { fg = p.git_delete },
+                      NvimTreeGitStaged = { fg = p.git_add },
+                      NvimTreeGitMerge = { fg = p.error },
+                      NvimTreeGitRenamed = { fg = p.git_change },
+                      NvimTreeGitIgnored = { fg = p.git_ignored },
+                    }
+                    for group, spec in pairs(nvim_tree) do
+                      hl[group] = spec
+                    end
+                  end,
+                })
+
                 package.preload["nixvim.cmdline_history_source"] = function()
                   local source = {}
 
@@ -529,6 +528,7 @@ _: {
               # combination does not currently pull telescope's runtime dependency
               # onto the packpath.
               extraPlugins = [
+                dark2026Nvim
                 pkgs.vimPlugins.cheatsheet-nvim
                 pkgs.vimPlugins.plenary-nvim
               ];

@@ -43,7 +43,10 @@ let
       };
     };
 
-  vscode = import ./_vscode-dark-2026.nix;
+  inherit (config.flake.lib) vscodeDark2026;
+  vscode = vscodeDark2026.hex;
+  vscodeCss = vscodeDark2026.cssRgb;
+  vscodeRgb = vscodeDark2026.rgb;
   accent = vscode."statusBarItem.prominentBackground";
   gtkAccentCss = ''
     @define-color accent_color ${accent};
@@ -204,7 +207,7 @@ in
           # `config.lib.stylix.mkEnableTargetWith ...`. Evaluating
           # `home-manager.users.<u>.lib` therefore loops through itself.
           # Targets under modules/neovim/ (neovim, neovide, nixvim, nvf, vim) are
-          # all unused in this configuration (nixvim theming uses github-nvim-theme),
+          # all unused in this configuration (nixvim theming uses dark-2026.nvim),
           # so disabling the whole hm.nix target group is safe and breaks the
           # cycle without losing functionality.
           disabledModules = [ "${inputs.stylix}/modules/neovim/hm.nix" ];
@@ -295,7 +298,7 @@ in
             	}
 
             	#root.Setup {
-            		--popup-shadow: 0 0 0 1px ${base02}, 0 1px 16px 0 #00000048 !important;
+            		--popup-shadow: 0 0 0 1px ${base02}, 0 1px 16px 0 ${vscodeCss."widget.shadow"} !important;
             		--border: ${base01} !important;
             	}
 
@@ -371,7 +374,7 @@ in
             	--urlbar-box-background-color-active: ${base02} !important;
             	--uc-menu-bkgnd: ${vscode."menu.background"} !important;
             	--uc-menu-color: ${base05} !important;
-            	--uc-menu-dimmed: color-mix(in srgb, ${vscode."menu.selectionBorder"} 15%, transparent) !important;
+            	--uc-menu-dimmed: ${vscodeCss."menu.selectionBackground"} !important;
             	--uc-menu-disabled: ${vscode."disabledForeground"} !important;
             	--uc-menu-border: ${base02} !important;
             	--panel-separator-color: ${base02} !important;
@@ -385,8 +388,8 @@ in
             	--button-text-color: ${base05} !important;
             	--button-text-color-primary: ${vscode."button.foreground"} !important;
             	--button-border-color: ${vscode."button.secondaryBorder"} !important;
-            	--button-background-color-hover: rgb(255 255 255 / 6%) !important;
-            	--button-background-color-active: rgb(255 255 255 / 10%) !important;
+            	--button-background-color-hover: ${vscodeCss."button.secondaryHoverBackground"} !important;
+            	--button-background-color-active: ${vscodeCss."list.activeSelectionBackground"} !important;
             }
 
             :root[subdialog] {
@@ -405,13 +408,8 @@ in
             g = config.lib.stylix.colors."${name}-rgb-g";
             b = config.lib.stylix.colors."${name}-rgb-b";
           };
-          rgb = hex: {
-            r = lib.fromHexString (builtins.substring 1 2 hex);
-            g = lib.fromHexString (builtins.substring 3 2 hex);
-            b = lib.fromHexString (builtins.substring 5 2 hex);
-          };
-          quickInputFocus = rgb vscode."quickInputList.focusBackground";
-          quickInputFocusText = rgb vscode."quickInputList.focusForeground";
+          quickInputFocus = vscodeRgb."quickInputList.focusBackground";
+          quickInputFocusText = vscodeRgb."quickInputList.focusForeground";
           # VS Code layering: page content on base00 like the editor; frame (which
           # Sidebery paints its background with), toolbar, sidebar, and menus on
           # base01 like the title bar and sidebar; base02 edges between them.

@@ -13,7 +13,11 @@
     -h: Print help.
     -c: Specify a config file.
 */
-_: {
+{ config, ... }:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
+{
   flake.homeManagerModules.apps.helix =
     {
       config,
@@ -25,7 +29,6 @@ _: {
     let
       nixosEnabled = lib.attrByPath [ "programs" "helix" "extended" "enable" ] false osConfig;
       colors = config.lib.stylix.colors.withHashtag;
-      vscode = import ../../stylix/_vscode-dark-2026.nix;
       nixdFlake = import ../_nixd-flake.nix;
       hostname = osConfig.networking.hostName;
 
@@ -86,20 +89,97 @@ _: {
           ];
 
           themes.vscode_dark_2026 = {
-            inherits = "github_dark";
-            palette = {
-              "canvas.default" = colors.base00;
-              "border.default" = colors.base02;
+            # Syntax (effective 2026-dark.json tokenColors)
+            attribute = colors.base05;
+            comment = vscode."token.comment";
+            constant = colors.base0D;
+            "constant.builtin" = colors.base0D;
+            "constant.numeric" = colors.base0D;
+            "constant.character.escape" = colors.base0D;
+            constructor = colors.base0E;
+            function = colors.base0E;
+            "function.macro" = colors.base0E;
+            keyword = colors.base08;
+            "keyword.directive" = colors.base08;
+            label = colors.base08;
+            namespace = colors.base09;
+            operator = colors.base08;
+            punctuation = colors.base05;
+            "punctuation.delimiter" = colors.base05;
+            special = colors.base0D;
+            string = vscode."token.string";
+            "string.regexp" = vscode."token.string";
+            tag = colors.base0B;
+            type = colors.base09;
+            "type.builtin" = colors.base0D;
+            variable = colors.base06;
+            "variable.builtin" = colors.base0D;
+            "variable.other.member" = colors.base06;
+            "variable.parameter" = colors.base09;
+
+            # Markup
+            "markup.heading" = {
+              fg = colors.base0D;
+              modifiers = [ "bold" ];
             };
+            "markup.bold" = {
+              fg = colors.base06;
+              modifiers = [ "bold" ];
+            };
+            "markup.italic" = {
+              fg = colors.base06;
+              modifiers = [ "italic" ];
+            };
+            "markup.strikethrough" = {
+              modifiers = [ "crossed_out" ];
+            };
+            "markup.quote" = colors.base0B;
+            "markup.raw" = colors.base0D;
+            "markup.list" = colors.base09;
+            "markup.link.url" = {
+              fg = vscode."token.string";
+              modifiers = [ "underlined" ];
+            };
+            "markup.link.text" = {
+              fg = vscode."textLink.foreground";
+              modifiers = [ "underlined" ];
+            };
+
+            # Diff
+            "diff.plus" = vscode."editorGutter.addedBackground";
+            "diff.minus" = vscode."editorGutter.deletedBackground";
+            "diff.delta" = vscode."list.warningForeground";
+
+            # UI
+            "ui.background".bg = colors.base00;
+            "ui.background.separator" = colors.base02;
+            "ui.window" = colors.base02;
             "ui.text" = vscode.foreground;
             "ui.text.focus" = colors.base05;
             "ui.text.inactive" = vscode.disabledForeground;
             "ui.text.directory" = vscode."textLink.foreground";
-            "ui.background.separator" = colors.base02;
             "ui.linenr" = vscode."editorLineNumber.foreground";
             "ui.linenr.selected" = colors.base05;
-            "ui.virtual" = "#3a3b3c";
+            "ui.virtual" = vscode."editorIndentGuide.background1";
             "ui.virtual.ruler".bg = vscode."editor.lineHighlightBackground";
+            "ui.virtual.inlay-hint" = colors.base04;
+            "ui.virtual.jump-label" = {
+              fg = colors.base08;
+              modifiers = [ "bold" ];
+            };
+            "ui.bufferline" = {
+              fg = colors.base04;
+              bg = colors.base01;
+            };
+            "ui.bufferline.active" = {
+              fg = vscode.foreground;
+              bg = colors.base00;
+              underline = {
+                color = vscode."tab.activeBorderTop";
+                style = "line";
+              };
+            };
+            "ui.bufferline.background".bg = colors.base01;
             "ui.statusline" = {
               fg = colors.base04;
               bg = colors.base01;
@@ -116,6 +196,10 @@ _: {
               fg = vscode."statusBarItem.prominentForeground";
               bg = vscode."statusBarItem.prominentBackground";
             };
+            "ui.statusline.select" = {
+              fg = vscode."statusBarItem.prominentForeground";
+              bg = vscode."charts.purple";
+            };
             "ui.menu" = {
               fg = colors.base05;
               bg = vscode."editorWidget.background";
@@ -125,7 +209,10 @@ _: {
               fg = vscode.disabledForeground;
               bg = vscode."editorWidget.background";
             };
-            "ui.popup".bg = vscode."editorWidget.background";
+            "ui.popup" = {
+              fg = colors.base05;
+              bg = vscode."editorWidget.background";
+            };
             "ui.popup.info" = {
               fg = colors.base05;
               bg = vscode."editorWidget.background";
@@ -134,17 +221,56 @@ _: {
               fg = colors.base05;
               bg = vscode."editorWidget.background";
             };
-            "ui.selection".bg = "#1d4a5c";
+            "ui.selection".bg = vscode."editor.inactiveSelectionBackground";
             "ui.selection.primary".bg = vscode."editor.selectionBackground";
-            "ui.cursorline.primary".bg = vscode."editor.lineHighlightBackground";
-            "markup.link.text" = {
-              fg = vscode."textLink.foreground";
-              modifiers = [ "underlined" ];
+            "ui.cursor" = {
+              modifiers = [ "reversed" ];
             };
+            "ui.cursor.match" = {
+              bg = vscode."editorBracketMatch.background";
+              modifiers = [ "bold" ];
+            };
+            "ui.cursorline.primary".bg = vscode."editor.lineHighlightBackground";
+
+            # Diagnostics
+            "diagnostic.hint" = {
+              underline = {
+                color = vscode."charts.green";
+                style = "curl";
+              };
+            };
+            "diagnostic.info" = {
+              underline = {
+                color = vscode."notificationsInfoIcon.foreground";
+                style = "curl";
+              };
+            };
+            "diagnostic.warning" = {
+              underline = {
+                color = vscode."notificationsWarningIcon.foreground";
+                style = "curl";
+              };
+            };
+            "diagnostic.error" = {
+              underline = {
+                color = vscode."errorForeground";
+                style = "curl";
+              };
+            };
+            "diagnostic.unnecessary" = {
+              modifiers = [ "dim" ];
+            };
+            "diagnostic.deprecated" = {
+              modifiers = [ "crossed_out" ];
+            };
+            hint = vscode."charts.green";
+            info = vscode."notificationsInfoIcon.foreground";
+            warning = vscode."notificationsWarningIcon.foreground";
+            error = vscode."errorForeground";
           };
 
           settings = {
-            # VS Code Dark 2026 look (GitHub Dark syntax, Dark 2026 UI greys).
+            # Standalone VS Code Dark 2026 theme (sourced from central palette).
             theme = "vscode_dark_2026";
 
             editor = {
