@@ -113,9 +113,9 @@ rm -r "${XDG_STATE_HOME:-$HOME/.local/state}/browser-fetch"
 ## Content types
 
 HTML, from curl or the browser, is converted with markitdown's HTML converter after `noscript`, `iframe` and `template` elements are removed.
-PDF, Word, PowerPoint, Excel and EPUB documents go through markitdown's document converters, from the fetched bytes only.
+PDF, Word, PowerPoint, Excel and EPUB documents go through markitdown's document converters, from the fetched bytes only; the built-in WebFetch gives its model the raw bytes.
 Other text, such as JSON, XML, CSV and Markdown, passes through as it came.
-Every binary body is also saved under `~/.cache/browser-fetch/` with mode 0600.
+Every binary body is also saved with mode 0600, under `~/.cache/browser-fetch/` or the directory `--save-dir` names.
 Each conversion runs in a child process that is killed at the fetch's deadline.
 
 ## Claude Code WebFetch
@@ -125,8 +125,8 @@ It runs `/run/current-system/sw/bin/browser-fetch`, so each switch moves it to t
 It follows Claude Code's own WebFetch: the haiku prompt, the 100,000-character cap, `offset` paging, and the redirect, HTTP error and binary notes.
 It preapproves no site, so every page, Markdown included, goes to haiku with the quote rules the built-in gives sites it does not preapprove.
 A same-host redirect is followed even out of a documentation path the built-in preapproves.
-It makes no domain safety check against `api.anthropic.com`.
-It fetches `localhost` and other hostnames without a dot, which the built-in refuses, and every address like any other.
+Binary bodies go to the session's `tool-results` folder, where the built-in saves them; before a session's first event they go to the cache directory.
+It makes no domain safety check against `api.anthropic.com`, and it fetches every address, hostnames without a dot included, which the built-in refuses.
 An http URL is requested over http, where the built-in upgrades every URL to https, and a same-host redirect from http to https is followed.
 It answers the call before Claude Code's permission check, so WebFetch permission rules, the auto-mode classifier and PreToolUse hooks do not apply to it.
 A failed fetch puts its reason in the status line and refuses the call with the built-in tool's failure text, never falling back to it.

@@ -76,6 +76,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--deadline", type=float, default=240.0, help="seconds the whole fetch may take"
     )
+    parser.add_argument(
+        "--save-dir",
+        type=Path,
+        default=save_dir(),
+        help="where binary bodies are saved, created if missing (default: %(default)s)",
+    )
     return parser
 
 
@@ -271,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
                 curl=tools.CURL,
                 browser=camoucat(workdir),
                 workdir=workdir,
-                save_dir=save_dir(),
+                save_dir=args.save_dir,
                 use_cookies=not args.no_cookies,
                 browser_mode=args.browser,
                 deadline=args.deadline,
