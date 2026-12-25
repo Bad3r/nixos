@@ -385,6 +385,27 @@ test_missing_worktree_directories_do_not_stop_the_run() {
 	pass
 }
 
+test_apply_skips_the_worktrees_that_the_dry_run_skips() {
+	local out mode
+	make_fixture sameskips
+	add_worktree_branch feat/outside-gone "${tmpdir}/outside/outside-gone"
+	add_worktree_branch feat/lost-gitfile "${root}/proj/lost-gitfile"
+	rm -r "${tmpdir}/outside"
+	rm "${root}/proj/lost-gitfile/.git"
+	delete_on_origin feat/outside-gone
+	delete_on_origin feat/lost-gitfile
+
+	out="${tmpdir}/sameskips.out"
+	for mode in "" --apply; do
+		run_sut "${out}" --repo "${repo}" --root "${root}" ${mode:+"${mode}"}
+		assert_contains "${out}" "branch=feat/outside-gone .*state=skipped reason=outside-roots" "same-skips"
+		assert_contains "${out}" "branch=feat/lost-gitfile .*state=skipped reason=dirty" "same-skips"
+	done
+	assert_branch_exists feat/outside-gone "same-skips"
+	assert_branch_exists feat/lost-gitfile "same-skips"
+	pass
+}
+
 test_still_remote_and_no_upstream_branches_untouched() {
 	local out
 	make_fixture untouched
@@ -623,6 +644,7 @@ test_flake_lock_only_drift_is_discarded_in_safe_apply
 test_flake_lock_plus_other_dirt_is_skipped
 test_gone_branch_without_worktree_is_deleted
 test_missing_worktree_directories_do_not_stop_the_run
+test_apply_skips_the_worktrees_that_the_dry_run_skips
 test_still_remote_and_no_upstream_branches_untouched
 test_already_gone_upstream_removed_with_unverified_backup
 test_helper_is_final_arbiter_for_ignored_state

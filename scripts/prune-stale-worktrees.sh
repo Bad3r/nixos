@@ -463,7 +463,7 @@ delete_branch() {
 }
 
 process_branch() {
-	local repo branch upstream tip worktree pushed drift reason status_class
+	local repo branch upstream tip worktree missing_path pushed drift reason status_class
 	repo="$1"
 	branch="$2"
 	upstream="$3"
@@ -515,7 +515,7 @@ process_branch() {
 			return
 		fi
 		if [[ ! -d ${worktree} ]]; then
-			# Dry run only: otherwise 'git worktree prune' has cleared the registration.
+			missing_path="${worktree}"
 			worktree=missing
 		fi
 	fi
@@ -569,6 +569,13 @@ process_branch() {
 		return
 	fi
 
+	# Git refuses to delete a branch while its missing worktree is registered.
+	if [[ ${worktree} == missing ]] && ! git -C "${repo}" worktree remove "${missing_path}"; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped worktree-remove-failed "${pushed}" ""
+		count_blocked=$((count_blocked + 1))
+		return
+	fi
+
 	if ! delete_branch "${repo}" "${branch}" "${tip}"; then
 		record_branch "${repo}" "${branch}" "${worktree}" skipped branch-delete-failed "${pushed}" "${drift}"
 		count_blocked=$((count_blocked + 1))
@@ -593,12 +600,6 @@ process_repo() {
 	fi
 	record_repo "${repo}" ok
 
-	# Git refuses to delete a branch whose worktree is registered but gone.
-	if [[ ${mode} != dry-run ]] && ! git -C "${repo}" worktree prune; then
-		error_msg "worktree prune failed for ${repo}"
-		count_blocked=$((count_blocked + 1))
-	fi
-
 	load_worktree_map "${repo}"
 	repo_default_branch="$(default_branch_of "${repo}")"
 
@@ -619,6 +620,10 @@ process_repo() {
 		--format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
 
 	if [[ ${mode} != dry-run ]]; then
+		if ! git -C "${repo}" worktree prune; then
+			error_msg "worktree prune failed for ${repo}"
+			count_blocked=$((count_blocked + 1))
+		fi
 		if ! expire_backup_refs "${repo}"; then
 			error_msg "backup ref expiry failed for ${repo}"
 			count_blocked=$((count_blocked + 1))
