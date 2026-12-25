@@ -8,6 +8,10 @@
   Summary:
     * Renders Markdown inline as it is typed, with no separate preview pane.
     * Exports documents to PDF, HTML, Word, and other formats, with pandoc handling the extra ones.
+
+  Notes:
+    * Home Manager (home.nix) generates a VS Code Dark 2026 theme from Stylix and sets it as the
+      default in Typora's profile.data.
 */
 _:
 let
