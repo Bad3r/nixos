@@ -3,6 +3,7 @@
 
 import base64
 import contextlib
+import dataclasses
 import datetime as dt
 import fcntl
 import io
@@ -895,6 +896,39 @@ class WindowTest(WebRunTestCase):
         self.assertTrue(text.endswith("\n"))
         self.assertNotIn("truncated", text.lower())
         self.assertNotIn("\u2026", text)
+
+    def test_a_cut_page_says_where_it_ends(self) -> None:
+        """Within a small budget too, open and find name the last line that was read."""
+        url = "https://x.org/"
+        emulator = self.long_page()
+        emulator.fetch.pages[url] = dataclasses.replace(
+            emulator.fetch.pages[url],
+            body=f"{emulator.fetch.pages[url].body}<p>last</p><a hr",
+            cut=True,
+        )
+        notice = (
+            "Page cut off: it is larger than 5 MiB, and only its first 5 MiB were read. "
+            "The text ends at L2000; the line total and find do not cover the rest."
+        )
+        cases: list[tuple[dict[str, object], str]] = [
+            ({"open": [{"ref_id": url}]}, "L0: line 0 "),
+            ({"open": [{"ref_id": url, "lineno": 9999}]}, "L2000: last"),
+            ({"find": [{"ref_id": url, "pattern": "line 7 "}]}, "line 7 "),
+            ({"find": [{"ref_id": url, "pattern": "zzz"}]}, "in the part that was read"),
+        ]
+        for commands, shown in cases:
+            with self.subTest(commands=commands):
+                text = output(emulator.call(commands, max_output_tokens=200))
+                self.assertEqual(text.split("\n")[2], notice)
+                self.assertIn(shown, text)
+                self.assertLessEqual(len(text), 200 * webrun.CHARS_PER_TOKEN)
+
+    def test_a_cut_page_without_lines_says_it_was_cut(self) -> None:
+        """A page whose first part shows nothing is not reported as an empty page."""
+        url = "https://x.org/"
+        page = dataclasses.replace(html(url, "<script>var a = 1;"), cut=True)
+        response = self.emulator(pages={url: page}).call({"open": [{"ref_id": url}]})
+        self.assertTrue(output(response).endswith(webrun.NO_READABLE_LINES_CUT))
 
     def test_lineno_positions_the_window(self) -> None:
         """The window starts at lineno and backs up only when the page ends first."""

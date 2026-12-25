@@ -48,7 +48,8 @@ class InvalidURLError(FetchError):
 class Page:
     """A fetched page: final URL, media type, decoded body (None when not text).
 
-    A PDF keeps its bytes in data, for its pages to be rendered from.
+    A PDF keeps its bytes in data, for its pages to be rendered from. cut tells
+    that the body is only the first MAX_PAGE_BYTES of a larger page.
     """
 
     url: str
@@ -56,6 +57,7 @@ class Page:
     body: str | None
     redirected: bool
     data: bytes | None = None
+    cut: bool = False
 
 
 def resolve(host: str, port: int) -> list[str]:
@@ -300,11 +302,10 @@ def normalize_url(url: str) -> str:
     )
 
 
-def _read(response: http.client.HTTPResponse, deadline: float, limit: int, what: str) -> bytes:
-    """Return the whole body.
+def _read(response: http.client.HTTPResponse, deadline: float, limit: int) -> tuple[bytes, bool]:
+    """Return the body's first limit bytes and whether the body goes on after them.
 
-    A body past limit bytes or short of its declared length fails: a part of it
-    would answer for what it lacks.
+    A body that ends short of its declared length fails.
     """
     body = bytearray()
     while len(body) <= limit:
@@ -317,10 +318,7 @@ def _read(response: http.client.HTTPResponse, deadline: float, limit: int, what:
                 raise FetchError(msg)
             break
         body += chunk
-    if len(body) > limit:
-        msg = f"the {what} is larger than {limit} bytes"
-        raise FetchError(msg)
-    return bytes(body)
+    return bytes(body[:limit]), len(body) > limit
 
 
 def _text_codec(name: str) -> str | None:
@@ -344,6 +342,13 @@ def _charset(declared: str | None, body: bytes) -> str:
         if codec is not None:
             return codec
     return "utf-8"
+
+
+def decode_body(body: bytes, codec: str, *, cut: bool) -> str:
+    """Return the body's text, without the character a cut body may end inside of."""
+    if not cut:
+        return body.decode(codec, errors="replace")
+    return codecs.getincrementaldecoder(codec)(errors="replace").decode(body)
 
 
 def is_text(content_type: str) -> bool:
@@ -389,10 +394,14 @@ def fetch_page(url: str, deadline: float | None = None) -> Page:
             content_type = response.headers.get_content_type()
             declared = response.headers.get_content_charset()
             body = data = None
+            cut = False
             if is_text(content_type):
-                body = _read(response, deadline, MAX_PAGE_BYTES, "page")
+                body, cut = _read(response, deadline, MAX_PAGE_BYTES)
             elif content_type == PDF_TYPE:
-                data = _read(response, deadline, MAX_PDF_BYTES, "PDF")
+                data, cut = _read(response, deadline, MAX_PDF_BYTES)
+                if cut:
+                    msg = f"the PDF is larger than {MAX_PDF_BYTES} bytes"
+                    raise FetchError(msg)
     except urllib.error.HTTPError as error:
         error.close()
         msg = f"HTTP {error.code} {error.reason}".rstrip()
@@ -402,8 +411,8 @@ def fetch_page(url: str, deadline: float | None = None) -> Page:
     except (OSError, http.client.HTTPException) as error:
         raise _failure(str(error) or type(error).__name__, deadline) from None
     try:
-        text = None if body is None else body.decode(_charset(declared, body), errors="replace")
+        text = None if body is None else decode_body(body, _charset(declared, body), cut=cut)
     except (LookupError, UnicodeError, ValueError) as error:
         msg = f"cannot decode the page: {error}"
         raise FetchError(msg) from None
-    return Page(final, content_type, text, redirected=final != target, data=data)
+    return Page(final, content_type, text, redirected=final != target, data=data, cut=cut)

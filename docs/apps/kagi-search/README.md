@@ -54,10 +54,11 @@ A call that mixes both kinds fails as a whole when either side fails, as one fai
 Page operations on a ref the service minted, such as `turn0image0`, run locally on the page the service's answer named; Codex passes that page in the request's `refs` field, and the emulator keeps it with its own refs.
 A service ref whose answer named no page, such as a `finance` one, goes back to the service.
 Search uses Kagi; `open`, `click`, and `find` fetch pages directly, loopback and private addresses included.
-`open`, `click`, and `find` answer a PDF, or a page over 5 MiB, as not accessible, even its start.
-A part of it would give a wrong line total, and `find` would report text as missing that comes later.
+They read the first 5 MiB of a larger page; a line under the page's header then says that it was cut off and at which line, and that the line total and `find` do not cover the rest.
+They answer a PDF as not accessible.
 Codex sees the service's own wording, failures included; the real reasons go to `~/.local/state/kagi-search/web-run.log`.
-The exception is a query the call had no time left to run, which the service has no wording for: its block says it was not run and stands first in the output, where the output limit does not cut it.
+The exceptions are a page cut off at 5 MiB and a query the call had no time left to run, which the service has no wording for.
+The query's block says it was not run and stands first in the output, where the output limit does not cut it; a query that found nothing beside it is named.
 `screenshot` reads PDFs up to 32 MiB and adds the page as an image after the service's text, rendered by PDFium in a child process that bubblewrap confines, with no network and no files but the Nix store, under memory and time limits ([renderer](../../../packages/kagi-search/kagi_search/pdf.py)).
 The image travels in the response's `content` items, which the patch passes to the model.
 `CODEX_WEB_RUN_IMAGES=0` in Codex's environment turns the images off, and a screenshot then answers as a failed one.

@@ -2,9 +2,10 @@
 """Codex's web.run search service, answered from Kagi and locally fetched pages.
 
 The output reproduces the service's own wording, failures included; the real
-reasons behind a failure go only to the log file. SEARCH_NOT_RUN is the one
-exception, as the service has no wording for it. A screenshot adds what the
-service's response does not carry: the page's image, as a content item.
+reasons behind a failure go only to the log file. The exceptions are what the
+service has no wording for: a call that skipped a query (SEARCH_NOT_RUN and
+empty_search_block) and a page read only in part (cut_notice). A screenshot adds
+what the service's response does not carry: the page's image, as a content item.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 from kagi_search import cli
-from kagi_search.fetch import MAX_PDF_BYTES, PDF_TYPE, FetchError, Page, fetch_page
+from kagi_search.fetch import MAX_PAGE_BYTES, MAX_PDF_BYTES, PDF_TYPE, FetchError, Page, fetch_page
 from kagi_search.log import FILE_MODE, FileLog, private_directory, state_root
 from kagi_search.page import filter_hits, matches_domain, normalize_domain
 from kagi_search.pdf import Image, RenderError, render_page
@@ -103,6 +104,11 @@ NARROW_NO_BREAK_SPACE = "\u202f"
 SEARCH_NOT_RUN = (
     "This query was not run: the call ran out of time. Its results are unknown; "
     "run it again in a new call."
+)
+
+NO_READABLE_LINES_CUT = (
+    "The part of this page that was read has no readable lines. The page is larger "
+    f"than {MAX_PAGE_BYTES // (1024 * 1024)} MiB, and the rest was not read."
 )
 
 PAGE_KINDS = frozenset({"open", "click", "find", "screenshot"})
@@ -623,14 +629,24 @@ def _fit(text: str, budget: int) -> str:
     return text if len(text) <= budget else text[: max(budget - 1, 0)] + "\n"
 
 
+def cut_notice(total: int) -> str:
+    """Return the line that says a page was read only in part, and where it stops."""
+    size = f"{MAX_PAGE_BYTES // (1024 * 1024)} MiB"
+    return (
+        f"Page cut off: it is larger than {size}, and only its first {size} were read. "
+        f"The text ends at L{total - 1}; the line total and find do not cover the rest.\n"
+    )
+
+
 def view_header(page: Page, title: str, ref_id: str, source: str, total: int) -> str:
-    """Return the two header lines of a page view."""
+    """Return the two header lines of a page view, and the notice of a cut page."""
     redirect = f" Redirected to URL: {page.url};" if page.redirected else ""
     details = (
         f"Crawled: today; Content type: {page.content_type}; Source: {source};"
         f"{redirect} Total lines: {total}"
     )
-    return f"{title} ({page.url})\n{cite(ref_id)} {_wordlim(details)}\n"
+    notice = cut_notice(total) if page.cut else ""
+    return f"{title} ({page.url})\n{cite(ref_id)} {_wordlim(details)}\n{notice}"
 
 
 def view_body(lines: list[str], shown: range | list[int], budget: int) -> str:
@@ -949,7 +965,8 @@ def _view(call: _Call, operation: Operation, budget: int) -> None:
     rendered = render(page) if page.body is not None else None
     if rendered is None or not rendered.lines:
         title = rendered.title if rendered else ""
-        call.blocks.append(f"{title} ({page.url})\n{cite(ref_id)} {NO_READABLE_LINES}")
+        text = NO_READABLE_LINES_CUT if page.cut else NO_READABLE_LINES
+        call.blocks.append(f"{title} ({page.url})\n{cite(ref_id)} {text}")
         return
     _show(call, operation, page, rendered=rendered, ref_id=ref_id, ref=ref, budget=budget)
 
@@ -973,7 +990,8 @@ def _show(  # noqa: PLR0913 - the parts of one page view
         if shown:
             call.blocks.append(header + view_body(rendered.lines, shown, room))
         else:
-            call.blocks.append(f'{header}No matching text found for "{operation.pattern}"')
+            part = " in the part that was read" if page.cut else ""
+            call.blocks.append(f'{header}No matching text found for "{operation.pattern}"{part}')
     else:
         shown_range = window(rendered.lines, operation.lineno or 0, room)
         call.blocks.append(header + view_body(rendered.lines, shown_range, room))

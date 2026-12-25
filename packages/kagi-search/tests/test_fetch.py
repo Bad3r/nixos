@@ -303,22 +303,33 @@ class RedirectTest(unittest.TestCase):
                 ):
                     page = fetch.fetch_page(f"http://127.0.0.1:{self.port}{path}")
                     self.assertEqual(page.body, LONG_TEXT.decode())
+                    self.assertFalse(page.cut)
 
-    def test_a_page_past_the_size_limit_is_refused(self) -> None:
-        """A page one byte past the limit fails instead of coming back cut off."""
+    def test_a_page_past_the_size_limit_is_cut(self) -> None:
+        """A page one byte past the limit comes back up to the limit, marked as cut."""
         for path in ("/long.txt", "/long-chunked.txt"):
             with (
                 self.subTest(path=path),
                 unittest.mock.patch.object(fetch, "MAX_PAGE_BYTES", len(LONG_TEXT) - 1),
-                self.assertRaisesRegex(fetch.FetchError, "the page is larger than"),
             ):
-                fetch.fetch_page(f"http://127.0.0.1:{self.port}{path}")
+                page = fetch.fetch_page(f"http://127.0.0.1:{self.port}{path}")
+                self.assertTrue(page.cut)
+                self.assertEqual(page.body, LONG_TEXT[:-1].decode())
 
-    def test_find_never_reports_text_past_the_limit_as_absent(self) -> None:
-        """A find for text past the limit fails; the same find on the whole page matches."""
+    def test_a_cut_inside_a_character_drops_it(self) -> None:
+        """A cut page ends at its last whole character, whichever the charset."""
+        for codec in ("utf-8", "utf-16-le", "shift_jis"):
+            body = "ab\u3042".encode(codec)
+            with self.subTest(codec=codec):
+                cut = fetch.decode_body(body[:-1], codec, cut=True)
+                self.assertEqual(cut, "ab")
+
+    def test_find_says_when_it_did_not_see_the_whole_page(self) -> None:
+        """A find for text past the limit names the gap; on the whole page it matches."""
         url = f"http://127.0.0.1:{self.port}/long.txt"
         limit = len(LONG_TEXT) - len(MARKER)
-        for size, expected in ((limit, f"URL {url} is not accessible"), (2 * limit, MARKER)):
+        missing = f'No matching text found for "{MARKER}" in the part that was read'
+        for size, expected in ((limit, missing), (2 * limit, MARKER)):
             with (
                 self.subTest(size=size),
                 unittest.mock.patch.object(fetch, "MAX_PAGE_BYTES", size),
@@ -335,8 +346,8 @@ class RedirectTest(unittest.TestCase):
                     log=lambda _: None,
                 )
                 output = str(response["output"])
-                self.assertNotIn("No matching text found", output)
                 self.assertIn(expected, output.split("\n", 2)[2])
+                self.assertEqual("Page cut off" in output, size == limit)
 
     def test_a_body_cut_short_is_refused(self) -> None:
         """A PDF or page that ends before its declared length fails, naming what is missing."""
