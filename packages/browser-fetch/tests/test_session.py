@@ -180,6 +180,7 @@ class FakePage:
         self.main_frame = MAIN
         self.calls: list[str] = []
         self.shots: list[dict[str, Any]] = []
+        self.during_shot: Callable[[], object] | None = None
         self.listener: Any = None
 
     def on(self, _event: str, listener: Any) -> None:  # noqa: ANN401
@@ -219,6 +220,8 @@ class FakePage:
         """Write a stand-in image and keep the options."""
         self.shots.append(options)
         options["path"].write_bytes(b"PNG")
+        if self.during_shot is not None:
+            self.during_shot()
 
     def load(self, request: FakeRequest, status: int) -> None:
         """Commit a document the page navigated to itself, with its timing status."""
@@ -294,6 +297,15 @@ class DriveTest(unittest.TestCase):
                 page = FakePage([FakeRequest(TARGET, status=status)], status=status)
                 self.drive(page, wanted)
                 self.assertEqual([shot["full_page"] for shot in page.shots], full)
+
+    def test_navigation_blocked_during_the_screenshot_is_reported(self) -> None:
+        """A page that leaves the host while it is captured is a redirect, not a page."""
+        self.policy.ready.set()
+        leave = "https://b.example/next"
+        page = FakePage([FakeRequest(TARGET)])
+        page.during_shot = lambda: self.policy.check("navigate", TARGET, leave, 0)
+        result = self.drive(page, "window")
+        self.assertEqual(result["blocked"], {"origin": TARGET, "target": leave, "status": 200})
 
     def test_unguarded_cross_host_redirect_is_blocked_afterwards(self) -> None:
         """A hop the guard never saw is still refused from the redirect chain."""

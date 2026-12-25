@@ -120,9 +120,14 @@ class MainTest(unittest.TestCase):
             self.assertEqual(json.loads(out)["screenshot"], str(target))
             self.assertEqual(target.read_bytes(), b"PNG full")
             missing = self.runtime / "missing" / "page.png"
+            self.browser.rendered = dataclasses.replace(self.browser.rendered, warnings=("odd",))
             status, out, err = self.run_main("--screenshot", str(missing), url)
             self.assertEqual((status, out), (cli.USAGE_EXIT, ""))
+            self.assertIn("warning: odd", err)
             self.assertIn("the screenshot could not be written", err)
+        for path in (str(self.runtime), "."):
+            with self.subTest(path=path), self.assertRaises(SystemExit):
+                self.run_main("--screenshot", path, url)
 
     def test_no_image_for_a_page_that_failed(self) -> None:
         """An HTTP error is printed as one and leaves no file."""

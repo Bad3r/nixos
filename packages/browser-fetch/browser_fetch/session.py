@@ -692,6 +692,8 @@ def drive(
             scale="css",
             timeout=_ms(until, SCREENSHOT_SECONDS),
         )
+        if policy.blocked is not None:
+            return {"blocked": _blocked(policy.blocked, document), "cookies": added}
     return result
 
 

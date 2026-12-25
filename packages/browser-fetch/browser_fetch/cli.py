@@ -283,6 +283,8 @@ def _arguments(given: list[str]) -> argparse.Namespace:
         return args
     if args.browser == "never":
         parser.error("--screenshot needs the browser")
+    if not args.screenshot.name or args.screenshot.is_dir():
+        parser.error("--screenshot needs a file path")
     args.browser = "always"
     return args
 
@@ -299,10 +301,13 @@ def _keep_screenshot(page: fetch.Page, workdir: Path, target: Path | None) -> No
         return
     image = (workdir / browser.SCREENSHOT).read_bytes()
     try:
-        browser.write_private(target, image)
+        target.write_bytes(image)
     except OSError as error:
         msg = f"the screenshot could not be written: {error}"
-        raise ScreenshotError(msg) from None
+        failure = ScreenshotError(msg)
+        for warning in page.warnings:
+            failure.add_note(warning)
+        raise failure from None
 
 
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per failure class
