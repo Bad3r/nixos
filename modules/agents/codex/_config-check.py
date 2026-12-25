@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Any
 
-executable, wrapper = sys.argv[1:]
+executable, wrapper, cli_base = sys.argv[1:]
 
 
 def launch(directory: Path) -> subprocess.CompletedProcess[str]:
@@ -57,6 +57,41 @@ for line in features.stdout.splitlines():
     if name in config.get("features", {}):
         require(condition=" ".join(stage) != "removed", message=line)
 print("Generated configuration accepted; no configured feature is marked removed.")
+
+
+def check_desktop_switch() -> None:
+    home = Path.cwd() / "switch"
+    home.mkdir()
+    base = home / "config.base.toml"
+    desktop_base = generated / "config.base.toml"
+    desktop = read_config(desktop_base)
+    markets = {"openai-bundled", "openai-primary-runtime"}
+    require(
+        condition=desktop["plugins"]["unified-computer-use@openai-bundled"]["enabled"]
+        and desktop["plugins"]["documents@openai-primary-runtime"]["enabled"],
+        message="Both desktop marketplaces must supply enabled plugins",
+    )
+    cli = copy.deepcopy(desktop)
+    for key in desktop["plugins"]:
+        if key.split("@")[-1] in markets:
+            del cli["plugins"][key]
+    for market in markets:
+        del cli["marketplaces"][market]
+    del cli["mcp_servers"]["node_repl"]
+
+    for source, wanted in ((desktop_base, desktop), (Path(cli_base), cli), (desktop_base, desktop)):
+        base.write_bytes(source.read_bytes())
+        result = launch(home)
+        require(condition=result.returncode == 0, message=result.stderr)
+        actual = read_config(home / "config.toml")
+        for key in actual.keys() | wanted.keys():
+            require(
+                condition=actual.get(key) == wanted.get(key), message=f"{source}: unexpected {key}"
+            )
+    print("Desktop removal and restoration preserve independent CLI settings.")
+
+
+check_desktop_switch()
 
 
 def check_auth_backend(

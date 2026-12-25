@@ -30,8 +30,9 @@ programs.codex.extended.plugins."typescript-lsp@claude-plugins-official" = true;
 programs.claude-code.extended.plugins."typescript-lsp@claude-plugins-official" = false;
 ```
 
-An enabled client requests the host program when its plugin flag is `true`.
-A `false` flag writes an explicit disable to that client's config, and `null` omits the entry.
+An enabled client requests the plugin's `program` dependency when its plugin flag is `true`.
+A `false` flag disables a plugin explicitly, and `null` omits the entry.
+Disabling a plugin's `app` dependency omits the entry regardless of the client flag.
 Codex does not register the `nixos-local` marketplace, because the hooks of its browser and Kagi plugins require Claude Code.
 
 ## Terminal appearance
@@ -67,6 +68,11 @@ Configure both through `$CODEX_HOME`; the capitalized directory carries no Codex
 Codex uses the desktop package's `node_repl` when the ChatGPT app is enabled.
 The [browser environment](../../../modules/agents/codex/_node-repl.nix) selects the matching Node runtime and browser service.
 The desktop session supplies its connection and identity when it starts Codex.
+
+For CLI-only use, disable the ChatGPT app, switch generations, and restart Codex.
+The launcher drops both desktop marketplaces and their plugins from the generated configuration.
+Cached files stay on disk for reuse.
+After re-enabling the app, start it while signed in to refresh stale paths before restarting Codex.
 
 ## Runtime files
 

@@ -13,21 +13,42 @@ in
     let
       # The variant the llm-agents fork builds and pushes to bad3r-nixos.
       codexPkg = inputs.llm-agents.packages.${system}.codex-voice;
-      osConfig.programs.codex.extended.model = "codex-config-check-model";
-      osConfig.programs.codex.extended.plugins = lib.mapAttrs (_: plugin: plugin.codex) (
-        lib.filterAttrs (_: plugin: plugin ? codex) (import ../_plugins.nix)
+      # Exercise the shared plugin options without building the requested programs.
+      pluginPrograms = [
+        "codex"
+        "chatgpt"
+      ]
+      ++ lib.concatMap (p: lib.optional (p ? program) p.program) (
+        builtins.attrValues (import ../_plugins.nix)
       );
-      # Include app-backed MCP entries in parser validation without building their services.
-      osConfig.programs.sbx.extended = {
-        enable = true;
-        finalPackage = pkgs.emptyDirectory;
-        limits.maxTtl = 1;
-      };
-      osConfig.programs.chatgpt.extended = {
-        enable = true;
-        finalPackage = {
-          unwrapped = pkgs.emptyDirectory;
-          version = "1";
+      mkPrograms = desktopEnabled: {
+        codex.extended.model = "codex-config-check-model";
+        codex.extended.plugins =
+          (lib.evalModules {
+            modules = [
+              (import ../_plugin-options.nix "codex")
+              {
+                options.programs = lib.genAttrs pluginPrograms (name: {
+                  extended.enable = lib.mkEnableOption name;
+                });
+                config.programs.codex.extended.enable = true;
+                config.programs.chatgpt.extended.enable = desktopEnabled;
+              }
+            ];
+          }).config.programs.codex.extended.plugins;
+        sbx.extended = {
+          enable = true;
+          finalPackage = pkgs.emptyDirectory;
+          limits.maxTtl = 1;
+        };
+        chatgpt.extended = {
+          enable = desktopEnabled;
+        }
+        // lib.optionalAttrs desktopEnabled {
+          finalPackage = {
+            unwrapped = pkgs.emptyDirectory;
+            version = "1";
+          };
         };
       };
       codexNotify = import ./_notify.nix {
@@ -35,16 +56,16 @@ in
         icon = pkgs.emptyFile;
       };
       mkSettings =
-        telemetry:
+        desktopEnabled: telemetry:
         import ./_settings.nix {
           inherit telemetry;
+          osConfig.programs = mkPrograms desktopEnabled;
           configDir = "/home/codex-config-check/.config/codex";
           cacheHome = "/home/codex-config-check/.cache";
           profileDirectory = "/etc/profiles/per-user/codex-config-check";
           inherit
             agents
             lib
-            osConfig
             pkgs
             ;
           homeDir = "/home/codex-config-check";
@@ -70,7 +91,7 @@ in
         map
           (enabled: {
             name = if enabled then "local telemetry on" else "local telemetry off";
-            settings = (mkSettings (import ./_telemetry.nix { inherit pkgs enabled; })).baseSettings;
+            settings = (mkSettings true (import ./_telemetry.nix { inherit pkgs enabled; })).baseSettings;
           })
           [
             true
@@ -98,10 +119,11 @@ in
             ln -s ${runtime.baseConfigFile} "$PWD/generated/config.base.toml"
             ln -s ${runtime.nixProjectsFile} "$PWD/generated/projects.nix.toml"
             uv run --no-project ${./_config-check.py} \
-              ${lib.getExe codexPkg} ${lib.getExe runtime.codexWrapped}
+              ${lib.getExe codexPkg} ${lib.getExe runtime.codexWrapped} \
+              ${(mkRuntime (mkSettings false telemetry)).baseConfigFile}
             touch "$out"
           '';
-      configCheck = mkConfigCheck "codex-config-check" (mkSettings telemetry);
+      configCheck = mkConfigCheck "codex-config-check" (mkSettings true telemetry);
       telemetryCheck = pkgs.replaceVars ./_telemetry-check.py {
         collector = lib.getExe pkgs.opentelemetry-collector-contrib;
         config = telemetry.collectorConfigFile;
@@ -241,7 +263,7 @@ in
           pkgs.runCommandLocal "codex-browser-cache-check" { passthru.runtimeCheck = true; }
             ''
               ${pkgs.python314.interpreter} -I ${./_browser-cache-check.py} \
-                ${./_browser-cache.py} ${(mkRuntime (mkSettings telemetry)).baseConfigFile}
+                ${./_browser-cache.py} ${(mkRuntime (mkSettings true telemetry)).baseConfigFile}
               touch "$out"
             '';
 
