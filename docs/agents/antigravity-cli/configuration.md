@@ -42,6 +42,7 @@ A preset or color picked in Settings > Appearance lasts until the next switch.
 `agy` accepts `--disable_telemetry` only on `acp`, so the wrapper injects it there and rejects falsy overrides before `--`.
 Every patch set applies by default.
 Root `agy` sessions (TUI, `-p`, `--hub`) have no telemetry flag, so the `telemetry` patch sets `DisableTelemetry` in the in-process Language Server and the CLI.
+The CLI and Hub wrappers export `DISABLE_TELEMETRY=1`, because the Modern Web Guidance plugin's command-line tool otherwise sends its search queries to Google.
 The `auto_update` patch makes the background updater return before it checks for a release.
 The `file_watcher_log` patch drops the `file_watcher.go:194` log line that floods the log at shutdown.
 The `risk_monitors` patch bypasses `jetski.getMendelConfig` in `jetski.getMonitorsConfig` so monitor evaluation falls back to the empty manager.
