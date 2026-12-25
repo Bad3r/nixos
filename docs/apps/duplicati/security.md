@@ -149,5 +149,5 @@ A quarterly audit covers everything noted above:
 2. Verify `services.duplicati-r2.stateDirReadableBy` matches the maintainer set; remove stale entries.
 3. Inspect bucket lifecycle (`GET ?lifecycle`) and confirm no abort-multipart rule has been re-attached.
 4. List in-progress multipart uploads; abort anything older than the longest expected backup.
-5. Run `duplicati-cli test <dest> 200 --dbpath=<db>` against each active target, or rely on the verify timer's logs. Run a direct call under `sudo flock /run/duplicati-r2/<slug>.lock` so that it does not overlap a backup.
+5. Run `duplicati-cli test <dest> 200 --dbpath=<db>` against each active target, or rely on the verify timer's logs. Run a direct call under `sudo flock /run/duplicati-r2/locks/<slug>.lock` so that it does not overlap a backup.
 6. Confirm the duplicati passphrase has not changed since the last audit by decrypting `secrets/duplicati-r2.yaml` and diffing against the previous known-good value.

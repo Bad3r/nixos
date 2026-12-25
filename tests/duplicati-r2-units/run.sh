@@ -87,13 +87,16 @@ exec 8>"$test_root/lock/photos.lock"
 flock 8
 run_unit 0 verify &
 waiting=$!
-sleep 1
+for _ in {1..300}; do
+	grep -Fq 'waiting for another operation on target photos' "$test_root/output" && break
+	sleep 0.1
+done
+grep -Fq 'waiting for another operation on target photos' "$test_root/output" || fail 'verify did not wait'
 [[ ! -s $test_root/calls ]] || fail 'verify ran while a backup held the database'
 flock -u 8
 wait "$waiting"
 exec 8>&-
-grep -Fq 'waiting for another operation on target photos' "$test_root/output" || fail 'verify waited without saying so'
-[[ $(stat -c %a "$test_root/lock/photos.lock") == 600 ]] || fail 'the lock is open to other users'
+[[ $(stat -c %a "$test_root/lock") == 700 ]] || fail 'the lock is open to other users'
 printf 'PASS verify waits for a running backup\n'
 
 volumes=("$test_root/remote/"*.dblock.zip.aes)

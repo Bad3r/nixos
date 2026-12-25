@@ -260,11 +260,10 @@ let
         db_path="$state_dir/duplicati-r2-$db_slug.sqlite"
 
         # Backup, verification, scripts/duplicati-r2-repair.sh and
-        # scripts/duplicati/duplicati-r2-restore.sh use the same database. The lock is closed to stateDirReadableBy users, who could
-        # otherwise hold it.
-        lock_dir="''${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2}"
-        mkdir -p "$lock_dir"
-        (umask 077 && : >>"$lock_dir/$db_slug.lock")
+        # scripts/duplicati/duplicati-r2-restore.sh use the same database. The
+        # directory is root-only, because anyone who can open a lock can hold it.
+        lock_dir="''${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2/locks}"
+        install -d -m 0700 "$lock_dir"
         exec 9>>"$lock_dir/$db_slug.lock"
         if ! flock --nonblock 9; then
           echo "Duplicati R2: waiting for another operation on target $slug" >&2
@@ -424,6 +423,7 @@ let
                     unit_dir=/run/systemd/system
                     mkdir -p "$unit_dir"
                     mkdir -p "$(dirname "$config_dest")"
+                    install -d -m 0700 "$(dirname "$config_dest")/locks"
 
                     if [ "$config_source" != "$config_dest" ]; then
                       if [ -s "$config_source" ]; then

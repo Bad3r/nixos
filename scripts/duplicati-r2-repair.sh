@@ -12,7 +12,7 @@ Flags:
 
 Environment variables:
   DUPLICATI_R2_CONFIG    Override path to the rendered Duplicati config (default: /run/duplicati-r2/config.json)
-  DUPLICATI_R2_LOCK_DIR  Override directory of the per-target locks (default: /run/duplicati-r2)
+  DUPLICATI_R2_LOCK_DIR  Override directory of the per-target locks (default: /run/duplicati-r2/locks)
 
 Manifest extraArgs must be an array of strings (missing/null means none).
 List/purge omit inherited --include/--exclude options. Explicit CLI arguments
@@ -36,6 +36,7 @@ require_cmd() {
 require_cmd jq
 require_cmd duplicati-cli
 require_cmd flock
+require_cmd install
 
 log_level="${DUPLICATI_R2_LOG_LEVEL:-Warning}"
 
@@ -226,9 +227,8 @@ if [[ ${#passthrough[@]} -gt 0 ]]; then
 fi
 
 # modules/services/duplicati-r2.nix takes the same lock for backup and verify units.
-lock_dir="${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2}"
-mkdir -p "$lock_dir"
-(umask 077 && : >>"$lock_dir/$db_slug.lock")
+lock_dir="${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2/locks}"
+install -d -m 0700 "$lock_dir"
 exec 9>>"$lock_dir/$db_slug.lock"
 if ! flock --nonblock 9; then
 	echo "Waiting for another operation on ${target} to finish." >&2

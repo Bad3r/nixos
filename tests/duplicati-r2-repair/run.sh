@@ -127,12 +127,15 @@ exec 8>"$test_root/lock/photos.lock"
 flock 8
 run_subject 0 photos &
 waiting=$!
-sleep 1
+for _ in {1..300}; do
+	grep -Fq 'Waiting for another operation on photos' "$test_root/stderr" && break
+	sleep 0.1
+done
+grep -Fq 'Waiting for another operation on photos' "$test_root/stderr" || fail 'repair did not wait'
 [[ ! -s $test_root/calls ]] || fail 'repair ran while a unit held the database'
 flock -u 8
 wait "$waiting"
 exec 8>&-
-grep -Fq 'Waiting for another operation on photos' "$test_root/stderr"
 printf 'PASS repair waits for a running unit\n'
 
 for value in false true '"string"' '{}' 42 '[false]' '[null]' '[{}]' '[1]' '["ok",false]' '["nul\u0000value"]'; do
