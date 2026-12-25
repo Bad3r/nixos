@@ -145,6 +145,8 @@ class MainTest(unittest.TestCase):
                 "https://example.org/new": {"status": 404},
                 "https://example.org/a%2Fb": {"status": 301, "headers": {"Location": "/a/b"}},
                 "https://example.org/a/b": {"status": 404},
+                "https://example.org/a%2Fb/c": {"status": 301, "headers": {"Location": "/a/b%2Fc"}},
+                "https://example.org/a/b%2Fc": {"status": 404},
                 "https://example.org/?q=a%26b": {"status": 301, "headers": {"Location": "/?q=a&b"}},
                 "https://example.org/?q=a&b": {"status": 404},
             }
@@ -153,7 +155,7 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("finalUrl", json.loads(out))
         _, out, _ = self.run_main("--json", "https://example.org/old")
         self.assertEqual(json.loads(out)["finalUrl"], "https://example.org/new")
-        for escaped, plain in (("a%2Fb", "a/b"), ("?q=a%26b", "?q=a&b")):
+        for escaped, plain in (("a%2Fb", "a/b"), ("a%2Fb/c", "a/b%2Fc"), ("?q=a%26b", "?q=a&b")):
             _, out, _ = self.run_main("--json", f"https://example.org/{escaped}")
             self.assertEqual(json.loads(out)["finalUrl"], f"https://example.org/{plain}")
 
