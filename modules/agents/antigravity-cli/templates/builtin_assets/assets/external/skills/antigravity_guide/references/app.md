@@ -16,13 +16,23 @@ unified platform to orchestrate agent activities independently of an IDE.
 -   **Plugins** (labeled **Customizations** in earlier 2.x sidebar layouts):
     Open the **Marketplace** and **Installed** tabs. On the **Installed** tab,
     manage **Plugins**, **Skills & Rules**, **Custom Agents**, and **MCP
-    Servers**. Newly created local plugins that are enabled by default and need
-    no setup are picked up by the agent on the next turn; however, plugins that
-    start disabled or require UI setup (such as secret/variable configuration or
-    a sidecar that declares arguments or permissions) — as well as remote MCP
-    servers added directly to `mcp_config.json` that need sign-in — may require
-    a UI refresh (where available) or desktop app restart if they do not yet
-    appear in the UI or a `customization://<dir>` link shows "No plugin found".
+    Servers** (in the **Knowledge Work** layout, **Installed** hides **Skills &
+    Rules**, **Custom Agents**, and **MCP Servers**, and the **Plugins** header
+    hides **Add > Add MCP server**—switch **Settings > General > Interface
+    Layout** to **Software Engineering** to add, view, or authenticate custom
+    MCP servers). To add a custom remote HTTPS MCP server from the UI where
+    available, click **Add** > **Add MCP server** > **`+ Custom`** in the
+    **Plugins** header; for `stdio` servers (or when **`+ Custom`** is
+    unavailable), use **Copy Config File Path** in the **MCP Servers** section
+    header to edit `mcp_config.json` directly.
+    Newly created local plugins that are enabled by
+    default and need no setup are picked up by the agent on the next turn;
+    however, plugins that start disabled or require UI setup (such as
+    secret/variable configuration or a sidecar that declares arguments or
+    permissions) — as well as remote MCP servers added directly to
+    `mcp_config.json` that need sign-in — may require a UI refresh (where
+    available) or desktop app restart if they do not yet appear in the UI or a
+    `customization://<dir>` link shows "No plugin found".
 -   **Settings**: Configure application preferences, model selection, and
     permissions.
 
@@ -49,10 +59,12 @@ behavior, security, and permissions.
 
 These settings apply across all projects and conversations:
 
--   **Model Selection**: Choose the active reasoning model (such as Gemini 4
-    Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, Orchestrator, or partner models)
-    and thinking level; fetch `https://antigravity.google/docs/models.md` for
-    current model availability by plan.
+-   **Model Selection**: Choose the active reasoning model (such as
+    Gemini Neon, Gemini Helium, Gemini Carbon, Gemini Hydrogen, Orchestrator, or
+    partner models) and thinking level; fetch
+    `https://antigravity.google/docs/models.md` and
+    `https://antigravity.google/api/releases.json` for the latest models and
+    plan availability.
 -   **Tool Execution Policy**: Controls whether terminal commands require
     approval before running (`always-proceed`, `request-review`, `strict`,
     `proceed-in-sandbox`).
