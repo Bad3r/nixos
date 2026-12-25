@@ -69,8 +69,9 @@ jobs:
           path_to_claude_code_executable: ${{ steps.claude-code.outputs.executable }}
           allowed_bots: "dependabot[bot]"
           # The level and the limit are explicit because a CI run remembers
-          # neither.
-          prompt: /code-review high --comment --max-findings all ${{ github.event.pull_request.number }}
+          # neither. Nits are hidden by default, and the eval cases show real
+          # bugs graded as nits.
+          prompt: /code-review high --comment --include-nits --max-findings all ${{ github.event.pull_request.number }}
           claude_args: |
             --model opus
             --effort high
