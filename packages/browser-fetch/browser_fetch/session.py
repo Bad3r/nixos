@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 # canvas noise and reads as stock Firefox (README, "Canvas").
 FINGERPRINT_OPTIONS: dict[str, Any] = {"os": "linux", "locale": "en-US", "humanize": True}
 START_SECONDS = 60
+SCREENSHOT_SECONDS = 30
 LOAD_SECONDS = 60
 SETTLE_SECONDS = 30
 # Kept back from the session's deadline for closing the browser, which
@@ -682,6 +683,15 @@ def drive(
         return {"blocked": _blocked(policy.blocked, document), "cookies": added}
     result = _document(page, Path(str(request["workdir"])), state, document, failure)
     result["cookies"] = added
+    shot = request.get("screenshot")
+    if shot and 200 <= result["status"] < 300:  # noqa: PLR2004 - no page to show otherwise
+        # In CSS pixels: the fingerprint's screen may be a dense one.
+        page.screenshot(
+            path=Path(str(request["workdir"])) / browser.SCREENSHOT,
+            full_page=shot == "full",
+            scale="css",
+            timeout=_ms(until, SCREENSHOT_SECONDS),
+        )
     return result
 
 

@@ -16,7 +16,7 @@ import unittest.mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from browser_fetch import cli, fetch
+from browser_fetch import browser, cli, fetch
 from browser_fetch import cookies as jar
 
 from tests.fakes import FakeBrowser, fake_curl
@@ -99,6 +99,39 @@ class MainTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(json.loads(out)["text"], "hi")
         self.assertEqual(list(self.runtime.iterdir()), [])
+
+    def test_screenshot_renders_and_writes_the_image(self) -> None:
+        """--screenshot always renders, puts the PNG at the path, 0600, and prints the path."""
+        url = "https://example.org/"
+        target = self.runtime / "page.png"
+
+        def camoucat(workdir: Path, screenshot: str | None = None) -> FakeBrowser:
+            (workdir / browser.SCREENSHOT).write_bytes(b"PNG " + str(screenshot).encode())
+            return self.browser
+
+        self.browser.rendered = browser.Rendered(url, 200, "text/html", "<p>hi</p>")
+        with unittest.mock.patch.object(cli, "camoucat", camoucat):
+            status, out, _ = self.run_main("--screenshot", str(target), url)
+            self.assertEqual((status, out), (0, f"{target}\n"))
+            self.assertEqual(target.read_bytes(), b"PNG window")
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(self.fake.calls(), [])
+            _, out, _ = self.run_main("--json", "--full-page", "--screenshot", str(target), url)
+            self.assertEqual(json.loads(out)["screenshot"], str(target))
+            self.assertEqual(target.read_bytes(), b"PNG full")
+            missing = self.runtime / "missing" / "page.png"
+            status, out, err = self.run_main("--screenshot", str(missing), url)
+            self.assertEqual((status, out), (cli.USAGE_EXIT, ""))
+            self.assertIn("the screenshot could not be written", err)
+
+    def test_no_image_for_a_page_that_failed(self) -> None:
+        """An HTTP error is printed as one and leaves no file."""
+        url = "https://example.org/"
+        target = self.runtime / "page.png"
+        self.browser.rendered = browser.Rendered(url, 404, "text/html", "<p>no</p>")
+        status, out, _ = self.run_main("--screenshot", str(target), url)
+        self.assertEqual((status, out), (0, f"{url} answered HTTP 404 Not Found\n"))
+        self.assertFalse(target.exists())
 
     def test_text_output_takes_the_window(self) -> None:
         """Without --json, --offset and --max-chars still choose the code units printed."""

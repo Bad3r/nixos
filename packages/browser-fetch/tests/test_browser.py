@@ -174,6 +174,16 @@ class CamoucatTest(unittest.TestCase):
             self.camoucat().render(URL, cookies, time.monotonic() + 30, keep=keep)
         return seen
 
+    def test_the_session_is_told_what_to_screenshot(self) -> None:
+        """The render request carries the screenshot the browser was made for."""
+        camoucat = self.camoucat()
+        camoucat.screenshot = "full"
+        (self.work / "page.html").write_text("<p>ok</p>")
+        result = {"url": URL, "status": 200, "contentType": "text/html", "html": True}
+        with unittest.mock.patch.object(camoucat, "_session", return_value=result) as session:
+            camoucat.render(URL, jar.Jar(), time.monotonic() + 30)
+        self.assertEqual(session.call_args.args[1]["screenshot"], "full")
+
     def test_curls_cookies_are_in_the_profile_when_the_browser_starts(self) -> None:
         """The fetch's changes reach the database first; its session cookies are handed over.
 

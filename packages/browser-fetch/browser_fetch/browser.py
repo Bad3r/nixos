@@ -11,7 +11,7 @@ import signal
 import subprocess
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from browser_fetch import cookies as jar
 from browser_fetch import curl, display
@@ -33,6 +33,9 @@ FINGERPRINT = "fingerprint.json"
 LOCK = "camoucat.lock"
 PROFILE = "profile"
 HOME = "home"
+# The session's PNG of a page, in the work directory.
+SCREENSHOT = "page.png"
+Screenshot = Literal["window", "full"]
 _PR_SET_PDEATHSIG = 1
 _POLL_SECONDS = 0.1
 _ENV_KEEP = ("LANG", "LC_ALL", "TZ", *curl.PROXY_VARIABLES, *curl.NO_PROXY_VARIABLES)
@@ -150,13 +153,19 @@ class Camoucat:
         *,
         clock: Callable[[], float] = time.monotonic,
         environ: Mapping[str, str] | None = None,
+        screenshot: Screenshot | None = None,
     ) -> None:
-        """Remember where the state lives; nothing is created yet."""
+        """Remember where the state lives; nothing is created yet.
+
+        With screenshot, a render also writes SCREENSHOT to workdir: the
+        part of the page a window shows, or the full page.
+        """
         self.tools = tools
         self.state = state
         self.workdir = workdir
         self.clock = clock
         self.environ = dict(os.environ if environ is None else environ)
+        self.screenshot = screenshot
 
     @property
     def profile(self) -> Path:
@@ -330,6 +339,7 @@ class Camoucat:
                 "url": url,
                 "profile": str(profile),
                 "cookies": [playwright_cookie(c) for c in handed],
+                "screenshot": self.screenshot,
             },
             until,
         )

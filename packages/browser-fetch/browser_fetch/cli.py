@@ -48,7 +48,7 @@ def _parser() -> argparse.ArgumentParser:
             "to Camoucat on a private display for challenges and script-built pages."
         ),
         epilog=(
-            f"Exit status: {USAGE_EXIT} invalid URL, {COOKIE_EXIT} Camoucat's cookie database "
+            f"Exit status: {USAGE_EXIT} invalid URL or option, {COOKIE_EXIT} Camoucat's cookie database "
             f"unusable, {FETCH_EXIT} fetch failed, {BROWSER_EXIT} browser failed, "
             f"{CONVERT_EXIT} document conversion failed, {INTERNAL_EXIT} unexpected error. "
             f"Run 'browser-fetch {LOGIN} [URL]' to sign in to a site in Camoucat."
@@ -67,6 +67,17 @@ def _parser() -> argparse.ArgumentParser:
         choices=["auto", "never", "always"],
         default="auto",
         help="when to render in Camoucat",
+    )
+    parser.add_argument(
+        "--screenshot",
+        type=Path,
+        metavar="PATH",
+        help="render in Camoucat, write a PNG of the page to PATH and print PATH, not the text",
+    )
+    parser.add_argument(
+        "--full-page",
+        action="store_true",
+        help="with --screenshot, the whole page rather than the part a window shows",
     )
     parser.add_argument(
         "--no-cookies",
@@ -184,12 +195,13 @@ def workspace() -> Generator[Path]:
         os.close(owner)
 
 
-def camoucat(workdir: Path) -> browser.Camoucat:
+def camoucat(workdir: Path, screenshot: browser.Screenshot | None = None) -> browser.Camoucat:
     """The fallback browser with its state under XDG_STATE_HOME."""
     return browser.Camoucat(
         browser.Tools(tools.UNSHARE, tools.SESSION, tools.CAMOUCAT_VERSION, tools.PASTA),
         state_dir(),
         workdir,
+        screenshot=screenshot,
     )
 
 
@@ -257,26 +269,43 @@ def _unexpected(error: BaseException) -> int:
     return _fail(f"unexpected {type(error).__name__}", INTERNAL_EXIT, error)
 
 
+def _shot(args: argparse.Namespace) -> browser.Screenshot | None:
+    if args.screenshot is None:
+        return None
+    return "full" if args.full_page else "window"
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per failure class
     """Run the command line and return its exit status."""
     os.umask(0o077)
     given = sys.argv[1:] if argv is None else argv
     if given[:1] == [LOGIN]:
         return login(given[1:])
-    args = _parser().parse_args(given)
+    parser = _parser()
+    args = parser.parse_args(given)
+    if args.full_page and args.screenshot is None:
+        parser.error("--full-page needs --screenshot")
+    if args.screenshot is not None and args.browser == "never":
+        parser.error("--screenshot needs the browser")
     exit_on_signals()
     try:
         with workspace() as workdir:
             settings = fetch.Settings(
                 curl=tools.CURL,
-                browser=camoucat(workdir),
+                browser=camoucat(workdir, _shot(args)),
                 workdir=workdir,
                 save_dir=save_dir(),
                 use_cookies=not args.no_cookies,
-                browser_mode=args.browser,
+                browser_mode=args.browser if args.screenshot is None else "always",
                 deadline=args.deadline,
             )
             page = fetch.fetch(args.url, settings)
+            if args.screenshot is not None and page.outcome == "ok":
+                image = (workdir / browser.SCREENSHOT).read_bytes()
+                try:
+                    browser.write_private(args.screenshot, image)
+                except OSError as error:
+                    return _fail(f"the screenshot could not be written: {error}", USAGE_EXIT)
     except urls.UrlError as error:
         return _fail(str(error), USAGE_EXIT, error)
     except jar.CookieError as error:
@@ -344,6 +373,11 @@ def _print(page: fetch.Page, args: argparse.Namespace) -> None:
             print(f"browser-fetch: note: {note}", file=sys.stderr)
     offset = max(args.offset, 0)
     if args.json:
-        print(json.dumps(record(page, offset, args.max_chars)))
+        out = record(page, offset, args.max_chars)
+        if args.screenshot is not None and page.outcome == "ok":
+            out["screenshot"] = str(args.screenshot)
+        print(json.dumps(out))
+    elif args.screenshot is not None and page.outcome == "ok":
+        print(args.screenshot)
     else:
         print(_render_text(page, offset, args.max_chars))

@@ -179,6 +179,7 @@ class FakePage:
         self.shown: str | None = None
         self.main_frame = MAIN
         self.calls: list[str] = []
+        self.shots: list[dict[str, Any]] = []
         self.listener: Any = None
 
     def on(self, _event: str, listener: Any) -> None:  # noqa: ANN401
@@ -214,6 +215,11 @@ class FakePage:
             self.poll()
         return state
 
+    def screenshot(self, **options: Any) -> None:  # noqa: ANN401
+        """Write a stand-in image and keep the options."""
+        self.shots.append(options)
+        options["path"].write_bytes(b"PNG")
+
     def load(self, request: FakeRequest, status: int) -> None:
         """Commit a document the page navigated to itself, with its timing status."""
         self.listener(FakeResponse(request))
@@ -247,9 +253,13 @@ class DriveTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def drive(self, page: FakePage) -> dict[str, Any]:
+    def drive(self, page: FakePage, screenshot: str | None = None) -> dict[str, Any]:
         """Run _drive on page with one cookie."""
-        request = {"workdir": str(self.work), "cookies": [{"name": "a", "value": "1"}]}
+        request = {
+            "workdir": str(self.work),
+            "cookies": [{"name": "a", "value": "1"}],
+            "screenshot": screenshot,
+        }
         return session.drive(
             FakeContext(page),  # type: ignore[arg-type]
             request,
@@ -270,6 +280,20 @@ class DriveTest(unittest.TestCase):
         self.policy.ready.set()
         result = self.drive(FakePage([FakeRequest(TARGET)]))
         self.assertEqual((result["url"], result["status"], result["cookies"]), (TARGET, 200, 1))
+
+    def test_screenshot_of_a_page_it_loaded(self) -> None:
+        """A page gets a screenshot when asked for; an HTTP error gets none."""
+        for wanted, status, full in (
+            ("window", 200, [False]),
+            ("full", 200, [True]),
+            (None, 200, []),
+            ("full", 404, []),
+        ):
+            with self.subTest(wanted=wanted, status=status):
+                self.policy.ready.set()
+                page = FakePage([FakeRequest(TARGET, status=status)], status=status)
+                self.drive(page, wanted)
+                self.assertEqual([shot["full_page"] for shot in page.shots], full)
 
     def test_unguarded_cross_host_redirect_is_blocked_afterwards(self) -> None:
         """A hop the guard never saw is still refused from the redirect chain."""
