@@ -246,8 +246,13 @@ in
         ];
 
       systemd = {
-        # Local crash-triage retention on top of the shared coredump baseline.
-        coredump.settings.Coredump.MaxRetentionSec = "3d";
+        # Local crash-triage retention: coredump.conf has no age limit, and this overrides systemd's 2-week tmpfiles rule.
+        tmpfiles.settings."10-coredump-retention"."/var/lib/systemd/coredump".d = {
+          mode = "0755";
+          user = "root";
+          group = "root";
+          age = "3d";
+        };
 
         # On-demand Samba: keep units available but don't auto-start at boot.
         # Start manually with `systemctl start samba.target` when sharing is
