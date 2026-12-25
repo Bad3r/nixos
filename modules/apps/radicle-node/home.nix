@@ -16,7 +16,10 @@ _: {
     let
       nixosCfg = lib.attrByPath [ "programs" "radicle-node" "extended" ] { } osConfig;
       notRunning = pkgs.writeShellScript "radicle-node-not-running" ''
-        ! ${lib.getExe' nixosCfg.package "rad"} node status --only nid
+        if ${lib.getExe' nixosCfg.package "rad"} node status --only nid; then
+          echo "a node started outside this unit is already running" >&2
+          exit 1
+        fi
       '';
     in
     {
