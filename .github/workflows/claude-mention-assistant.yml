@@ -62,6 +62,8 @@ jobs:
         uses: ./.github/actions/claude-code
       - name: Drop the Nix token
         uses: ./.github/actions/drop-nix-token
+      - name: Install git-guard
+        uses: ./.github/actions/git-guard
       - name: Run Claude Mention Assistant
         id: claude
         uses: anthropics/claude-code-action@cfc3eb22bfed5c26ef66e3223c982af27e4524de # v1.0.231

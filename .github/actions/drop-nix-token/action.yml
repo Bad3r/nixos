@@ -10,4 +10,4 @@ runs:
     # fetched before this step.
     - name: Drop the token
       shell: bash
-      run: bash "$GITHUB_ACTION_PATH/drop-nix-token.sh"
+      run: sudo bash "$GITHUB_ACTION_PATH/drop-nix-token.sh"
