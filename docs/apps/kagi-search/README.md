@@ -53,13 +53,16 @@ Codex sends the other commands (`image_query`, `finance`, `weather`, `sports`, `
 A call that mixes both kinds fails as a whole when either side fails, as one failed service call does.
 Page operations on a ref the service minted, such as `turn0image0`, run locally on the page the service's answer named; Codex passes that page in the request's `refs` field, and the emulator keeps it with its own refs.
 A service ref whose answer named no page, such as a `finance` one, goes back to the service.
-Search uses Kagi; `open`, `click`, and `find` fetch pages directly, loopback and private addresses included.
-They read the first 5 MiB of a larger page; a line under the page's header then says that it was cut off and at which line, and that the line total and `find` do not cover the rest.
-They answer a PDF as not accessible.
+Search uses Kagi; `open`, `click`, `find`, and `screenshot` fetch pages as [browser-fetch](../browser-fetch/README.md) does, loopback and private addresses included ([fetcher](../../../packages/kagi-search/kagi_search/fetch.py)).
+Each fetch carries the cookie jar's cookies for its site, follows browser-fetch's proxy rules, and moves to Camoucat for a bot challenge or a page its scripts build.
+A redirect is followed to any host.
+A fetch ends after 100 seconds, or 10 seconds before the call's own 150-second limit, and a body over 32 MiB is refused.
+`open`, `click`, and `find` read the first 5 MiB of a larger page; a line under the page's header then says that it was cut off and at which line, and that the line total and `find` do not cover the rest.
+They read a PDF as the text browser-fetch converts it to; a PDF without text, such as a scan, has no readable lines.
 Codex sees the service's own wording, failures included; the real reasons go to `~/.local/state/kagi-search/web-run.log`.
 The exceptions are a page cut off at 5 MiB and a query the call had no time left to run, which the service has no wording for.
 The query's block says it was not run and stands first in the output, where the output limit does not cut it; a query that found nothing beside it is named.
-`screenshot` reads PDFs up to 32 MiB and adds the page as an image after the service's text, rendered by PDFium in a child process that bubblewrap confines, with no network and no files but the Nix store, under memory and time limits ([renderer](../../../packages/kagi-search/kagi_search/pdf.py)).
+`screenshot` adds the PDF page as an image after the service's text, rendered by PDFium in a child process that bubblewrap confines, with no network and no files but the Nix store, under memory and time limits ([renderer](../../../packages/kagi-search/kagi_search/pdf.py)).
 The image travels in the response's `content` items, which the patch passes to the model.
 `CODEX_WEB_RUN_IMAGES=0` in Codex's environment turns the images off, and a screenshot then answers as a failed one.
 Reference ids such as `turn0search0` persist per Codex session under `~/.local/state/kagi-search/web-run/`.

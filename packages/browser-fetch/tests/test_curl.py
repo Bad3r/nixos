@@ -34,7 +34,10 @@ class RequestTest(unittest.TestCase):
         shutil.rmtree(self.work)
 
     def run_request(
-        self, cookies: list[jar.Cookie] | None = None, identity: curl.Identity | None = IDENTITY
+        self,
+        cookies: list[jar.Cookie] | None = None,
+        identity: curl.Identity | None = IDENTITY,
+        max_bytes: int = curl.MAX_BYTES,
     ) -> curl.Response:
         """Request the test URL with the secret cookie."""
         return curl.request(
@@ -45,6 +48,7 @@ class RequestTest(unittest.TestCase):
             name="hop1",
             curl=self.fake.path,
             timeout=5,
+            max_bytes=max_bytes,
         )
 
     def test_cookie_travels_in_a_private_file(self) -> None:
@@ -106,6 +110,14 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(argv[argv.index("--connect-timeout") + 1], "5")
         self.assertEqual(argv[argv.index("--max-time") + 1], "5")
         self.assertNotIn("--location", argv)
+
+    def test_the_size_cap_is_the_callers(self) -> None:
+        """A caller's max_bytes replaces the default cap, in curl's option and in the error."""
+        self.fake.serve({"https://example.org/": {"status": 200, "body": "12345"}})
+        with self.assertRaisesRegex(curl.TransportError, "larger than 4 bytes"):
+            self.run_request(max_bytes=4)
+        argv = self.fake.calls()[0]["argv"]
+        self.assertEqual(argv[argv.index("--max-filesize") + 1], "4")
 
     def test_quotes_are_escaped(self) -> None:
         """A quoted cookie value stays one config string."""

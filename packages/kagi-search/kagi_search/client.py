@@ -18,11 +18,6 @@ if TYPE_CHECKING:
 SEARCH_URL = "https://kagi.com/html/search"
 SESSION_COOKIE = "kagi_session"
 SIGN_IN = "run `browser-fetch login https://kagi.com` and sign in"
-# The User-Agent kagi_search.fetch opens pages with; Kagi's search sends the fingerprint's.
-USER_AGENT = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
-    "(KHTML, like Gecko) Version/27.2 Safari/605.1.15"
-)
 # Within the plugin's 60 s timeout for the whole command.
 DEADLINE_SECONDS = 45
 _REDIRECTS = range(300, 400)

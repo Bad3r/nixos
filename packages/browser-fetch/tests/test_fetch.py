@@ -329,6 +329,16 @@ class FetchTest(unittest.TestCase):
         self.assertEqual((page.via, page.text), ("browser", PAGE))
         self.assertEqual(page.final_url, "https://a.example/app")
 
+    def test_documents_off_saves_without_converting(self) -> None:
+        """With documents off, a PDF is saved as it came and no converter runs."""
+        pdf = {"status": 200, "headers": {"Content-Type": "application/pdf"}, "body": "%PDF-1.4"}
+        self.fake.serve({URL: pdf})
+        with unittest.mock.patch.object(convert, "document_to_markdown") as converter:
+            page = fetch.fetch(URL, dataclasses.replace(self.settings, documents=False))
+        converter.assert_not_called()
+        self.assertEqual((page.text, page.converted), ("", False))
+        self.assertEqual(Path(page.saved_path or "").read_bytes(), b"%PDF-1.4")
+
     def test_browser_document_keeps_its_bytes(self) -> None:
         """A non-HTML document the browser ended on is saved from its bytes, not DOM text."""
         self.fake.serve(

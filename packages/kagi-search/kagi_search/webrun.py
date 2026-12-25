@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Bad3r
-"""Codex's web.run search service, answered from Kagi and locally fetched pages.
+"""Codex's web.run search service, answered from Kagi and pages browser-fetch fetches.
 
 The output reproduces the service's own wording, failures included; the real
 reasons behind a failure go only to the log file. The exceptions are what the
@@ -11,6 +11,7 @@ what the service's response does not carry: the page's image, as a content item.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import datetime as dt
 import fcntl
 import hashlib
@@ -26,8 +27,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
+from browser_fetch import cli as fetch_cli
+
 from kagi_search import cli
-from kagi_search.fetch import MAX_PAGE_BYTES, MAX_PDF_BYTES, PDF_TYPE, FetchError, Page, fetch_page
+from kagi_search.fetch import (
+    MAX_PAGE_BYTES,
+    MAX_PDF_BYTES,
+    PDF_TYPE,
+    FetchError,
+    Page,
+    fetch_page,
+    pdf_text,
+)
 from kagi_search.log import FILE_MODE, FileLog, private_directory, state_root
 from kagi_search.page import filter_hits, matches_domain, normalize_domain
 from kagi_search.pdf import Image, RenderError, render_page
@@ -769,6 +780,7 @@ class _Call:
     refs: dict[str, Ref]
     fetch: Callable[[str, float], Page]
     render: Callable[[bytes, int, float], Image]
+    convert: Callable[[bytes, float], str]
     images: bool
     today: dt.date
     log: Callable[[str], None]
@@ -780,6 +792,7 @@ class _Call:
     pages: dict[str, Page | FetchError] = field(default_factory=dict[str, Page | FetchError])
     counts: dict[str, int] = field(default_factory=dict[str, int])
     kept_pdfs: dict[str, int] = field(default_factory=dict[str, int])
+    texts: dict[str, Page | FetchError] = field(default_factory=dict[str, Page | FetchError])
     image_bytes: int = 0
 
     def put_first(self, blocks: list[str]) -> None:
@@ -805,8 +818,11 @@ class _Call:
                 cached = FetchError(f"unexpected {type(error).__name__}: {error}")
                 self.log(f"fetching {url} failed\n{''.join(traceback.format_exception(error))}")
             self.pages[url] = cached
-            if isinstance(cached, Page) and cached.data is not None:
-                self._keep_pdf(url, len(cached.data))
+            if isinstance(cached, Page):
+                for warning in cached.warnings:
+                    self.log(f"fetching {url}: warning: {warning}")
+                if cached.data is not None:
+                    self._keep_pdf(url, len(cached.data))
         if isinstance(cached, FetchError):
             raise cached
         return cached
@@ -816,6 +832,24 @@ class _Call:
             msg = f"not started: the call's {CALL_DEADLINE_SECONDS:g} s deadline is near"
             raise FetchError(msg)
         return self.fetch(url, self.deadline - PAGE_START_MARGIN_SECONDS)
+
+    def read(self, url: str) -> Page:
+        """Fetch the page as get does, a PDF with its text as the body, converted once per call."""
+        cached = self.texts.get(url)
+        if cached is None:
+            cached = self.get(url)
+            if cached.data is None:
+                return cached
+            try:
+                text = self.convert(cached.data, self.deadline - PAGE_START_MARGIN_SECONDS)
+            except FetchError as error:
+                cached = error
+            else:
+                cached = dataclasses.replace(cached, body=text, data=None)
+            self.texts[url] = cached
+        if isinstance(cached, FetchError):
+            raise cached
+        return cached
 
     def _keep_pdf(self, url: str, size: int) -> None:
         """Forget the oldest PDFs past MAX_KEPT_PDF_BYTES; one asked for again is fetched again."""
@@ -945,22 +979,19 @@ def _view(call: _Call, operation: Operation, budget: int) -> None:
         if operation.kind == "click":
             links = ref.links if ref is not None and ref.links is not None else None
             if links is None:
-                links = render(call.get(url)).links
+                links = render(call.read(url)).links
             if operation.link >= len(links):
                 call.log(f"{source}: {url} has {len(links)} links")
                 call.blocks.append(invalid_call_block(ref_id, CLICK_INVALID))
                 call.results.append(error_result(ref_id, CLICK_INVALID))
                 return
             url, ref = links[operation.link], None
-        page = call.get(url)
+        page = call.get(url) if operation.kind == "screenshot" else call.read(url)
     except FetchError as error:
         _not_accessible(call, ref_id, source, url, error)
         return
     if operation.kind == "screenshot":
         _screenshot(call, operation, page, ref_id)
-        return
-    if page.content_type == PDF_TYPE:
-        _not_accessible(call, ref_id, source, url, FetchError("PDF text cannot be read"))
         return
     rendered = render(page) if page.body is not None else None
     if rendered is None or not rendered.lines:
@@ -1044,6 +1075,7 @@ def handle(  # noqa: PLR0913 - the call's collaborators, injected for tests
     search: Searcher,
     fetch: Callable[[str, float], Page],
     render: Callable[[bytes, int, float], Image],
+    convert: Callable[[bytes, float], str],
     images: bool,
     directory: Path,
     now: Callable[[], dt.datetime],
@@ -1062,7 +1094,7 @@ def handle(  # noqa: PLR0913 - the call's collaborators, injected for tests
     request = parse_request(value)
     session = Session(directory, request.session)
     turn, refs = session.begin()
-    call = _Call(turn, refs, fetch, render, images, now().date(), log, deadline)
+    call = _Call(turn, refs, fetch, render, convert, images, now().date(), log, deadline)
     call.new_refs.update(request.hints)
     _housekeep(call, "remove stale sessions", lambda: session.prune(now()))
     if schema_violation(request.commands):
@@ -1131,8 +1163,9 @@ def main() -> int:
     A whole-call failure prints only what Codex prints for the service's HTTP 503
     and logs the real reason.
     """
-    # Searches write browser-fetch's cookie jar, as kagi-search's own main does.
+    # Searches and fetches write browser-fetch's cookie jar, as kagi-search's own main does.
     os.umask(0o077)
+    fetch_cli.exit_on_signals()
     log = FileLog(log_path())
     try:
         value: object = json.loads(sys.stdin.buffer.read())
@@ -1141,6 +1174,7 @@ def main() -> int:
             search=cli.run,
             fetch=fetch_page,
             render=render_page,
+            convert=pdf_text,
             images=os.environ.get(IMAGES_ENV) != IMAGES_OFF,
             directory=state_directory(),
             now=lambda: dt.datetime.now(dt.UTC),
