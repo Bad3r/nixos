@@ -96,8 +96,8 @@ in
       "extensions.formautofill.addresses.enabled" = false;
       "dom.forms.autocomplete.formautofill" = true;
 
-      # Clear cookies+site data, form data, and history+downloads on every
-      # shutdown. `privacy.sanitize.sanitizeOnShutdown` is the master switch:
+      # Clear cookies+site data and form data on every shutdown, but keep
+      # history+downloads. `privacy.sanitize.sanitizeOnShutdown` is the master switch:
       # without it the per-category `_v2` prefs below are inert because
       # Firefox short-circuits the shutdown sanitizer. The `_v2.*` namespace
       # is what modern Firefox (128+) reads; the legacy v1 keys are no-ops.
