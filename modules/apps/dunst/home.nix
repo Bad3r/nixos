@@ -22,8 +22,8 @@ _: {
     let
       nixosEnabled = lib.attrByPath [ "programs" "dunst" "extended" "enable" ] false osConfig;
       colors = config.lib.stylix.colors.withHashtag;
-      # Frosted glass as in rofi: the sidebar color at 75% over picom's backdrop blur.
-      toastBackground = "${colors.base01}bf";
+      # Opaque sidebar color matching rofi; picom must not alter theme colors.
+      toastBackground = colors.base01;
       toastRadius = 8;
       toastBorder = colors.base02;
       i3Gap = config.xsession.windowManager.i3.config.gaps.inner;
@@ -35,7 +35,7 @@ _: {
     in
     {
       config = lib.mkIf nixosEnabled {
-        # picom blurs the toast stack and rounds it at dunst's drawn radius.
+        # picom rounds the toast stack at dunst's drawn radius.
         services.picom.settings.corner-radius-rules = [
           "${toString (scale toastRadius)}:class_g = 'Dunst'"
         ];

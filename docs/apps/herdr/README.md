@@ -56,7 +56,7 @@ The system-wide `herdr-core` comes first on PATH; both come from the same llm-ag
 
 The app module links `~/.config/herdr-app/themes/vscode-dark-2026.json`.
 The theme maps every herdr-app color token to the Stylix scheme and the VS Code Dark 2026 colors in [the shared palette](../../../modules/stylix/_vscode-dark-2026.nix).
-Its terminal ANSI colors are the GitHub Dark palette that Kitty uses.
+Its terminal ANSI colors come from [the shared VS Code Dark 2026 ANSI palette](../../../modules/stylix/_vscode-dark-2026-ansi.nix) that Kitty uses.
 
 herdr-app writes `settings.json` from its zoom keys, Settings screen, and first-run setup.
 Activation therefore merges the managed keys from [the app module](../../../modules/apps/herdr-app.nix) into that file instead of linking it.

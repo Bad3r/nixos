@@ -64,8 +64,7 @@
       colors = config.lib.stylix.colors.withHashtag;
       vscode = import ../stylix/_vscode-dark-2026.nix;
       # VS Code Dark 2026 (2026-dark.json) over every Herdr palette token, with
-      # desaturated blues. Kitty applies background_opacity only to cells
-      # with the default background, so "reset" keeps the chrome translucent.
+      # desaturated blues. "reset" inherits the terminal's default background.
       theme.custom = {
         accent = "#7b9aac"; # statusBarItem.prominentBackground at 23% saturation
         panel_bg = "reset";

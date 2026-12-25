@@ -52,6 +52,7 @@ in
       nixosEnabled = lib.attrByPath [ "programs" "kitty" "extended" "enable" ] false osConfig;
       colors = config.lib.stylix.colors.withHashtag;
       vscode = import ../../stylix/_vscode-dark-2026.nix;
+      vscodeAnsi = import ../../stylix/_vscode-dark-2026-ansi.nix;
       arabicRanges = lib.concatStringsSep "," [
         "U+0600-U+06FF"
         "U+0750-U+077F"
@@ -92,8 +93,6 @@ in
               kitty = {
                 enable = true;
                 package = null;
-                # Included ahead of settings, so the colors below override it.
-                themeFile = "GitHub_Dark";
                 # Ensure kitty is set as default terminal in user session
                 settings = {
                   # Font and glyph handling
@@ -178,8 +177,8 @@ in
                   active_tab_title_template = "none";
                   active_tab_font_style = "bold";
                   inactive_tab_font_style = "normal";
-                  # Glass over picom's blur.
-                  background_opacity = "0.7";
+                  # Opaque backdrop; picom must not alter theme colors.
+                  background_opacity = "1.0";
                   background_image = "none";
                   background_image_layout = "tiled";
                   background_image_linear = "no";
@@ -287,7 +286,7 @@ in
             '';
           }
           (lib.optionalAttrs (options ? stylix) {
-            # GitHub Dark ANSI colors under VS Code Dark 2026 greys, as in Neovim.
+            # VS Code Dark 2026 colors: Stylix greys plus the shared ANSI defaults.
             stylix.targets.kitty = {
               colors.enable = false;
               opacity.enable = false;
@@ -307,7 +306,8 @@ in
               active_tab_foreground = colors.base07;
               inactive_tab_background = colors.base01;
               inactive_tab_foreground = colors.base04;
-            };
+            }
+            // lib.listToAttrs (lib.imap0 (i: color: lib.nameValuePair "color${toString i}" color) vscodeAnsi);
           })
         ]
       );
