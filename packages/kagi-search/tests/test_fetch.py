@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Bad3r
 """Which hosts the page fetcher reaches, and what it sends them."""
 
+import contextlib
+import datetime as dt
 import http.server
 import os
 import tempfile
@@ -8,9 +10,10 @@ import threading
 import time
 import unittest
 import unittest.mock
+from pathlib import Path
 from typing import override
 
-from kagi_search import client, fetch, render
+from kagi_search import client, fetch, render, webrun
 
 
 class AddressTest(unittest.TestCase):
@@ -100,6 +103,8 @@ TRICKLE_BYTES = 80
 TRICKLE_STEP = 0.05
 # Longer than one read, so the size limit is met across chunks.
 PDF_BODY = b"%PDF-1.4\n" + b"x" * (3 * fetch.READ_CHUNK)
+MARKER = "the marker"
+LONG_TEXT = b"x\n" * fetch.READ_CHUNK + MARKER.encode()
 MISSING_BYTES = 100
 DRIP_BODY = b"%PDF-1.4 " + bytes(range(256)) * 8
 TEST_DEADLINE_SECONDS = 1
@@ -145,6 +150,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(PDF_BODY)
             return
+        if self.path in {"/long.txt", "/long-chunked.txt"}:
+            self.long(chunked=self.path == "/long-chunked.txt")
+            return
         if self.path == "/drip.pdf":
             self.drip()
             return
@@ -155,6 +163,20 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def long(self, *, chunked: bool) -> None:
+        """Send LONG_TEXT with its length declared or as chunks."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        if chunked:
+            self.send_header("Transfer-Encoding", "chunked")
+        else:
+            self.send_header("Content-Length", str(len(LONG_TEXT)))
+        self.end_headers()
+        body = b"%x\r\n%b\r\n0\r\n\r\n" % (len(LONG_TEXT), LONG_TEXT) if chunked else LONG_TEXT
+        # The fetcher hangs up once the body is past its limit.
+        with contextlib.suppress(ConnectionError):
+            self.wfile.write(body)
 
     def drip(self) -> None:
         """Send DRIP_BODY as a chunked body of one-byte chunks."""
@@ -270,6 +292,51 @@ class RedirectTest(unittest.TestCase):
             self.assertRaisesRegex(fetch.FetchError, "the PDF is larger than"),
         ):
             fetch.fetch_page(f"http://127.0.0.1:{self.port}/doc.pdf")
+
+    def test_a_page_up_to_the_size_limit_is_whole(self) -> None:
+        """A page at or below the limit comes back whole, its length declared or not."""
+        for path in ("/long.txt", "/long-chunked.txt"):
+            for limit in (len(LONG_TEXT), len(LONG_TEXT) + 1):
+                with (
+                    self.subTest(path=path, limit=limit),
+                    unittest.mock.patch.object(fetch, "MAX_PAGE_BYTES", limit),
+                ):
+                    page = fetch.fetch_page(f"http://127.0.0.1:{self.port}{path}")
+                    self.assertEqual(page.body, LONG_TEXT.decode())
+
+    def test_a_page_past_the_size_limit_is_refused(self) -> None:
+        """A page one byte past the limit fails instead of coming back cut off."""
+        for path in ("/long.txt", "/long-chunked.txt"):
+            with (
+                self.subTest(path=path),
+                unittest.mock.patch.object(fetch, "MAX_PAGE_BYTES", len(LONG_TEXT) - 1),
+                self.assertRaisesRegex(fetch.FetchError, "the page is larger than"),
+            ):
+                fetch.fetch_page(f"http://127.0.0.1:{self.port}{path}")
+
+    def test_find_never_reports_text_past_the_limit_as_absent(self) -> None:
+        """A find for text past the limit fails; the same find on the whole page matches."""
+        url = f"http://127.0.0.1:{self.port}/long.txt"
+        limit = len(LONG_TEXT) - len(MARKER)
+        for size, expected in ((limit, f"URL {url} is not accessible"), (2 * limit, MARKER)):
+            with (
+                self.subTest(size=size),
+                unittest.mock.patch.object(fetch, "MAX_PAGE_BYTES", size),
+                tempfile.TemporaryDirectory() as state,
+            ):
+                response = webrun.handle(
+                    {"id": "s", "commands": {"find": [{"ref_id": url, "pattern": MARKER}]}},
+                    search=unittest.mock.Mock(),
+                    fetch=fetch.fetch_page,
+                    render=unittest.mock.Mock(),
+                    images=False,
+                    directory=Path(state) / "kagi" / "web-run",
+                    now=lambda: dt.datetime.now(dt.UTC),
+                    log=lambda _: None,
+                )
+                output = str(response["output"])
+                self.assertNotIn("No matching text found", output)
+                self.assertIn(expected, output.split("\n", 2)[2])
 
     def test_a_body_cut_short_is_refused(self) -> None:
         """A PDF or page that ends before its declared length fails, naming what is missing."""

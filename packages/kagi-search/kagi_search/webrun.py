@@ -86,6 +86,11 @@ UNKNOWN_REF = (
     "url='http://search.openai.svc.cluster.local.:8000/internal/tool_call/process_stateless'"
 )
 INTERNAL_ERROR = "Internal Error"
+# The service has no wording for a query it did not run.
+SEARCH_NOT_RUN = (
+    "This query was not run: the call ran out of time. Its results are unknown; "
+    "run it again in a new call."
+)
 CLICK_INVALID = "Unable to resolve click call due to invalid arguments"
 SCREENSHOT_NOT_PDF = (
     "Unable to resolve screenshot call because content type is not application/pdf "
@@ -567,6 +572,21 @@ def failed_fetch_block(ref_id: str, source: str, url: str) -> str:
     )
 
 
+def skipped_search_block(ref_id: str, query: str) -> str:
+    """Return the block for a query that was not run, laid out as the service's failures are."""
+    source = f"search_query({json.dumps({'q': query}, separators=(',', ':'), ensure_ascii=False)})"
+    return (
+        f"{INTERNAL_ERROR} ()\n{cite(ref_id)} [wordlim: {WORD_LIMIT}] Source: {source}; \n"
+        f"{SEARCH_NOT_RUN}"
+    )
+
+
+def empty_search_block(queries: list[str]) -> str:
+    """Return the empty answer for these queries only, for a call that skipped others."""
+    named = ", ".join(json.dumps(query, ensure_ascii=False) for query in queries)
+    return f"{EMPTY_SEARCH.partition(chr(10))[0]}\nNo results were found for {named}"
+
+
 def invalid_call_block(ref_id: str, message: str) -> str:
     """Return the service's block for a call it cannot resolve."""
     return f"{INTERNAL_ERROR} ()\n{cite(ref_id)} [wordlim: {WORD_LIMIT}] {message}\nL0: {message}\n"
@@ -832,8 +852,11 @@ def allowed_domains(configured: list[str] | None, requested: list[str] | None) -
     return list(dict.fromkeys(narrowed))
 
 
-def _query(call: _Call, request: Request, search: Searcher, query: Query) -> list[Hit]:
-    """Return the query's hits; a query that cannot match anything contributes none."""
+def _query(call: _Call, request: Request, search: Searcher, query: Query) -> list[Hit] | None:
+    """Return the query's hits, or None when the deadline is too near to run it.
+
+    A query that cannot match anything has no hits.
+    """
     if not query.q.strip():
         return []
     allowed = allowed_domains(request.allowed, query.domains)
@@ -842,7 +865,7 @@ def _query(call: _Call, request: Request, search: Searcher, query: Query) -> lis
         return []
     if time.monotonic() > call.deadline - SEARCH_START_MARGIN_SECONDS:
         call.log(f"search {query.q!r}: not started, the call's deadline is near")
-        return []
+        return None
     since = None if query.recency is None else call.today - dt.timedelta(days=query.recency)
     hits = search(
         query.q,
@@ -857,15 +880,30 @@ def _query(call: _Call, request: Request, search: Searcher, query: Query) -> lis
 
 def _search(call: _Call, request: Request, search: Searcher, group: Group) -> None:
     found = False
+    start = len(call.blocks)
+    empty: list[str] = []
+    skipped: list[str] = []
     for query in group.queries:
-        for hit in _query(call, request, search, query):
+        hits = _query(call, request, search, query)
+        if hits is None:
+            ref_id = call.next_id("search")
+            skipped.append(skipped_search_block(ref_id, query.q))
+            call.results.append(error_result(ref_id, SEARCH_NOT_RUN))
+            continue
+        if not hits:
+            empty.append(query.q)
+        for hit in hits:
             found = True
             ref_id = call.next_id("search")
             call.blocks.append(search_block(hit, ref_id))
             call.results.append(text_result(ref_id, hit.url, hit.title, hit.snippet))
             call.new_refs[ref_id] = Ref(hit.url, hit.title)
-    if not found:
+    # Ahead of the hits, which could otherwise push them out of the output budget.
+    call.blocks[start:start] = skipped
+    if not skipped and not found:
         call.blocks.append(EMPTY_SEARCH)
+    elif not found and empty:
+        call.blocks.append(empty_search_block(empty))
 
 
 def _not_accessible(call: _Call, ref_id: str, source: str, url: str, error: Exception) -> None:
@@ -994,7 +1032,8 @@ def handle(  # noqa: PLR0913 - the call's collaborators, injected for tests
     belong to; images tells whether screenshots return them at all.
 
     Raises for a request that does not parse, a session whose turn cannot be
-    claimed, or a failed Kagi search: the service answers those with HTTP 503.
+    claimed or whose new refs cannot be saved, or a failed Kagi search: the
+    service answers those with HTTP 503.
     """
     deadline = time.monotonic() + CALL_DEADLINE_SECONDS
     request = parse_request(value)
@@ -1023,7 +1062,8 @@ def handle(  # noqa: PLR0913 - the call's collaborators, injected for tests
             _time(call, group, now())
         else:
             log(f"{group.key}: not served; left out as the service leaves out invalid items")
-    _housekeep(call, "save this call's refs", lambda: session.record(call.new_refs))
+    # A ref that is not saved names nothing in the next call.
+    session.record(call.new_refs)
     if not call.blocks:
         return _response(NO_TOOL_RESPONSE, call.results)
     response = _response(fit_blocks(call.blocks, budget, call.shots), call.results)

@@ -300,12 +300,14 @@ def normalize_url(url: str) -> str:
     )
 
 
-def _read(
-    response: http.client.HTTPResponse, deadline: float, limit: int = MAX_PAGE_BYTES
-) -> bytes:
-    """Return the body's first limit bytes; a body that ends short of its declared length fails."""
+def _read(response: http.client.HTTPResponse, deadline: float, limit: int, what: str) -> bytes:
+    """Return the whole body.
+
+    A body past limit bytes or short of its declared length fails: a part of it
+    would answer for what it lacks.
+    """
     body = bytearray()
-    while len(body) < limit:
+    while len(body) <= limit:
         if time.monotonic() >= deadline:
             raise FetchError(_deadline_message())
         chunk = response.read1(READ_CHUNK)
@@ -315,16 +317,10 @@ def _read(
                 raise FetchError(msg)
             break
         body += chunk
-    return bytes(body[:limit])
-
-
-def _read_pdf(response: http.client.HTTPResponse, deadline: float) -> bytes:
-    """Return the whole PDF; a cut-off PDF has lost its page index, so a larger one fails."""
-    data = _read(response, deadline, MAX_PDF_BYTES + 1)
-    if len(data) > MAX_PDF_BYTES:
-        msg = f"the PDF is larger than {MAX_PDF_BYTES} bytes"
+    if len(body) > limit:
+        msg = f"the {what} is larger than {limit} bytes"
         raise FetchError(msg)
-    return data
+    return bytes(body)
 
 
 def _text_codec(name: str) -> str | None:
@@ -392,8 +388,11 @@ def fetch_page(url: str, deadline: float | None = None) -> Page:
             final = response.url or target
             content_type = response.headers.get_content_type()
             declared = response.headers.get_content_charset()
-            body = _read(response, deadline) if is_text(content_type) else None
-            data = _read_pdf(response, deadline) if content_type == PDF_TYPE else None
+            body = data = None
+            if is_text(content_type):
+                body = _read(response, deadline, MAX_PAGE_BYTES, "page")
+            elif content_type == PDF_TYPE:
+                data = _read(response, deadline, MAX_PDF_BYTES, "PDF")
     except urllib.error.HTTPError as error:
         error.close()
         msg = f"HTTP {error.code} {error.reason}".rstrip()
