@@ -68,18 +68,24 @@ writeShellApplication {
       exit 0
     fi
 
+    # One "<container id> <X window id>" line per window.
+    list_windows() {
+      i3-msg -t get_tree \
+        | jq -r '.. | objects | select(.window? != null) | "\(.id) \(.window)"' \
+        | sort
+    }
+
+    BEFORE="$(list_windows)"
     eval "''${LAUNCH_CMD}" &
 
-    set +e
-    WINDOW_ID="$(
-      timeout 30 i3-msg -t subscribe '[ "window" ]' \
-        | jq --unbuffered -r 'select(.change == "new") | .container.id' \
-        | head -n1
-    )"
-    status=$?
-    set -e
+    WINDOW_ID=""
+    for ((i = 0; i < 300; i++)); do
+      WINDOW_ID="$(comm -13 <(echo "''${BEFORE}") <(list_windows) | head -n1 | cut -d' ' -f1)"
+      [ -z "''${WINDOW_ID}" ] || break
+      sleep 0.1
+    done
 
-    if [ "''${status}" -ne 0 ] || [ -z "''${WINDOW_ID}" ]; then
+    if [ -z "''${WINDOW_ID}" ]; then
       echo "Failed to detect new window for mark ''${I3_MARK}" >&2
       exit 1
     fi
