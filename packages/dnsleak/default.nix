@@ -66,10 +66,12 @@ writeShellApplication {
       def warp: all(.servers[]; .addressString | IN("127.0.2.2", "127.0.2.3"));
       map(select((.servers // []) != [] and (.searchDomains // []) != [])) as $routes
       | ($routes | map(select(warp | not))) as $others
+      | any($routes[] | select(warp) | .searchDomains[]; .name == ".") as $all_names
       | if $others != [] then
           $others | map("names under \([.searchDomains[].name] | join(" ")) go to \(.ifname // .delegate // "global") servers")
           | join(", ")
-        elif any($routes[]; any(.searchDomains[]; .name == ".")) then "warp"
+          | if any($others[].searchDomains[]; .name == ".") or ($all_names | not) then . else "only " + . end
+        elif $all_names then "warp"
         else "no route to the WARP proxy" end
     ') || route="unreadable"
     if [[ $route == warp ]]; then
@@ -111,6 +113,8 @@ writeShellApplication {
         verdict "$no_leak" "no leak seen: lookups go to the WARP proxy, and a Cloudflare resolver answered the probe." ;;
       warp/other)
         verdict "$unknown" "could not tell: lookups go to the WARP proxy, but $resolver is outside Cloudflare's published ranges." ;;
+      only\ */*)
+        verdict "$unknown" "could not tell for every name: $route, and the rest to the WARP proxy." ;;
       unreadable/*)
         verdict "$unknown" "could not tell: systemd-resolved did not report where it sends lookups." ;;
       */cloudflare)
