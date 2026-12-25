@@ -146,7 +146,9 @@ writeShellApplication {
           rmdir "$TMP_DIR" 2>/dev/null || true
         }
 
-        trap cleanup EXIT INT TERM HUP
+        trap cleanup EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM HUP
 
         : > "$BAD_PATHS"
         : > "$USER_GENS"
@@ -186,7 +188,8 @@ writeShellApplication {
             # every path that it found damaged again.
             sed -nE "s/.*path '([^']*)' (was modified|disappeared).*/\\1/p" "$VERIFY_LOG" | sort -u |
               while IFS= read -r damaged; do
-                sudo nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 || printf '%s\n' "$damaged"
+                # Without sudo: a failed password prompt must not count as damage.
+                nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 || printf '%s\n' "$damaged"
               done > "$BAD_PATHS"
             if [ -s "$BAD_PATHS" ] && [ "$VERIFY_RC" -eq 0 ]; then
               VERIFY_RC=1
@@ -213,6 +216,7 @@ writeShellApplication {
                 printf '%s -> %s\n' "$link" "$store_path" >> "$ROOTS_TMP"
               fi
             done
+            sort -u -o "$ROOTS_TMP" "$ROOTS_TMP"
 
             if [ -s "$ROOTS_TMP" ]; then
               while IFS= read -r root; do
@@ -230,12 +234,12 @@ writeShellApplication {
           done < "$BAD_PATHS"
           sort -u -o "$USER_GENS" "$USER_GENS"
           sort -u -o "$SYSTEM_GENS" "$SYSTEM_GENS"
-        else
+        elif [ "$RUN_VERIFY" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$VERIFY_RC" -eq 0 ]; then
           log ":: No unrepaired store paths"
         fi
 
         log ":: User profile generations"
-        if [ -e "$USER_PROFILE" ]; then
+        if [ -L "$USER_PROFILE" ]; then
           if nix-env -p "$USER_PROFILE" --list-generations >"$ALL_USER_GENS" 2>/dev/null; then
             cat "$ALL_USER_GENS"
           else

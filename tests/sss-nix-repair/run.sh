@@ -57,9 +57,19 @@ repair 0
 [[ $(<"$test_root/root$missing") == missing ]] || fail 'the missing path was not restored'
 printf 'PASS damaged and missing paths are repaired\n'
 
+# A root of another profile, and a healthy generation with the same number.
+profile=$HOME/.local/state/nix/profiles/profile
+mkdir -p "${profile%/*}" "$HOME/other" "$test_root/root/nix/var/nix/gcroots/auto"
+ln -s "$local_only" "$HOME/other/profile-3-link"
+ln -s "$HOME/other/profile-3-link" "$test_root/root/nix/var/nix/gcroots/auto/other"
+ln -s "$cached" "$profile-3-link"
+ln -s "$cached" "$profile-4-link"
+ln -s profile-4-link "$profile"
 damage "$cached"
 damage "$local_only"
 repair 1
+if grep -Fq "No roots found for $local_only" "$test_root/output"; then fail 'the fixture root is not registered'; fi
+if grep -Fq 'Corrupted user generations' "$test_root/output"; then fail 'a generation of another profile was matched'; fi
 [[ $(<"$test_root/root$cached") == cached ]] || fail 'an unrepairable path stopped the other repair'
 grep -Fxq "  $local_only" "$test_root/output" || fail 'the unrepairable path was not listed'
 if grep -Fxq "  $cached" "$test_root/output"; then fail 'the repaired path was listed as unrepaired'; fi
@@ -82,12 +92,8 @@ printf 'PASS a failed rebuild is listed\n'
 # Nix forgets a missing path without referrers; its generation is still broken.
 echo local-only >"$test_root/root$local_only"
 nix-store --delete "$unbuildable" >/dev/null 2>&1
-profile=$HOME/.local/state/nix/profiles/profile
-mkdir -p "${profile%/*}" "$HOME/other"
+rm -f "$profile-3-link"
 ln -s "$local_only" "$profile-3-link"
-ln -s "$cached" "$profile-4-link"
-ln -s "$local_only" "$HOME/other/profile-4-link"
-ln -s profile-4-link "$profile"
 rm -f "$test_root/root$local_only"
 repair 1
 grep -Fxq "  $local_only" "$test_root/output" || fail 'the missing generation was not listed'

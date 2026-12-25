@@ -60,9 +60,10 @@ nh clean all --keep-since 14d --keep 3
 sudo nix-store --verify --check-contents --repair
 ```
 
-Then inspect roots for any path reported as `cannot repair path` and handle impacted generations manually:
+Nix does not report a failed rebuild. Check every path reported as `was modified` or `disappeared` again, then find the generations that use a path that still fails and handle them manually. A path removed from the database has no roots; compare it with `readlink` of the profile links instead:
 
 ```sh
+nix-store --verify-path /nix/store/<path>
 nix-store -q --roots /nix/store/<path>
 nix-env -p ~/.local/state/nix/profiles/profile --list-generations
 sudo nix-env -p /nix/var/nix/profiles/system --list-generations
