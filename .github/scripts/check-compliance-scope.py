@@ -269,6 +269,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/dnsleak/",
         "packages/dnsleak/",
+        "modules/apps/dnsleak/",
     ),
     "script-tests-docs-style": (
         "modules/meta/script-tests.nix",

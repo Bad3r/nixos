@@ -64,11 +64,11 @@ GitHub stores that same key in both roles, as [its documentation requires](https
 `dnsleak` looks up a name through systemd-resolved, uncached, that answers with the address of the resolver that asked for it.
 It reaches a verdict only when that address and systemd-resolved's routing agree.
 
-| Exit | Verdict        | Evidence                                                                                                          |
-| ---- | -------------- | ----------------------------------------------------------------------------------------------------------------- |
-| 0    | no leak seen   | WARP is on, every name is routed to its proxy, and a Cloudflare address asked                                     |
-| 2    | leak           | WARP is on, names can bypass its proxy, and the address that asked is outside Cloudflare's published ranges       |
-| 1    | could not tell | WARP is off, a link takes some domains, a probe failed or answered oddly, or the routing and the address disagree |
+- Exit 0, no leak seen: WARP is on, every name is routed to its proxy, and a Cloudflare address asked.
+- Exit 2, leak: WARP is on, names can bypass its proxy, and the address that asked is outside Cloudflare's published ranges.
+- Exit 1, could not tell: WARP is off, a link takes some domains, a probe failed or answered oddly, or the routing and the address disagree.
+
+The verdicts assume `warp` mode: `tunnelonly` leaves DNS to the link servers by design, which `dnsleak` can report as a leak.
 
 A Cloudflare address does not identify Gateway: 1.1.1.1 asks from the same ranges, and only the Gateway DNS log shows that Gateway handled a query.
 The check covers public names looked up through systemd-resolved.
