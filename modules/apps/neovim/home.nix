@@ -551,6 +551,17 @@ _: {
                   vim.bo[buf].swapfile = false
                   vim.bo[buf].modifiable = false
 
+                  vim.api.nvim_create_autocmd("BufUnload", {
+                    group = dir_fuzzy_group,
+                    buffer = buf,
+                    once = true,
+                    callback = function()
+                      if vim.api.nvim_buf_is_valid(buf) then
+                        vim.b[buf].dir_fuzzy_opened = nil
+                      end
+                    end,
+                  })
+
                   vim.schedule(function()
                     require("telescope.builtin").find_files({
                       cwd = dir,
