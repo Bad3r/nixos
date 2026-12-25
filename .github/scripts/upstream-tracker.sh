@@ -38,6 +38,15 @@ warn() {
 	printf 'upstream-tracker: warn: %s\n' "$*" >&2
 }
 
+# A failure that lets the other references and issues go on, but fails the run.
+# Recorded in a file, because most callers are command substitutions.
+fail_run() {
+	warn "$1"
+	if [[ -n ${failures_file:-} ]]; then
+		printf '%s\n' "$1" >>"$failures_file"
+	fi
+}
+
 die() {
 	printf 'upstream-tracker: error: %s\n' "$*" >&2
 	exit 1
@@ -110,7 +119,7 @@ gh_api() {
 		# 404 is the normal "ref does not exist" signal; keep it quiet.
 		# Anything else (auth, rate limits, 5xx, network) is worth surfacing.
 		if [[ $err != *"HTTP 404"* && $err != *"Not Found"* ]]; then
-			warn "gh api $path failed (rc=$rc): ${err//$'\n'/ }"
+			fail_run "gh api $path failed (rc=$rc): ${err//$'\n'/ }"
 		fi
 	fi
 	rm -f "$tmp_stderr"
@@ -812,10 +821,13 @@ transition_label() {
 		printf '[dry-run] would relabel #%s: remove %s, add %s\n' "$issue" "$BLOCKED_LABEL" "$READY_LABEL" >&2
 		return 0
 	fi
-	gh issue edit "$issue" \
+	local err
+	if ! err="$(gh issue edit "$issue" \
 		--remove-label "$BLOCKED_LABEL" \
-		--add-label "$READY_LABEL" >/dev/null 2>&1 ||
-		warn "failed to swap label on #$issue (non-fatal)"
+		--add-label "$READY_LABEL" 2>&1 >/dev/null)"; then
+		fail_run "failed to swap label on #$issue: ${err//$'\n'/ }"
+		return 1
+	fi
 }
 
 emit_comment() {
@@ -924,14 +936,16 @@ process_issue_body() {
 
 	# side effects (skipped in parse-only mode).
 	if ! is_parse_only; then
-		if [[ $should_comment == true ]]; then
-			emit_comment "$issue" "$comment_body" digest
-		fi
 		if [[ $should_warn == true ]]; then
 			emit_comment "$issue" "$warnings_body" parse-warning
 		fi
-		if [[ $would_transition == true ]]; then
-			transition_label "$issue"
+		# The digest says that the label was swapped, so it waits for the swap.
+		# Without either, the next run finds the issue again and retries both.
+		if [[ $would_transition == true ]] && ! transition_label "$issue"; then
+			should_comment=false
+		fi
+		if [[ $should_comment == true ]]; then
+			emit_comment "$issue" "$comment_body" digest
 		fi
 	fi
 
@@ -1006,12 +1020,20 @@ main() {
 		return 0
 	fi
 
+	failures_file="$(mktemp)"
 	local issue body
 	while IFS= read -r issue; do
 		[[ -z $issue ]] && continue
 		body="$(gh issue view "$issue" --json body --jq '.body')"
 		process_issue_body "$issue" "$body" >/dev/null
 	done <<<"$issues"
+
+	local failure_count
+	failure_count="$(wc -l <"$failures_file")"
+	rm -f "$failures_file"
+	if ((failure_count > 0)); then
+		die "$failure_count request(s) failed; the affected issues are checked again on the next run"
+	fi
 }
 
 main "$@"
