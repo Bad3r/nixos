@@ -16,7 +16,7 @@ concurrency:
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     if: >-
       (
 
@@ -58,8 +58,8 @@ jobs:
             echo "head_sha=$(jq -r '.head.sha' <<<"$pr")"
             echo "base_ref=$(jq -r '.base.ref' <<<"$pr")"
           } >>"$GITHUB_OUTPUT"
-      # The installer, the ocr pin, and Claude Code's working directory come
-      # from the default branch.
+      # The installer, the ocr and Claude Code pins, and Claude Code's working
+      # directory come from the default branch.
       - name: Checkout default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +69,9 @@ jobs:
         uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Install Claude Code
+        id: claude-code
+        uses: ./.github/actions/claude-code
       # The delegation skill ships in the ocr package.
       - name: Install Open Code Review
         id: ocr
@@ -102,6 +105,7 @@ jobs:
         uses: anthropics/claude-code-action@cfc3eb22bfed5c26ef66e3223c982af27e4524de # v1.0.231
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          path_to_claude_code_executable: ${{ steps.claude-code.outputs.executable }}
           settings: |
             {
               "env": {
@@ -155,6 +159,13 @@ jobs:
             | .permission_denials // [] | .[]
             | "denied: \(.tool_name) \(.tool_input | tostring | .[0:300])"' \
             "$EXECUTION_FILE"
+          # modelUsage counts what ran, so an alias or a fallback shows as the
+          # model that answered. The most expensive one did the review; small
+          # helper calls can use another.
+          model=$(jq -r '[.[] | select(.type == "result")] | last
+            | .modelUsage // {} | to_entries | max_by(.value.costUSD // 0)
+            | .key // "unknown"' "$EXECUTION_FILE")
+          echo "model: $model"
           summary=$(jq -r '[.[] | select(.type == "result")] | last
             | select(.subtype == "success" and (.is_error | not))
             | .result // empty' "$EXECUTION_FILE")
@@ -170,6 +181,7 @@ jobs:
             echo "### Open Code Review (delegated)"
             echo
             echo "Head commit: $HEAD_SHA"
+            echo "Model: $model"
             echo
             printf '%s\n' "$summary"
           } >"$RUNNER_TEMP/ocr-summary.md"

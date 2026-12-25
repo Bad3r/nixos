@@ -2,6 +2,8 @@ import { expect, test, type TestBody } from "claude-code/testing";
 
 const COMMAND = "/nix/store/x-kagi-search/bin/kagi-search";
 const OPTIONS = { options: { searchCommand: COMMAND } };
+// Any string will do: the test checks that the session's model is passed on.
+const SESSION_MODEL = "session-model";
 const HITS = [
 	{
 		title: "Flakes",
@@ -48,7 +50,7 @@ function engine(
 			},
 		};
 	});
-	on("session.model", () => ({ value: "claude-sonnet-5-5" }));
+	on("session.model", () => ({ value: SESSION_MODEL }));
 	on("model.complete", (_, e) => {
 		seen.asks.push({ model: e.model, system: e.system, prompt: e.prompt });
 		if (summary instanceof Error) throw summary;
@@ -128,7 +130,7 @@ test(
 		});
 		expect(seen.asks).toEqual([
 			{
-				model: "claude-sonnet-5-5",
+				model: SESSION_MODEL,
 				system:
 					"You run a web search for another Claude model, which is waiting on the result and can search again. Search once, then reply with a brief summary of the results.",
 				prompt: expect.stringMatching(
