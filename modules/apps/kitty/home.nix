@@ -178,8 +178,8 @@ in
                   active_tab_title_template = "none";
                   active_tab_font_style = "bold";
                   inactive_tab_font_style = "normal";
-                  # Glass over picom's blur.
-                  background_opacity = "0.7";
+                  # Opaque backdrop; picom must not alter theme colors.
+                  background_opacity = "1.0";
                   background_image = "none";
                   background_image_layout = "tiled";
                   background_image_linear = "no";

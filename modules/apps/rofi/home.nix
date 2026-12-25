@@ -81,8 +81,8 @@ in
           anchor = mkLiteral "north";
           y-offset = mkLiteral "-15%";
           width = mkLiteral "680px";
-          # Frosted glass: the sidebar color at 75% over picom's backdrop blur.
-          background-color = mkLiteral "${colors.base01}bf";
+          # Opaque sidebar color; picom must not alter theme colors.
+          background-color = mkLiteral colors.base01;
           border = mkLiteral "1px";
           border-color = mkLiteral colors.base02;
           border-radius = mkLiteral "${toString windowRadius}px";
@@ -298,7 +298,7 @@ in
 
         stylix.targets.rofi.enable = false;
 
-        # picom blurs and rounds the window at the theme's radius.
+        # picom rounds the window at the theme's radius.
         services.picom.settings.corner-radius-rules = [ "${toString windowRadius}:class_g = 'Rofi'" ];
 
         # Install config files that import the main config (which has the theme)
