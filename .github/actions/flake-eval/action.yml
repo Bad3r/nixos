@@ -1,6 +1,6 @@
 name: Install flake-eval
 description: >-
-  Install flake-eval, a pure flake evaluation for a review agent, after Nix.
+  Install flake-eval and a guarded git for a review agent, after Nix.
 inputs:
   flake:
     description: Directory of the flake that flake-eval evaluates.
@@ -10,7 +10,7 @@ outputs:
     description: Prompt rule that tells the agent how to call flake-eval.
     # yamllint disable rule:line-length
     value: >-
-      When a finding depends on what the flake evaluates to, confirm it with `flake-eval [--json | --raw] <attribute> [<apply-expression>]`, a pure `nix eval` of that attribute of the pull request's flake. List the hosts with `flake-eval --json nixosConfigurations builtins.attrNames`, read an option with `flake-eval --json nixosConfigurations.<host>.config.<option>`, and shrink a large value with an apply expression such as `'map (p: p.name)'`. Give a host attribute a timeout of up to 600000 ms. An evaluation error that the pull request introduces is a finding. No other Nix command is available.
+      When a finding depends on what the flake evaluates to, confirm it with `flake-eval [--json | --raw] <attribute> [<apply-expression>]`, a pure `nix eval` of that attribute of the pull request's flake. List the hosts with `flake-eval --json nixosConfigurations builtins.attrNames`, read an option with `flake-eval --json nixosConfigurations.<host>.config.<option>`, and shrink a large value with an apply expression such as `'map (p: p.name)'`. Give a host attribute a timeout of up to 600000 ms. An evaluation error that the pull request introduces is a finding; a failed download is not. No other Nix command is available.
     # yamllint enable rule:line-length
 runs:
   using: composite
@@ -19,10 +19,9 @@ runs:
       shell: bash
       env:
         FLAKE: ${{ inputs.flake }}
-      # Root-owned and outside the workspace: the git commands the agents are
-      # allowed can write files as the runner user through --output. The
-      # launcher fixes the flake, so the agent cannot point the evaluation at
-      # another directory.
+      # Root-owned and outside the workspace, because the agent runs as the
+      # runner user. The launcher fixes the flake, so the agent cannot point the
+      # evaluation at another directory.
       run: |-
         flake=$(realpath -e "$FLAKE")
         sudo install -D -m 0755 "$GITHUB_ACTION_PATH/flake-eval.sh" \
@@ -30,12 +29,26 @@ runs:
         printf '#!/bin/bash\nexec /usr/local/libexec/flake-eval %q "$@"\n' \
           "$flake" | sudo tee /usr/local/bin/flake-eval >/dev/null
         sudo chmod 0755 /usr/local/bin/flake-eval
-    - name: Fetch flake inputs
+        "$GITHUB_ACTION_PATH/../git-guard/install.sh"
+    - name: Fetch flake inputs and drop the Nix token
       shell: bash
+      env:
+        FLAKE: ${{ inputs.flake }}
       # Before the session, so the agent's first evaluation fits the Bash
       # tool's default timeout. A flake the pull request breaks still gets its
       # review, and the agent meets the same error through flake-eval.
+      # The private inputs need the Nix token, which the agent must not read, so
+      # every input is fetched before the token goes.
       run: |-
+        flake="path:$(realpath -e "$FLAKE")"
+        for attempt in 1 2 3; do
+          if nix flake prefetch-inputs --no-accept-flake-config "$flake"; then
+            break
+          fi
+          echo "::warning::attempt $attempt did not fetch every flake input"
+          if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
+        done
         if ! flake-eval --json nixosConfigurations builtins.attrNames; then
           echo "::warning::flake-eval failed on the pull request's flake"
         fi
+        sudo "$GITHUB_ACTION_PATH/../drop-nix-token/drop-nix-token.sh"

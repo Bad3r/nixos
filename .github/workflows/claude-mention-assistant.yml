@@ -34,6 +34,7 @@ jobs:
         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association)
       )
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: write
       pull-requests: write
@@ -43,14 +44,32 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # The action checks out the pull request's branch itself. The local
+        # actions and the Claude Code pin come from the default branch, so a
+        # pull request with a broken flake still gets an answer.
         with:
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 1
           persist-credentials: false
+      # The job token, not PRIVATE_INPUTS_TOKEN: Claude Code's flake input is
+      # public.
+      - name: Install Nix
+        uses: ./.github/actions/install-nix
+        with:
+          github-token: ${{ github.token }}
+      - name: Install Claude Code
+        id: claude-code
+        uses: ./.github/actions/claude-code
+      - name: Drop the Nix token
+        uses: ./.github/actions/drop-nix-token
+      - name: Install git-guard
+        uses: ./.github/actions/git-guard
       - name: Run Claude Mention Assistant
         id: claude
         uses: anthropics/claude-code-action@cfc3eb22bfed5c26ef66e3223c982af27e4524de # v1.0.231
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          path_to_claude_code_executable: ${{ steps.claude-code.outputs.executable }}
           # Allow Claude to inspect CI results attached to PRs.
           additional_permissions: |
             actions: read

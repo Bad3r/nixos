@@ -1,0 +1,8 @@
+name: Install git-guard
+description: Give an agent a git that refuses --output.
+runs:
+  using: composite
+  steps:
+    - name: Install git-guard
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
