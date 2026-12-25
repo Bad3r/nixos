@@ -27,7 +27,6 @@ in
     DisableFirefoxStudies = true;
     DisableTelemetry = true;
     DisableFeedbackCommands = true;
-    DisablePocket = true;
     ExtensionSettings = {
       "*" = {
         blocked_install_message = "Extensions are managed through Nix and cannot be installed from the browser.";
@@ -47,8 +46,9 @@ in
       BaselineExceptions = true;
       ConvenienceExceptions = false;
     };
-    # Kept through the shutdown wipe.
-    Cookies.Allow = [
+    # Kept through the shutdown wipe. The policy also turns the wipe on; the
+    # categories come from privacy.clearOnShutdown_v2.* in _gecko-prefs.nix.
+    ClearOnShutdown.Exceptions = [
       "https://github.com"
       "https://kagi.com"
       "https://raindrop.io"

@@ -56,7 +56,7 @@ in
       # path and are unaffected either way.
       "extensions.autoDisableScopes" = 0;
       "extensions.pictureinpicture.enable_picture_in_picture_overrides" = true;
-      "extensions.webcompat.perform_injections" = true;
+      "extensions.webcompat.enable_interventions" = true;
 
       # Caret browsing always-on; disable F7 shortcut so it is not toggled off
       # accidentally.
@@ -84,7 +84,6 @@ in
 
       # Keep cookie / certificate management buttons enabled in preferences.
       "pref.privacy.disable_button.cookie_exceptions" = false;
-      "pref.privacy.disable_button.view_cookies" = false;
       "security.disable_button.openCertManager" = false;
 
       # Disable the built-in password manager; Bitwarden / 1Password handle this.
@@ -92,10 +91,9 @@ in
       "signon.autofillForms" = false;
       "signon.generation.enabled" = false;
       "signon.management.page.breach-alerts.enabled" = false;
-      # Disable Firefox form autofill (addresses/credit cards/heuristics).
+      # Disable Firefox form autofill (addresses/credit cards).
       "extensions.formautofill.creditCards.enabled" = false;
       "extensions.formautofill.addresses.enabled" = false;
-      "extensions.formautofill.heuristics.enabled" = false;
       "dom.forms.autocomplete.formautofill" = true;
 
       # Clear cookies+site data, form data, and history+downloads on every
@@ -147,8 +145,6 @@ in
       # Reduce prefetching / speculative connections.
       "network.prefetch-next" = false;
       "network.dns.disablePrefetch" = true;
-      "network.predictor.enabled" = false;
-      "network.predictor.enable-prefetch" = false;
       "network.http.speculative-parallel-limit" = 0;
       "browser.urlbar.speculativeConnect.enabled" = false;
 
@@ -162,9 +158,9 @@ in
       "dom.security.https_only_mode_pbm" = true;
 
       # FPI (privacy.firstparty.isolate) is deprecated; modern dFPI + network
-      # partitioning replace it. Pin both explicitly.
+      # partitioning replace it. Network partitioning has no on/off pref, so
+      # only dFPI is pinned.
       # See github.com/arkenfox/user.js/issues/1051
-      "privacy.partition.network_state" = true;
       "network.cookie.cookieBehavior" = 5;
       "privacy.resistFingerprinting" = true;
       "privacy.fingerprintingProtection" = true;
@@ -173,15 +169,10 @@ in
       "privacy.resistFingerprinting.reduceTimerPrecision.jitter" = false;
       "network.http.referer.XOriginTrimmingPolicy" = 2;
 
-      # Cookie banner handling: attempt to auto-reject.
-      "cookiebanners.service.mode" = 1;
-      "cookiebanners.service.mode.privateBrowsing" = 1;
-      "cookiebanners.ui.desktop.enabled" = true;
-
-      # Keep Firefox Sync focused on extension/preferences state.
+      # Keep Firefox Sync focused on extension/preferences state. The form
+      # history engine follows the history pref.
       "services.sync.engine.passwords" = false;
       "services.sync.engine.addresses" = false;
-      "services.sync.engine.forms" = false;
       "services.sync.engine.creditcards" = false;
       "services.sync.engine.history" = false;
       "services.sync.engine.prefs" = true;
