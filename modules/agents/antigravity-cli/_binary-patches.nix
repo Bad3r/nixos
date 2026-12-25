@@ -42,7 +42,7 @@ let
     "native_memory"
     # Bypasses language_server.setUpGoMaxProcs 4-thread clamping.
     "gomaxprocs"
-    # Controls SettingsModel.configAskEnabled gating for /config ask mode (upstream default).
+    # Controls inlined SettingsModel /config ask mode gating (upstream default).
     "config_ask"
     # Controls language_server.remotePluginSyncEnabled gating for remote plugin sync (upstream default).
     "remote_plugin_sync"

@@ -858,11 +858,18 @@ in
                   nm_off = edits_by_va[nm[fn_key]]
                   assert patched_b[nm_off : nm_off + nbytes] == unpatched_b[nm_off : nm_off + nbytes], fn_key
 
-              # config_ask keeps upstream behavior (identity check on configAskEnabled).
+              # config_ask keeps upstream behavior (identity checks across all 9 inlined SettingsModel sites).
               ca = m["discovered"]["config_ask"]
               assert m["config"]["config_ask"] == "upstream", m["config"]
-              ca_off = edits_by_va[ca["config_ask_enabled_fn"]]
-              assert patched_b[ca_off : ca_off + 3] == unpatched_b[ca_off : ca_off + 3], "config_ask_enabled_fn"
+              assert len(ca["sites"]) == 9, ca["sites"]
+              edit_by_va = {e["vaddr"]: e for e in m["edits"]}
+              for site in ca["sites"]:
+                  for va_key in ("nil_fallback_vaddr", "call_vaddr"):
+                      edit = edit_by_va[site[va_key]]
+                      assert edit["orig"] == edit["new"], (site["func"], va_key, edit)
+                      off = int(edit["offset"], 16)
+                      nbytes = len(edit["orig"]) // 2
+                      assert patched_b[off : off + nbytes] == unpatched_b[off : off + nbytes], (site["func"], va_key)
 
               # remote_plugin_sync keeps upstream behavior (identity check on remotePluginSyncEnabled).
               rps = m["discovered"]["remote_plugin_sync"]
@@ -877,12 +884,14 @@ in
               assert patched_b[gp_off : gp_off + 3] == b"\xc3\x90\x90", "setup_gomaxprocs_fn"
               ' "$manifest" "$unpatched_elf" "$patched_elf" || fail "binary patch manifest check"
 
-              # Explicit overrides for native_memory, config_ask, and remote_plugin_sync emit inline entry returns without a cave.
+              # Explicit overrides for native_memory, config_ask, and remote_plugin_sync emit inline edits without a cave.
               python3 -I -c '
               import json, pathlib, sys
               m = json.loads(pathlib.Path(sys.argv[1]).read_text())
               patched_b = pathlib.Path(sys.argv[2]).read_bytes()
-              edits_by_va = {e["vaddr"]: int(e["offset"], 16) for e in m["edits"]}
+              unpatched_b = pathlib.Path(sys.argv[3]).read_bytes()
+              edit_by_va = {e["vaddr"]: e for e in m["edits"]}
+              edits_by_va = {va: int(e["offset"], 16) for va, e in edit_by_va.items()}
               assert "cave" not in m["discovered"], m["discovered"]
               assert m["config"]["native_memory"] == "force-enable", m["config"]
               assert m["config"]["config_ask"] == "force-disable", m["config"]
@@ -892,11 +901,22 @@ in
               assert patched_b[st_off : st_off + 7] == b"\xb0\x01\xb3\x01\x30\xc9\xc3", patched_b[st_off : st_off + 7].hex()
               av_off = edits_by_va[nm["native_memory_available_fn"]]
               assert patched_b[av_off : av_off + 3] == b"\xb0\x01\xc3", patched_b[av_off : av_off + 3].hex()
-              ca_off = edits_by_va[m["discovered"]["config_ask"]["config_ask_enabled_fn"]]
-              assert patched_b[ca_off : ca_off + 3] == b"\x31\xc0\xc3", patched_b[ca_off : ca_off + 3].hex()
+              ca = m["discovered"]["config_ask"]
+              assert len(ca["sites"]) == 9, ca["sites"]
+              for site in ca["sites"]:
+                  nil_edit = edit_by_va[site["nil_fallback_vaddr"]]
+                  assert nil_edit["orig"] == nil_edit["new"], (site["func"], nil_edit)
+                  nil_off = int(nil_edit["offset"], 16)
+                  nil_len = len(nil_edit["orig"]) // 2
+                  assert patched_b[nil_off : nil_off + nil_len] == unpatched_b[nil_off : nil_off + nil_len], site["func"]
+                  call_edit = edit_by_va[site["call_vaddr"]]
+                  call_off = int(call_edit["offset"], 16)
+                  call_new = bytes.fromhex(call_edit["new"])
+                  assert call_new in (b"\x31\xc0", b"\x31\xc0\x90"), (site["func"], call_new.hex())
+                  assert patched_b[call_off : call_off + len(call_new)] == call_new, site["func"]
               rps_off = edits_by_va[m["discovered"]["remote_plugin_sync"]["remote_plugin_sync_enabled_fn"]]
               assert patched_b[rps_off : rps_off + 3] == b"\x31\xc0\xc3", patched_b[rps_off : rps_off + 3].hex()
-              ' ${patchedOverrides}/share/antigravity-cli/agy.patch.json "$patched_overrides_elf" || fail "override binary patch check"
+              ' ${patchedOverrides}/share/antigravity-cli/agy.patch.json "$patched_overrides_elf" "$unpatched_elf" || fail "override binary patch check"
 
               # extract-templates exports embed.FS, static_section, proto_section, protocol_section,
               # built-in agents, built-in assets, raw sections, and voice mixed-tape prompts.
@@ -929,7 +949,9 @@ in
               # gravityfalls.lib.patchAgy defaults TEMPLATE_DATA_DIR to shipped templates and allows overrides.
               grep -Fq 'if [ -z "''${TEMPLATE_DATA_DIR:-}" ]; then' ${wrappedDefault}/bin/agy \
                 || fail "wrappedDefault missing TEMPLATE_DATA_DIR guard"
-              grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${gravityFallsFlake.packages.${system}.templates}"}"} ${wrappedDefault}/bin/agy \
+              grep -Fq "export TEMPLATE_DATA_DIR='${
+                gravityFallsFlake.packages.${system}.templates
+              }'" ${wrappedDefault}/bin/agy \
                 || fail "wrappedDefault missing shipped default templates"
               grep -Fq "${wrappedDefault}/libexec/agy-upstream" ${wrappedDefault}/bin/agy \
                 || fail "wrappedDefault missing agy-upstream exec target"
@@ -939,7 +961,7 @@ in
                 || fail "wrappedDefault agy-upstream missing patched ELF target"
               grep -Fq 'if [ -z "''${TEMPLATE_DATA_DIR:-}" ]; then' ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing TEMPLATE_DATA_DIR guard"
-              grep -Fq ${lib.escapeShellArg "export TEMPLATE_DATA_DIR=${lib.escapeShellArg "${wrappedCustom.templatesDir}"}"} ${wrappedCustom}/bin/agy \
+              grep -Fq "export TEMPLATE_DATA_DIR='${wrappedCustom.templatesDir}'" ${wrappedCustom}/bin/agy \
                 || fail "wrappedCustom missing customTemplates override"
               grep -Fq "export AGY_CLI_DISABLE_AUTO_UPDATE='true'" ${wrappedCustom}/libexec/agy-upstream \
                 || fail "wrappedCustom missing preserved AGY_CLI_DISABLE_AUTO_UPDATE"

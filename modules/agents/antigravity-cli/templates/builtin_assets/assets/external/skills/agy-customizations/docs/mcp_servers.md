@@ -89,5 +89,7 @@ Once an MCP server is configured and successfully connected:
 *   **Plugin Servers**: Only active when the parent plugin is loaded. Their
     tools are automatically prefixed or namespaced if necessary to avoid
     conflicts.
-*   You can inspect active MCP servers and their tools in the UI by navigating
-    to **Additional Options (...) > MCP Servers**.
+*   **Inspecting, adding, and authenticating MCP servers in the UI**:
+    *   **Antigravity App**: Open **Plugins** in the left sidebar > **Installed** > **MCP Servers** (click **Authenticate** next to an OAuth server, or add a custom remote HTTPS server via **Add** > **Add MCP server** > **`+ Custom`** in the **Plugins** header where available; for `stdio` servers—or when **`+ Custom`** is unavailable—use **Copy Config File Path** in the **MCP Servers** section header to edit `mcp_config.json` directly, or bundle it in a plugin's `mcp_config.json`). In the **Knowledge Work** layout, **Installed** hides **MCP Servers** and the **Plugins** header hides **Add > Add MCP server**—switch **Settings > General > Interface Layout** to **Software Engineering** to add, view, or authenticate custom MCP servers.
+    *   **Antigravity CLI**: Run `/mcp` to inspect, restart, disable, or authenticate servers.
+    *   **Antigravity IDE / IDE extensions (editor side panel)**: Click **...** > **MCP Servers**.
