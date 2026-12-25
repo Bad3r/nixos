@@ -11,7 +11,11 @@
       layout tokens in userChrome.css; a static theme add-on cannot be enabled
       declaratively, since Thunderbird installs every theme disabled.
 */
-_: {
+{ config, ... }:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
+{
   flake.homeManagerModules.apps.thunderbird =
     {
       config,
@@ -24,7 +28,6 @@ _: {
       nixosEnabled = lib.attrByPath [ "programs" "thunderbird" "extended" "enable" ] false osConfig;
       colors = config.lib.stylix.colors.withHashtag;
 
-      vscode = import ../../stylix/_vscode-dark-2026.nix;
       palette = {
         focusRing = vscode."menu.selectionBorder";
         prominent = vscode."statusBarItem.prominentBackground";

@@ -33,7 +33,8 @@
 
 { config, ... }:
 let
-  inherit (config.flake.lib) octicons;
+  inherit (config.flake.lib) octicons vscodeDark2026;
+  vscode = vscodeDark2026.hex;
 in
 {
   flake.homeManagerModules.apps.rofi =
@@ -58,7 +59,6 @@ in
       colors = config.lib.stylix.colors.withHashtag;
       windowRadius = 18;
 
-      vscode = import ../../stylix/_vscode-dark-2026.nix;
       palette = {
         placeholder = vscode."input.placeholderForeground";
         selection = vscode."quickInputList.focusBackground";

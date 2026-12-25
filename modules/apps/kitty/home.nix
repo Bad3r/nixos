@@ -29,7 +29,9 @@
   ...
 }:
 let
-  inherit (config.flake.lib) octicons;
+  inherit (config.flake.lib) octicons vscodeDark2026;
+  vscode = vscodeDark2026.hex;
+  vscodeAnsi = vscodeDark2026.ansi;
   # kssh's randomized theme set: tinted-kitty's pre-built kitty confs, already in the lock graph via stylix.
   kittyThemesDir = "${inputs.stylix.inputs.tinted-kitty}/colors";
   kittyThemeFiles = lib.pipe (builtins.readDir kittyThemesDir) [
@@ -51,8 +53,6 @@ in
     let
       nixosEnabled = lib.attrByPath [ "programs" "kitty" "extended" "enable" ] false osConfig;
       colors = config.lib.stylix.colors.withHashtag;
-      vscode = import ../../stylix/_vscode-dark-2026.nix;
-      vscodeAnsi = import ../../stylix/_vscode-dark-2026-ansi.nix;
       arabicRanges = lib.concatStringsSep "," [
         "U+0600-U+06FF"
         "U+0750-U+077F"

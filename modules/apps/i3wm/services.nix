@@ -2,7 +2,8 @@
 # Defines systemd user services and Home Manager services for the i3 session
 { config, ... }:
 let
-  inherit (config.flake.lib) xdg;
+  inherit (config.flake.lib) vscodeDark2026 xdg;
+  vscode = vscodeDark2026.hex;
 in
 {
   flake.homeManagerModules.apps.i3-config =
@@ -30,7 +31,7 @@ in
             background = stylixColors.base01;
             ring = stylixColors.base04;
             ringWrong = stylixColors.base08;
-            ringVerify = (import ../../stylix/_vscode-dark-2026.nix)."statusBarItem.prominentBackground";
+            ringVerify = vscode."statusBarItem.prominentBackground";
             line = stylixColors.base03;
             text = stylixColors.base05;
           };

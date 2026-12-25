@@ -5,10 +5,10 @@
   config,
   pkgs,
   themeName,
+  vscode,
 }:
 let
   colors = config.lib.stylix.colors.withHashtag;
-  vscode = import ../../stylix/_vscode-dark-2026.nix;
   inherit (config.stylix) fonts;
   isLight = config.stylix.polarity == "light";
 

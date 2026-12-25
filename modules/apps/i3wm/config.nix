@@ -3,7 +3,8 @@
 # Window rules are in window-rules.nix
 { config, ... }:
 let
-  inherit (config.flake.lib) octicons;
+  inherit (config.flake.lib) octicons vscodeDark2026;
+  vscode = vscodeDark2026.hex;
 in
 {
   flake.homeManagerModules.apps.i3-config =
@@ -394,7 +395,6 @@ in
         focusOrLaunch = lib.getExe (appRows.package "i3-focus-or-launch");
       };
 
-      vscode = import ../../stylix/_vscode-dark-2026.nix;
       palette = {
         activeTab = vscode."tab.activeBorderTop";
         prominentBackground = vscode."statusBarItem.prominentBackground";

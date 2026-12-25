@@ -1,5 +1,6 @@
-_:
+{ config, ... }:
 let
+  vscode = config.flake.lib.vscodeDark2026.hex;
   Overlay =
     { config, lib, ... }:
     let
@@ -21,7 +22,7 @@ let
         512
       ];
       colors = config.lib.stylix.colors.withHashtag;
-      accent = (import ../../stylix/_vscode-dark-2026.nix)."statusBarItem.prominentBackground";
+      accent = vscode."statusBarItem.prominentBackground";
       shade = percent: base: "color-mix(in srgb, ${accent} ${toString percent}%, ${base})";
       # VS Code layering: content on base00, sidebar and popups on base01.
       themeTokens = {

@@ -21,7 +21,11 @@
     * `flameshot gui --delay 3000` -- Start a capture after a 3-second delay to stage windows.
 */
 
-_: {
+{ config, ... }:
+let
+  vscode = config.flake.lib.vscodeDark2026.hex;
+in
+{
   flake.homeManagerModules.apps.flameshot =
     {
       osConfig,
@@ -69,7 +73,7 @@ _: {
               copyPathAfterSave = true;
               savePath = mkScreenshotDir;
               savePathFixed = true;
-              uiColor = (import ../../stylix/_vscode-dark-2026.nix)."editor.selectionBackground";
+              uiColor = vscode."editor.selectionBackground";
               # Selected tool button.
               contrastUiColor = getColor "base01";
               useX11LegacyScreenshot = true;
