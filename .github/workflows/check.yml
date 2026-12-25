@@ -116,6 +116,16 @@ jobs:
           URL="https://github.com/"
           git config --global url."$URL".insteadOf git@github.com:
           git config --global url."$URL".insteadOf ssh://git@github.com/
+      # An evaluation fetches each input when it first needs it, one at a
+      # time. This fetches them in parallel, in less than half the time. An
+      # input that fails here is fetched again by the evaluation, which reports
+      # the error.
+      - name: Fetch flake inputs
+        if: steps.scope.outputs.mode == 'full' || steps.scope.outputs.mode == 'scoped'
+        run: |
+          if ! nix flake prefetch-inputs --accept-flake-config "path:."; then
+            echo "::warning::not every flake input was fetched in advance"
+          fi
       # "path:." avoids fetching the private secrets submodule. Force every
       # check, including the host toplevels, packages and dev shells, in one
       # evaluation; save runtime build targets so the next step does not
@@ -131,6 +141,7 @@ jobs:
           jq . "$RUNNER_TEMP/compliance-checks.json"
       # Build only the runtime checks selected by check-compliance-scope.py
       # (all runtime checks on full runs, matching checks on scoped/targeted PRs).
+      # --keep-going reports every failing check in one run.
       - name: Run runtime check suites
         if: steps.scope.outputs.mode != 'skip'
         run: |
@@ -146,7 +157,7 @@ jobs:
           fi
           printf 'Selected %d runtime check(s):\n' "${#installables[@]}"
           printf '  %s\n' "${installables[@]}"
-          nix build --accept-flake-config --no-link \
+          nix build --accept-flake-config --no-link --keep-going \
             --print-build-logs "${installables[@]}"
   format-check:
     runs-on: ubuntu-latest
