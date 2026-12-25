@@ -20,7 +20,7 @@ let
           ((map (id: vscodeCss.${id}) rgbIds) ++ (map (id: vscode.${id}) hexIds))
           (builtins.readFile ./qbittorrent-webui/theme.css.mustache);
       unknown = lib.unique (
-        map builtins.head (lib.filter lib.isList (builtins.split "\\{\\{(vscode-[A-Za-z0-9.-]*)}}" sheet))
+        map builtins.head (lib.filter lib.isList (builtins.split "\\{\\{(vscode-[^}[:space:]]*)" sheet))
       );
     in
     if unknown == [ ] then
