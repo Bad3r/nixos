@@ -55,24 +55,25 @@ The [songbird host](../../../modules/hosts/songbird/codex.nix) enables both help
 
 The [ChatGPT app module](../../../modules/apps/chatgpt/nixos.nix) installs OpenAI's Linux desktop application from the pinned `llm-agents` input.
 Use `programs.chatgpt.extended.enable` to control installation and `programs.chatgpt.extended.package` to select its package.
-The [shared app catalog](../../../modules/hosts/common/apps-enable.nix) owns its default enablement.
 After rebuilding and switching NixOS, launch the application from the desktop menu or run `chatgpt`.
 Sign in with a ChatGPT account and choose ChatGPT or Codex in the application.
-The `codex` command continues to launch the separately configured terminal agent.
+The desktop launches the Codex profile wrapper and shares its credential settings with the CLI.
 
-The application is an Electron build named `Codex`, so its Chromium profile lives in `$XDG_CONFIG_HOME/Codex`.
-That directory holds window state, cookies, caches, and the built-in browser profile.
-Its agent sessions, history, and memories go to `$CODEX_HOME`, shared with the terminal agent.
-Configure both through `$CODEX_HOME`; the capitalized directory carries no Codex settings.
+The desktop stores its Chromium profile in `$XDG_CONFIG_HOME/Codex`.
+Both clients share settings, sessions, history and memories in `$CODEX_HOME`.
 
 Codex uses the desktop package's `node_repl` when the ChatGPT app is enabled.
 The [browser environment](../../../modules/agents/codex/_node-repl.nix) selects the matching Node runtime and browser service.
 The desktop session supplies its connection and identity when it starts Codex.
 
 For CLI-only use, disable the ChatGPT app, switch generations, and restart Codex.
-The launcher drops both desktop marketplaces and their plugins from the generated configuration.
-Cached files stay on disk for reuse.
-After re-enabling the app, start it while signed in to refresh stale paths before restarting Codex.
+The launcher omits both desktop marketplaces, their plugins and `node_repl` even when mutable settings request them.
+It preserves those settings and the cache for reuse.
+
+After a cache warning or after re-enabling the app, restart ChatGPT while signed in, then restart Codex.
+The next terminal launch reports a failed activation check once.
+Inspect the details with `journalctl -u home-manager-vx.service -b` on Songbird.
+If the session still exports a store path for `CODEX_CLI_PATH`, log out and back in to refresh the environment.
 
 ## Runtime files
 
@@ -88,8 +89,6 @@ Changes to that input take effect on the next launch.
 Configuring the shell tool's environment uses `shell_environment_policy`; launch environment values affect the Codex process itself.
 
 After a rebuild and switch, launch Codex again to merge the new base settings.
-Login-session environment changes also require a new login.
-Commit attribution policy belongs in agent instructions.
 
 The launcher executes the pinned Codex package directly so daemon startup and code mode use its package manifest and bundled helpers.
 The launcher passes `--no-daemon` so each terminal session uses the selected package and its launch environment.

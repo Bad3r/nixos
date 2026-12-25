@@ -101,6 +101,11 @@ in
         name: settings:
         let
           runtime = mkRuntime settings;
+          configTest = pkgs.replaceVars ./_config-check.py {
+            executable = lib.getExe codexPkg;
+            wrapper = lib.getExe runtime.codexWrapped;
+            cliBase = (mkRuntime (mkSettings false telemetry)).baseConfigFile;
+          };
         in
         pkgs.runCommandLocal name
           {
@@ -118,12 +123,15 @@ in
             mkdir -p "$PWD/generated"
             ln -s ${runtime.baseConfigFile} "$PWD/generated/config.base.toml"
             ln -s ${runtime.nixProjectsFile} "$PWD/generated/projects.nix.toml"
-            uv run --no-project ${./_config-check.py} \
-              ${lib.getExe codexPkg} ${lib.getExe runtime.codexWrapped} \
-              ${(mkRuntime (mkSettings false telemetry)).baseConfigFile}
+            uv run --no-project ${configTest}
             touch "$out"
           '';
       configCheck = mkConfigCheck "codex-config-check" (mkSettings true telemetry);
+      desktopRuntime = mkRuntime (mkSettings true telemetry);
+      browserCacheTest = pkgs.replaceVars ./_browser-cache-check.py {
+        checker = desktopRuntime.browserCacheChecker "config.base.toml" "wrapper";
+        generated = desktopRuntime.baseConfigFile;
+      };
       telemetryCheck = pkgs.replaceVars ./_telemetry-check.py {
         collector = lib.getExe pkgs.opentelemetry-collector-contrib;
         config = telemetry.collectorConfigFile;
@@ -262,8 +270,7 @@ in
         "codex/browser-cache" =
           pkgs.runCommandLocal "codex-browser-cache-check" { passthru.runtimeCheck = true; }
             ''
-              ${pkgs.python314.interpreter} -I ${./_browser-cache-check.py} \
-                ${./_browser-cache.py} ${(mkRuntime (mkSettings true telemetry)).baseConfigFile}
+              ${pkgs.python314.interpreter} -I ${browserCacheTest}
               touch "$out"
             '';
 

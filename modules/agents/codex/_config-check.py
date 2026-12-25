@@ -4,7 +4,6 @@ import copy
 import json
 import os
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,7 +11,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import Any
 
-executable, wrapper, cli_base = sys.argv[1:]
+executable = "@executable@"
+wrapper = "@wrapper@"
+cli_base = Path("@cliBase@")
 
 
 def launch(directory: Path) -> subprocess.CompletedProcess[str]:
@@ -79,30 +80,62 @@ def check_desktop_switch() -> None:
         del cli["marketplaces"][market]
     del cli["mcp_servers"]["node_repl"]
 
-    for source, wanted in ((desktop_base, desktop), (Path(cli_base), cli), (desktop_base, desktop)):
-        base.write_bytes(source.read_bytes())
-        result = launch(home)
-        require(condition=result.returncode == 0, message=result.stderr)
-        actual = read_config(home / "config.toml")
-        for key in actual.keys() | wanted.keys():
-            require(
-                condition=actual.get(key) == wanted.get(key), message=f"{source}: unexpected {key}"
-            )
+    require(condition=read_config(cli_base) == cli, message="unexpected CLI-only base config")
+
+    def switch() -> None:
+        for source, wanted in ((desktop_base, desktop), (cli_base, cli), (desktop_base, desktop)):
+            base.write_bytes(source.read_bytes())
+            result = launch(home)
+            require(condition=result.returncode == 0, message=result.stderr)
+            actual = read_config(home / "config.toml")
+            for key in actual.keys() | wanted.keys():
+                require(
+                    condition=actual.get(key) == wanted.get(key),
+                    message=f"{source}: unexpected {key}",
+                )
+
+    switch()
+    # A previous desktop generation can leave explicit registrations in mutable layers.
+    overrides = home / "overrides.toml"
+    saved = b"""[plugins."unified-computer-use@openai-bundled"]
+enabled = true
+[plugins."documents@openai-primary-runtime"]
+enabled = true
+[plugins."chrome@openai-bundled"]
+enabled = false
+[plugins."codex-security@openai-curated-remote"]
+enabled = false
+[marketplaces.openai-bundled]
+source_type = "local"
+source = "/previous/bundle"
+[marketplaces.openai-primary-runtime]
+source_type = "local"
+source = "/previous/runtime"
+[mcp_servers.node_repl]
+command = "/previous/node_repl"
+"""
+    overrides.write_bytes(saved)
+    for mode in (desktop, cli):
+        mode["plugins"]["codex-security@openai-curated-remote"]["enabled"] = False
+    desktop["plugins"]["chrome@openai-bundled"]["enabled"] = False
+    desktop["marketplaces"]["openai-bundled"]["source"] = "/previous/bundle"
+    desktop["marketplaces"]["openai-primary-runtime"]["source"] = "/previous/runtime"
+    desktop["mcp_servers"]["node_repl"]["command"] = "/previous/node_repl"
+    switch()
+    require(condition=overrides.read_bytes() == saved, message="edited user preferences")
     print("Desktop removal and restoration preserve independent CLI settings.")
 
 
 check_desktop_switch()
 
 
-def check_auth_backend(
-    originator: str, *, expected_secret: bool, server_first: bool = False
-) -> None:
+def check_auth_backend(originator: str, *, expected_secret: bool, explicit: bool = False) -> None:
     host = ["-c", "features.code_mode_host=true"]
     args = [
-        *(["app-server", *host] if server_first else [*host, "app-server"]),
+        *host,
+        "app-server",
         "--analytics-default-enabled",
-        "--config" if server_first else "-c",
-        "features.secret_auth_storage=true",
+        *(["-c", "features.secret_auth_storage=true"] if explicit else []),
         "-c",
         "features.shell_snapshot=false",
     ]
@@ -149,11 +182,12 @@ secret_auth_storage = false
 code_mode_host = false
 shell_snapshot = true
 """)
-check_auth_backend("codex_cli_rs", expected_secret=True)
+check_auth_backend("codex_cli_rs", expected_secret=False)
 check_auth_backend("Codex Desktop", expected_secret=False)
-check_auth_backend("Codex Desktop", expected_secret=False, server_first=True)
+check_auth_backend("Codex Desktop", expected_secret=True, explicit=True)
 (auth / "overrides.toml").write_text("[features]\nsecret_auth_storage = true\n")
 check_auth_backend("Codex Desktop", expected_secret=True)
+check_auth_backend("codex_cli_rs", expected_secret=True)
 print("Desktop follows the merged auth backend and preserves unrelated CLI overrides.")
 
 fixture = Path.cwd() / "merge"

@@ -31,55 +31,27 @@ let
   nixProjectsFile = tomlFormat.generate "codex-nix-projects" nixProjectSettings;
 
   tomlMergePython = pkgs.python3.withPackages (ps: [ ps.tomlkit ]);
+  mergeLib = pkgs.writeTextDir "codex_merge.py" (builtins.readFile ./codex_merge.py);
   tomlMergeScript = pkgs.writeText "codex-merge-config.py" ''
     from pathlib import Path
     import sys
-    import tomllib
     import tomlkit
 
+    sys.path.insert(0, "${mergeLib}")
+    from codex_merge import merged_config
 
-    def load_toml(label: str, path_str: str) -> dict:
-        path = Path(path_str)
-        if not path.exists():
-            return {}
-        try:
-            raw = path.read_text(encoding="utf-8")
-        except OSError as exc:
-            raise SystemExit(f"{label}: failed to read {path}: {exc}") from exc
-        if not raw.strip():
-            return {}
-        try:
-            return tomllib.loads(raw)
-        except tomllib.TOMLDecodeError as exc:
-            raise SystemExit(f"{label}: invalid TOML in {path}: {exc}") from exc
-
-
-    def deep_merge(base: dict, override: dict) -> dict:
-        for key, value in override.items():
-            current = base.get(key)
-            if isinstance(current, dict) and isinstance(value, dict):
-                deep_merge(current, value)
-            else:
-                base[key] = value
-        return base
-
-
-    base_path, nix_projects_path, user_projects_path, overrides_path, out_path = sys.argv[1:6]
-    merged = {}
-    for label, path in (
-        ("base config", base_path),
-        ("nix-managed projects", nix_projects_path),
-        ("user-managed projects", user_projects_path),
-        ("user overrides", overrides_path),
-    ):
-        deep_merge(merged, load_toml(label, path))
-
-    out_file = Path(out_path)
-    try:
-        out_file.write_text(tomlkit.dumps(merged), encoding="utf-8")
-    except OSError as exc:
-        raise SystemExit(f"failed to write merged config to {out_file}: {exc}") from exc
+    base = Path(sys.argv[1])
+    merged = merged_config(base, base.parent)
+    sys.stdout.write(tomlkit.dumps(merged))
   '';
+
+  cacheWarning = "Codex browser cache check failed at activation. Restart ChatGPT desktop while signed in to refresh bundled plugins, then restart Codex.";
+  browserCacheChecker =
+    base: wrapper:
+    pkgs.replaceVars ./_browser-cache.py {
+      inherit mergeLib wrapper;
+      baseConfig = base;
+    };
 
   # Wrapper that assembles config.toml before launching codex.
   # Uses parser-based TOML merge with precedence:
@@ -141,7 +113,7 @@ let
     }
 
     hashInputs() {
-      for path in "$base" "$nixProjects" "$userProjects" "$userOverrides"; do
+      for path in ${tomlMergeScript} "$base" "$nixProjects" "$userProjects" "$userOverrides"; do
         if [ -f "$path" ]; then
           printf 'file\t%s\t' "$path"
           ${coreutilsSha256sum} "$path"
@@ -225,7 +197,7 @@ let
           exit 1
         }
 
-        if ${tomlMergePython}/bin/python ${tomlMergeScript} "$base" "$nixProjects" "$userProjects" "$userOverrides" "$tmpOut"; then
+        if ${tomlMergePython}/bin/python ${tomlMergeScript} "$base" > "$tmpOut"; then
           if [ -s "$tmpOut" ]; then
             if ! printf '%s\n' "$inputHash" > "$tmpStamp"; then
               echo "codex-wrapper: ERROR: failed to write merge stamp to $tmpStamp" >&2
@@ -256,28 +228,22 @@ let
     fi
 
     prepareBashShellOverride
-    # Desktop appends its rollout flag after app-server. Let the merged
-    # configuration choose the same credential backend as the CLI.
-    if [[ "''${CODEX_INTERNAL_ORIGINATOR_OVERRIDE-}" == "Codex Desktop" &&
-          ( "$1" == app-server || ( "$1" == -c && "$2" == features.code_mode_host=true && "$3" == app-server ) ) ]]; then
-      args=()
-      while (( $# )); do
-        [[ "$1" == -- ]] && break
-        if [[ ( "$1" == -c || "$1" == --config ) && "$2" == features.secret_auth_storage=true ]]; then
-          shift 2
-          continue
-        fi
-        args+=("$1")
-        shift
-      done
-      set -- "''${args[@]}" "$@"
-    fi
+    ${lib.optionalString (baseSettings.mcp_servers ? node_repl) ''
+      # Only consume the activation notice at a terminal, never on a protocol stream.
+      pending="$cfgDir/runtime/browser-cache-warning"
+      if [[ -t 0 && -t 2 && -d "$pending" && "''${CODEX_INTERNAL_ORIGINATOR_OVERRIDE-}" != "Codex Desktop" ]]; then
+        echo ${lib.escapeShellArg cacheWarning} >&2
+        ${lib.getExe' pkgs.coreutils "rmdir"} -- "$pending" || echo "codex-wrapper: could not clear $pending" >&2
+      fi
+    ''}
     exec ${lib.getExe codexPkg} --no-daemon "$@"
   '';
 in
 {
   inherit
     baseConfigFile
+    browserCacheChecker
+    cacheWarning
     codexWrapped
     nixProjectsFile
     ;

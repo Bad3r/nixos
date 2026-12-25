@@ -145,10 +145,13 @@ in
           activation = {
             codex-browser-cache = lib.mkIf (codexSettings.baseSettings.mcp_servers ? node_repl) (
               lib.hm.dag.entryAfter [ "linkGeneration" "installPackages" ] ''
+                pending=${lib.escapeShellArg "${configDir}/runtime/browser-cache-warning"}
                 if ! run ${lib.getExe' pkgs.coreutils "timeout"} 10s \
-                  ${pkgs.python314.interpreter} -I ${./_browser-cache.py} \
-                  ${codexRuntime.baseConfigFile} ${lib.getExe codexRuntime.codexWrapped}; then
-                  warnEcho "Codex browser cache check failed. Restart ChatGPT desktop while signed in to refresh bundled plugins, then restart Codex."
+                  ${pkgs.python314.interpreter} -I ${codexRuntime.browserCacheChecker codexRuntime.baseConfigFile (lib.getExe codexRuntime.codexWrapped)}; then
+                  warnEcho ${lib.escapeShellArg codexRuntime.cacheWarning}
+                  run mkdir -p "$pending" || warnEcho "Could not queue the Codex browser cache warning."
+                elif [[ -d "$pending" ]]; then
+                  run rmdir -- "$pending" || warnEcho "Could not clear the Codex browser cache warning."
                 fi
               ''
             );

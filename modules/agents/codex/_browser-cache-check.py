@@ -7,10 +7,9 @@ import sys
 import tomllib
 from pathlib import Path
 
-checker, generated = sys.argv[1:]
 root = Path.cwd()
 base = root / "config.base.toml"
-text = Path(generated).read_text()
+text = Path("@generated@").read_text()
 original = tomllib.loads(text)["mcp_servers"]["node_repl"]
 resources = root / "resources"
 home = root / "home"
@@ -36,7 +35,7 @@ mcp = cache / "unified-computer-use" / version / ".mcp.json"
 
 def check(error: str = "") -> None:
     result = subprocess.run(
-        [sys.executable, "-I", checker, base, wrapper],
+        [sys.executable, "-I", "@checker@"],
         capture_output=True,
         text=True,
         timeout=10,
@@ -84,13 +83,36 @@ runtime = {
 valid = json.dumps({"mcpServers": {"cua_repl": runtime}})
 mcp.write_text(valid)
 check()
-for field in ("command", "NODE_REPL_NODE_PATH", "NODE_REPL_NODE_MODULE_DIRS", "CODEX_CLI_PATH"):
+
+
+def check_drift(field: str, *, value: str | bool, error: str) -> None:
     broken = json.loads(valid)
     server = broken["mcpServers"]["cua_repl"]
-    target = server if field == "command" else server["env"]
-    target[field] = str(root / "previous-build")
+    target = server if field in {"command", "enabled"} else server["env"]
+    target[field] = value
     mcp.write_text(json.dumps(broken))
-    check(field)
+    check(error)
+
+
+previous = root / "previous-build"
+previous.touch(mode=0o700)
+for field in (
+    "command",
+    "NODE_REPL_NODE_PATH",
+    "NODE_REPL_NODE_MODULE_DIRS",
+    "NODE_REPL_TRUSTED_CODE_PATHS",
+    "BROWSER_USE_CODEX_APP_VERSION",
+    "CODEX_HOME",
+    "CODEX_CLI_PATH",
+):
+    check_drift(field, value=str(previous), error=field)
+check_drift("enabled", value=False, error="browser automation is disabled")
+check_drift("CUA_REPL_ENABLED_SURFACES", value="computer", error="browser automation is disabled")
+check_drift(
+    "NODE_REPL_TRUSTED_SERVICES",
+    value=json.dumps({"browser": "wrong"}),
+    error="stale cua_repl browser service",
+)
 mcp.write_text("{")
 check("could not be read")
 mcp.write_text(valid)
@@ -111,6 +133,27 @@ for path, error in ((latest, "must link"), (service, "browser service"), (wrappe
 shadow = cache / "browser/local"
 shadow.mkdir()
 check("Expected only browser")
+overrides = home / "overrides.toml"
+browser = '[plugins."browser@openai-bundled"]\nenabled = '
+overrides.write_text(browser + "false\n")
+check()
+defaults = base.read_text()
+base.write_text(defaults.replace(browser + "true", browser + "false"))
+overrides.write_text("")
+check()
+overrides.write_text(browser + "true\n")
+check("Expected only browser")
+base.write_text(defaults)
+overrides.write_text(browser + '"false"\n')
+check("Expected a boolean")
+overrides.write_text(browser + "[")
+check("overrides.toml")
+overrides.write_text("""
+[plugins."../unknown@openai-bundled"]
+enabled = true
+[mcp_servers.node_repl.env]
+CODEX_HOME = "/wrong"
+""")
 shadow.rmdir()
 stamp.write_text(json.dumps({"appVersion": "old", "plugins": plugins}))
 check("Marketplace needs ChatGPT")

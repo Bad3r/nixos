@@ -8,6 +8,9 @@ import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+sys.path.insert(0, "@mergeLib@")
+from codex_merge import merged_config
+
 if TYPE_CHECKING:
     from typing import Any
 
@@ -16,6 +19,23 @@ def _read(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise FileNotFoundError(path)
     return json.loads(path.read_bytes())
+
+
+def _enabled_plugins(base: Path, home: Path, known: dict[str, Any]) -> set[str]:
+    # Only enablement comes from mutable settings. Keep paths and plugin names
+    # anchored to the active generation even if an override points elsewhere.
+    plugins = merged_config(base, home)["plugins"]
+    enabled: set[str] = set()
+    for key in known:
+        if not key.endswith("@openai-bundled"):
+            continue
+        active = plugins[key]["enabled"]
+        if not isinstance(active, bool):
+            msg = f"Expected a boolean for {key}.enabled"
+            raise TypeError(msg)
+        if active:
+            enabled.add(key.removesuffix("@openai-bundled"))
+    return enabled
 
 
 def _check(base: Path, wrapper: Path) -> list[str]:
@@ -27,11 +47,7 @@ def _check(base: Path, wrapper: Path) -> list[str]:
     market = Path(config["marketplaces"]["openai-bundled"]["source"])
     resources = Path(node["command"]).parents[2]
     bundled = resources / "plugins/openai-bundled/plugins"
-    enabled = {
-        key.removesuffix("@openai-bundled")
-        for key, plugin in config["plugins"].items()
-        if key.endswith("@openai-bundled") and plugin["enabled"]
-    }
+    enabled = _enabled_plugins(base, home, config["plugins"])
     if not enabled.intersection({"browser", "chrome", "unified-computer-use"}):
         return []
 
@@ -122,7 +138,7 @@ def _check_plugin(installed: Path, node: dict[str, Any], wrapper: Path) -> list[
 
 if __name__ == "__main__":
     try:
-        issues = _check(Path(sys.argv[1]), Path(sys.argv[2]))
+        issues = _check(Path("@baseConfig@"), Path("@wrapper@").absolute())
     except (OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError) as exc:
         sys.exit(f"Codex browser cache could not be read ({exc})")
     if issues:
