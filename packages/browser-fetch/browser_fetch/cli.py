@@ -204,16 +204,11 @@ def _window(text: str, offset: int, max_chars: int | None) -> str:
     return convert.utf16_slice(text, offset, stop)
 
 
-def _spelling(url: str) -> tuple[str, int, list[int]]:
-    """What two spellings of one URL share; canonical() alone takes %2F for / and %26 for &."""
-    parts = urlsplit(url)
-    delimiters = [parts.query.count(char) for char in "&=+"]
-    return urls.canonical(url), (parts.path or "/").count("/"), delimiters
-
-
 def _landed(page: fetch.Page) -> str | None:
     """Where the redirects ended, or None when that is the URL asked for."""
-    if page.final_url is None or _spelling(page.final_url) == _spelling(page.url):
+    if page.final_url is None:
+        return None
+    if urls.canonical(page.final_url, decode=False) == urls.canonical(page.url, decode=False):
         return None
     return page.final_url
 
