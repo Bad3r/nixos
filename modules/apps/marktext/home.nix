@@ -7,11 +7,13 @@
 
   Notes:
     * Generates VS Code Dark 2026 customCss from the active Stylix palette and fonts,
-      matching Typora's editor width, typography, and element styling.
+      matching Typora's editor width, sidebar styling, typography, and element styling.
+    * Uses titleBarStyle = "native" so i3 strips window decorations (minimize, maximize, close)
+      on both the main window and the Preferences window.
     * Merges the managed theme, font, and layout keys into ~/.config/marktext/preferences.json
       at activation instead of symlinking the mutable file.
-    * MarkText 0.24.0's Preferences window does not call addCustomStyle, so it keeps the built-in
-      dark theme colors.
+    * MarkText 0.24.0 keeps Files (.side-bar) and Table Of Contents (.document-outline) as
+      separate panes rather than tabs, and its Preferences window does not call addCustomStyle.
 */
 { config, ... }:
 let
@@ -41,6 +43,9 @@ in
         followSystemTheme = false;
         darkModeTheme = "dark";
         lightModeTheme = "light";
+        titleBarStyle = "native";
+        openedFilesInSidebar = false;
+        wordWrapInToc = true;
         editorFontFamily = fonts.sansSerif.name;
         codeFontFamily = fonts.monospace.name;
         fontSize = 16;

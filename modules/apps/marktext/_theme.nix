@@ -20,9 +20,11 @@ in
     --code-font: ${monoFont};
 
     /* Match Typora's text-column widths (850px / 960px / 1136px) plus MarkText's
-       124px horizontal .mu-container padding (74px left + 50px right). */
+       124px horizontal .mu-container padding (74px left + 50px right), and its
+       sidebar width (270px, 240px at <= 1000px). */
     --editorAreaWidth: 974px;
     --editor-area-width: 974px;
+    --sideBarWidth: 270px;
 
     --themeColor: ${vscode."statusBarItem.prominentBackground"};
     --themeColor90: color-mix(in srgb, ${
@@ -194,6 +196,12 @@ in
     --em-color: var(--emColor);
     --list-marker-color: var(--listMarkerColor);
     --hr-color: var(--hrColor);
+  }
+
+  @media only screen and (max-width: 1000px) {
+    :root {
+      --sideBarWidth: 240px;
+    }
   }
 
   @media only screen and (min-width: 1400px) {
@@ -747,10 +755,180 @@ in
     color: ${colors.base0F};
   }
 
-  /* Sidebar, titlebar, tabs, and popovers */
-  .side-bar {
+  /* Sidebar, outline, titlebar, tabs, and popovers */
+  #app .side-bar {
+    /* MarkText stores sidebar width in per-workspace state with no preference
+       key, so lock it to Typora's --sidebar-width and hide the resize handle. */
+    width: var(--sideBarWidth) !important;
+    min-width: var(--sideBarWidth) !important;
+    max-width: var(--sideBarWidth) !important;
+    flex: 0 0 var(--sideBarWidth) !important;
+    padding-top: 0;
     background-color: var(--sideBarBgColor);
     border-right: 1px solid ${colors.base02} !important;
+  }
+
+  #app .side-bar .drag-bar {
+    display: none;
+  }
+
+  #app .sidebar-header {
+    height: 38px;
+    padding: 0 8px 0 14px;
+    border-bottom: 1px solid ${colors.base02};
+    box-sizing: border-box;
+  }
+
+  #app .sidebar-title {
+    padding-left: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: ${vscode."list.activeSelectionForeground"};
+  }
+
+  #app .sidebar-header button,
+  #app .sidebar-footer button {
+    width: 26px;
+    height: 26px;
+    color: ${colors.base04};
+  }
+
+  #app .sidebar-header button:hover,
+  #app .sidebar-footer button:hover {
+    background-color: var(--sideBarItemHoverBgColor);
+    color: ${vscode."list.activeSelectionForeground"};
+  }
+
+  #app .sidebar-footer {
+    height: 30px;
+    padding: 0 8px;
+    border-top: 1px solid ${colors.base02};
+    box-sizing: border-box;
+  }
+
+  #app .project-tree > .title,
+  #app .side-bar-file,
+  #app .side-bar-folder > .folder-name {
+    height: 28px;
+    line-height: 28px;
+    font-size: 14px;
+    color: ${vscode.foreground};
+  }
+
+  #app .project-tree > .title {
+    color: ${vscode."list.activeSelectionForeground"};
+    font-weight: 600;
+  }
+
+  #app .side-bar-file::before {
+    display: none;
+  }
+
+  #app .side-bar-file:hover,
+  #app .side-bar-folder > .folder-name:hover {
+    background-color: var(--sideBarItemHoverBgColor);
+    color: ${vscode."list.activeSelectionForeground"};
+  }
+
+  #app .side-bar-file.current,
+  #app .side-bar-file.active,
+  #app .side-bar-folder > .folder-name.active,
+  #app .tree-wrapper:not(:focus-within) .side-bar-file.active,
+  #app .tree-wrapper:not(:focus-within) .folder-name.active {
+    background-color: var(--itemBgColor);
+    color: ${vscode."list.activeSelectionForeground"};
+  }
+
+  #app .side-bar-file.current > span,
+  #app .side-bar-file.active > span {
+    color: ${vscode."list.activeSelectionForeground"};
+  }
+
+  #app .document-outline.is-expanded {
+    --outline-width: var(--sideBarWidth) !important;
+    width: var(--sideBarWidth) !important;
+    flex: 0 0 var(--sideBarWidth) !important;
+    background-color: var(--sideBarBgColor);
+    border-right: 1px solid ${colors.base02};
+  }
+
+  #app .document-outline.is-expanded.is-right {
+    border-right: 0;
+    border-left: 1px solid ${colors.base02};
+  }
+
+  #app .document-outline.is-expanded .outline-resizer {
+    display: none;
+  }
+
+  #app .document-outline.is-expanded .outline-body {
+    inset: 0;
+    padding: 42px 8px 12px;
+    background-color: var(--sideBarBgColor);
+    border-radius: 0;
+  }
+
+  #app .document-outline.is-expanded .outline-toggle {
+    margin: 6px 8px;
+    width: 26px;
+    height: 26px;
+    color: ${colors.base04};
+  }
+
+  #app .document-outline.is-expanded .outline-toggle:hover {
+    background-color: var(--sideBarItemHoverBgColor);
+    color: ${vscode."list.activeSelectionForeground"};
+  }
+
+  #app .document-outline.is-expanded .outline-title {
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 38px;
+    line-height: 38px;
+    padding: 0 42px;
+    border-bottom: 1px solid ${colors.base02};
+    box-sizing: border-box;
+    font-size: 13px;
+    font-weight: 600;
+    color: ${vscode."list.activeSelectionForeground"};
+  }
+
+  #app .document-outline.is-expanded .outline-bulk-anchor {
+    top: 6px;
+    right: 8px;
+  }
+
+  #app .document-outline.is-expanded .outline-bulk-toggle {
+    width: 26px;
+    height: 26px;
+    color: ${colors.base04};
+  }
+
+  #app .document-outline.is-floating .outline-body {
+    background-color: var(--sideBarBgColor);
+    border: 1px solid ${colors.base02};
+  }
+
+  #app .side-bar-toc .el-tree-node {
+    margin-top: 2px;
+  }
+
+  #app .side-bar-toc .el-tree-node__content {
+    min-height: 26px;
+    border-radius: 2px;
+    color: ${colors.base05};
+  }
+
+  #app .side-bar-toc .el-tree-node:focus > .el-tree-node__content,
+  #app .side-bar-toc .el-tree-node__content:hover {
+    background-color: var(--sideBarItemHoverBgColor);
+    color: ${vscode."list.activeSelectionForeground"};
+  }
+
+  #app .side-bar-toc .el-tree--highlight-current .el-tree-node.is-current > .el-tree-node__content {
+    background-color: var(--itemBgColor);
+    color: ${vscode."list.activeSelectionForeground"};
   }
 
   .title-bar-editor-bg {
@@ -761,18 +939,18 @@ in
     color: ${vscode.foreground} !important;
   }
 
-  .title-bar .frameless-titlebar-button > span > svg {
-    fill: ${vscode.foreground};
+  /* Native titlebar mode hides custom window buttons; let clicks reach the
+     sidebar header underneath the fixed titlebar container. */
+  .title-bar:not(.frameless) {
+    pointer-events: none;
   }
 
-  .title-bar .frameless-titlebar-minimize:hover,
-  .title-bar .frameless-titlebar-toggle:hover {
-    background-color: ${vscode."menubar.selectionBackground"};
+  .title-bar:not(.frameless) .right-toolbar {
+    pointer-events: auto;
   }
 
-  .title-bar .frameless-titlebar-close:hover {
-    background-color: ${vscode.errorForeground};
-    color: ${colors.base00};
+  .title-bar .window-controls {
+    display: none !important;
   }
 
   .editor-tabs {
