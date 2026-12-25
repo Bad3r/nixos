@@ -1,13 +1,14 @@
 /*
   Package: dnsleak
-  Description: Simple shell utility that checks outward-facing IP and resolvers to detect DNS leaks.
-  Homepage: https://support.opendns.com/hc/en-us/articles/227987727-How-to-Test-If-OpenDNS-Is-Working
-  Documentation: https://support.opendns.com/hc/en-us/articles/227987727-How-to-Test-If-OpenDNS-Is-Working
+  Description: Check whether DNS lookups leave through a resolver other than Cloudflare WARP's.
+  Homepage: https://github.com/Bad3r/nixos
+  Documentation: docs/apps/cloudflare/warp/README.md
   Repository: https://github.com/Bad3r/nixos
 
   Summary:
-    * Shows the current public IP as seen by OpenDNS (`myip.opendns.com`).
-    * Lists the nameservers in `/etc/resolv.conf` to confirm VPN or DNS overrides.
+    * Asks Akamai (`whoami.ipv4.akahelp.net`) which resolver queried it for this host.
+    * Compares that address with Cloudflare's published ranges, WARP's state and systemd-resolved's routing.
+    * Exits 0 for no leak seen, 2 for a leak, and 1 when it could not tell, as with WARP off.
 */
 _:
 let

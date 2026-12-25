@@ -16,9 +16,9 @@
   - Desc.: Cloudflare Tunnel client; useful for routing lab traffic.
 - dnsleak
   - run..: `dnsleak`
-  - Repo.: <https://github.com/macvk/dnsleaktest>
-  - Docs.: <https://github.com/macvk/dnsleaktest#readme>
-  - Desc.: DNS leak testing utility.
+  - Repo.: <https://github.com/Bad3r/nixos>
+  - Docs.: [Checking for DNS leaks](../../apps/cloudflare/warp/README.md#checking-for-dns-leaks)
+  - Desc.: Checks whether DNS lookups bypass Cloudflare WARP.
 - networkmanager-openvpn
   - run..: `nm-connection-editor`
   - Repo.: <https://gitlab.gnome.org/GNOME/NetworkManager-openvpn>
