@@ -57,7 +57,7 @@ run_unit() {
 		TEST_CLI="$test_root/bin/cli" TEST_REAL_CLI="$real_cli" \
 		TEST_REMOTE="$test_root/remote" TEST_CALLS="$test_root/calls" \
 		DUPLICATI_R2_CONFIG="$test_root/config.json" DUPLICATI_R2_TARGET=photos \
-		DUPLICATI_R2_VERIFY_SAMPLES=50 \
+		DUPLICATI_R2_VERIFY_SAMPLES=50 DUPLICATI_R2_LOCK_DIR="$test_root/lock" \
 		bash "$test_root/$operation.sh" >"$test_root/output" 2>&1 || status=$?
 	[[ $status == "$expected" ]] || fail "$operation: expected status $expected, got $status"
 }
@@ -83,7 +83,7 @@ run_unit 0 verify
 grep -Fq 'Examined 9 files and found no errors' "$test_root/output" || fail 'verify did not examine every volume'
 printf 'PASS verify examines the requested number of samples\n'
 
-exec 8>"$test_root/state/photos/.duplicati-r2-photos.lock"
+exec 8>"$test_root/lock/photos.lock"
 flock 8
 run_unit 0 verify &
 waiting=$!
@@ -92,6 +92,8 @@ sleep 1
 flock -u 8
 wait "$waiting"
 exec 8>&-
+grep -Fq 'waiting for another operation on target photos' "$test_root/output" || fail 'verify waited without saying so'
+[[ $(stat -c %a "$test_root/lock/photos.lock") == 600 ]] || fail 'the lock is open to other users'
 printf 'PASS verify waits for a running backup\n'
 
 volumes=("$test_root/remote/"*.dblock.zip.aes)

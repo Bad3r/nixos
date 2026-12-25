@@ -79,3 +79,9 @@ for operation in backup verify; do
 done
 grep -Fxq 'Environment=DUPLICATI_R2_VERIFY_SAMPLES=50' "$test_root/verified/units/duplicati-r2-verify-active.service"
 printf 'PASS verify units share the backup state directory\n'
+# A retry would download other random samples and could hide the damage.
+if grep -q '^Restart=' "$test_root/verified/units/duplicati-r2-verify-active.service"; then
+	printf 'FAIL: the verify unit restarts after a failure\n' >&2
+	exit 1
+fi
+printf 'PASS a failed verify unit stays failed\n'

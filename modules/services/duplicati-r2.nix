@@ -259,9 +259,17 @@ let
         db_slug=$(jq -nr --arg s "$slug" '$s | gsub("[^A-Za-z0-9_\\-]"; "-")')
         db_path="$state_dir/duplicati-r2-$db_slug.sqlite"
 
-        # Backup and verification write the same database.
-        exec 9>"$state_dir/.duplicati-r2-$db_slug.lock"
-        flock 9
+        # Backup, verification and scripts/duplicati-r2-repair.sh write the same
+        # database. The lock is closed to stateDirReadableBy users, who could
+        # otherwise hold it.
+        lock_dir="''${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2}"
+        mkdir -p "$lock_dir"
+        (umask 077 && : >>"$lock_dir/$db_slug.lock")
+        exec 9>>"$lock_dir/$db_slug.lock"
+        if ! flock --nonblock 9; then
+          echo "Duplicati R2: waiting for another operation on target $slug" >&2
+          flock 9
+        fi
 
         # shellcheck disable=SC1090
         . "$env_file"
@@ -559,13 +567,9 @@ let
           Description=Duplicati R2 verification ($slug)
           After=${generatedUnitAfter}${generatedUnitRequiresLine}
           Wants=network-online.target
-          StartLimitBurst=3
-          StartLimitIntervalSec=1h
 
           [Service]
           Type=oneshot
-          Restart=on-failure
-          RestartSec=10m
           Environment=DUPLICATI_R2_CONFIG=$config_dest
           Environment=DUPLICATI_R2_TARGET=$slug
           Environment=DUPLICATI_R2_DEFAULT_BUCKET=$bucket

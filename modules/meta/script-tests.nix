@@ -111,6 +111,7 @@ let
         pkgs.gnused
         pkgs.gnugrep
         pkgs.diffutils
+        pkgs.util-linux
         pkgs.duplicati
       ];
       packages = { pkgs, ... }: [
