@@ -154,6 +154,9 @@ writeShellApplication {
         : > "$USER_DELETE_FILE"
         : > "$SYSTEM_DELETE_FILE"
 
+        USER_PROFILE="$HOME/.local/state/nix/profiles/profile"
+        SYSTEM_PROFILE=/nix/var/nix/profiles/system
+
         OVERALL_RC=0
         VERIFY_RC=0
         TRUST_RC=0
@@ -181,7 +184,7 @@ writeShellApplication {
             sudo nix-store --verify --check-contents --repair 2>&1 | tee "$VERIFY_LOG" || VERIFY_RC=$?
             # Nix reports neither a failed rebuild nor its exit status, so check
             # every path that it found damaged again.
-            sed -nE "s/.*path '([^']*)' (was modified|disappeared, but).*/\\1/p" "$VERIFY_LOG" | sort -u |
+            sed -nE "s/.*path '([^']*)' (was modified|disappeared).*/\\1/p" "$VERIFY_LOG" | sort -u |
               while IFS= read -r damaged; do
                 sudo nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 || printf '%s\n' "$damaged"
               done > "$BAD_PATHS"
@@ -204,11 +207,23 @@ writeShellApplication {
             [ -n "$store_path" ] || continue
             printf '  %s\n' "$store_path"
             nix-store -q --roots "$store_path" >"$ROOTS_TMP" 2>/dev/null || true
+            # Nix forgets a missing path that nothing refers to, and then finds no roots.
+            for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
+              if [ "$(readlink "$link")" = "$store_path" ]; then
+                printf '%s -> %s\n' "$link" "$store_path" >> "$ROOTS_TMP"
+              fi
+            done
 
             if [ -s "$ROOTS_TMP" ]; then
-              sed -n 's/.*profile-\([0-9][0-9]*\)-link.*/\1/p' "$ROOTS_TMP" >> "$USER_GENS"
-              sed -n 's/.*system-\([0-9][0-9]*\)-link.*/\1/p' "$ROOTS_TMP" >> "$SYSTEM_GENS"
-              grep -E 'profile-[0-9]+-link|system-[0-9]+-link' "$ROOTS_TMP" | sed 's/^/    root: /' || true
+              while IFS= read -r root; do
+                case "$root" in
+                  "$USER_PROFILE"-[0-9]*-link\ *) gens_file="$USER_GENS" gen="''${root#"$USER_PROFILE"-}" ;;
+                  "$SYSTEM_PROFILE"-[0-9]*-link\ *) gens_file="$SYSTEM_GENS" gen="''${root#"$SYSTEM_PROFILE"-}" ;;
+                  *) continue ;;
+                esac
+                printf '%s\n' "''${gen%%-*}" >> "$gens_file"
+                printf '    root: %s\n' "$root"
+              done < "$ROOTS_TMP"
             else
               warn "No roots found for $store_path"
             fi
@@ -218,8 +233,6 @@ writeShellApplication {
         else
           log ":: No unrepaired store paths"
         fi
-
-        USER_PROFILE="$HOME/.local/state/nix/profiles/profile"
 
         log ":: User profile generations"
         if [ -e "$USER_PROFILE" ]; then
@@ -318,7 +331,11 @@ writeShellApplication {
           if [ "$OVERALL_RC" -eq 0 ]; then
             OVERALL_RC="$TRUST_RC"
           fi
-          warn "some store paths have no trusted signature"
+          if [ $((TRUST_RC & 2)) -ne 0 ]; then
+            warn "some store paths have no trusted signature"
+          else
+            warn "signature check failed with exit code $TRUST_RC"
+          fi
         fi
 
         if [ "$OVERALL_RC" -eq 0 ]; then

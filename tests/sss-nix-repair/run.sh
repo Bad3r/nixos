@@ -78,3 +78,18 @@ damage "$unbuildable"
 repair 1
 grep -Fxq "  $unbuildable" "$test_root/output" || fail 'a path whose rebuild failed was not listed'
 printf 'PASS a failed rebuild is listed\n'
+
+# Nix forgets a missing path without referrers; its generation is still broken.
+echo local-only >"$test_root/root$local_only"
+nix-store --delete "$unbuildable" >/dev/null 2>&1
+profile=$HOME/.local/state/nix/profiles/profile
+mkdir -p "${profile%/*}" "$HOME/other"
+ln -s "$local_only" "$profile-3-link"
+ln -s "$cached" "$profile-4-link"
+ln -s "$local_only" "$HOME/other/profile-4-link"
+ln -s profile-4-link "$profile"
+rm -f "$test_root/root$local_only"
+repair 1
+grep -Fxq "  $local_only" "$test_root/output" || fail 'the missing generation was not listed'
+grep -Fxq ':: Corrupted user generations: 3' "$test_root/output" || fail 'generation 3 was not found'
+printf 'PASS a generation whose own path is missing is listed\n'
