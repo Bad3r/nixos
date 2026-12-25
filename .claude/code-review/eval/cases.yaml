@@ -553,3 +553,214 @@ cases:
     base: d11298c6390f9b7e51dbe1e7f5fa2d862b390afe
     head: 3983935729719f1903262a1936be122c5433b2d4
     expected_findings: []
+
+  - name: pr-480
+    base: d316c341b6c5c5a73437f4510cb025384e704bad
+    head: d8b0c97ddde3dc38eee1314b1dcd9c149a58bf05
+    expected_findings:
+      - file: modules/songbird/hardware-config.nix
+        line: 107
+        severity: important
+        summary: >-
+          The 60 s start timeout on systemd-cryptsetup@data runs while the
+          initrd still waits for the root passphrase, because the unit is not
+          ordered after the root unlock. A slow passphrase entry makes the /data
+          unlock time out, and the machine boots without /data.
+        failure_scenario: >-
+          The user takes 90 seconds to type the disk passphrase at boot. The
+          data unlock unit fails after 60 seconds, root still unlocks, and the
+          session starts with /data unmounted.
+    source: fixed in 52848979
+  - name: pr-622
+    split: test
+    base: 2a017f7159981e3f7f13299904c4021ba33a3c39
+    head: 1efd95922e0ef16e057bbd8bea44487aa9382b60
+    expected_findings:
+      - file: modules/hosts/songbird/workloads.nix
+        line: 36
+        severity: important
+        summary: >-
+          The host declares a guest seeded from an image that is built by hand
+          outside the host closure, and the expected store path changes with
+          every nixpkgs update. While the guest has no disk, a missing or stale
+          out-link fails its workloads-vm-guest unit, and with it every switch.
+        failure_scenario: >-
+          The user switches to this revision without running the nix build
+          command from the comment first. workloads-vm-guest-nixos-dev.service
+          raises on the missing out-link and the switch reports a failed unit.
+          It fails again after a later nixpkgs bump if the disk still does not
+          exist.
+    source: fixed in PR 626
+  - name: pr-682
+    base: 4d2dda6c95e6d716c2c9f15b46a02397572c6696
+    head: 96f2d6434dad47611eff1e3fe64f2131d2e7f5b5
+    expected_findings:
+      - file: modules/hosts/songbird/services.nix
+        line: 225
+        severity: important
+        summary: >-
+          mediaDir, consumptionDir and the exporter directory use paperlessRoot,
+          but no binding with that name exists in the file. Evaluating the
+          songbird host fails with an undefined variable.
+        failure_scenario: >-
+          The user runs a build of the songbird system. Nix stops with
+          "undefined variable 'paperlessRoot'" and no new generation can be
+          built.
+      - file: modules/hosts/songbird/services.nix
+        line: 223
+        severity: important
+        summary: >-
+          Nothing creates the paperless data root under the owner-owned /data.
+          The implicit parent creation for mediaDir leaves it owned by root, and
+          systemd-tmpfiles then refuses to go from an owner-owned directory into
+          a child owned by another user, which stops the paperless units from
+          starting.
+        failure_scenario: >-
+          On the first start, tmpfiles creates /data/paperless as root and then
+          rejects the path as an unsafe transition. paperless-secret-key exits
+          73 and no paperless service comes up.
+    source: fixed in abe9b160 and 2233ad2b
+  - name: pr-691
+    base: 96f2d6434dad47611eff1e3fe64f2131d2e7f5b5
+    head: d5aead9a0c5d51da9b630c7b3ce8f7c3d7130914
+    expected_findings:
+      - file: modules/agents/codex/home.nix
+        line: 214
+        severity: important
+        summary: >-
+          The change removes the localClient and codexLocalCatalog bindings but
+          keeps the block that reads localClient.endpoint and codexLocalCatalog.
+          Evaluating the Codex Home Manager module fails on the undefined name.
+        failure_scenario: >-
+          The user builds the host after this change. Evaluation stops with
+          "undefined variable 'localClient'" in the Codex home module.
+    source: fixed in abe9b160
+  - name: pr-776
+    split: test
+    base: 8ac6115ac74b508ca449a9fb53637b242a40069c
+    head: ea3fddf9598269f0992fb53c3ac9df9a3ceea886
+    expected_findings:
+      - file: modules/agents/hooks/scratch-guard.sh
+        line: 44
+        severity: important
+        summary: >-
+          For Antigravity, scratch-guard prints an explicit allow decision for
+          every call that it does not deny. Antigravity treats a hook's allow as
+          approval of the call, so the guard can skip the ask rules in
+          _permissions.nix.
+        failure_scenario: >-
+          The agent runs a command that the ask list should stop for
+          confirmation and that has nothing to do with /tmp. scratch-guard
+          prints {"decision":"allow"} and the command runs without a prompt.
+    source: fixed in c6df7b86
+  - name: pr-830
+    base: b1c9a64e5d1f55c50a1092a21b522a279249f072
+    head: 653f1d586db0ae40b48bf93f96ebdc2a71508309
+    expected_findings:
+      - file: modules/apps/_whatsappgo-launchers.nix
+        line: 29
+        severity: important
+        summary: >-
+          The resolver path handles only systemd-resolved. On a host with
+          Cloudflare WARP, warp-svc replaces /etc/resolv.conf itself on every
+          DNS change. Landlock rules are tied to the inode and cover only the
+          resolved directory here, so the daemon can no longer read its resolver
+          file and loses DNS.
+        failure_scenario: >-
+          whatsappd runs on songbird, which enables WARP. WARP reconnects and
+          writes a new /etc/resolv.conf, the sandbox denies reading it, and the
+          daemon cannot look up its servers.
+      - file: modules/apps/whatsappgo.nix
+        line: 74
+        severity: important
+        summary: >-
+          The transfer directory relies on setgid and a default ACL to share
+          files, but neither applies to a file that is moved in. Such a file
+          keeps its owner, group and mode, and the whatsappgo account cannot
+          read it.
+        failure_scenario: >-
+          The user moves a photo with mode 0600 into
+          /var/lib/whatsappgo-transfer to send it. The app runs as whatsappgo
+          and gets permission denied.
+    source: fixed in 870a4866
+  - name: pr-831
+    split: test
+    base: 284bca206a2ca66d711b9d9f7f89e81247120ad8
+    head: 6b3b9af310b81f00085d8601c6af09b28f6defd8
+    expected_findings:
+      - file: modules/apps/radicle-node/home.nix
+        line: 20
+        severity: important
+        summary: >-
+          The node service checks for the key file only when it is started. On a
+          fresh setup the key does not exist at login, and nothing retries the
+          start after rad auth creates it, so the node stays down despite the
+          comment that says it starts then.
+        failure_scenario: >-
+          The user switches, logs in, and then runs rad auth. The service was
+          already skipped at login, and the node does not run until a manual
+          start or the next login.
+      - file: modules/apps/radicle-node/home.nix
+        line: 19
+        severity: important
+        summary: >-
+          The documented systemd-creds command reads the passphrase from a
+          terminal, so the typed newline becomes part of the stored credential.
+          The node uses the credential as it is, and the unlock fails.
+        failure_scenario: >-
+          The user runs the command from the comment, types the passphrase,
+          presses Enter and ends the input. The credential holds the passphrase
+          plus a newline, and the node cannot unlock the key.
+    source: fixed in 0d450d2c
+  - name: sha-d68f2fd3
+    base: 56144b3a73a36e608cd37f67467aa5823e486541
+    head: d68f2fd3e42f62ec42d8e8ab9a5443c76021bc26
+    expected_findings:
+      - file: modules/browsers/gecko-chrome/userChrome.css
+        line: 27
+        severity: important
+        summary: >-
+          The horizontal tab strip is hidden unconditionally, although Sidebery
+          shows the tabs only while its sidebar panel is open. With the panel
+          closed, the window shows no tabs at all, and the Sidebery button sits
+          in the extensions menu instead of on a toolbar.
+        failure_scenario: >-
+          The user closes the sidebar or switches it to another panel. No tab
+          list is visible anywhere, and there is no visible button to bring
+          Sidebery back.
+    source: fixed in PR 683
+  - name: pr-310
+    base: 88f848b488d281948c22f0adf8acf8c44ddb5f3a
+    head: f62069539b4e6f2936f61a4bbf3a8d21f5db2a4e
+    expected_findings:
+      - file: modules/agents/claude-code/_wrapper.nix
+        line: 42
+        severity: important
+        summary: >-
+          The Bash wrapper accepts only -c or -lc as the first argument and
+          always takes the second as the command. When the login flag is a
+          separate argument, as in bash -c -l '<command>', it captures -l as the
+          command and the real command never runs.
+        failure_scenario: >-
+          Claude Code starts its shell as bash -c -l 'git status'. The wrapper
+          evals "-l", which fails with "eval: -l: invalid option", and every
+          Bash tool call breaks.
+    source: fixed in PR 317
+  - name: pr-636
+    split: test
+    base: 66f66e5b73bd977076d68ad0c2cb4e8c6c7b5e49
+    head: a35c89f1d9a3a0be8b5c4e3940ca8eb55b1991fc
+    expected_findings:
+      - file: packages/workloads/workloads/grantd.py
+        line: 619
+        severity: important
+        summary: >-
+          Revoking a grant deletes its marked conntrack entries. The target's
+          next mid-stream segment then opens a fresh unmarked entry, and the
+          sandbox's packets pass as established replies, which the inet workload
+          table accepts. The connection outlives its grant.
+        failure_scenario: >-
+          A host service is pushing data to a sandbox over a granted TCP
+          connection when the user revokes the grant. The host's next segment
+          recreates the entry without the mark, and both ends keep talking.
+    source: fixed in PR 654
