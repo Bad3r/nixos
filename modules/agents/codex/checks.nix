@@ -142,7 +142,7 @@ in
               # The description every model outside ext/web-search/src/description.rs's list gets.
               "ext/web-search/web_run_compact_description.md" =
                 "d16a5a257ea1f2e1e939ef4b48a315d44e25279a0f4249a7e7d63c31787546f5";
-              "codex-api/src/search.rs" = "b93d58df19b0bc31773d16b326fb988176e9b0d2f80a82c727b847576ef2a5c4";
+              "codex-api/src/search.rs" = "07ded7e075e774555d712072529df327f086ef613487525d42c64038b47943b4";
             };
             # Hosted web_search stays off while web.run is registered. A thread that
             # selects Search MCP gets neither while apps are enabled and
