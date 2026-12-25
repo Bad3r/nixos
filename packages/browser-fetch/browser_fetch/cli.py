@@ -309,6 +309,18 @@ def _shot(args: argparse.Namespace) -> browser.Screenshot | None:
     return "full" if args.full_page else "window"
 
 
+def _keep_screenshot(page: fetch.Page, workdir: Path, directory: Path) -> None:
+    """Save the render's image where binary bodies are; a warning says why there is none."""
+    try:
+        image = (workdir / browser.SCREENSHOT).read_bytes()
+    except FileNotFoundError:
+        return
+    try:
+        page.screenshot = str(fetch.save_body(image, "image/png", directory))
+    except OSError as error:
+        page.warnings.append(f"the screenshot could not be saved: {error}")
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per failure class
     """Run the command line and return its exit status."""
     os.umask(0o077)
@@ -326,13 +338,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
                 save_dir=save_dir(),
                 use_cookies=not args.no_cookies,
                 browser_mode=args.browser,
-                raw=args.raw,
+                # Only the record carries the text beside a screenshot.
+                raw=args.raw or (args.screenshot and not args.json),
                 deadline=args.deadline,
             )
             page = fetch.fetch(args.url, settings)
             if args.screenshot and page.outcome == "ok":
-                image = (workdir / browser.SCREENSHOT).read_bytes()
-                page.screenshot = str(fetch.save_body(image, "image/png", settings.save_dir))
+                _keep_screenshot(page, workdir, settings.save_dir)
     except urls.UrlError as error:
         return _fail(str(error), USAGE_EXIT, error)
     except jar.CookieError as error:
@@ -406,6 +418,8 @@ def _print(page: fetch.Page, args: argparse.Namespace) -> int:
         print(json.dumps(record(page, offset, args.max_chars)))
     elif page.screenshot is not None:
         print(page.screenshot)
+    elif args.screenshot and page.outcome == "ok":
+        return _fail("the page has no screenshot", BROWSER_EXIT)
     else:
         print(_render_text(page, offset, args.max_chars))
     return 0

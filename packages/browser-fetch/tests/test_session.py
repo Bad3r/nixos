@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from browser_fetch import session, tools
+from playwright.sync_api import Error as PlaywrightError
 
 from tests.namespaces import require_namespaces, run_in_namespace
 
@@ -181,6 +182,7 @@ class FakePage:
         self.calls: list[str] = []
         self.shots: list[dict[str, Any]] = []
         self.during_shot: Callable[[], object] | None = None
+        self.size: list[int] | None = [2000, 3000]
         self.listener: Any = None
 
     def on(self, _event: str, listener: Any) -> None:  # noqa: ANN401
@@ -200,7 +202,9 @@ class FakePage:
             self.then()
 
     def evaluate(self, script: str, *_args: Any) -> Any:  # noqa: ANN401
-        """A settled page, or its source."""
+        """A settled page, its size, or its source."""
+        if script == session.PAGE_SIZE:
+            return self.size
         if "outerHTML" in script and "ready" not in script:
             return "<html><body><p>page</p></body></html>"
         state = {
@@ -297,6 +301,41 @@ class DriveTest(unittest.TestCase):
                 page = FakePage([FakeRequest(TARGET, status=status)], status=status)
                 self.drive(page, wanted)
                 self.assertEqual([shot["full_page"] for shot in page.shots], full)
+
+    def test_full_page_fits_what_the_browser_captures(self) -> None:
+        """A page past the pixel limit is cut there with a warning; one without a body is not."""
+        limit = session.SCREENSHOT_PIXELS
+        cut = {"x": 0, "y": 0, "width": 2000, "height": limit}
+        for size, full, clip in (
+            ([2000, limit], True, None),
+            ([2000, limit + 1], True, cut),
+            (None, False, None),
+        ):
+            with self.subTest(size=size):
+                self.policy.ready.set()
+                page = FakePage([FakeRequest(TARGET)])
+                page.size = size
+                result = self.drive(page, "full")
+                self.assertEqual((page.shots[0]["full_page"], page.shots[0]["clip"]), (full, clip))
+                self.assertEqual("warnings" in result, clip is not None)
+
+    def test_a_failed_screenshot_keeps_the_page(self) -> None:
+        """An image the browser refuses, or of a page that moved on, is only a warning."""
+        image = self.work / "page.png"
+
+        def refuse() -> None:
+            msg = "Protocol error"
+            raise PlaywrightError(msg)
+
+        for during, reason in ((refuse, "Protocol error"), (None, "navigated")):
+            with self.subTest(reason=reason):
+                self.policy.ready.set()
+                page = FakePage([FakeRequest(TARGET)])
+                page.during_shot = during or (lambda page=page: page.load(FakeRequest(TARGET), 200))
+                result = self.drive(page, "window")
+                self.assertEqual((result["url"], result["status"]), (TARGET, 200))
+                self.assertIn(reason, result["warnings"][0])
+                self.assertFalse(image.exists())
 
     def test_navigation_blocked_during_the_screenshot_is_reported(self) -> None:
         """A page that leaves the host while it is captured is a redirect, not a page."""

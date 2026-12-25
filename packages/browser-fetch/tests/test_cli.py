@@ -245,6 +245,45 @@ class MainTest(unittest.TestCase):
             self.assertEqual((status, out), (0, f"{url} answered HTTP 404 Not Found\n"))
             self.assertEqual(len(list(saved.iterdir())), 2)
 
+    def test_a_missing_screenshot_is_a_failure(self) -> None:
+        """No image exits 5 after the reason; the JSON record keeps the page and the warning."""
+        url = "https://example.org/"
+        self.browser.rendered = browser.Rendered(
+            url, 200, "text/html", "<p>hi</p>", warnings=("no screenshot was taken: refused",)
+        )
+
+        def camoucat(_workdir: Path, _screenshot: str | None = None) -> FakeBrowser:
+            return self.browser
+
+        with unittest.mock.patch.object(cli, "camoucat", camoucat):
+            status, out, err = self.run_main("--screenshot", url)
+            self.assertEqual((status, out), (cli.BROWSER_EXIT, ""))
+            self.assertIn("no screenshot was taken: refused", err)
+            status, out, _ = self.run_main("--json", "--screenshot", url)
+        self.assertEqual((status, json.loads(out)["text"]), (0, "hi"))
+        self.assertEqual(json.loads(out)["warnings"], ["no screenshot was taken: refused"])
+
+    def test_an_unsaved_screenshot_is_a_failure(self) -> None:
+        """An image that cannot be saved exits 5 and says why, with the fetch's other warnings."""
+        url = "https://example.org/"
+        self.browser.rendered = browser.Rendered(
+            url, 200, "text/html", "<p>hi</p>", warnings=("not closed",)
+        )
+
+        def camoucat(workdir: Path, _screenshot: str | None = None) -> FakeBrowser:
+            (workdir / browser.SCREENSHOT).write_bytes(b"PNG")
+            return self.browser
+
+        full = OSError(28, "No space left on device")
+        with (
+            unittest.mock.patch.object(cli, "camoucat", camoucat),
+            unittest.mock.patch.object(fetch, "save_body", side_effect=full),
+        ):
+            status, out, err = self.run_main("--screenshot", url)
+        self.assertEqual((status, out), (cli.BROWSER_EXIT, ""))
+        self.assertIn("not closed", err)
+        self.assertIn("No space left on device", err)
+
     def test_screenshot_options_that_contradict(self) -> None:
         """A full page without a screenshot, or a screenshot without the browser, is refused."""
         for given in (["--full-page"], ["--screenshot", "--browser", "never"]):
