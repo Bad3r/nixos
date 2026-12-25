@@ -352,6 +352,9 @@ def login(argv: list[str]) -> int:
 
 def _print(page: fetch.Page, args: argparse.Namespace) -> int:
     """Print the page and return the exit status."""
+    if args.raw and not args.json and page.outcome != "ok":
+        # Never on stdout, where it would pass for the page.
+        return _fail(_render_text(page, 0, None), FETCH_EXIT)
     _warn(page.warnings)
     if os.environ.get("BROWSER_FETCH_DEBUG"):
         for note in page.notes:
@@ -359,9 +362,6 @@ def _print(page: fetch.Page, args: argparse.Namespace) -> int:
     offset = max(args.offset, 0)
     if args.json:
         print(json.dumps(record(page, offset, args.max_chars)))
-    elif args.raw and page.outcome != "ok":
-        # Never on stdout, where it would pass for the page.
-        return _fail(_render_text(page, 0, None), FETCH_EXIT)
     else:
         print(_render_text(page, offset, args.max_chars))
     return 0
