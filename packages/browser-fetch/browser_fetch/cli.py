@@ -204,14 +204,16 @@ def _window(text: str, offset: int, max_chars: int | None) -> str:
     return convert.utf16_slice(text, offset, stop)
 
 
-def _base(url: str) -> tuple[str, int]:
-    """What two spellings of one URL share: canonical() alone takes %2F in a path for a slash."""
-    return urls.canonical(url), (urlsplit(url).path or "/").count("/")
+def _spelling(url: str) -> tuple[str, int, list[int]]:
+    """What two spellings of one URL share; canonical() alone takes %2F for / and %26 for &."""
+    parts = urlsplit(url)
+    delimiters = [parts.query.count(char) for char in "&=+"]
+    return urls.canonical(url), (parts.path or "/").count("/"), delimiters
 
 
 def _landed(page: fetch.Page) -> str | None:
     """Where the redirects ended, or None when that is the URL asked for."""
-    if page.final_url is None or _base(page.final_url) == _base(page.url):
+    if page.final_url is None or _spelling(page.final_url) == _spelling(page.url):
         return None
     return page.final_url
 
@@ -358,12 +360,12 @@ def login(argv: list[str]) -> int:
 def _print(page: fetch.Page, args: argparse.Namespace) -> int:
     """Print the page and return the exit status."""
     _warn(page.warnings)
-    if args.raw and not args.json and page.outcome != "ok":
-        # Never on stdout, where it would pass for the page.
-        return _fail(_render_text(page, 0, None), FETCH_EXIT)
     if os.environ.get("BROWSER_FETCH_DEBUG"):
         for note in page.notes:
             print(f"browser-fetch: note: {note}", file=sys.stderr)
+    if args.raw and not args.json and page.outcome != "ok":
+        # Never on stdout, where it would pass for the page.
+        return _fail(_render_text(page, 0, None), FETCH_EXIT)
     offset = max(args.offset, 0)
     if args.json:
         print(json.dumps(record(page, offset, args.max_chars)))
