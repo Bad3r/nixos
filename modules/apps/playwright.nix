@@ -29,8 +29,6 @@ let
     }:
     let
       cfg = config.programs.playwright.extended;
-      browserIsChromium = cfg.browser == "chromium";
-
       browserExecutable =
         if cfg.browser == "google-chrome" then lib.getExe pkgs.google-chrome else lib.getExe pkgs.chromium;
 
@@ -69,9 +67,8 @@ let
             return 1
           }
 
-          ${lib.optionalString browserIsChromium ''
-            export PWTEST_CLI_EXECUTABLE_PATH="${browserExecutable}"
-          ''}
+          # --channel=chrome looks only in /opt/google/chrome.
+          export PWTEST_CLI_EXECUTABLE_PATH="${browserExecutable}"
 
           case "$command_name" in
             open|codegen|pdf|screenshot)
@@ -79,14 +76,9 @@ let
                 extra_args+=("--browser=chromium")
               fi
 
-              ${lib.optionalString (cfg.browser == "google-chrome") ''
-                if ! has_flag "--channel"; then
-                  extra_args+=("--channel=chrome")
-                fi
-              ''}
-
               ${lib.optionalString cfg.useDedicatedProfile ''
-                if ! has_flag "--user-data-dir"; then
+                # pdf and screenshot never exit with a persistent profile.
+                if [[ "$command_name" == @(open|codegen) ]] && ! has_flag "--user-data-dir"; then
                   profile_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/${cfg.profileDirectory}"
                   mkdir -p "$profile_dir"
                   extra_args+=("--user-data-dir=$profile_dir")
@@ -121,8 +113,7 @@ let
           default = "google-chrome";
           description = ''
             Browser backend for Playwright CLI browser-launch commands.
-            `google-chrome` uses the Chrome channel; `chromium` uses the system
-            Chromium binary via `PWTEST_CLI_EXECUTABLE_PATH`.
+            The wrapper passes its path in `PWTEST_CLI_EXECUTABLE_PATH`.
           '';
         };
 
@@ -130,7 +121,7 @@ let
           type = lib.types.bool;
           default = true;
           description = ''
-            Whether to pass `--user-data-dir` for browser-launch commands.
+            Whether to pass `--user-data-dir` to `open` and `codegen`.
             This keeps automation data in an isolated profile.
           '';
         };
