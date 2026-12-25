@@ -46,20 +46,17 @@ let
           trash_dir=$1
           trash-empty -f --trash-dir "$trash_dir" 10
 
-          # trash-empty cannot delete from read-only directories, such as those of
-          # a Go module cache. It drops their .trashinfo file and deletes whatever
-          # has none on the next run.
+          # trash-empty exits 0 when it cannot delete an entry, and drops its
+          # .trashinfo file all the same.
           [[ -d $trash_dir/files ]] || exit 0
-          retry=false
+          status=0
           while IFS= read -r -d "" entry; do
             if [[ ! -e $trash_dir/info/''${entry##*/}.trashinfo ]]; then
-              chmod -R u+rwX -- "$entry" || true
-              retry=true
+              printf 'left in the trash: %s\n' "$entry" >&2
+              status=1
             fi
-          done < <(find "$trash_dir/files" -mindepth 1 -maxdepth 1 -type d -print0)
-          if "$retry"; then
-            trash-empty -f --trash-dir "$trash_dir" 10
-          fi
+          done < <(find "$trash_dir/files" -mindepth 1 -maxdepth 1 -print0)
+          exit "$status"
         '';
       };
 
@@ -212,6 +209,21 @@ let
           serviceConfig = {
             Type = "oneshot";
             User = owner;
+            # Trashed directories can be read-only, or hold files of another
+            # user, such as those of a rootless container. These capabilities
+            # delete them, and only below the trash directory.
+            AmbientCapabilities = [
+              "CAP_DAC_OVERRIDE"
+              "CAP_FOWNER"
+            ];
+            CapabilityBoundingSet = [
+              "CAP_DAC_OVERRIDE"
+              "CAP_FOWNER"
+            ];
+            ProtectSystem = "strict";
+            ReadWritePaths = [ cfg.trashPath ];
+            PrivateTmp = true;
+            NoNewPrivileges = true;
             ExecStart = lib.escapeShellArgs [
               (lib.getExe cfg.expirePackage)
               cfg.trashPath
