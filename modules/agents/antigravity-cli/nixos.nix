@@ -97,8 +97,8 @@ let
           ];
           default = "upstream";
           description = ''
-            Override for the `config_ask` patch set controlling
-            `SettingsModel.configAskEnabled` (`/config` AI ask mode).
+            Override for the `config_ask` patch set controlling the 9 inlined
+            `SettingsModel` `cli-enable-config-ask` gates (`/config` AI ask mode).
           '';
         };
 

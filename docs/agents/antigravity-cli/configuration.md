@@ -67,7 +67,7 @@ The `dev_mode` patch enables `TEMPLATE_DATA_DIR` prompt overrides and `SetMendel
 The `browser_local_network` patch unblocks loopback and LAN addresses in `browser.localNetworkBlocked` and `headless.(*localPortDenylist)` checks.
 The `native_memory` patch controls `Server.nativeMemoryStatus` and `Store.NativeMemoryAvailable` at upstream behavior unless overridden.
 The `gomaxprocs` patch bypasses `language_server.setUpGoMaxProcs` so `GOMAXPROCS` is not clamped to four threads.
-The `config_ask` patch controls `SettingsModel.configAskEnabled` for `/config` AI ask mode at upstream behavior unless overridden.
+The `config_ask` patch controls the nine inlined `SettingsModel` `cli-enable-config-ask` gates for `/config` AI ask mode at upstream behavior unless overridden.
 The `remote_plugin_sync` patch controls `language_server.remotePluginSyncEnabled` at upstream behavior unless overridden.
 Override those three gates through `programs."antigravity-cli".extended.{nativeMemory,configAsk,remotePluginSync}` in [the CLI module](../../../modules/agents/antigravity-cli/nixos.nix).
 A non-`upstream` value fails evaluation unless `binaryPatches` lists the matching patch set.
