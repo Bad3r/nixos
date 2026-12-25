@@ -530,6 +530,62 @@ _: {
                 -- newline separators.
                 vim.treesitter.language.register("json", "jsonl")
 
+                -- Match Helix's `hx <dir>` / `:open <dir>` UX: replace any directory
+                -- buffer with Telescope's file finder rooted at that directory, and cd
+                -- into it when it was the sole startup argument.
+                local dir_fuzzy_group = vim.api.nvim_create_augroup("nvim_dir_fuzzy_open", { clear = true })
+                local function open_dir_picker(buf, should_cd)
+                  local dir = vim.api.nvim_buf_get_name(buf)
+                  if vim.b[buf].dir_fuzzy_opened or vim.fn.isdirectory(dir) ~= 1 then
+                    return
+                  end
+                  vim.b[buf].dir_fuzzy_opened = true
+
+                  dir = vim.fn.fnamemodify(dir, ":p")
+                  if should_cd then
+                    vim.api.nvim_set_current_dir(dir)
+                  end
+                  vim.bo[buf].buflisted = false
+                  vim.bo[buf].bufhidden = "wipe"
+                  vim.bo[buf].buftype = "nofile"
+                  vim.bo[buf].swapfile = false
+                  vim.bo[buf].modifiable = false
+
+                  vim.api.nvim_create_autocmd("BufUnload", {
+                    group = dir_fuzzy_group,
+                    buffer = buf,
+                    once = true,
+                    callback = function()
+                      if vim.api.nvim_buf_is_valid(buf) then
+                        vim.b[buf].dir_fuzzy_opened = nil
+                      end
+                    end,
+                  })
+
+                  vim.schedule(function()
+                    require("telescope.builtin").find_files({
+                      cwd = dir,
+                      initial_mode = "insert",
+                    })
+                  end)
+                end
+
+                vim.api.nvim_create_autocmd("VimEnter", {
+                  group = dir_fuzzy_group,
+                  callback = function(data)
+                    open_dir_picker(data.buf, vim.fn.argc() == 1)
+                  end,
+                })
+
+                vim.api.nvim_create_autocmd("BufEnter", {
+                  group = dir_fuzzy_group,
+                  callback = function(data)
+                    if vim.v.vim_did_enter == 1 then
+                      open_dir_picker(data.buf, false)
+                    end
+                  end,
+                })
+
                 require("cheatsheet").setup({})
                 require("refjump").setup({})
                 require("smart-scrolloff").setup({ scrolloff_percentage = 0.2 })
@@ -903,6 +959,14 @@ _: {
                       find_files = {
                         hidden = true;
                         follow = true;
+                        # Match live_grep: include dotfiles while excluding .git internals
+                        find_command = [
+                          "rg"
+                          "--files"
+                          "--color=never"
+                          "--glob"
+                          "!.git/"
+                        ];
                       };
                     };
                   };
@@ -959,8 +1023,8 @@ _: {
                     disable_netrw = true;
                     hijack_netrw = true;
                     hijack_directories = {
-                      enable = true;
-                      auto_open = true;
+                      enable = false;
+                      auto_open = false;
                     };
                     actions = {
                       open_file = {
