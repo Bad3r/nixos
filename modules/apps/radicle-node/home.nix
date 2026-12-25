@@ -10,10 +10,17 @@ _: {
       config,
       osConfig,
       lib,
+      pkgs,
       ...
     }:
     let
       nixosCfg = lib.attrByPath [ "programs" "radicle-node" "extended" ] { } osConfig;
+      notRunning = pkgs.writeShellScript "radicle-node-not-running" ''
+        if ${lib.getExe' nixosCfg.package "rad"} node status --only nid; then
+          echo "a node started outside this unit is already running" >&2
+          exit 1
+        fi
+      '';
     in
     {
       config = lib.mkIf (nixosCfg.enable or false) {
@@ -27,8 +34,14 @@ _: {
         services.radicle.node = {
           enable = true;
           inherit (nixosCfg) package;
+          # A crash leaves the control socket behind, and the node refuses to start while the file exists.
+          args = "--force";
         };
-        systemd.user.services.radicle-node.Service.ImportCredential = [ "dev.radicle.node.passphrase" ];
+        systemd.user.services.radicle-node.Service = {
+          # --force would also take the socket from a node started by hand.
+          ExecStartPre = "${notRunning}";
+          ImportCredential = [ "dev.radicle.node.passphrase" ];
+        };
 
         # Nothing but login starts the service; retry when the key or the passphrase lands.
         systemd.user.paths.radicle-node = {
