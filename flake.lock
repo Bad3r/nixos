@@ -948,11 +948,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1797738598,
-        "narHash": "sha256-EQikNTy2p1BZuw4lvf9eBTdzmzqVMsYDXc2ue8m7iqA=",
+        "lastModified": 1798056555,
+        "narHash": "sha256-bN0Hj6yI/GMechvVWikF2o8J7GkLUccCPmnndDu4/as=",
         "owner": "Bad3r",
         "repo": "nixpkgs",
-        "rev": "2cdd9ee72adc23118c40cc324b9dc07a52bc0217",
+        "rev": "2aae4c1d8ed3bd76e578d4c82fa0a60779bbedec",
         "type": "github"
       },
       "original": {

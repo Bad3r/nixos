@@ -157,6 +157,40 @@ _: {
       };
     };
 
+    github = {
+      source = "nixpkgs";
+      package = "github-mcp-server";
+      auth = "gh";
+      args = [
+        "stdio"
+        "--features=pull_request_artifacts"
+      ];
+      envVars = [
+        "DBUS_SESSION_BUS_ADDRESS"
+        "GH_CONFIG_DIR"
+        "GH_TOKEN"
+        "GITHUB_PERSONAL_ACCESS_TOKEN"
+        "GITHUB_TOKEN"
+        "XDG_CONFIG_HOME"
+        "XDG_RUNTIME_DIR"
+      ];
+      network.allowedDomains = [
+        "api.github.com"
+        "github.com"
+        "uploads.github.com"
+      ];
+      clients = [
+        "antigravity"
+        "claude"
+        "codex"
+      ];
+      docs = {
+        primaryUse = "Interact with GitHub repositories, issues, pull requests, and pull request artifacts.";
+        accessNotes = "Local `github-mcp-server` stdio wrapper that reads auth from `gh auth token` (or `GITHUB_PERSONAL_ACCESS_TOKEN` when set) and enables `--features=pull_request_artifacts` alongside the default toolsets (`context`, `issues`, `pull_requests`, `repos`, `users`).";
+        example = "`github-mcp-server stdio --features=pull_request_artifacts`";
+      };
+    };
+
     deepwiki = {
       source = "http";
       url = "https://mcp.deepwiki.com/mcp";
