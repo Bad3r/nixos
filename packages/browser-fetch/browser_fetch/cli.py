@@ -48,8 +48,8 @@ def _parser() -> argparse.ArgumentParser:
             "to Camoucat on a private display for challenges and script-built pages."
         ),
         epilog=(
-            f"Exit status: {USAGE_EXIT} invalid URL or option, {COOKIE_EXIT} Camoucat's cookie database "
-            f"unusable, {FETCH_EXIT} fetch failed, {BROWSER_EXIT} browser failed, "
+            f"Exit status: {USAGE_EXIT} invalid URL or option, {COOKIE_EXIT} Camoucat's cookie "
+            f"database unusable, {FETCH_EXIT} fetch failed, {BROWSER_EXIT} browser failed, "
             f"{CONVERT_EXIT} document conversion failed, {INTERNAL_EXIT} unexpected error. "
             f"Run 'browser-fetch {LOGIN} [URL]' to sign in to a site in Camoucat."
         ),
@@ -269,10 +269,40 @@ def _unexpected(error: BaseException) -> int:
     return _fail(f"unexpected {type(error).__name__}", INTERNAL_EXIT, error)
 
 
+class ScreenshotError(Exception):
+    """The screenshot could not be written where it was asked for."""
+
+
+def _arguments(given: list[str]) -> argparse.Namespace:
+    """The parsed command line; a screenshot always takes the browser."""
+    parser = _parser()
+    args = parser.parse_args(given)
+    if args.screenshot is None:
+        if args.full_page:
+            parser.error("--full-page needs --screenshot")
+        return args
+    if args.browser == "never":
+        parser.error("--screenshot needs the browser")
+    args.browser = "always"
+    return args
+
+
 def _shot(args: argparse.Namespace) -> browser.Screenshot | None:
     if args.screenshot is None:
         return None
     return "full" if args.full_page else "window"
+
+
+def _keep_screenshot(page: fetch.Page, workdir: Path, target: Path | None) -> None:
+    """Copy the render's image out of the work directory, when the page has one."""
+    if target is None or page.outcome != "ok":
+        return
+    image = (workdir / browser.SCREENSHOT).read_bytes()
+    try:
+        browser.write_private(target, image)
+    except OSError as error:
+        msg = f"the screenshot could not be written: {error}"
+        raise ScreenshotError(msg) from None
 
 
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per failure class
@@ -281,12 +311,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
     given = sys.argv[1:] if argv is None else argv
     if given[:1] == [LOGIN]:
         return login(given[1:])
-    parser = _parser()
-    args = parser.parse_args(given)
-    if args.full_page and args.screenshot is None:
-        parser.error("--full-page needs --screenshot")
-    if args.screenshot is not None and args.browser == "never":
-        parser.error("--screenshot needs the browser")
+    args = _arguments(given)
     exit_on_signals()
     try:
         with workspace() as workdir:
@@ -296,17 +321,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
                 workdir=workdir,
                 save_dir=save_dir(),
                 use_cookies=not args.no_cookies,
-                browser_mode=args.browser if args.screenshot is None else "always",
+                browser_mode=args.browser,
                 deadline=args.deadline,
             )
             page = fetch.fetch(args.url, settings)
-            if args.screenshot is not None and page.outcome == "ok":
-                image = (workdir / browser.SCREENSHOT).read_bytes()
-                try:
-                    browser.write_private(args.screenshot, image)
-                except OSError as error:
-                    return _fail(f"the screenshot could not be written: {error}", USAGE_EXIT)
-    except urls.UrlError as error:
+            _keep_screenshot(page, workdir, args.screenshot)
+    except (urls.UrlError, ScreenshotError) as error:
         return _fail(str(error), USAGE_EXIT, error)
     except jar.CookieError as error:
         return _fail(str(error), COOKIE_EXIT, error)

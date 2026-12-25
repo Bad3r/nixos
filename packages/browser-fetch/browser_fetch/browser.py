@@ -145,7 +145,7 @@ def playwright_cookie(cookie: jar.Cookie) -> dict[str, Any]:
 class Camoucat:
     """The fallback browser: one profile and one fingerprint under the state directory."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - what one browser needs
         self,
         tools: Tools,
         state: Path,
