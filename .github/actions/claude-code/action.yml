@@ -1,0 +1,22 @@
+name: Install Claude Code
+description: >-
+  Install the flake.lock-pinned Claude Code, after Nix.
+outputs:
+  executable:
+    description: Path for claude-code-action's path_to_claude_code_executable.
+    value: ${{ steps.build.outputs.executable }}
+runs:
+  using: composite
+  steps:
+    # Claude Code itself maps a model alias such as `opus` to a model, and
+    # claude-code-action installs the version its own release was cut with, so
+    # the alias stays on an older model until the action moves. Here it follows
+    # `nix flake update llm-agents` instead.
+    - name: Build Claude Code
+      id: build
+      shell: bash
+      run: |-
+        claude=$(nix build --no-link --print-out-paths --inputs-from path:. \
+          'llm-agents#claude-code')
+        "$claude/bin/claude" --version
+        echo "executable=$claude/bin/claude" >>"$GITHUB_OUTPUT"
