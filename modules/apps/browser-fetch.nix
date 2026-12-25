@@ -14,6 +14,7 @@
     --json: Print the WebFetch record as JSON instead of the page text.
     --offset N / --max-chars N: Print the text from code unit N, at most N code units.
     --browser auto|never|always: When to render in Camoucat (default auto).
+    --screenshot / --full-page: Render, save a PNG of the window or the full page and print its path.
     --deadline SECONDS: How long the whole fetch may take (default 240).
     --no-cookies: Neither read nor write Camoucat's cookie jar.
     login [URL]: Open URL (default https://kagi.com/signin) in a Camoucat window on this display to sign in by hand; closing it saves the cookies to the jar.
