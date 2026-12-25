@@ -530,6 +530,31 @@ _: {
                 -- newline separators.
                 vim.treesitter.language.register("json", "jsonl")
 
+                -- Match Helix's `hx <dir>` UX: cd into a directory passed on startup and
+                -- open Telescope's file finder instead of leaving a directory buffer open.
+                vim.api.nvim_create_autocmd("VimEnter", {
+                  group = vim.api.nvim_create_augroup("nvim_dir_fuzzy_open", { clear = true }),
+                  callback = function(data)
+                    if vim.fn.argc() ~= 1 or vim.fn.isdirectory(data.file) ~= 1 then
+                      return
+                    end
+
+                    local dir = vim.fn.fnamemodify(data.file, ":p")
+                    vim.cmd.cd(dir)
+                    vim.bo[data.buf].buflisted = false
+                    vim.bo[data.buf].bufhidden = "wipe"
+                    vim.bo[data.buf].buftype = "nofile"
+                    vim.bo[data.buf].swapfile = false
+
+                    vim.schedule(function()
+                      require("telescope.builtin").find_files({
+                        cwd = dir,
+                        initial_mode = "insert",
+                      })
+                    end)
+                  end,
+                })
+
                 require("cheatsheet").setup({})
                 require("refjump").setup({})
                 require("smart-scrolloff").setup({ scrolloff_percentage = 0.2 })
@@ -959,8 +984,8 @@ _: {
                     disable_netrw = true;
                     hijack_netrw = true;
                     hijack_directories = {
-                      enable = true;
-                      auto_open = true;
+                      enable = false;
+                      auto_open = false;
                     };
                     actions = {
                       open_file = {
