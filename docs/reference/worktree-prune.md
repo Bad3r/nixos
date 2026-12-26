@@ -5,8 +5,7 @@ tracking branch is gone after `git fetch --all --prune`, removes the worktree
 backing each branch under the scanned roots, and deletes the local branch. A
 Home Manager timer (`modules/git/worktree-prune.nix`, enabled for shared
 hosts by `modules/hosts/common/worktree-prune.nix`) runs the safe apply mode
-twice a month. Issue tracking:
-`https://github.com/Bad3r/nixos/issues/201`.
+twice a month. Issue tracking: `https://github.com/Bad3r/nixos/issues/201`.
 
 ## Manual Use
 
@@ -23,8 +22,7 @@ included, then apply:
 scripts/prune-stale-worktrees.sh --repo "$HOME/nixos" --apply
 ```
 
-The rebuilt user environment also installs the same script as
-`prune-stale-worktrees` on `PATH`.
+The rebuilt user environment also installs the same script as `prune-stale-worktrees` on `PATH`.
 
 ## Flags
 
@@ -133,7 +131,10 @@ Save what you need, then run `git worktree remove <path>`:
 - The report lists submodule commits and stashes that are on no remote, including commits amended before their push.
   For an unreadable history, inspect the repositories under `modules` yourself.
 - `logs/HEAD` names the commits of an unfinished rebase.
-  The report names the changes that a rebase or merge set aside; keep them with `git stash store <commit>`.
+  The report names the changes that a rebase or merge set aside; keep those of the worktree itself with `git stash store <commit>`.
+- What is reported `in <submodule>` exists only in `modules/<submodule>`; copy it to another clone of the submodule.
+  Run `GIT_DIR=<modules/submodule> GIT_WORK_TREE=/ git push <clone> <commit>:refs/heads/<new-branch>`, with `stash@{<n>}` as the commit for a stash.
+  Restore a stash or set-aside changes there with `git stash apply <new-branch>`.
 
 Unless `gc.worktreePruneExpire` is `never` for the repository, don't wait long: Git's own maintenance unregisters a missing worktree after that time, three months by default.
 
