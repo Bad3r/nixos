@@ -435,6 +435,19 @@
                 cmp before-base.json "$HOME/.claude/.nix-flag-base.json"
               done
 
+              # A base record that is not a single JSON object leaves both files alone.
+              for bad in '{}{}' '[]' '{'; do
+                printf '%s' "$bad" >"$HOME/.claude/.nix-flag-base.json"
+                cp "$HOME/.claude/.nix-flag-base.json" bad-base.json
+                if merge ${first} 2>/dev/null; then
+                  echo "FAIL: accepted bad base record: $bad" >&2
+                  exit 1
+                fi
+                cmp before.json "$HOME/.claude.json"
+                cmp bad-base.json "$HOME/.claude/.nix-flag-base.json"
+              done
+              cp before-base.json "$HOME/.claude/.nix-flag-base.json"
+
               # A machine without a cache takes the served flags as they are.
               export HOME=$PWD/fresh
               mkdir -p "$HOME"

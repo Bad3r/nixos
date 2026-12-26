@@ -37,6 +37,10 @@ let
 
       mkdir -p "$HOME/.claude"
       if [ -s "$base" ]; then cat -- "$base"; else printf '{}\n'; fi >"$work/base.json"
+      if ! jq -e --slurp 'length == 1 and (.[0] | type) == "object"' "$work/base.json" >/dev/null 2>&1; then
+        echo "claude-code-merge-flags: $base is not a single JSON object" >&2
+        exit 1
+      fi
 
       jq -e '
         .features
@@ -69,11 +73,13 @@ let
               cachedGrowthBookFeaturesAt: $at
             }
         ' >"$new_json"
-      mv -f -- "$new_json" "$claude_json"
-      new_json=
 
       new_base=$(mktemp "$base.nix-XXXXXX")
-      jq --slurp '.[0] + .[1]' "$work/base.json" "$work/served.json" >"$new_base"
+      jq -n --slurpfile base "$work/base.json" --slurpfile served "$work/served.json" \
+        '$base[0] + $served[0]' >"$new_base"
+
+      mv -f -- "$new_json" "$claude_json"
+      new_json=
       mv -f -- "$new_base" "$base"
       new_base=
 
