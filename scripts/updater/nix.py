@@ -99,33 +99,6 @@ def nix_command(
     return run_command(cmd, check=check, capture_output=capture_output, cwd=cwd)
 
 
-def nix_eval(
-    attr: str,
-    *,
-    raw: bool = True,
-    json_output: bool = False,
-) -> str:
-    """Evaluate a Nix attribute.
-
-    Args:
-        attr: Flake attribute to evaluate (e.g., ".#package.version")
-        raw: Whether to output raw value (no quotes, ignored if json_output=True)
-        json_output: Whether to output as JSON (takes precedence over raw)
-
-    Returns:
-        Evaluation result as string
-
-    """
-    args = ["eval", attr]
-    if json_output:
-        args.append("--json")
-    elif raw:
-        args.append("--raw")
-
-    result = nix_command(args)
-    return result.stdout.strip()
-
-
 def nix_build(
     attr: str,
     *,
