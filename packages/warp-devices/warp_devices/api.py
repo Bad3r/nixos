@@ -242,6 +242,9 @@ class Client:
         if not listed:
             msg = f"HTTP {response.status} without a result list"
             raise ApiError(path, msg, status=response.status)
+        if not ok:
+            message = cloudflare_messages(envelope) or f"HTTP {response.status}"
+            raise ApiError(path, message, status=response.status)
         return envelope
 
 
