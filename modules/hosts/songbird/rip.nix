@@ -1,6 +1,6 @@
 _: {
   configurations.nixos.songbird.module =
-    { config, ... }:
+    { config, lib, ... }:
     {
       # Sandboxed agents can replace both directories: a session can run in
       # /data, and /data/agents is a volume of its own to them.
@@ -16,8 +16,14 @@ _: {
       };
 
       # Codex cannot write to the mirrors, so a link must not lead there.
-      systemd.services.rip-expire-trash-data.serviceConfig.ReadOnlyPaths = [
-        "-${config.localMirrors.root}"
-      ];
+      systemd.services =
+        lib.genAttrs
+          [
+            "rip-expire-trash-data"
+            "rip-expire-trash-agents"
+          ]
+          (_: {
+            serviceConfig.InaccessiblePaths = [ "-${config.localMirrors.root}" ];
+          });
     };
 }

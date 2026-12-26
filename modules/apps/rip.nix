@@ -122,8 +122,9 @@ let
           # `podman unshare`, the owner can delete read-only directories and
           # files of rootless containers.
           ProtectSystem = "strict";
-          # "strict" leaves /home writable.
-          ProtectHome = "read-only";
+          # "strict" leaves /home writable. Hiding it also stops a link at the
+          # writable path from leading there, which "read-only" does not.
+          ProtectHome = if lib.hasPrefix "/home/" writableDir then "read-only" else true;
           ReadWritePaths = [ "-\"${writableDir}\"" ];
           PrivateTmp = true;
           ExecStart = lib.escapeShellArgs [
