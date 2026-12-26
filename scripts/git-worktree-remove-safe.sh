@@ -96,12 +96,11 @@ submodule_history() {
 		# core.worktree can name a directory that is gone.
 		(
 			export GIT_DIR="${git_dir}" GIT_WORK_TREE=/
-			commits=(--branches)
-			if git rev-parse --verify --quiet HEAD >/dev/null; then
-				# The reflog has the commits that a detached HEAD has moved away from.
-				mapfile -t -O 1 commits < <(printf 'HEAD\n' && git reflog show --format=%H HEAD --)
-			fi
-			git log --format="unpushed commit in ${name}: %h %s" "${commits[@]}" --not --remotes -- &&
+			# The reflog has the commits that a detached HEAD has moved away from.
+			# Git cannot read it while HEAD names a branch without commits, and
+			# then git log fails too.
+			mapfile -t commits < <(git reflog show --format=%H HEAD --)
+			git log --format="unpushed commit in ${name}: %h %s" --branches HEAD "${commits[@]}" --not --remotes -- &&
 				git stash list --format="stash in ${name}: %gs"
 		) || printf 'unreadable history in %s\n' "${name}"
 	done

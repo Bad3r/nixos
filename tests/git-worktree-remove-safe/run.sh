@@ -201,7 +201,7 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 	submodule_source="$(make_submodule_source unpushed)"
 	add_submodule "${repo}" "${submodule_source}"
 
-	for kind in commit left-commit deinit-commit unreadable-commit stash unreadable-tree; do
+	for kind in commit left-commit deinit-commit orphan-commit unreadable-commit stash unreadable-tree; do
 		git -C "${repo}" worktree add -q -b "unpushed-${kind}" "${worktree}"
 		git -C "${worktree}" -c protocol.file.allow=always submodule update -q --init --recursive
 		git -C "${sub}" config user.email tests@example.invalid
@@ -224,6 +224,12 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 				git -C "${worktree}" submodule update -q
 			elif [[ ${kind} == deinit-commit ]]; then
 				git -C "${worktree}" submodule deinit -q deps/sub
+			elif [[ ${kind} == orphan-commit ]]; then
+				# Back to the committed pin, on a branch without commits.
+				git -C "${worktree}" checkout -q HEAD~
+				git -C "${worktree}" submodule update -q
+				git -C "${sub}" symbolic-ref HEAD refs/heads/orphan
+				message="unreadable history in deps/sub"
 			elif [[ ${kind} == unreadable-commit ]]; then
 				parent="$(git -C "${sub}" rev-parse HEAD~)"
 				rm "${sub_git}/objects/${parent:0:2}/${parent:2}"
@@ -244,7 +250,7 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 			exit 1
 		}
 
-		if [[ ${kind} == *commit && ${kind} != unreadable-commit ]]; then
+		if [[ ${kind} == *commit && ${kind} != orphan-commit && ${kind} != unreadable-commit ]]; then
 			git --git-dir="${sub_git}" --work-tree="${tmpdir}" push -q origin "${commit}:refs/heads/pushed-${kind}"
 			# A file named HEAD in the current directory is not taken for a path.
 			(cd "${repo}/.git" && "${SUT}" "${worktree}")
