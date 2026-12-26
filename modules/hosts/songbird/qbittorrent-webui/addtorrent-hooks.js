@@ -87,7 +87,13 @@
 			try {
 				for (const [endpoint, urls] of [
 					["api/v2/torrents/addTrackers", trackers.join("\n")],
-					["api/v2/torrents/addWebSeeds", webseeds.join("|")],
+					[
+						"api/v2/torrents/addWebSeeds",
+						webseeds
+							.map((url) => encodeURIComponent(url.trim()))
+							.filter((url) => url.length > 0)
+							.join("|"),
+					],
 				]) {
 					if (urls.length === 0) continue;
 					const response = await fetch(endpoint, {
