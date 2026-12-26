@@ -601,7 +601,7 @@ test_missing_worktree_below_a_moved_root_is_removed() {
 }
 
 test_missing_detached_worktrees() {
-	local out name kept=(unpushed amended staged rebasing locked) gone=(clean pushed)
+	local out name kept=(unpushed amended staged rebasing rebasing2 locked) gone=(clean pushed left)
 	make_fixture detached
 	for name in "${kept[@]}" "${gone[@]}" present; do
 		git -C "${repo}" worktree add -q --detach "${root}/proj/${name}"
@@ -612,11 +612,16 @@ test_missing_detached_worktrees() {
 	git -C "${root}/proj/amended" reset -q --hard HEAD^
 	printf '%s\n' staged >"${root}/proj/staged/new.txt"
 	git -C "${root}/proj/staged" add new.txt
-	git -C "${root}/proj/rebasing" -c sequence.editor='sed -i 1ibreak' rebase -q -i --root >/dev/null 2>&1
+	for name in rebasing rebasing2; do
+		git -C "${root}/proj/${name}" -c sequence.editor='sed -i 1ibreak' rebase -q -i HEAD --onto HEAD >/dev/null 2>&1
+	done
 	git -C "${repo}" worktree lock "${root}/proj/locked"
 	# Only a pull request still has this commit.
 	git -C "${root}/proj/pushed" commit -q --allow-empty -m "in a pull request"
 	git -C "${root}/proj/pushed" push -q origin HEAD:refs/pull/7/head
+	git -C "${root}/proj/left" commit -q --allow-empty -m "also in a pull request"
+	git -C "${root}/proj/left" push -q origin HEAD:refs/pull/8/head
+	git -C "${root}/proj/left" reset -q --hard HEAD^
 	for name in "${kept[@]}" "${gone[@]}"; do
 		rm -r "${root}/proj/${name:?}"
 	done
@@ -645,8 +650,8 @@ test_missing_detached_worktrees() {
 	for name in unpushed amended staged; do
 		assert_contains "${out}" "worktree=${root}/proj/${name} state=skipped reason=unsaved" "detached"
 	done
-	assert_contains "${out}" "commit on no branch: .* only here" "detached"
-	assert_contains "${out}" "commit on no branch: .* moved away from" "detached"
+	assert_contains "${out}" "commits on no branch: .* only here" "detached"
+	assert_contains "${out}" "commits on no branch: .* moved away from" "detached"
 	assert_contains "${out}" "staged changes: new.txt" "detached"
 	assert_dir_exists "${root}/proj/present" "detached"
 

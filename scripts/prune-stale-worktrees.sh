@@ -324,7 +324,7 @@ pull_heads_loaded=false
 declare -A branch_in_use=() # branch -> worktree that rebases or bisects it
 declare -A branch_worktree=()
 declare -A worktree_locked=()
-declare -A worktree_detached=()   # resolved path -> commit of its detached HEAD
+declare -A worktree_detached=()   # resolved paths
 declare -A worktree_registered=() # resolved path -> path as Git has it
 main_worktree=""
 main_branch=""
@@ -435,7 +435,7 @@ is_on_remote() {
 }
 
 load_worktree_map() {
-	local repo entry current_path current_head first
+	local repo entry current_path first
 	repo="$1"
 	branch_worktree=()
 	worktree_locked=()
@@ -444,7 +444,6 @@ load_worktree_map() {
 	main_worktree=""
 	main_branch=""
 	current_path=""
-	current_head=""
 	first=true
 	while IFS= read -r -d '' entry; do
 		case "${entry}" in
@@ -457,11 +456,8 @@ load_worktree_map() {
 				first=false
 			fi
 			;;
-		HEAD\ *)
-			current_head="${entry#HEAD }"
-			;;
 		detached)
-			worktree_detached["${current_path}"]="${current_head}"
+			worktree_detached["${current_path}"]=1
 			;;
 		branch\ refs/heads/*)
 			branch_worktree["${entry#branch refs/heads/}"]="${current_path}"
@@ -544,12 +540,12 @@ missing_worktree_history() {
 	wait "$!"
 }
 
-# detached_history <repo> <registered path> [<pushed commit>]
+# detached_history <repo> <registered path> [<pushed commit>...]
 # Commits that HEAD of a missing worktree is or was on, and that no branch, tag
 # or remote has. Its reflog goes with the worktree.
 detached_history() {
 	local admin_dir reflog
-	local -a commits
+	local -a commits pushed=("${@:3}")
 	admin_dir="$(worktree_admin_dir "$1" "$2")" || return 1
 	local -x GIT_DIR="${admin_dir%/}" GIT_WORK_TREE=/
 	# Git ignores a reflog that it cannot open.
@@ -557,8 +553,8 @@ detached_history() {
 	[[ ! -e ${GIT_DIR}/logs/HEAD || (-f ${GIT_DIR}/logs/HEAD && -r ${GIT_DIR}/logs/HEAD) ]] || return 1
 	reflog="$(git reflog show --format=%H HEAD --)" || return 1
 	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
-	printf '%s\n' "${commits[@]}" "${remote_tips[@]/#/^}" ${3:+"^$3"} |
-		git log --format='commit on no branch: %h %s' --stdin --not --branches --tags
+	printf '%s\n' "${commits[@]}" "${remote_tips[@]/#/^}" "${pushed[@]/#/^}" |
+		git log --format='%H %s' --stdin --not --branches --tags
 }
 
 # set_aside_changes <git dir> <suffix for the message>
@@ -876,26 +872,38 @@ process_branch() {
 # A missing worktree with a detached HEAD belongs to no branch, so the branches
 # never lead to it.
 process_detached() {
-	local repo path registered head pushed_head history
+	local repo path registered admin_dir operation commits commit history
+	local -a pushed
 	repo="$1"
 	# --include asks for branches.
 	[[ ${#include_globs[@]} -eq 0 ]] || return 0
 	for path in "${!worktree_detached[@]}"; do
 		[[ ! -d ${path} && ${path} != "${main_worktree}" && -z ${worktree_locked[${path}]:-} ]] || continue
 		is_under_roots "${path}" || continue
-		# An unfinished rebase or bisect also detaches HEAD.
-		[[ " ${branch_in_use[*]@Q} " != *" ${path@Q} "* ]] || continue
-
 		registered="${worktree_registered[${path}]}"
-		head="${worktree_detached[${path}]}"
-		pushed_head=""
-		if is_on_remote "${repo}" "${head}"; then
-			pushed_head="${head}"
-		fi
-		if ! history="$(missing_worktree_history "${repo}" "${registered}" &&
-			detached_history "${repo}" "${registered}" "${pushed_head}")"; then
+		admin_dir="$(worktree_admin_dir "${repo}" "${registered}")" || continue
+		# An unfinished operation also detaches HEAD, and its state is only there.
+		for operation in rebase-merge rebase-apply BISECT_START sequencer MERGE_HEAD; do
+			[[ ! -e ${admin_dir}${operation} ]] || continue 2
+		done
+
+		if ! history="$(missing_worktree_history "${repo}" "${registered}")"; then
 			history+="${history:+$'\n'}unreadable history"
 		fi
+		if commits="$(detached_history "${repo}" "${registered}")"; then
+			pushed=()
+			while read -r commit _; do
+				if [[ -n ${commit} ]] && is_on_remote "${repo}" "${commit}"; then
+					pushed+=("${commit}")
+				fi
+			done <<<"${commits}"
+			[[ ${#pushed[@]} -eq 0 ]] ||
+				commits="$(detached_history "${repo}" "${registered}" "${pushed[@]}")" ||
+				commits="unreadable history"
+		else
+			commits="unreadable history"
+		fi
+		[[ -z ${commits} ]] || history+="${history:+$'\n'}commits on no branch: ${commits}"
 		if [[ -n ${history} ]]; then
 			error_msg "keeping missing worktree ${path}: ${history}"
 			record_branch "${repo}" "(detached)" "${path}" skipped unsaved "" ""
