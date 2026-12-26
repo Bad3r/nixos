@@ -62,10 +62,13 @@ pkgs.writeShellScriptBin "rm" ''
 
   ${lib.optionalString (keep != [ ]) ''
     for operand in "''${operands[@]}"; do
-      if [ -L "$operand" ]; then continue; fi
+      if [ -z "$operand" ]; then continue; fi
+      # trash-put resolves .. in the text of the path, not through a link before it.
+      IFS= read -rd "" path < <(${lib.getExe' pkgs.coreutils "realpath"} -msz -- "$operand") || exit 1
+      if [ -L "$path" ]; then continue; fi
       for folder in ${lib.escapeShellArgs keep}; do
         while [ "$folder" != "" ]; do
-          if [ "$operand" -ef "$folder" ]; then
+          if [ "$path" -ef "$folder" ]; then
             echo "rm shim: refusing to move '$operand': the sandbox has a write rule for it or for a folder in it" >&2
             exit 1
           fi

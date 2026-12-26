@@ -5,7 +5,9 @@ tracking branch is gone after `git fetch --all --prune`, removes the worktree
 backing each branch under the scanned roots, and deletes the local branch. A
 Home Manager timer (`modules/git/worktree-prune.nix`, enabled for shared
 hosts by `modules/hosts/common/worktree-prune.nix`) runs the safe apply mode
-twice a month. Issue tracking: `https://github.com/Bad3r/nixos/issues/201`.
+twice a month.
+The script also unregisters missing worktrees with a detached HEAD.
+Issue tracking: `https://github.com/Bad3r/nixos/issues/201`.
 
 ## Manual Use
 
@@ -47,9 +49,9 @@ only surface in the journal, not as a failed unit.
 
 ## Safety Model
 
-- Candidates are only branches whose configured upstream is `[gone]` after a
-  successful `git fetch --all --prune`. A failed fetch skips the whole
-  repository for that run.
+- Candidates are branches whose configured upstream is `[gone]` after a
+  successful `git fetch --all --prune`, and missing worktrees with a detached HEAD.
+  A failed fetch skips the whole repository for that run.
 - `main`, `master`, the repository default branch, and the branch checked out
   in the primary worktree are never touched.
 - A branch that a worktree is rebasing or bisecting is skipped as `reason=in-use`, also with `--force`, because Git refuses to delete it.
@@ -60,6 +62,12 @@ only surface in the journal, not as a failed unit.
   Run by hand, the helper takes `--force` to discard that state after listing it.
 - A worktree whose directory is gone is only unregistered, without the helper.
   When it has staged changes other than to a `flake.lock` that the branch already has, its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](worktree-recovery.md#missing-worktree).
+- A branch whose worktree was moved with plain `mv` is skipped as `reason=moved`, if it is now at most two levels below a root and in no directory with a leading dot.
+  Run `git worktree repair` in the moved directory.
+- A missing worktree with a detached HEAD is unregistered too, reported as `branch=(detached)`, or `null` in JSON.
+  It is skipped as `reason=unsaved`, also with `--force`, when it has such state or its HEAD is or was on a commit that no branch, tag, remote or pull request has.
+- A missing worktree with a detached HEAD in an unfinished rebase, merge, cherry-pick, revert or bisect is skipped as `reason=in-use`.
+- Missing worktrees with a detached HEAD are left alone when they are locked, outside the roots or were moved in the same way, and always with `--include`.
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
