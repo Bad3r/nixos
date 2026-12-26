@@ -21,7 +21,7 @@
     -ud <dir>: Override the templates directory.
 
   Notes:
-    * Templates come from the nuclei-templates package and update with the flake; `-update-templates` does nothing.
+    * Templates come from the nuclei-templates source and update with the flake; `-update-templates` does nothing.
 */
 _:
 let
@@ -34,6 +34,19 @@ let
     }:
     let
       cfg = config.programs.nuclei.extended;
+
+      # nuclei installs templates through the update check that the wrapper turns
+      # off. The source is the release it would download; the package leaves out
+      # the workflows.
+      templates = config.programs.nuclei-templates.extended.package.src;
+
+      # Lists the denial-of-service and similar templates that default scans
+      # skip. nuclei reads it only from the config directory and runs without it.
+      linkIgnoreFile = ''
+        nucleiConfig="''${NUCLEI_CONFIG_DIR:-''${XDG_CONFIG_HOME:-$HOME/.config}/nuclei}"
+        mkdir -p "$nucleiConfig"
+        ln -sfn ${templates}/.nuclei-ignore "$nucleiConfig/.nuclei-ignore"
+      '';
     in
     {
       options.programs.nuclei.extended = {
@@ -47,17 +60,15 @@ let
       };
 
       config = lib.mkIf cfg.enable {
-        # nuclei updates its templates through the update check that the wrapper
-        # turns off, so it reads the packaged ones instead.
-        programs.nuclei-templates.extended.enable = lib.mkOverride 1050 true;
-
         environment.systemPackages = [
-          (import ../_projectdiscovery.nix {
+          (import ./_projectdiscovery.nix {
             inherit lib pkgs;
             wrapperArgs = [
               "--set-default"
               "NUCLEI_TEMPLATES_DIR"
-              "${config.programs.nuclei-templates.extended.package}/share/nuclei-templates"
+              templates
+              "--run"
+              linkIgnoreFile
             ];
           } cfg.package)
         ];
