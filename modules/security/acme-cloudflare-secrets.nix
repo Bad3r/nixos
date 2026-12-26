@@ -11,21 +11,24 @@
   #   docs/sops/sops-dotfile.example.yaml.
   # - This module guards on the file’s presence to avoid evaluation failures.
   flake.nixosModules.base =
-    _:
+    { config, options, ... }:
     let
       cfTokenFile = secretsRoot + "/cf-api-token.yaml";
       cfTokenExists = builtins.pathExists cfTokenFile;
+      repoSecretsEnabled = lib.attrByPath [ "security" "repoSecrets" "enable" ] true config;
     in
     {
       # Hosts import the shared sops runtime module separately, so this module
-      # only declares the secret here.
-      config = lib.mkIf cfTokenExists {
-        sops.secrets."cf-api-token" = {
-          sopsFile = cfTokenFile;
-          key = "cf_api_token"; # read the single YAML key value
-          mode = "0400";
-          path = "/run/secrets/cf-api-token";
-        };
-      };
+      # only declares the secret when sops options exist and repo secrets are enabled.
+      config = lib.optionalAttrs (options ? sops) (
+        lib.mkIf (cfTokenExists && repoSecretsEnabled) {
+          sops.secrets."cf-api-token" = {
+            sopsFile = cfTokenFile;
+            key = "cf_api_token"; # read the single YAML key value
+            mode = "0400";
+            path = "/run/secrets/cf-api-token";
+          };
+        }
+      );
     };
 }
