@@ -77,7 +77,8 @@ List/purge omit direct inherited `--include` and `--exclude` options because Dup
 Repair retains those filters.
 Explicit CLI passthrough and parameter files are forwarded unchanged; filters supplied through either still cause Duplicati to reject list/purge.
 
-- One R2 bucket holds backups for every host. Per-host isolation is by prefix (`<host>/`), per-target isolation is by sub-prefix (`<target>/`).
+- One R2 bucket holds backups for every host.
+  Per-host isolation is by prefix (`<host>/`), per-target isolation is by sub-prefix (`<target>/`).
 - The encrypted manifest is shared across hosts. Targets whose source path does not exist on a given host fail loudly with `SourceIsMissing` rather than silently writing under that host prefix.
 - Disabling a target (`enable: false` in the manifest) is the supported reversible mechanism. The generator removes its units on the next activation; remote backups stay intact.
 - The duplicati passphrase is per-archive. Rotating it abandons every existing backup. Treat it as immutable for the life of the bucket.

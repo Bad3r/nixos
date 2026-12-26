@@ -149,11 +149,16 @@ stdenvNoCC.mkDerivation {
     "$bin" --db "$db" versions test 2>/dev/null || rc=$?
     test "$rc" -eq 65
 
-    # When the manifest is unreadable, the fallback probes the slug-subdir
-    # variant first; this is the path reported in the failure message.
+    # When the manifest is unreadable, the fallback probes the directory named
+    # after the key first; this is the path reported in the failure message.
     fallback_err=$( "$bin" --config /nonexistent/manifest.json versions test 2>&1 || true )
     echo "$fallback_err" \
       | grep -q 'database not found: /var/lib/duplicati-r2/test/duplicati-r2-test.sqlite'
+    fallback_err=$( "$bin" --config /nonexistent/manifest.json versions archive.2026 2>&1 || true )
+    echo "$fallback_err" \
+      | grep -qF 'database not found: /var/lib/duplicati-r2/archive.2026/duplicati-r2-archive-2026.sqlite'
+    # The directory archive-2026 belongs to a target of that name.
+    if grep -qF '/archive-2026/' <<<"$fallback_err"; then exit 1; fi
 
     rm -rf "$work"
     runHook postInstallCheck
