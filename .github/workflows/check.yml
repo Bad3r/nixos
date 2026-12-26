@@ -16,7 +16,9 @@ concurrency:
   # gitleaks-scan also builds (the hook and its fixture suite), but those are
   # small and cheap to redo; cache-push.yml opts out because its long builds
   # are worth preserving.
-  group: check-${{ github.event.pull_request.number || github.run_id }}
+  # Pushes to main share a group, where a new run replaces the one that waits
+  # and leaves the running one alone. A dispatched run gets a group of its own.
+  group: check-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   # No job here writes. The trigger above mints this token for every pull
