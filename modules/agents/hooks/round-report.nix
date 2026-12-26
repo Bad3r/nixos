@@ -199,7 +199,8 @@ in
               "1 set -o pipefail; (rg foo && make) | cmp - b" "1 make && (cd x && ls) | rg foo" "1 set -e; out=\$(make); out=\$(rg foo)" \
               "1 make; if true; then exit 1; fi; cmp a b" \
               "1 make; [ \$? -eq 0 ] && echo PASS" "1 make; rc=\$?; tail log; [ \$rc -eq 0 ] && echo ok" "1 make; [[ \\\"\$?\\\" -eq 0 ]]" \
-              "1 make; [ \$? -eq 0 ] || exit 1; cmp a b" "1 grep -q FAIL log && echo failed && exit 1" "1 [ -s errors.txt ] && exit 1; cmp a b"; do
+              "1 make; [ \$? -eq 0 ] || exit 1; cmp a b" "1 grep -q FAIL log && echo failed && exit 1" "1 [ -s errors.txt ] && exit 1; cmp a b" \
+              "1 echo failed; exit 1; cmp a b" "1 if [ -s errors.txt ]; then exit 1; fi; cmp a b"; do
               fail "''${call#* }" "''${call%% *}"
             done
             # Setup that fails also exits 1, but then the search never ran.
@@ -207,7 +208,7 @@ in
               "error: Could not access '/nope/f'" "/bin/bash: line 1: /nope/f: No such file or directory" "(eval):1: no such file or directory: /nope/f"; do
               payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && echo x > /nope/f && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
             done
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (57)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (59)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }

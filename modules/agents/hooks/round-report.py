@@ -64,8 +64,10 @@ SETUP = re.compile(
     r"(?!.*2>)(?:(?:cd|pushd|echo|printf|export|set|sleep|true|exit|return)(?:[\s)]|$)"
     r"|\w+=(?:(?!\$_)[^\s)])*[\s)]*$)"
 )
-# "&& exit 1" ends a command with a failure on purpose.
-DELIBERATE = re.compile(r"(?:exit|return)\s+(?!0+(?:[\s)]|$))[^\s)]")
+# An "exit 1" that ends a command on purpose. After "||" it passes on a failed check.
+DELIBERATE = re.compile(
+    r"(?:^|[;\n&(){]|\b(?:then|else|do)\s)\s*(?:exit|return)\s+(?!0+(?:[\s;)]|$))[^\s;)]"
+)
 # A test of an earlier command's status answers for that command, not for itself.
 STATUS_TEST = re.compile(r"(?:test|\[\[?)(?:[\s)]|$)")
 STATUS_READ = re.compile(r"\$\{?(?:\?|(?:pipe)?status\b)", re.IGNORECASE)
@@ -643,7 +645,7 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
         ]
         for text in [*STATEMENT_END.split(code), last_statement(code)]
     ]
-    if any(DELIBERATE.match(part[-1]) for parts in statements for part in parts[1:]):
+    if DELIBERATE.search(code):
         return False
     last = statements[-1]
     deciding = statements if ENDS_EARLY.search(code) else [last]
