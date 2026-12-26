@@ -123,15 +123,18 @@ dir=$(sudo jq -r --arg slug "$slug" \
 # Keep the units from running without a database
 sudo systemctl stop duplicati-r2-{backup,verify}-"$slug".{timer,service}
 
-# Keep a damaged database for a later look; skip this if the file is gone
+# Keep a damaged database and its journal files for a later look; skip this if they are gone
+kept="$dir/damaged-$slug-$(date -u +%Y%m%d-%H%M%S)"
+sudo mkdir "$kept"
 sudo flock "/run/duplicati-r2/locks/$slug.lock" \
-  mv "$dir/duplicati-r2-$slug.sqlite"{,".damaged-$(date -u +%Y%m%d-%H%M%S)"}
+  find "$dir" -maxdepth 1 -name "duplicati-r2-$slug.sqlite*" -exec mv -t "$kept" {} +
 
 sudo scripts/duplicati-r2-repair.sh "$slug" &&
   sudo systemctl start duplicati-r2-{backup,verify}-"$slug".timer
 ```
 
-The timers stay stopped if the repair fails, because a backup must not start on a partial database.
+If the repair fails, the timers stay stopped until the next reboot or deploy.
+Repeat the repair before that, because a backup must not start on a partial database.
 
 Without verification in the manifest, `systemctl` reports that the verify units do not exist.
 Users in `stateDirReadableBy` can read the new database after the next backup.

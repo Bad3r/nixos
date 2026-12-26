@@ -52,11 +52,13 @@ getfacl /var/lib/duplicati-r2/ | grep -E '^(user|mask)'
 # Expect mask::r-x, and no `#effective:---` on the user's line.
 ```
 
+Taking a user out of the list leaves their entries in place.
+Remove them after the deploy with `sudo setfacl -R -x u:<user>,d:u:<user> /var/lib/duplicati-r2`.
+
 A directory that still shows `mask::---` needs its mask set again:
 
 ```bash
-sudo find /var/lib/duplicati-r2 -exec setfacl -m m::r-x {} +
-sudo find /var/lib/duplicati-r2 -type d -exec setfacl -d -m m::r-x {} +
+sudo setfacl -R -m m::rX,d:m::rX /var/lib/duplicati-r2
 ```
 
 **Env file.** Each user gets a copy at `/run/secrets/rendered/duplicati-r2-env-<user>`, owned by them with mode 0400.
@@ -141,7 +143,7 @@ Treat aborts as final: the part data is gone after `AbortMultipartUpload`. Cross
 A quarterly audit covers everything noted above:
 
 1. Confirm `secrets/duplicati-r2.yaml` and `secrets/duplicati-config.json` decrypt under the current age key.
-2. Verify `services.duplicati-r2.stateDirReadableBy` matches the maintainer set; remove stale entries.
+2. Verify `services.duplicati-r2.stateDirReadableBy` matches the maintainer set; remove stale names and [their ACL entries](#state-directory-and-env-file-access).
 3. Inspect bucket lifecycle (`GET ?lifecycle`) and confirm no abort-multipart rule has been re-attached.
 4. List in-progress multipart uploads; abort anything older than the longest expected backup.
 5. Run `duplicati-cli test <dest> 200 --dbpath=<db>` against each active target, or rely on the verify timer's logs. Run a direct call under `sudo flock /run/duplicati-r2/locks/<slug>.lock` so that it does not overlap a backup.
