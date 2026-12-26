@@ -153,6 +153,17 @@
             match=(saved) mbegin=(3) mend=(7)
             urldecode '%41' >/dev/null
             [[ $match[1] == saved && $mbegin[1] == 3 && $mend[1] == 7 ]]
+            autoload -Uz urlencode
+            [[ $(urlencode $'a\nb\tc') == 'a%0Ab%09c' ]]
+            [[ $(urlencode -n) == '-n' ]]
+            [[ $(urlencode -e) == '-e' ]]
+            [[ $(urlencode "hello" "-r") == 'hello+-r' ]]
+            [[ $(urlencode -- -r) == '-r' ]]
+            [[ $(urlencode -- --) == '--' ]]
+            [[ $(urlencode -P "a b") == 'a%20b' ]]
+            [[ $(urlencode -rP "a b=") == 'a%20b%3D' ]]
+            [[ $(urlencode -) == '-' ]]
+            [[ $(urlencode "-rate=5") == '-rate=5' ]]
             ZEOF
 
             touch "$out"
