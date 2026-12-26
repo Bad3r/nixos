@@ -114,9 +114,8 @@ Target attribute names are normalized into a slug used for unit names, the per-t
 A target `photos.old.` has the units `duplicati-r2-backup-photos-old.*` and the database `duplicati-r2-photos-old-.sqlite`.
 
 Use only ASCII letters, digits, `.`, `_` and `-` in a target name, and don't start it with `-`.
-The generated units do not quote it, so a name with a space is never backed up.
 
-Slugs collide deterministically: `bank/data` and `bank-data` both normalize to `bank-data`. Pick attribute names that already match the normalized form to keep manifest, units, and SQLite filenames identical.
+Two enabled targets whose names normalize to the same slug, such as `bank/data` and `bank-data`, stop the unit generator. Pick attribute names that already match the normalized form to keep manifest, units, and SQLite filenames identical.
 
 ## Bucket layout
 
