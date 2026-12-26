@@ -548,13 +548,15 @@ test_fetch_does_not_unregister_missing_worktrees() {
 	make_fixture autogc
 	add_worktree_branch feat/gone-dir "${root}/proj/gone-dir"
 	rm -r "${root}/proj/gone-dir"
-	# Any fetch now runs a gc that prunes missing worktrees at once.
-	git -C "${repo}" config gc.autoPackLimit 1
-	git -C "${repo}" config gc.autoDetach false
-	git -C "${repo}" config gc.worktreePruneExpire now
 	git -C "${repo}" repack -q -d
 	git -C "${repo}" commit -q --allow-empty -m "second pack"
 	git -C "${repo}" repack -q -d
+	# Any fetch now prunes missing worktrees at once, in Git's old and new
+	# maintenance strategies. Last, because a commit would do the same.
+	git -C "${repo}" config gc.autoPackLimit 1
+	git -C "${repo}" config maintenance.autoDetach false
+	git -C "${repo}" config gc.worktreePruneExpire now
+	[[ -d ${repo}/.git/worktrees/gone-dir ]] || fail "autogc: unregistered before the run"
 
 	out="${tmpdir}/autogc.out"
 	run_sut "${out}" --repo "${repo}" --root "${root}"
