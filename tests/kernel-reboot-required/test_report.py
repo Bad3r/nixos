@@ -67,6 +67,16 @@ class KernelReportTest(unittest.TestCase):
         for generation in ("activated", "booted"):
             self.assertEqual(report[generation]["kernel_releases"], ["6.12"])
 
+    def test_symlinked_modules_root(self) -> None:
+        """A linked modules directory is searched through its target."""
+        (self.root / "image").touch()
+        target = self.root / "module-tree"
+        (target / "6.12").mkdir(parents=True)
+        self.modules.rmdir()
+        self.modules.symlink_to(target)
+        rc, report = self.report()
+        self.assertEqual((rc, report["reboot_required"]), (0, False))
+
 
 if __name__ == "__main__":
     unittest.main()
