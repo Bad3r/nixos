@@ -488,8 +488,19 @@ submodule_history() (
 	# The reflog has the commits that a detached HEAD has moved away from.
 	reflog="$(git reflog show --format=%H HEAD --)" || return 1
 	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
+	# Tags of a remote can be on none of its branches. Without an answer from it,
+	# its tags count as local.
+	pushed_tags=()
+	if [[ -n $(git tag) ]]; then
+		# Without these, git and ssh can open the SSH_ASKPASS dialog.
+		export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS='' SSH_ASKPASS_REQUIRE=never
+		mapfile -t pushed_tags < <(git remote | while IFS= read -r remote; do
+			git ls-remote --tags --refs "${remote}" </dev/null || true
+		done |
+			cut -f1 | git cat-file --batch-check='%(objectname)' | sed '/ missing$/d')
+	fi
 	git log --format="unpushed commit in $2: %h %s" \
-		--exclude=refs/stash --exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- || return 1
+		--exclude=refs/stash --exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes "${pushed_tags[@]}" -- || return 1
 	stashes="$(git stash list --format="stash in $2: %gs")" || return 1
 	# The list comes from the reflog, which can be gone while the stash is not.
 	# A broken ref reads like a missing one.

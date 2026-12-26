@@ -99,7 +99,7 @@ skipped without `--force`.
   shorthand; the 1st and 15th give an approximately two-week cadence.
 - `Persistent=true`, so a missed run fires after the next login or boot.
 - The service runs `prune-stale-worktrees --apply` with the configured roots
-  and repos, never `--force`, with `GIT_TERMINAL_PROMPT=0` and a 30 minute
+  and repos, never `--force`, without password prompts and with a 30 minute
   timeout.
 - Shared hosts enable it for the primary user with the `~/nixos` checkout as
   an explicit `--repo`. Disable per host or per user by setting
@@ -134,7 +134,7 @@ Save what you need, then run `git worktree remove <path>`:
   The report names the changes that a rebase or merge set aside; keep those of the worktree itself with `git stash store <commit>`.
 - What is reported `in <submodule>` exists only in `modules/<submodule>`; copy it to another clone of the submodule.
   Run `GIT_DIR=<modules/submodule> GIT_WORK_TREE=/ git push <clone> <commit>:refs/heads/<new-branch>`, with `stash@{<n>}` as the commit for a stash.
-  Restore a stash or set-aside changes there with `git stash apply <new-branch>`.
+- Restore a stash or set-aside changes in that clone with `git stash apply <new-branch>`.
 
 Unless `gc.worktreePruneExpire` is `never` for the repository, don't wait long: Git's own maintenance unregisters a missing worktree after that time, three months by default.
 
