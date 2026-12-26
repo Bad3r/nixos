@@ -226,6 +226,84 @@ test_protects_branch_checked_out_in_primary_worktree() {
 	pass
 }
 
+test_skips_branch_that_a_worktree_is_rebasing() {
+	local out mode wt branch
+	make_fixture inuse
+	git init -q -b main "${tmpdir}/inuse-source"
+	init_repo_config "${tmpdir}/inuse-source"
+	git -C "${tmpdir}/inuse-source" commit -q --allow-empty -m "initial submodule"
+	git -C "${repo}" -c protocol.file.allow=always submodule add -q "${tmpdir}/inuse-source" sub
+	git -C "${repo}" commit -q -m "add submodule"
+	git -C "${repo}" push -q origin main
+	for wt in here gone; do
+		add_worktree_branch "feat/rebase-${wt}" "${root}/proj/${wt}"
+		git -C "${root}/proj/${wt}" branch "feat/stacked-${wt}"
+		git -C "${root}/proj/${wt}" push -q -u origin "feat/stacked-${wt}"
+		git -C "${root}/proj/${wt}" commit -q --allow-empty -m "top"
+		git -C "${root}/proj/${wt}" push -q
+		git -C "${root}/proj/${wt}" -c protocol.file.allow=always submodule update -q --init
+		printf '%s\n' local >>"${root}/proj/${wt}/README.md"
+		git -C "${root}/proj/${wt}" -c rebase.autoStash=true -c sequence.editor='sed -i 1ibreak' \
+			rebase -q -i --update-refs HEAD~2 2>/dev/null
+		delete_on_origin "feat/rebase-${wt}"
+		delete_on_origin "feat/stacked-${wt}"
+	done
+	init_repo_config "${root}/proj/gone/sub"
+	git -C "${root}/proj/gone/sub" commit -q --allow-empty -m "only copy"
+	rm -r "${root}/proj/gone"
+	# A crash can leave an empty state file.
+	: >"${repo}/.git/BISECT_START"
+
+	out="${tmpdir}/inuse.out"
+	for mode in "" --apply --force; do
+		run_sut "${out}" --repo "${repo}" --root "${root}" ${mode:+"${mode}"}
+		for wt in here gone; do
+			for branch in "feat/rebase-${wt}" "feat/stacked-${wt}"; do
+				assert_contains "${out}" "branch=${branch} .*worktree=${root}/proj/${wt} .*state=skipped reason=in-use" "in-use"
+				assert_branch_exists "${branch}" "in-use"
+			done
+		done
+		assert_contains "${out}" "missing worktree ${root}/proj/gone: uncommitted changes set aside by the rebase: [0-9a-f]{40}" "in-use"
+		assert_contains "${out}" "unpushed commit in sub: .* only copy" "in-use"
+	done
+	[[ -z $(git -C "${repo}" for-each-ref refs/prune-backup) ]] || fail "in-use: backup ref for a kept branch" "${out}"
+	pass
+}
+
+test_removes_branch_that_shares_its_name_with_a_tag() {
+	local out
+	make_fixture sametag
+	git -C "${repo}" branch feat/tagged
+	git -C "${repo}" push -q -u origin feat/tagged
+	git -C "${repo}" tag feat/tagged
+	delete_on_origin feat/tagged
+
+	out="${tmpdir}/sametag.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "same-tag: expected exit 0, got ${sut_status}" "${out}"
+	assert_branch_absent feat/tagged "same-tag"
+	pass
+}
+
+test_skipped_branches_do_not_query_remotes() {
+	local out
+	make_fixture noquery
+	git -C "${repo}" switch -q -c feat/excluded
+	git -C "${repo}" push -q -u origin feat/excluded
+	git -C "${repo}" commit -q --allow-empty -m "local work"
+	git -C "${repo}" switch -q main
+	# Fetching works, but listing pull requests would fail.
+	git -C "${repo}" remote add broken "${tmpdir}/missing.git"
+	git -C "${repo}" config remote.broken.skipFetchAll true
+	delete_on_origin feat/excluded
+
+	out="${tmpdir}/noquery.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}" --exclude 'feat/*'
+	assert_contains "${out}" "branch=feat/excluded .*state=skipped reason=excluded" "no-query"
+	assert_not_contains "${out}" "cannot list the pull requests" "no-query"
+	pass
+}
+
 test_skips_unpushed_commits_without_force() {
 	local out wt
 	make_fixture unpushed
@@ -486,7 +564,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	git -C "${repo}" commit -q -m "add submodule"
 	git -C "${repo}" push -q origin main
 
-	for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable pushed; do
+	for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable no-reflog pushed; do
 		wt="${root}/proj/feat-sub-${kind}"
 		add_worktree_branch "feat/sub-${kind}" "${wt}"
 		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
@@ -504,6 +582,13 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 				git -C "${sub}" reflog expire --expire=now --all
 			fi
 			[[ ${kind} != unborn ]] || git -C "${sub}" checkout -q --orphan scratch
+			;;
+		no-reflog)
+			git -C "${sub}" commit -q --allow-empty -m "only copy"
+			git -C "${sub}" checkout -q origin/main
+			# Unreadable for root too.
+			rm "${sub_git}/logs/HEAD"
+			mkdir "${sub_git}/logs/HEAD"
 			;;
 		stash | expired-stash | archived)
 			printf '%s\n' secret >"${sub}/file"
@@ -531,12 +616,14 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
 			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
 		fi
-		for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable; do
+		for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable no-reflog; do
 			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
 			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
 		done
-		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 9 ]] ||
+		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' -type f | wc -l) -ge 10 ]] ||
 			fail "missing-sub ${mode}: submodule repository deleted" "${out}"
+		[[ $(grep -c "stash in deps/sub: " "${out}") -eq 2 ]] ||
+			fail "missing-sub ${mode}: expected one line for each stash" "${out}"
 		assert_contains "${out}" "unreadable history in .*/modules/deps/sub" "missing-sub ${mode}"
 	done
 	assert_branch_absent feat/sub-pushed "missing-sub"
@@ -560,6 +647,7 @@ test_fetch_does_not_unregister_missing_worktrees() {
 
 	out="${tmpdir}/autogc.out"
 	run_sut "${out}" --repo "${repo}" --root "${root}"
+	assert_contains "${out}" "repo=.* fetch=ok" "autogc"
 	[[ -d ${repo}/.git/worktrees/gone-dir ]] || fail "autogc: fetch unregistered the worktree" "${out}"
 	pass
 }
@@ -818,6 +906,9 @@ test_dry_run_reports_and_preserves
 test_apply_removes_branch_worktree_and_backs_up
 test_protects_master_branch
 test_protects_branch_checked_out_in_primary_worktree
+test_skips_branch_that_a_worktree_is_rebasing
+test_removes_branch_that_shares_its_name_with_a_tag
+test_skipped_branches_do_not_query_remotes
 test_skips_unpushed_commits_without_force
 test_removes_branch_behind_its_upstream
 test_removes_branch_with_pull_request_on_another_remote

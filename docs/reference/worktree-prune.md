@@ -52,29 +52,20 @@ only surface in the journal, not as a failed unit.
   repository for that run.
 - `main`, `master`, the repository default branch, and the branch checked out
   in the primary worktree are never touched.
-- Worktree removal goes through `scripts/git-worktree-remove-safe.sh`, which
-  refuses dirty, untracked, non-disposable-ignored, locked, and
-  dirty-submodule state, and submodule commits or stashes that are on no
-  remote. The helper is the final arbiter: a worktree the
-  dry-run lists as removable can still be refused at apply time, reported as
-  `reason=helper-refused`.
+- A branch that a worktree is rebasing or bisecting is skipped as `reason=in-use`, also with `--force`, because Git refuses to delete it.
+  Finish or abort the operation in the reported worktree, or see [Missing worktree](#missing-worktree) when its directory is gone.
+- Worktree removal goes through `scripts/git-worktree-remove-safe.sh`, which refuses dirty, untracked, non-disposable-ignored, locked and dirty-submodule state.
+  It also refuses commits of a detached HEAD that are on no branch, tag or remote, and submodule commits or stashes that are on no remote.
+- The helper is the final arbiter: a worktree the dry-run lists as removable can still be refused at apply time, reported as `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.
-- A worktree whose directory is gone still has its submodule repositories in the
-  main repository, and unregistering it deletes them. When one holds commits or
-  stashes that are on no remote, the candidate is skipped as
-  `reason=unpushed-submodule`, also with `--force`. A commit amended before its
-  push counts too. Check the listed commits, then clear the candidate with
-  `git worktree remove <path>`. If the script reports an unreadable history, it
-  may not list every commit. Inspect the repositories under
-  `<git-common-dir>/worktrees/<name>/modules` before you clear that candidate.
+- A worktree whose directory is gone is only unregistered, without the helper.
+  When its submodule repositories hold commits or stashes that are on no remote, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](#missing-worktree).
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
   backup ref instead, and deletion uses `-D` after the backup exists.
-- `pushed=verified` means the remote has the branch tip: the last-seen
-  upstream commit contains it, a remote branch contains it, or it is the head of
-  a pull request on any remote (`refs/pull/<n>/head`, which GitHub keeps after
-  the branch is deleted).
+- `pushed=verified` means the remote has the branch tip, or had it when it was last fetched.
+  That is the case when the last-seen upstream commit or a remote branch contains it, or when it is the head of a pull request on any remote (`refs/pull/<n>/head`, which GitHub keeps after the branch is deleted).
 - Every run, dry runs included, fetches with `--prune`, which deletes the
   tracking refs of the candidates. It first records each branch's upstream
   commit as `refs/prune-upstream/<branch>`, so later runs can still compare.
@@ -133,6 +124,16 @@ journalctl --user -u worktree-prune.service
   `git stash apply`.
 - Backup refs expire after `--backup-retention-days` (default 90) on later
   apply runs. Discarded `flake.lock` drift is not preserved.
+
+### Missing worktree
+
+`<git-common-dir>/worktrees/<name>` still holds the state of a worktree whose directory is gone, and unregistering the worktree deletes it.
+Save what you need, then run `git worktree remove <path>`:
+
+- The report lists submodule commits and stashes that are on no remote, including commits amended before their push. For an unreadable history, inspect the repositories under `modules` yourself.
+- `logs/HEAD` names the commits of an unfinished rebase. The report names the changes that the rebase set aside; keep them with `git stash store <commit>`.
+
+Don't wait long: Git's own maintenance unregisters a missing worktree after `gc.worktreePruneExpire`, three months by default.
 
 ## Tests
 
