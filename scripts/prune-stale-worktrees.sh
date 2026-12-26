@@ -485,9 +485,10 @@ staged_changes() {
 	local staged
 	[[ -e $1/index ]] || return 0
 	# core.worktree of a submodule names the missing directory.
-	if ! staged="$(GIT_DIR="$1" GIT_WORK_TREE=/ git diff-index --cached --name-only --ignore-submodules=none HEAD --)"; then
+	if ! staged="$(GIT_DIR="$1" GIT_WORK_TREE=/ git diff-index --cached --name-status --ita-invisible-in-index --ignore-submodules=none HEAD --)"; then
 		printf 'unreadable staged changes in %s\n' "$1"
-	elif [[ -n ${staged} && ${staged}$2 != flake.lock ]]; then
+	elif [[ -n ${staged} && ${staged}$2 != [MD]$'\tflake.lock' ]]; then
+		staged="$(cut -f2- <<<"${staged}")"
 		printf 'staged changes%s: %s\n' "$2" "${staged//$'\n'/, }"
 	fi
 }

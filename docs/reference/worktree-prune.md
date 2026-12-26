@@ -95,12 +95,9 @@ skipped without `--force`.
 
 `programs.worktreePrune` (Home Manager) provisions a user service and timer:
 
-- `OnCalendar=*-*-01,15 05:00:00` by default. systemd has no `biweekly`
-  shorthand; the 1st and 15th give an approximately two-week cadence.
+- `OnCalendar=*-*-01,15 05:00:00` by default, about every two weeks. systemd has no `biweekly` shorthand.
 - `Persistent=true`, so a missed run fires after the next login or boot.
-- The service runs `prune-stale-worktrees --apply` with the configured roots
-  and repos, never `--force`, without password prompts and with a 30 minute
-  timeout.
+- The service runs `prune-stale-worktrees --apply` with the configured roots and repos, never `--force`, without password prompts and with a 30 minute timeout.
 - Shared hosts enable it for the primary user with the `~/nixos` checkout as
   an explicit `--repo`. Disable per host or per user by setting
   `programs.worktreePrune.enable = false;` at a higher priority, or adjust
@@ -117,9 +114,7 @@ journalctl --user -u worktree-prune.service
 
 - Deleted branch: `git branch <name> "$(git rev-parse 'refs/prune-backup/<name>/<epoch>')"`.
   List backups with `git for-each-ref refs/prune-backup`.
-- Force-stashed worktree state: `git stash list` shows
-  `prune-stale-worktrees: <branch> <timestamp>` entries; restore with
-  `git stash apply`.
+- Force-stashed worktree state: `git stash list` shows `prune-stale-worktrees: <branch> <timestamp>` entries; restore with `git stash apply`.
 - Backup refs expire after `--backup-retention-days` (default 90) on later
   apply runs. Discarded `flake.lock` drift is not preserved.
 
@@ -130,12 +125,14 @@ Save what you need, then run `git worktree remove <path>`:
 
 - The report lists submodule commits and stashes that are on no remote, including commits amended before their push.
   For an unreadable history, inspect the repositories under `modules` yourself.
-- `git --git-dir=<git-common-dir>/worktrees/<name> write-tree` prints a tree that holds the staged files.
+- For staged changes, set `GIT_DIR=<git-common-dir>/worktrees/<name> GIT_WORK_TREE=/` and run `git write-tree`, which prints a tree that holds the staged files.
   In another worktree, `git restore --source=<tree> -- <file>` writes one of them.
+  With unresolved conflicts it prints no tree: `git ls-files --stage` lists the files, and `git cat-file blob <id>` prints one.
 - `logs/HEAD` names the commits of an unfinished rebase.
   The report names the changes that a rebase or merge set aside; keep those of the worktree itself with `git stash store <commit>`.
 - What is reported `in <submodule>` exists only in `modules/<submodule>`; copy it to another clone of the submodule.
   Run `GIT_DIR=<modules/submodule> GIT_WORK_TREE=/ git push <clone> <commit>:refs/heads/<new-branch>`, with `stash@{<n>}` as the commit for a stash.
+  For staged changes, `git commit-tree <tree> -p HEAD -m staged` makes the commit.
 - Restore a stash or set-aside changes in that clone with `git stash apply <new-branch>`.
 
 Unless `gc.worktreePruneExpire` is `never` for the repository, don't wait long: Git's own maintenance unregisters a missing worktree after that time, three months by default.
