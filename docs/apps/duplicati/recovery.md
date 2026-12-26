@@ -127,9 +127,11 @@ sudo systemctl stop duplicati-r2-{backup,verify}-"$slug".{timer,service}
 sudo flock "/run/duplicati-r2/locks/$slug.lock" \
   mv "$dir/duplicati-r2-$slug.sqlite"{,".damaged-$(date -u +%Y%m%d-%H%M%S)"}
 
-sudo scripts/duplicati-r2-repair.sh "$slug"
-sudo systemctl start duplicati-r2-{backup,verify}-"$slug".timer
+sudo scripts/duplicati-r2-repair.sh "$slug" &&
+  sudo systemctl start duplicati-r2-{backup,verify}-"$slug".timer
 ```
+
+The timers stay stopped if the repair fails, because a backup must not start on a partial database.
 
 Without verification in the manifest, `systemctl` reports that the verify units do not exist.
 Users in `stateDirReadableBy` can read the new database after the next backup.

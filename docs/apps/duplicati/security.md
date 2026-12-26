@@ -5,9 +5,9 @@ Threat model, secret layout, state-directory access, credential rotation and the
 ## Threat model
 
 - **Credentials in Git.** `secrets/duplicati-r2.yaml` is encrypted with SOPS for the host's age key.
-  The plaintext exists only at runtime, in `/etc/duplicati/r2.env` and the [per-user copies](#state-directory-and-env-file-access).
+  The plaintext exists only at runtime, in `/etc/duplicati/r2.env`, the [per-user copies](#state-directory-and-env-file-access) and `/run/secrets/duplicati-r2/`.
 - **Paths and schedules in the manifest.** `secrets/duplicati-config.json` is encrypted the same way.
-  The plaintext exists only in `/run/duplicati-r2/config.json`, on tmpfs and readable by root.
+  The plaintext exists only at runtime, in `/run/duplicati-r2/config.json` and `/run/secrets/duplicati-r2/manifest`, both readable by root.
 - **Backup contents in the bucket.** Duplicati encrypts every volume with AES-256 and an HMAC before the upload, keyed by `DUPLICATI_PASSPHRASE`.
   R2 holds only ciphertext, so its keys alone don't open a backup.
 - **File names in the local database.** The state directory is closed to all but root and the users in `stateDirReadableBy`.
