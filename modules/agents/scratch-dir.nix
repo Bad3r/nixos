@@ -227,6 +227,8 @@ in
           // lib.optionalAttrs (mountGate.unitConfig ? ConditionPathIsMountPoint) {
             ProtectSystem = "strict";
             ReadWritePaths = [ mountGate.unitConfig.ConditionPathIsMountPoint ];
+            # Codex cannot write to the mirrors, so a link must not lead there.
+            InaccessiblePaths = [ "-${config.localMirrors.root}" ];
           };
         };
         timers.agents-scratch-sweep = {
