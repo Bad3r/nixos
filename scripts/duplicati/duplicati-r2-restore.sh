@@ -377,6 +377,10 @@ if [[ -n ${R2_S3_ENDPOINT_URL:-} ]]; then
 	export AWS_ENDPOINT_URL="$R2_S3_ENDPOINT_URL"
 elif [[ -n ${R2_S3_ENDPOINT:-} ]]; then
 	export AWS_ENDPOINT_URL="https://${R2_S3_ENDPOINT}"
+elif [[ -n ${AWS_ENDPOINT_URL:-} ]]; then
+	export AWS_ENDPOINT_URL
+elif [[ -n ${R2_ACCOUNT_ID:-} ]]; then
+	export AWS_ENDPOINT_URL="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 fi
 
 if [[ -z ${AWS_REGION:-} && -z ${AWS_DEFAULT_REGION:-} ]]; then
@@ -398,7 +402,7 @@ elif [[ -n ${AWS_ENDPOINT_URL:-} ]]; then
 	server_name=${server_name#http://}
 fi
 if [[ -z $server_name ]]; then
-	echo "could not resolve R2 endpoint hostname (set R2_S3_ENDPOINT or R2_S3_ENDPOINT_URL)" >&2
+	echo "could not resolve R2 endpoint hostname (set R2_S3_ENDPOINT, R2_S3_ENDPOINT_URL, AWS_ENDPOINT_URL, or R2_ACCOUNT_ID)" >&2
 	exit 66
 fi
 

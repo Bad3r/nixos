@@ -114,6 +114,22 @@ class RestoreTests(unittest.TestCase):
             self.assertEqual(self._last_call()["argv"][0], "restore")
             self.calls.unlink()
 
+    def test_account_endpoint(self) -> None:
+        """The account supplies the default host for both the SDK and the restore URL."""
+        for endpoint, host in (
+            ([], "test-account.r2.cloudflarestorage.com"),
+            (["AWS_ENDPOINT_URL=https://aws.invalid"], "aws.invalid"),
+            (["R2_S3_ENDPOINT=host.invalid"], "host.invalid"),
+            (["R2_S3_ENDPOINT_URL=https://url.invalid"], "url.invalid"),
+        ):
+            with self.subTest(host=host):
+                self._write_settings("R2_ACCOUNT_ID=test-account", *endpoint)
+                self._restore()
+                call = self._last_call()
+                self.assertEqual(call["endpoint"], f"https://{host}")
+                self.assertIn(f"&s3-server-name={host}&", call["argv"][1])
+                self.calls.unlink()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
