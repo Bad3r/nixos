@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, override
 
 from browser_fetch import urls
 
-from kagi_search.fetch import HTML_TYPES
+from kagi_search.fetch import DELETE_CODE_POINT, HTML_TYPES, LAST_CONTROL_CODE_POINT
 from kagi_search.page import VOID
 
 if TYPE_CHECKING:
@@ -165,7 +165,15 @@ class _Renderer(HTMLParser):
             _ = parts.port
         except ValueError:
             return None
-        return url if parts.scheme.lower() in {"http", "https"} and parts.hostname else None
+        host = parts.hostname
+        if parts.scheme.lower() not in {"http", "https"} or not host:
+            return None
+        if any(
+            char.isspace() or ord(char) <= LAST_CONTROL_CODE_POINT or ord(char) == DELETE_CODE_POINT
+            for char in host
+        ):
+            return None
+        return url
 
     def _close_link(self) -> None:
         link = self.link
