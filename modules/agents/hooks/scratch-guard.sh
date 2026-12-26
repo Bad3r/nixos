@@ -2,9 +2,9 @@
 # scratch and its regex-escaped scratchRe are prepended by scratch-guard.nix.
 # shellcheck disable=SC2154
 # PreToolUse hook that keeps $scratch sorted: writes under /tmp, files loose in
-# $scratch, and new top-level dirs without a task-like name are denied. The
-# shell wrappers point $TMPDIR at $scratch/sessions/<root session id>; files
-# the user keeps live in $scratch/<topic>/. Reads from /tmp stay allowed. A Claude session
+# $scratch, and new top-level dirs without a findable name are denied. The
+# shell wrappers point $TMPDIR at $scratch/sessions/<root session id>; material
+# to reuse or keep lives in $scratch/<topic>/. Reads from /tmp stay allowed. A Claude session
 # that got no $TMPDIR from the launcher or settings.json has none in its shell,
 # so there the reasons name the session dir and an expanded "$TMPDIR/x" is denied.
 #
@@ -89,9 +89,9 @@ deny() {
 	exit 0
 }
 
-topicHint="Only finished files the user asked to keep or memory must cite go in $scratch/<topic>/, named after the PR, branch, or task; builds, checkouts, and downloads never do."
+topicHint="Material that later work will reuse and files the user keeps go in $scratch/<topic>/: list $scratch and use the folder that covers the subject, or create one when none fits."
 if [ -n "$sessionDir" ]; then
-	hint="Reports, builds, throwaway checkouts, and downloads go in this session's $sessionDir$tmpdirNote. $topicHint"
+	hint="Whatever only this task needs, such as logs, builds, downloads, and one-off reports, goes in this session's $sessionDir$tmpdirNote. $topicHint"
 else
 	hint="$topicHint"
 fi
@@ -124,7 +124,7 @@ badTopic() {
 	return 1
 }
 
-topicRule="Name a new top-level dir in $scratch after the PR, branch, or task: a lowercase slug (a-z, 0-9, . _ -), not a generic word, ID, or mktemp-style suffix."
+topicRule="Name a new top-level dir in $scratch after its subject: a lowercase slug (a-z, 0-9, . _ -), not a generic word, ID, or mktemp-style suffix."
 
 # Pass create for tools that make a new file, so it lands in a session or topic
 # dir, or dest for an sbx host target, which may also name a directory.
@@ -192,7 +192,7 @@ checkCitation() {
 	*) path="${cwd:-/}/$path" ;;
 	esac
 	if isInstructionFile "$path" && grep -qF -- "$scratch/sessions/" <<<"$2"; then
-		deny "$1 would cite a path under $scratch/sessions/, which is swept after a week idle. Copy the finished file to $scratch/<topic>/ and cite that."
+		deny "$1 would cite a path under $scratch/sessions/, which is swept after a week idle. Copy the file to the folder in $scratch that covers its subject and cite that."
 	fi
 }
 
