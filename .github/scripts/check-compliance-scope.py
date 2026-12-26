@@ -241,6 +241,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/hosts/common/checks.nix",
         "modules/hosts/common/gsettings.nix",
     ),
+    "shell/cmd-clipboard": ("modules/shell/cmd-clipboard.nix",),
     "shell/zsh-startup": (
         "modules/shell/zsh/",
         "modules/apps/kitty/home.nix",
@@ -309,6 +310,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/ci-upstream-tracker/",
         ".github/scripts/upstream-tracker.sh",
     ),
+    "script-tests-direnv": (
+        "modules/meta/script-tests.nix",
+        "tests/direnv/",
+        "modules/apps/direnv/home.nix",
+    ),
     "script-tests-dnsleak": (
         "modules/meta/script-tests.nix",
         "tests/dnsleak/",
@@ -351,10 +357,25 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/services/duplicati-r2.nix",
         "modules/hosts/songbird/",
     ),
+    "script-tests-display-hotplug": (
+        "modules/meta/script-tests.nix",
+        "tests/display-hotplug/",
+        "modules/apps/i3wm/_display-hotplug.py",
+    ),
+    "script-tests-flameshot": (
+        "modules/meta/script-tests.nix",
+        "tests/flameshot/",
+        "modules/apps/flameshot/home.nix",
+    ),
     "script-tests-flake-ref": (
         "modules/meta/script-tests.nix",
         "tests/flake-ref/",
         "scripts/lib/flake-ref.sh",
+    ),
+    "script-tests-fdf": (
+        "modules/meta/script-tests.nix",
+        "tests/fdf/",
+        "packages/fdf/",
     ),
     "script-tests-generation-manager": (
         "modules/meta/script-tests.nix",
@@ -380,6 +401,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/install-fork-sync-workflow/",
         "scripts/install-fork-sync-workflow.sh",
+    ),
+    "script-tests-kernel-reboot-required": (
+        "modules/meta/script-tests.nix",
+        "tests/kernel-reboot-required/",
+        "scripts/check-kernel-reboot-required.sh",
     ),
     "script-tests-kitty-ssh-url-handler": (
         "modules/meta/script-tests.nix",
