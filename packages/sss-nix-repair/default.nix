@@ -335,7 +335,7 @@ writeShellApplication {
           if [ "$OVERALL_RC" -eq 0 ]; then
             OVERALL_RC="$TRUST_RC"
           fi
-          if [ $((TRUST_RC & 2)) -ne 0 ]; then
+          if [ "$TRUST_RC" -lt 128 ] && [ $((TRUST_RC & 2)) -ne 0 ]; then
             warn "some store paths have no trusted signature"
           else
             warn "signature check failed with exit code $TRUST_RC"
