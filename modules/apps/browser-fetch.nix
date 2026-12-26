@@ -8,14 +8,17 @@
   Summary:
     * Requests the page through curl-impersonate's Firefox profile with the cookies of Camoucat's profile, and writes back what the site sets.
     * Renders bot challenges and script-built pages in Camoucat on a private display, with one persistent profile and fingerprint.
-    * Prints the page as Markdown, or the WebFetch record as JSON.
+    * Prints the page as Markdown or as its source, or the WebFetch record as JSON.
 
   Options:
     --json: Print the WebFetch record as JSON instead of the page text.
+    --raw: Give an HTML page's source, or its DOM after a render, instead of Markdown.
     --offset N / --max-chars N: Print the text from code unit N, at most N code units.
     --browser auto|never|always: When to render in Camoucat (default auto).
+    --screenshot / --full-page: Render, save a PNG of the window or the full page and print its path.
     --deadline SECONDS: How long the whole fetch may take (default 240).
     --no-cookies: Neither read nor write Camoucat's cookie jar.
+    --save-dir DIR: Where binary bodies are saved (default ~/.cache/browser-fetch).
     login [URL]: Open URL (default https://kagi.com/signin) in a Camoucat window on this display to sign in by hand; closing it saves the cookies to the jar.
 */
 _:

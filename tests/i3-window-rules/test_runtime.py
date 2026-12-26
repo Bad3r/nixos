@@ -93,8 +93,7 @@ class RuntimeRules(unittest.TestCase):
         config = self.root / "i3.conf"
         config.write_text(f"font pango:monospace 8\nipc-socket {self.socket}\n")
         self.spawn(["i3", "-c", str(config)])
-        self.wait_for(self.socket.exists, "i3 IPC socket")
-        self.ipc = i3ipc.Connection(socket_path=str(self.socket))
+        self.wait_for(self.connect, "i3 to accept IPC connections")
         # i3ipc exposes no public close method for command-only connections.
         self.addCleanup(self.ipc._cmd_socket.close)  # noqa: SLF001
         self.rules = [
@@ -114,6 +113,14 @@ class RuntimeRules(unittest.TestCase):
             ),
             "temporary rule marks to be removed",
         )
+
+    def connect(self) -> bool:
+        """Open the IPC connection; i3 creates the socket file before it listens on it."""
+        try:
+            self.ipc = i3ipc.Connection(socket_path=str(self.socket))
+        except FileNotFoundError, ConnectionRefusedError:
+            return False
+        return True
 
     def spawn(self, command: list[str], **kwargs: object) -> subprocess.Popen:
         """Start a fixture process and register bounded cleanup."""

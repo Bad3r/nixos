@@ -13,7 +13,7 @@ journalctl --user -u git-mirror.service -n 50 --no-pager
 
 ## Steps per mirror
 
-A spec without a directory is cloned, gets the [maintenance](#maintenance) run, and is finished.
+A spec without a directory is cloned into `.partial-<directory>`, renamed when the clone is complete, gets the [maintenance](#maintenance) run, and is finished.
 An existing mirror goes through these steps:
 
 1. Fetch every remote, pruning deleted branches.
@@ -57,6 +57,7 @@ The fetch runs with auto-maintenance off, since that run detaches from the sync 
 Mirrors stay out of `maintenance.repo`, so the sync is the only maintenance they get.
 A leftover `objects/maintenance.lock` that no process holds open is removed with a log line, because git skips maintenance silently while one exists.
 A lock that a process holds fails the spec.
+Partial packs (`tmp_*`) that an interrupted fetch left behind are removed after a day.
 
 ## Unit behavior
 

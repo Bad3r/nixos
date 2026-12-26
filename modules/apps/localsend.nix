@@ -9,8 +9,11 @@
     * Discovers nearby devices on the local network and transfers files over TLS without internet connectivity.
     * Sends files, text snippets, and links between desktop and mobile platforms.
 */
-_:
+{ config, ... }:
 let
+  localAcceptRule = config.flake.lib.nixos._firewallLocalAcceptRule;
+  meshInterface = config.flake.lib.nixos._firewallMeshInterface;
+
   LocalsendModule =
     {
       config,
@@ -37,8 +40,11 @@ let
 
         # LocalSend uses port 53317 for both TCP (file transfer) and UDP (discovery)
         networking.firewall = {
-          allowedTCPPorts = [ 53317 ];
-          allowedUDPPorts = [ 53317 ];
+          interfaces.${meshInterface} = {
+            allowedTCPPorts = [ 53317 ];
+            allowedUDPPorts = [ 53317 ];
+          };
+          extraInputRules = localAcceptRule "tcp" [ 53317 ] + localAcceptRule "udp" [ 53317 ];
         };
       };
     };

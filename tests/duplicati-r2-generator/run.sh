@@ -72,3 +72,16 @@ run_case mixed-without-schedule '{"targets":{"paused":{"enable":false},"active":
 run_case enabled '{"targets":{"active":{"enable":true,"onCalendar":"daily"}}}' 0 1 ''
 run_case implicit-enabled '{"targets":{"active":{"onCalendar":"daily"}}}' 0 1 ''
 run_case mixed '{"targets":{"paused":{"enable":false},"active":{"onCalendar":"daily"}}}' 0 1 ''
+run_case verified '{"targets":{"active":{"onCalendar":"daily"}},"verify":{"onCalendar":"weekly","samples":50}}' 0 1 ''
+for operation in backup verify; do
+	grep -Fxq "Environment=DUPLICATI_R2_DEFAULT_STATE_DIR=$test_root/verified/state" \
+		"$test_root/verified/units/duplicati-r2-$operation-active.service"
+done
+grep -Fxq 'Environment=DUPLICATI_R2_VERIFY_SAMPLES=50' "$test_root/verified/units/duplicati-r2-verify-active.service"
+printf 'PASS verify units share the backup state directory\n'
+# A retry would download other random samples and could hide the damage.
+if grep -q '^Restart=' "$test_root/verified/units/duplicati-r2-verify-active.service"; then
+	printf 'FAIL: the verify unit restarts after a failure\n' >&2
+	exit 1
+fi
+printf 'PASS a failed verify unit stays failed\n'

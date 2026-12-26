@@ -278,12 +278,12 @@ nix eval --json --accept-flake-config \
 nix eval --impure --json --expr \
   "(import $PWD/modules/browsers/_chromium-hardening.nix).policies // (import $PWD/modules/browsers/_chromium-policies.nix).managedDefaultSearchProvider" \
   | jq -S . > "$tmp/after.json"
-diff "$tmp/before.json" "$tmp/after.json" && jq 'keys | length' "$tmp/after.json"
+diff "$tmp/before.json" "$tmp/after.json"; jq 'keys | length' "$tmp/after.json"
 ```
 
-Expected: `diff` produces no output and the key count is `106`. If either JSON file is empty, an eval failed rather
-than produced a different value; read its error before continuing. Dry-run against `a12e5ddc^` before this revision
-of the plan: identical, 106 keys.
+Expected: `diff` prints only the `DefaultSearchProviderIconURL` line, which Chromium stopped reading after version 121
+and `_chromium-policies.nix` does not set, and the key count is `105`. If either JSON file is empty, an eval failed
+rather than produced a different value; read its error before continuing.
 
 - [ ] **Step 4: Commit**
 
@@ -296,7 +296,8 @@ a12e5ddc removed the brave module, which held the hardened policy set inline. br
 _chromium-hardening.nix for brave-origin to apply.
 
 Validation: the recovered set merged with managedDefaultSearchProvider diffed against a12e5ddc^'s evaluated
-programs.brave.extended.managedPolicies (identical, 106 keys)"
+programs.brave.extended.managedPolicies (105 keys; only the retired
+DefaultSearchProviderIconURL differs)"
 ```
 
 ### Task 8: Give brave-origin a managed policy surface
@@ -411,7 +412,7 @@ nix eval --raw ".#nixosConfigurations.songbird.config.environment.etc.\"brave/po
   --accept-flake-config | jq -r 'keys[]'
 ```
 
-Expected: the first two numbers agree (106), and the last command prints `DnsOverHttpsMode` and
+Expected: the first two numbers agree (105), and the last command prints `DnsOverHttpsMode` and
 `DnsOverHttpsTemplates`. If the first command errors with a missing attribute, `brave-origin.extended.enable` is
 false on that host; check `rg -n 'brave-origin' modules/hosts/common/apps-enable.nix`.
 
@@ -2074,7 +2075,7 @@ Create `modules/browsers/webapps/policy-check.nix`:
           # Everything brave-origin/apps.nix writes next to webapps.json:
           # policies // managedDefaultSearchProvider in extended.json (Task 8
           # Step 1) and managedDnsOverHttps in dns-over-https.json. Comparing
-          # against policies alone leaves the seven DefaultSearchProvider* keys
+          # against policies alone leaves the six DefaultSearchProvider* keys
           # and the two DnsOverHttps* keys outside the eval-time invariant, and
           # only Task 17 Step 1's post-switch comm would catch a collision
           # there. All three sources are pure imports.
@@ -2715,13 +2716,13 @@ comm -12 \
 
 Expected: three files listed (`dns-over-https.json`, `extended.json`, `webapps.json`), and `comm` produces no output.
 
-`comm`, not two `jq -S 'keys'` listings compared by eye. `extended.json` carries 106 keys, so a `head -20` showed
+`comm`, not two `jq -S 'keys'` listings compared by eye. `extended.json` carries 105 keys, so a `head -20` showed
 under a fifth of the set it asked the operator to compare, against a second list they also had to scan. Disjointness
 is the invariant this plan calls the most important one, and this is its only runtime check.
 
 This confirms on a real host what `policy-check.nix` asserts at eval time. That check compares `_policy.nix` against
 `policies // managedDefaultSearchProvider // managedDnsOverHttps`, everything `brave-origin/apps.nix` writes, so the
-seven `DefaultSearchProvider*` keys and the two `DnsOverHttps*` keys are inside the invariant rather than only covered
+six `DefaultSearchProvider*` keys and the two `DnsOverHttps*` keys are inside the invariant rather than only covered
 here after the switch.
 
 - [ ] **Step 2: Confirm the policy actually applied**

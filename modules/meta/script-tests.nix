@@ -122,6 +122,7 @@ let
         pkgs.gnused
         pkgs.gnugrep
         pkgs.diffutils
+        pkgs.util-linux
         pkgs.duplicati
       ];
       packages = { pkgs, ... }: [
@@ -145,6 +146,29 @@ let
           cp ${nixosConfigurations.songbird.config.services.duplicati-r2.generatorPackage}/bin/duplicati-r2-generate-units "$out/bin/duplicati-r2-generator-test-subject"
         '')
       ];
+    };
+    duplicati-r2-units = {
+      dir = ../../tests/duplicati-r2-units;
+      subjects = [ ];
+      extraInputs = pkgs: [
+        pkgs.jq
+        pkgs.gnused
+        pkgs.gnugrep
+        pkgs.util-linux
+        pkgs.duplicati
+      ];
+      packages =
+        { pkgs, ... }:
+        let
+          cfg = nixosConfigurations.songbird.config.services.duplicati-r2;
+        in
+        [
+          (pkgs.runCommand "duplicati-r2-units-test-subjects" { } ''
+            mkdir -p "$out/bin"
+            cp ${cfg.backupPackage}/bin/duplicati-r2-backup "$out/bin/duplicati-r2-backup-test-subject"
+            cp ${cfg.verifyPackage}/bin/duplicati-r2-verify "$out/bin/duplicati-r2-verify-test-subject"
+          '')
+        ];
     };
     prune-old-stashes = {
       dir = ../../tests/prune-old-stashes;
@@ -183,6 +207,15 @@ let
         }
       ];
       extraInputs = pkgs: [ pkgs.gnused ];
+    };
+    sss-nix-repair = {
+      dir = ../../tests/sss-nix-repair;
+      subjects = [ ];
+      extraInputs = pkgs: [
+        pkgs.nixVersions.latest
+        pkgs.gnugrep
+      ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/sss-nix-repair { }) ];
     };
     sync-pre-commit-hooks = {
       dir = ../../tests/sync-pre-commit-hooks;

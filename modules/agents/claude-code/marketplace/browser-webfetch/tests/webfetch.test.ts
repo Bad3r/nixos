@@ -152,6 +152,40 @@ test(
 );
 
 test(
+	"binary bodies are saved in the current session's tool-results",
+	OPTIONS,
+	async ($, on) => {
+		const seen = engine(on, ok(page({})));
+		on("classic.SessionStart", () => ({}));
+		on("classic.UserPromptSubmit", () => ({}));
+		const saveDir = async () => {
+			await $.tool.call(fetch("https://example.org/a", "q"));
+			const argv = seen.argvs.at(-1) as string[];
+			const at = argv.indexOf("--save-dir");
+			return at < 0 || at > argv.indexOf("--") ? undefined : argv[at + 1];
+		};
+		expect(await saveDir()).toBeUndefined();
+		await $.classic.SessionStart({
+			source: "startup",
+			transcript_path: "/home/u/.claude/projects/p/one.jsonl",
+		});
+		expect(await saveDir()).toBe("/home/u/.claude/projects/p/one/tool-results");
+		await $.classic.SessionStart({
+			source: "clear",
+			transcript_path: "/home/u/.claude/projects/p/two.jsonl",
+		});
+		expect(await saveDir()).toBe("/home/u/.claude/projects/p/two/tool-results");
+		await $.classic.UserPromptSubmit({
+			prompt: "hi",
+			transcript_path: "/home/u/.claude/projects/p/three.jsonl",
+		});
+		expect(await saveDir()).toBe(
+			"/home/u/.claude/projects/p/three/tool-results",
+		);
+	},
+);
+
+test(
 	"a page past the cap is cut and the result says where to read on",
 	OPTIONS,
 	async ($, on) => {
