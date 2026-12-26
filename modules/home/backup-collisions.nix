@@ -33,18 +33,18 @@
         # Create backup if needed
         if $needsBackup; then
           echo "Backing up existing configuration files to $backupDir"
-          mkdir -p "$backupDir"
+          run mkdir -p "$backupDir"
 
           for file in "''${files[@]}"; do
             if [[ -e "$file" && ! -L "$file" ]]; then
               # Create parent directory structure in backup
-              relPath="''${file#$HOME/}"
+              relPath="''${file#"$HOME"/}"
               backupFile="$backupDir/$relPath"
-              mkdir -p "$(dirname "$backupFile")"
+              run mkdir -p "$(dirname "$backupFile")"
 
               # Move the file to backup
               echo "  Backing up: $file"
-              mv "$file" "$backupFile"
+              run mv -- "$file" "$backupFile"
             fi
           done
 
