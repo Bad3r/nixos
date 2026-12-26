@@ -82,12 +82,18 @@ def replace_if_unchanged(target: Path, raw: bytes, content: bytes, mode: int) ->
     MarkText can save at any moment, so a comparison before the replacement is not
     enough. The two files swap places instead, and a save that came in between is
     put back.
+
+    Of two saves in that moment only the later one stays. If MarkText built it on
+    the file from here, a key that only the first one changed is lost.
     """
     fd, tmp_name = tempfile.mkstemp(prefix=".preferences.json.", dir=target.parent)
     replaced = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(content)
+            # ext4 flushes the new file for a rename over another, but not for an exchange.
+            handle.flush()
+            os.fsync(handle.fileno())
         replaced.chmod(mode)
         placed = file_version(replaced)
         exchange(replaced, target)
