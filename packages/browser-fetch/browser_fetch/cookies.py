@@ -186,6 +186,8 @@ def trustworthy(url: str) -> bool:
 
 
 def _is_ip(host: str) -> bool:
+    if host.startswith("[") and host.endswith("]") and ":" in host:
+        host = host[1:-1]
     try:
         ipaddress.ip_address(host)
     except ValueError:
@@ -228,7 +230,7 @@ def partition_key(url: str) -> str:
     MakeTopLevelInfo writes "(scheme,site)", with no port.
     """
     parts = urlsplit(url)
-    return f"({parts.scheme},{site((parts.hostname or '').lower())})"
+    return f"({parts.scheme},{site(cookie_host(parts.hostname or ''))})"
 
 
 def origin_attributes(partition: str) -> str:

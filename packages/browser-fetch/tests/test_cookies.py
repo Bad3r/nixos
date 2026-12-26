@@ -97,6 +97,11 @@ class MatchTest(unittest.TestCase):
         """A domain cookie never matches an IP address by suffix."""
         cookies = [cookie("dom", ".0.0.1")]
         self.assertEqual(jar.for_request(cookies, "https://127.0.0.1/", NOW), [])
+        self.assertIsNone(jar.base_domain("[::ffff:127.0.0.1]"))
+        self.assertIsNone(
+            jar.parse_set_cookie("a=1; Domain=0.1]", "https://[::ffff:127.0.0.1]/", NOW_US)
+        )
+        self.assertFalse(jar.domain_match("[::ffff:10.0.0.1]", ".0.1]"))
 
     def test_path(self) -> None:
         """A cookie path matches itself and paths below it at a slash."""
@@ -213,6 +218,8 @@ class SiteTest(unittest.TestCase):
             ("https://user.github.io/", "(https,user.github.io)"),
             ("https://github.io/", "(https,github.io)"),
             ("https://93.184.215.14/", "(https,93.184.215.14)"),
+            ("https://[2001:db8::1]:8443/", "(https,[2001:db8::1])"),
+            ("https://[::1]/", "(https,[::1])"),
         ):
             with self.subTest(url=url):
                 self.assertEqual(jar.partition_key(url), key)
@@ -381,6 +388,14 @@ class SetCookieTest(FreshClock):
         result = parsed("a=1; Secure; Partitioned")
         self.assertEqual(result.partition, "(https,example.org)")
         self.assertEqual(result.origin_attributes, "^partitionKey=%28https%2Cexample.org%29")
+        v6 = parsed("a=1; Secure; Partitioned", "https://[2001:db8::1]/")
+        self.assertEqual(v6.partition, "(https,[2001:db8::1])")
+        self.assertEqual(
+            v6.origin_attributes, "^partitionKey=%28https%2C%5B2001%2Bdb8%2B%2B1%5D%29"
+        )
+        self.assertEqual(
+            names(jar.for_request([v6], "https://[2001:db8::1]/", NOW_US // 1000)), ["a"]
+        )
 
     def test_prefixes(self) -> None:
         """__Host- wants Secure, no Domain and Path=/ as sent; __Secure- wants Secure."""
