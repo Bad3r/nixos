@@ -1,6 +1,6 @@
 # Shared duplicati-r2 wiring. Activates only when the duplicati-r2 module is
-# exported, both encrypted payloads exist, and the host registry sets
-# sopsRuntimeReady. Hosts opt their owner into read access on the state
+# exported, both encrypted payloads exist, the host registry sets
+# sopsRuntimeReady, and security.repoSecrets.enable is true. Hosts opt their owner into read access on the state
 # directory with flake.lib.nixos.hosts.<host>.duplicatiStateDirReadable.
 {
   config,
@@ -17,7 +17,12 @@ let
   hostsRegistry = config.flake.lib.nixos.hosts or { };
 
   body =
-    { hostName, lib, ... }:
+    {
+      config,
+      hostName,
+      lib,
+      ...
+    }:
     let
       hostFlags = hostsRegistry.${hostName} or { };
       sopsRuntimeReady = hostFlags.sopsRuntimeReady or false;
@@ -29,7 +34,7 @@ let
       # is imported; optionalAttrs keeps the undeclared path untouched.
       config =
         (lib.optionalAttrs duplicatiReady {
-          services.duplicati-r2 = {
+          services.duplicati-r2 = lib.mkIf config.security.repoSecrets.enable {
             enable = true; # Secrets are handled via sops-nix
             configFile = manifestFile;
             stateDirReadableBy = lib.optionals (hostFlags.duplicatiStateDirReadable or false) [
