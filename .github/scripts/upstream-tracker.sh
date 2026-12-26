@@ -125,9 +125,10 @@ gh_api() {
 		local err
 		err="$(<"$tmp_stderr")"
 		# 404 is the normal "ref does not exist" signal; keep it quiet. A deleted
-		# issue answers 410.
+		# issue answers 410, and a repository that GitHub blocked 451 or 403.
 		# Anything else (auth, rate limits, 5xx, network) is worth surfacing.
-		if [[ $err != *"HTTP 404"* && $err != *"HTTP 410"* && $err != *"Not Found"* ]]; then
+		if [[ $err != *"HTTP 404"* && $err != *"HTTP 410"* && $err != *"HTTP 451"* &&
+			$err != *"Not Found"* && $err != *"Repository access blocked"* ]]; then
 			fail_run "gh api $path failed (rc=$rc): ${err//$'\n'/ }"
 		fi
 	fi
@@ -860,6 +861,9 @@ update_issue() {
 	fi
 	if [[ $would_transition == true ]]; then
 		edit_label "$issue" --add-label "$READY_LABEL" || return 0
+	elif [[ $has_both_labels == true ]]; then
+		# An earlier run failed after it added the label, and a blocker is open again.
+		edit_label "$issue" --remove-label "$READY_LABEL" || return 0
 	fi
 	if [[ $should_comment == true ]]; then
 		emit_comment "$issue" "$comment_body" digest || return 0
@@ -870,7 +874,7 @@ update_issue() {
 }
 
 process_issue_body() {
-	local issue="$1" body="$2"
+	local issue="$1" body="$2" has_both_labels="${3:-false}"
 	local parsed refs_json warnings_json
 	parsed="$(printf '%s' "$body" | parse_issue_body)"
 	refs_json="$(jq -c '.refs' <<<"$parsed")"
@@ -1045,14 +1049,17 @@ main() {
 	fi
 
 	failures_file="$(mktemp)"
-	local issue body
+	local issue view body has_both_labels
 	while IFS= read -r issue; do
 		[[ -z $issue ]] && continue
-		if ! body="$(gh issue view "$issue" --json body --jq '.body')"; then
+		if ! view="$(gh issue view "$issue" --json body,labels)"; then
 			fail_run "failed to read #$issue"
 			continue
 		fi
-		process_issue_body "$issue" "$body" >/dev/null
+		body="$(jq -r '.body' <<<"$view")"
+		has_both_labels="$(jq --arg blocked "$BLOCKED_LABEL" --arg ready "$READY_LABEL" \
+			'[.labels[].name] | contains([$blocked]) and contains([$ready])' <<<"$view")"
+		process_issue_body "$issue" "$body" "$has_both_labels" >/dev/null
 	done <<<"$issues"
 
 	local failed

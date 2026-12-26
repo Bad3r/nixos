@@ -28,7 +28,6 @@ FULL_TRIGGER_PATHS: frozenset[str] = frozenset(
         "modules/hosts/common/custom-overlays-base.nix",
         "modules/meta/nixpkgs-allowed-unfree.nix",
         "modules/meta/systems.nix",
-        "modules/meta/output.nix",
         "modules/meta/flake-output.nix",
     }
 )
@@ -107,6 +106,13 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "antigravity-cli/binary-patches": (
         "modules/agents/antigravity-cli/",
         "modules/apps/antigravity-hub/",
+    ),
+    "antigravity-cli/prompt-templates": (
+        "modules/agents/antigravity-cli/",
+        "modules/agents/_rm-shim.nix",
+        "modules/agents/_session-tmpdir.nix",
+        "modules/agents/scratch-dir.nix",
+        "packages/rip/",
     ),
     "antigravity-cli/proxy-overrides": (
         "modules/agents/antigravity-cli/",
@@ -367,6 +373,12 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/python-docs-publisher/",
         "modules/git/",
+    ),
+    "script-tests-rip-expire-trash": (
+        "modules/meta/script-tests.nix",
+        "tests/rip-expire-trash/",
+        "modules/apps/rip.nix",
+        "modules/hosts/songbird/",
     ),
     "script-tests-run-packages-updaters": (
         "modules/meta/script-tests.nix",

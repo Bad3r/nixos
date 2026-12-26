@@ -66,13 +66,25 @@ QUOTED_TEXT = re.compile(
 )
 REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+|&>")
 ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
-# A line that says what went wrong: "error: ...", "ValueError: ...", "FAILED ...".
+# A line that says what went wrong: "error: ...", "ValueError: ...".
 ERROR_LINE = re.compile(
     r"(?:^|[\s:\]])[\w.]*(?:error|exception|fatal|panic)(?:\[\w+\])?:\s*\S"
-    r"|^failed\b|\bpanicked at\b",
+    r"|\bpanicked at\b|\bsyntax error\b|\b(?:unrecognized|unknown|invalid|illegal) option\b",
+    re.IGNORECASE,
+)
+# A summary, or npm's report of one error over several lines. The first one counts, and
+# only when no line above it names the error.
+WEAK_ERROR_LINE = re.compile(r"^(?:failed\b|npm (?:error|err!) )", re.IGNORECASE)
+# What cargo, rustc and nix add after the error itself, or nix for each dependent.
+ERROR_SUMMARY = re.compile(
+    r"^error: (?:could not compile|test failed, to rerun|aborting due to|cannot build)\b",
     re.IGNORECASE,
 )
 TRACEBACK = "Traceback (most recent call last):"
+# Dirty submodules and nested repositories whose own state is recorded at round start.
+NESTED_CAP = 20
+NESTED_COMMIT_CAP = 200
+COMMIT_HASH = re.compile(r"\b[0-9a-f]{7,64}\b")
 INPUT_KEYS = ("command", "cmd", "file_path", "path", "url", "pattern", "code")
 EDIT_PATH_KEYS = ("file_path", "notebook_path", "path")
 PATCH_PATH = re.compile(
@@ -435,20 +447,34 @@ def error_line(output: str, limit: int = 200) -> str:
     """The line of a failed command's output that names the error, or its last line."""
     last = named = ""
     traceback_indent: int | None = None
+    panicked = caused = False
     for line in ANSI_STYLE.sub("", output).splitlines():
         text = line.strip()
         if not text:
             continue
+        # The notice of a timeout comes before the output so far.
+        if not last and text.startswith("Command timed out"):
+            return text[:limit]
         last = text
         indent = len(line) - len(line.lstrip())
-        if text == TRACEBACK:
+        if panicked:
+            panicked = False
+            caused = True
+            named = text
+        elif text == TRACEBACK:
             traceback_indent = indent
         elif traceback_indent is not None:
             # The exception follows the deeper frames, whatever its name.
             if indent <= traceback_indent:
                 traceback_indent = None
+                caused = True
                 named = text
-        elif ERROR_LINE.search(text):
+        # A later "error: ..." only sums up the exception or panic above it.
+        elif not caused and ERROR_LINE.search(text) and not ERROR_SUMMARY.match(text):
+            named = text
+            # Rust puts the reason on the line after "thread 'main' panicked at src/main.rs:2:5:".
+            panicked = "panicked at" in text and text.endswith(":")
+        elif not named and (WEAK_ERROR_LINE.search(text) or ERROR_SUMMARY.match(text)):
             named = text
     return (named or last)[:limit]
 
@@ -638,6 +664,17 @@ def log_line_count(log_path: Path) -> int:
         return 0
 
 
+def nested_snapshots(start: Json) -> dict[str, Json | None]:
+    """Snapshot the dirty submodules and nested repositories a snapshot lists."""
+    top = Path(str(start["top"]))
+    names = [
+        name
+        for name in cast("dict[str, str]", start["files"])
+        if (repo_path(top, name) / ".git").exists()
+    ]
+    return {name: snapshot(repo_path(top, name)) for name in names[:NESTED_CAP]}
+
+
 def round_start(payload: Json) -> Json | None:
     """Snapshot the working tree and failure-log cursor at the start of a main-agent round."""
     cwd = Path(str(payload.get("cwd") or Path.cwd()))
@@ -649,7 +686,9 @@ def round_start(payload: Json) -> Json | None:
     state["cursor"] = log_line_count(directory / "failures.jsonl")
     started = time.time()
     start = snapshot(cwd)
-    state["starts"] = {round_key(payload): start and start | {"time": started}}
+    if start:
+        start |= {"time": started, "nested": nested_snapshots(start)}
+    state["starts"] = {round_key(payload): start}
     write_state(state_path, state)
     return None
 
@@ -704,6 +743,19 @@ def block_reason(unmentioned: list[str], failure_lines: list[str]) -> str:
     return "\n".join(reason)
 
 
+def end_snapshot(start: Json) -> Json | None:
+    """Snapshot start's repository again, re-checking every path start recorded."""
+    files = cast("dict[str, str]", start["files"])
+    trees = {name for name, state in files.items() if state.startswith("tree:")}
+    return snapshot(
+        Path(str(start["top"])),
+        hash_content=bool(start.get("hashed", True)),
+        known=files.keys() - trees,
+        known_trees=trees,
+        untracked_end=cast("str | None", start.get("untracked_end")),
+    )
+
+
 def round_end(payload: Json) -> Json | None:
     """Report the round's changed files and failures; block once if unaccounted."""
     if in_codex_home(Path(str(payload.get("cwd") or Path.cwd()))):
@@ -715,24 +767,7 @@ def round_end(payload: Json) -> Json | None:
     failures, cursor = new_failures(log_path, int(cast("int", state.get("cursor", 0))))
     starts = cast("dict[str, Json | None]", state.get("starts") or {})
     start = starts.get(round_key(payload))
-    start_files = cast("dict[str, str]", start["files"]) if start else {}
-    end = (
-        snapshot(
-            Path(str(start["top"])),
-            hash_content=bool(start.get("hashed", True)),
-            known={
-                name
-                for name, entry_state in start_files.items()
-                if not entry_state.startswith("tree:")
-            },
-            known_trees={
-                name for name, entry_state in start_files.items() if entry_state.startswith("tree:")
-            },
-            untracked_end=cast("str | None", start.get("untracked_end")),
-        )
-        if start
-        else None
-    )
+    end = end_snapshot(start) if start else None
     changed = changed_files(start, end)
     elsewhere = edited_elsewhere(directory, changed, start)
     output = round_output(
@@ -740,7 +775,7 @@ def round_end(payload: Json) -> Json | None:
         ([f for f in changed if f not in elsewhere], sorted(elsewhere)),
         failures,
         log_path,
-        top=str(start["top"]) if start else None,
+        start=start,
     )
     state["cursor"] = cursor
     if output is None or "decision" not in output:
@@ -751,7 +786,10 @@ def round_end(payload: Json) -> Json | None:
 
 
 def path_mentioned(path: str, message: str, top: str | None = None) -> bool:
-    """Tell whether path appears as a complete relative or repo-rooted path token."""
+    """Tell whether path appears as a complete relative or repo-rooted path token.
+
+    A submodule or nested repository is one entry to git, so a path inside it counts too.
+    """
     prefixes = [r"\./"]
     if top:
         clean_top = top.rstrip("/")
@@ -763,11 +801,46 @@ def path_mentioned(path: str, message: str, top: str | None = None) -> bool:
             prefixes.append(rf"~/{re.escape(clean_top.removeprefix(home + '/'))}/")
     prefix = f"(?:{'|'.join(prefixes)})?"
     target = rf"{re.escape(path.rstrip('/'))}/?" if path.endswith("/") else re.escape(path)
-    return bool(
-        re.search(
-            rf"(?<![A-Za-z0-9_./~-]){prefix}{target}(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_-])",
-            message,
-        ),
+    end = r"(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_-])"
+    if top and (Path(top) / path / ".git").exists():
+        target, end = re.escape(path.rstrip("/")), rf"(?:/|{end})"
+    return bool(re.search(rf"(?<![A-Za-z0-9_./~-]){prefix}{target}{end}", message))
+
+
+def nested_start(start: Json, name: str) -> Json | None:
+    """A nested repository's state at round start; None when it was not recorded."""
+    if name in cast("dict[str, str]", start["files"]):
+        return cast("dict[str, Json | None]", start.get("nested") or {}).get(name)
+    # A submodule clean at round start had its pinned commit checked out.
+    top = Path(str(start["top"]))
+    pinned = git(top, "rev-parse", "-q", "--verify", f"{start['head']}:{name.rstrip('/')}")
+    head = (pinned or "").strip()
+    return {"top": str(repo_path(top, name)), "head": head, "files": {}}
+
+
+def nested_changes(start: Json, name: str) -> tuple[list[str], list[str]]:
+    """Files and commits that changed inside a submodule or nested repository this round."""
+    repo = repo_path(Path(str(start["top"])), name)
+    before = nested_start(start, name) if (repo / ".git").exists() else None
+    if before is None:
+        return [], []
+    # A repository without a commit at round start got all of its commits this round.
+    revisions = f"{before['head']}..HEAD" if before["head"] else "HEAD"
+    commits = git(repo, "rev-list", f"--max-count={NESTED_COMMIT_CAP}", revisions)
+    return changed_files(before, end_snapshot(before)), (commits or "").split()
+
+
+def nested_mentioned(start: Json, name: str, message: str, outer: list[str]) -> bool:
+    """Tell whether message names a file or commit that changed inside a nested repository.
+
+    A file name that is also a changed path of the outer repository names that one only.
+    """
+    changed, commits = nested_changes(start, name)
+    files = [path for path in changed if path not in outer]
+    repo = display_path(str(Path(str(start["top"])) / name))
+    hashes = tuple(COMMIT_HASH.findall(message))
+    return any(path_mentioned(display_path(path), message, repo) for path in files) or any(
+        commit.startswith(hashes) for commit in commits
     )
 
 
@@ -782,7 +855,7 @@ def round_output(
     failures: list[Json],
     log_path: Path,
     *,
-    top: str | None = None,
+    start: Json | None = None,
 ) -> Json | None:
     """The round report, with a block when files or failures are unaccounted for.
 
@@ -794,7 +867,7 @@ def round_output(
 
     display_files = [display_path(f) for f in files]
     elsewhere_files = [display_path(f) for f in elsewhere]
-    display_top = display_path(top) if top else None
+    display_top = display_path(str(start["top"])) if start else None
     failure_lines = [
         f"{e.get('agent')} {e.get('tool')}: {e.get('input')} -> {e.get('error') or 'failed'}"
         for e in failures
@@ -814,7 +887,12 @@ def round_output(
     output: Json = {"systemMessage": "Round report\n" + "\n".join(shown)}
 
     message = str(payload.get("last_assistant_message") or "")
-    unmentioned = [f for f in display_files if not path_mentioned(f, message, display_top)]
+    unmentioned = [
+        shown_name
+        for name, shown_name in zip(files, display_files, strict=True)
+        if not path_mentioned(shown_name, message, display_top)
+        and not (start and nested_mentioned(start, name, message, files + elsewhere))
+    ]
     if not payload.get("stop_hook_active") and (unmentioned or failures):
         output["decision"] = "block"
         output["reason"] = block_reason(unmentioned, failure_lines)
