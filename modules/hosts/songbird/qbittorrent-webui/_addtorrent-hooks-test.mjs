@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 
-const scriptPath = process.argv[2];
-assert.ok(scriptPath, "expected path to addtorrent-hooks.js");
-const source = fs.readFileSync(scriptPath, "utf8");
+const source = fs.readFileSync(
+	new URL("addtorrent-hooks.js", import.meta.url),
+	"utf8",
+);
 
 async function runMerge(search, emit) {
 	const posts = [];
