@@ -7,8 +7,12 @@ import ipaddress
 import json
 import socket
 import subprocess
+from typing import TYPE_CHECKING
 
 from browser_fetch import tools
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
@@ -64,10 +68,24 @@ def local() -> list[Network]:
     return [*_RESERVED, *_interfaces()]
 
 
-def is_local(address: str, networks: list[Network]) -> bool:
+def is_local(address: str, networks: Iterable[Network]) -> bool:
     """Whether a numeric address is in one of the networks."""
     parsed = ipaddress.ip_address(address)
     return any(parsed in network for network in networks)
+
+
+def local_ipv4(allowed: Iterable[str]) -> list[ipaddress.IPv4Network]:
+    """The local IPv4 networks, with the allowed addresses cut out of them."""
+    networks = [n for n in local() if isinstance(n, ipaddress.IPv4Network)]
+    for address in map(ipaddress.ip_address, allowed):
+        if isinstance(address, ipaddress.IPv4Address):
+            one = ipaddress.IPv4Network(address)
+            networks = [
+                part
+                for network in networks
+                for part in (network.address_exclude(one) if address in network else [network])
+            ]
+    return networks
 
 
 def addresses(host: str, port: int) -> list[str]:

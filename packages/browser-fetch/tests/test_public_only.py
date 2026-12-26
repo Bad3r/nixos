@@ -80,6 +80,16 @@ class AddressTest(unittest.TestCase):
             with self.subTest(address=address):
                 self.assertFalse(network.is_local(address, networks))
 
+    def test_an_allowed_address_is_cut_out(self) -> None:
+        """Its neighbours stay local, in every network that holds it."""
+        with on_networks("192.168.1.0/24", f"{LAN}/32"):
+            networks = network.local_ipv4([LAN, "127.0.0.1", "::1"])
+        for address, expected in (
+            *((LAN, False), ("192.168.1.11", True), ("192.168.2.10", True)),
+            *(("127.0.0.1", False), ("10.0.0.1", True)),
+        ):
+            self.assertEqual(network.is_local(address, networks), expected, address)
+
 
 class FetchTest(unittest.TestCase):
     """fetch.fetch with public_only, against a fake curl, browser and resolver."""
@@ -279,23 +289,19 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(status, cli.INTERNAL_EXIT)
         self.assertEqual(len(errors.getvalue().splitlines()), 1)
 
-    def test_an_allowed_address_goes_without_the_browser(self) -> None:
-        """The browser is off with --allow-address, and options that contradict it are refused."""
+    def test_an_allowed_address_reaches_curl_and_the_browser(self) -> None:
+        """Both take the addresses, which mean nothing without --public-only."""
         allow = ("--allow-address", "127.0.0.1", "https://a.example/")
         page = fetch.Page("ok", "https://a.example/", 200)
         with unittest.mock.patch.object(fetch, "fetch", return_value=page) as fetched:
             self.run_main("--public-only", *allow)
         settings = fetched.call_args.args[1]
-        self.assertEqual(
-            (settings.browser_mode, settings.public_only, settings.allowed),
-            ("never", True, frozenset({"127.0.0.1"})),
-        )
-        for given in ([], ["--public-only", "--screenshot"], ["--public-only", "--browser=always"]):
-            with (
-                self.subTest(given=given),
-                self.assertRaises(SystemExit),
-            ):
-                self.run_main(*given, *allow)
+        expected = (True, frozenset({"127.0.0.1"}))
+        self.assertEqual(settings.browser_mode, "auto")
+        for given in (settings, settings.browser):
+            self.assertEqual((given.public_only, given.allowed), expected)
+        with self.assertRaises(SystemExit):
+            self.run_main(*allow)
 
 
 CONFINED = """\
@@ -337,17 +343,17 @@ class NamespaceTest(unittest.TestCase):
         require_namespaces()
 
     def test_the_kernel_refuses_local_addresses(self) -> None:
-        """A public address lacks only a route here; a local one is refused by its own."""
+        """A public or allowed address lacks only a route here; a local one is refused."""
         own = "93.184.216.9"
         local = ["10.0.0.1", "100.96.0.9", "169.254.169.254", LAN, own]
         with on_networks("93.184.216.0/24", "10.0.0.0/8"):
-            blocked = [str(n) for n in network.local() if n.version == 4]  # noqa: PLR2004
-        code = CONFINED.replace("ADDRESSES", repr([*local, PUBLIC]))
+            blocked = [str(n) for n in network.local_ipv4(["192.168.1.11"])]
+        code = CONFINED.replace("ADDRESSES", repr([*local, PUBLIC, "192.168.1.11"]))
         code = code.replace("BLOCKED", repr(blocked))
         with tempfile.TemporaryDirectory(prefix="browser-fetch-test-") as work:
             ran = run_in_namespace(code, Path(work))
         self.assertEqual(ran.returncode, 0, ran.stderr)
         out = json.loads(ran.stdout)
-        self.assertEqual(out[PUBLIC], "ENETUNREACH")
+        self.assertEqual((out[PUBLIC], out["192.168.1.11"]), ("ENETUNREACH", "ENETUNREACH"))
         self.assertEqual({a: out[a] for a in local}, dict.fromkeys(local, "EHOSTUNREACH"))
         self.assertIn(out["resolver"], (None, f"nameserver {browser.RESOLVER}\n"))

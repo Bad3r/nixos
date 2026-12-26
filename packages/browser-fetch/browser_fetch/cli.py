@@ -103,7 +103,7 @@ def _parser() -> argparse.ArgumentParser:
         default=[],
         type=_address,
         metavar="ADDRESS",
-        help="with --public-only, a local address to take anyway, by curl alone; repeatable",
+        help="with --public-only, a local address to take anyway; repeatable",
     )
     parser.add_argument(
         "--deadline", type=float, default=240.0, help="seconds the whole fetch may take"
@@ -232,6 +232,7 @@ def camoucat(
     *,
     jar_wait: float | None = None,
     public_only: bool = False,
+    allowed: frozenset[str] = frozenset(),
 ) -> browser.Camoucat:
     """The fallback browser with its state under XDG_STATE_HOME."""
     return browser.Camoucat(
@@ -241,6 +242,7 @@ def camoucat(
         screenshot=screenshot,
         jar_wait=jar_wait,
         public_only=public_only,
+        allowed=allowed,
     )
 
 
@@ -323,11 +325,8 @@ def _arguments(given: list[str]) -> argparse.Namespace:
     """The parsed command line; a screenshot always takes the browser."""
     parser = _parser()
     args = parser.parse_args(given)
-    if args.allow_address:
-        # The browser's namespace reaches every local address or none.
-        if args.screenshot or args.browser == "always" or not args.public_only:
-            parser.error("--allow-address needs --public-only and goes without the browser")
-        args.browser = "never"
+    if args.allow_address and not args.public_only:
+        parser.error("--allow-address needs --public-only")
     if not args.screenshot:
         if args.full_page:
             parser.error("--full-page needs --screenshot")
@@ -356,9 +355,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
     exit_on_signals()
     try:
         with workspace() as workdir:
+            allowed = frozenset[str](args.allow_address)
             settings = fetch.Settings(
                 curl=tools.CURL,
-                browser=camoucat(workdir, _shot(args), public_only=args.public_only),
+                browser=camoucat(
+                    workdir, _shot(args), public_only=args.public_only, allowed=allowed
+                ),
                 workdir=workdir,
                 save_dir=args.save_dir,
                 use_cookies=not args.no_cookies,
@@ -367,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
                 raw=args.raw or (args.screenshot and not args.json),
                 deadline=args.deadline,
                 public_only=args.public_only,
-                allowed=frozenset(args.allow_address),
+                allowed=allowed,
             )
             page = fetch.fetch(args.url, settings)
     except urls.UrlError as error:

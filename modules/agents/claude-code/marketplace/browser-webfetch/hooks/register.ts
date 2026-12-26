@@ -25,10 +25,13 @@ const BUILTIN_REASONS = new Set([
 // (PROXY_TRANSPORT); every other failure reads as this.
 const FETCH_FAILED = "Request to the WebFetch proxy failed (transport error).";
 
-// The hosts nobody can point elsewhere after a rule allowed them: numeric
-// addresses and localhost. Any other name's owner can, or for a local name
-// the network's DNS server or, over mDNS, any device on it.
-const LOCAL_NAME = /^(?:\[.*\]|[\d.]+|(?:.+\.)?localhost)$/;
+// This machine by its own name or address, and any name that says it is local:
+// a numeric address, no dot, or a suffix reserved for local use. Whoever or
+// whatever decides about a URL can see where these go.
+const THIS_MACHINE = /^(?:\[::1\]|127(?:\.\d+){3}|(?:.+\.)?localhost)$/;
+const LOOPBACK = /^(?:::1|127\..+)$/;
+const LOCAL_NAME =
+	/^(?:\[.*\]|[\d.]+|[^.]+|.+\.(?:localhost|local|internal|home\.arpa))$/;
 
 type Page = {
 	outcome: "ok" | "redirect" | "http_error";
@@ -177,8 +180,14 @@ export const register: Register = (on, options) => {
 	// by the call's id. The fetch may connect to these and to public ones.
 	const allowed = new Map<string, string[]>();
 
-	// Has the user decide about a host on this machine or a local network, unless
-	// a rule names that very host and nobody can point it elsewhere (LOCAL_NAME).
+	// The names that do not look local which the user allowed at their local
+	// addresses, for this session.
+	const approved = new Set<string>();
+
+	// Lets this machine's own pages through, and leaves other local ones to the
+	// permission rules, the user and auto mode, which see a local host in the URL.
+	// A name that looks public gives none of them that hint, and its owner can
+	// point it anywhere, so the user decides about it, once for its addresses.
 	// A lookup that fails is left to the fetch, which refuses every local address
 	// it was not given.
 	on("tool.check", { tool: "WebFetch" }, async ($, e, next) => {
@@ -195,11 +204,12 @@ export const register: Register = (on, options) => {
 		if (local.length === 0) return verdict;
 		if (e.tool_use_id !== undefined) allowed.set(e.tool_use_id, local);
 		const { hostname } = new URL(url);
-		if (
-			verdict.decision === "allow" &&
-			verdict.rule === `WebFetch(domain:${hostname})` &&
-			LOCAL_NAME.test(hostname)
-		) {
+		if (THIS_MACHINE.test(hostname) && local.every((a) => LOOPBACK.test(a))) {
+			const isDefault =
+				verdict.decision === "ask" && !verdict.rule && !verdict.hook;
+			return isDefault ? { decision: "allow" } : verdict;
+		}
+		if (LOCAL_NAME.test(hostname) || approved.has(`${hostname} ${local}`)) {
 			return verdict;
 		}
 		return {
@@ -225,6 +235,7 @@ export const register: Register = (on, options) => {
 		const offset = e.offset ?? 0;
 		const local = allowed.get(e.tool_use_id ?? "") ?? [];
 		allowed.delete(e.tool_use_id ?? "");
+		if (local.length > 0) approved.add(`${new URL(e.url).hostname} ${local}`);
 		const started = Date.now();
 		const argv = [
 			command,

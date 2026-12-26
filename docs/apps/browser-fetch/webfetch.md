@@ -18,11 +18,13 @@ An http URL is requested over http, where the built-in upgrades every URL to htt
 ## Permission
 
 The plugin answers the call once Claude Code allows it, so WebFetch permission rules, the auto-mode classifier and PreToolUse hooks apply.
-A host with a local address always asks the user, who allows it for that call at the addresses the prompt shows.
-Where nobody can be asked, the call is refused.
+What a local address adds depends on how the URL names it:
 
-A rule for the exact host, such as `WebFetch(domain:localhost)`, allows it without asking only for a numeric address, `localhost` or a name under `.localhost`.
-Any other name at a local address asks despite its rule, since its owner or the local network can move it; broader rules and permission modes never allow a local address.
+- `localhost`, a name under `.localhost`, `127.0.0.0/8` and `::1` are fetched without asking, unless a rule asks about or denies them.
+- Another numeric address, a name without a dot, or one under `.local`, `.internal` or `.home.arpa` shows that it is local, so the rules, the user or auto mode decide about it as about any other site.
+- Any other name asks the user, whatever the rules, the mode or the auto-mode classifier say, because the URL looks public and the name's owner can point it anywhere. The answer holds for the session while the name keeps its addresses.
+
+Where nobody can be asked, the call is refused.
 
 ## Refuse local addresses
 
@@ -30,8 +32,10 @@ The plugin fetches with `--public-only`, which refuses every address that is not
 A global IPv6 neighbour counts as public when the prefix is known only from a route, as with DHCPv6.
 
 Each hop's host is resolved first, and curl connects only to the addresses that were checked.
-Camoucat's namespace then has no route to a local address, no IPv6 and no forwarded loopback port, so page scripts are held to the same rule.
+Camoucat's namespace has no route to a local address, no IPv6 and no forwarded loopback port, so page scripts are held to the same rule.
 Behind a proxy, which resolves names itself, the fetch is refused.
 
-`--allow-address ADDRESS` takes one local address all the same, for curl alone: Camoucat stays off.
-`browser-fetch local-addresses URL` prints the addresses of a URL's host that need it.
+`--allow-address ADDRESS` takes one local address all the same, and the plugin passes those the permission decision was about.
+Camoucat then reaches that address too, and for a loopback address every port the host listens on, since a web app may call its API on another.
+A redirect to another host is reported instead of followed, so it gets its own decision.
+`browser-fetch local-addresses URL` prints the addresses of a URL's host that need the option.

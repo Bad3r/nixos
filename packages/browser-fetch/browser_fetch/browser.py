@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ctypes
 import fcntl
+import ipaddress
 import json
 import os
 import signal
@@ -63,14 +64,13 @@ PASTA_ARGS = (
 )  # fmt: skip
 # A loopback port the host listens on is forwarded to the host's (rescanned each second).
 PASTA_LOOPBACK = ("--tcp-ns", "auto", "--udp-ns", "auto")
-# For public_only: no loopback port, no IPv6, whose routes pasta copies from the
-# host, and the host's resolver at an address of the namespace's own, since the
-# resolver's may be a local one.
+PASTA_NO_LOOPBACK = ("--tcp-ns", "none", "--udp-ns", "none")
+# For public_only: no IPv6, whose routes pasta copies from the host, and the
+# host's resolver at an address of the namespace's own, since the resolver's may
+# be a local one. No loopback port either, unless a loopback address is allowed.
 RESOLVER = "192.0.0.3"
 PASTA_PUBLIC = (
     "--ipv4-only",
-    "--tcp-ns", "none",
-    "--udp-ns", "none",
     "--dns-forward", RESOLVER,
 )  # fmt: skip
 
@@ -167,13 +167,15 @@ class Camoucat:
         screenshot: Screenshot | None = None,
         jar_wait: float | None = None,
         public_only: bool = False,
+        allowed: frozenset[str] = frozenset(),
     ) -> None:
         """Remember where the state lives; nothing is created yet.
 
         With screenshot, a render also returns an image: the part of the
         page a window shows, or the full page. jar_wait replaces
         JAR_LOCK_SECONDS for a caller that is no use without the jar. With
-        public_only, nothing the browser runs reaches a local address.
+        public_only, nothing the browser runs reaches a local address, but for
+        the allowed ones; an allowed loopback address opens all of loopback.
         """
         self.tools = tools
         self.state = state
@@ -182,6 +184,7 @@ class Camoucat:
         self.environ = dict(os.environ if environ is None else environ)
         self.screenshot = screenshot
         self.public_only = public_only
+        self.allowed = allowed
         self.jar_wait = JAR_LOCK_SECONDS if jar_wait is None else jar_wait
 
     @property
@@ -408,7 +411,7 @@ class Camoucat:
             msg = "no time was left for the browser"
             raise BrowserError(msg)
         # The IPv4 networks the namespace may not reach: only the host sees its interfaces.
-        blocked = [str(n) for n in network.local() if n.version == 4] if self.public_only else []  # noqa: PLR2004
+        blocked = [str(n) for n in network.local_ipv4(self.allowed)] if self.public_only else []
         request_path = self.workdir / "session.json"
         result_path = self.workdir / "result.json"
         for stale in (result_path, self.workdir / NETNS_READY, self.workdir / NETWORK_READY):
@@ -495,7 +498,11 @@ class Camoucat:
         pid_file = self.workdir / "pasta.pid"
         pid_file.unlink(missing_ok=True)
         pasta_log = self.workdir / "pasta.log"
-        reach = PASTA_PUBLIC if self.public_only else PASTA_LOOPBACK
+        loopback = any(ipaddress.ip_address(a).is_loopback for a in self.allowed)
+        reach = (
+            *(PASTA_PUBLIC if self.public_only else ()),
+            *(PASTA_LOOPBACK if loopback or not self.public_only else PASTA_NO_LOOPBACK),
+        )
         with pasta_log.open("wb") as sink:
             pasta = subprocess.Popen(
                 [self.tools.pasta, *PASTA_ARGS, *reach, "--pid", str(pid_file), str(session.pid)],

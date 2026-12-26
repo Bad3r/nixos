@@ -543,64 +543,81 @@ test("a refused call fetches nothing", OPTIONS, async ($, on) => {
 	expect(seen.argvs).toEqual([]);
 });
 
-for (const rule of [undefined, "WebFetch", "WebFetch(domain:*)"]) {
-	test(
-		`a local host allowed by ${rule ?? "the mode"} is still the user's to allow`,
-		OPTIONS,
-		async ($, on) => {
-			const seen = engine(on, ok(page({})), ANSWER, ["127.0.0.1", "::1"]);
-			on("tool.check", () => ({ decision: "allow", rule }));
-			const input = { url: LOCAL, prompt: "q" };
-			const verdict = await $.tool.check({ tool: "WebFetch", input });
-			expect(verdict.decision).toBe("ask");
-			expect(verdict.reason).toContain("localhost");
-			expect(verdict.reason).toContain("127.0.0.1, ::1");
-			// Nobody answers here, so the call is refused.
-			const answer = await $.tool.call(fetch(LOCAL, "q"));
-			expect(answer.isError).toBe(true);
-			expect(seen.argvs).toEqual([]);
-		},
-	);
+const NAS = "https://nas.example.org/";
+const decide = async (
+	$: Parameters<TestBody>[0],
+	url: string,
+): Promise<{ decision: string; reason?: string }> =>
+	$.tool.check({ tool: "WebFetch", input: { url, prompt: "q" } });
+
+test("this machine's page is fetched unasked", OPTIONS, async ($, on) => {
+	const seen = engine(on, ok(page({})), ANSWER, ["127.0.0.1", "::1"]);
+	on("tool.check", () => ({ decision: "ask" }));
+	await $.tool.call(fetch(LOCAL, "q"));
+	expect(seen.argvs).toHaveLength(1);
+	expect(seen.argvs[0]).toContain("--public-only");
+	expect(allowArgs(seen.argvs[0])).toEqual(["127.0.0.1", "::1"]);
+	expect((seen.argvs[0] as string[]).at(-1)).toBe(LOCAL);
+});
+
+for (const [host, address, decision] of [
+	["127.0.0.1:3000", "127.0.0.1", "allow"],
+	["127.1", "127.0.0.1", "allow"],
+	["[::1]", "::1", "allow"],
+	["app.localhost", "127.0.0.1", "allow"],
+	// Not this machine's loopback, whatever the name says.
+	["app.localhost", "192.168.1.10", "ask"],
+	["127.0.0.1.example.org", "127.0.0.1", "ask"],
+	["192.168.1.10", "192.168.1.10", "ask"],
+	["router", "192.168.1.1", "ask"],
+] as const) {
+	test(`${host} at ${address}: ${decision}`, OPTIONS, async ($, on) => {
+		engine(on, ok(page({})), ANSWER, [address]);
+		on("tool.check", () => ({ decision: "ask" }));
+		expect((await decide($, `http://${host}/`)).decision).toBe(decision);
+	});
 }
 
-test(
-	"a local host its own rule allows is fetched at the addresses checked",
-	OPTIONS,
-	async ($, on) => {
-		const seen = engine(on, ok(page({})), ANSWER, ["127.0.0.1", "::1"]);
-		on("tool.check", () => ({
-			decision: "allow",
-			rule: "WebFetch(domain:localhost)",
-		}));
-		await $.tool.call(fetch(LOCAL, "q"));
-		expect(seen.argvs).toHaveLength(1);
-		expect(seen.argvs[0]).toContain("--public-only");
-		expect(allowArgs(seen.argvs[0])).toEqual(["127.0.0.1", "::1"]);
-		expect((seen.argvs[0] as string[]).at(-1)).toBe(LOCAL);
-	},
-);
+test("a rule that asks about this machine holds", OPTIONS, async ($, on) => {
+	engine(on, ok(page({})), ANSWER, ["127.0.0.1"]);
+	const rule = "WebFetch(domain:localhost)";
+	on("tool.check", () => ({ decision: "ask", rule }));
+	expect((await decide($, LOCAL)).decision).toBe("ask");
+});
 
-for (const [host, decision] of [
-	["127.0.0.1", "allow"],
-	["[::1]", "allow"],
-	["app.localhost", "allow"],
-	["router", "ask"],
-	["nas.local", "ask"],
-	["activitywatch.internal", "ask"],
-	["docs.example.org", "ask"],
-	["localhost.example.org", "ask"],
-	["1.example", "ask"],
-] as const) {
+for (const host of ["192.168.1.10", "router", "nas.local", "app.internal"]) {
+	for (const decision of ["allow", "ask"] as const) {
+		test(`${host} keeps the verdict ${decision}`, OPTIONS, async ($, on) => {
+			engine(on, ok(page({})), ANSWER, ["192.168.1.10"]);
+			on("tool.check", () => ({ decision, reason: "core" }));
+			// Auto mode or the user settles core's own ask, not one of a hook.
+			expect(await decide($, `http://${host}/`)).toEqual(
+				expect.objectContaining({ decision, reason: "core" }),
+			);
+		});
+	}
+}
+
+for (const rule of [
+	undefined,
+	"WebFetch",
+	"WebFetch(domain:nas.example.org)",
+]) {
 	test(
-		`a rule for ${host} at a local address: ${decision}`,
+		`a public name at a local address allowed by ${rule ?? "the mode"} asks`,
 		OPTIONS,
 		async ($, on) => {
-			engine(on, ok(page({})), ANSWER, ["127.0.0.1"]);
-			const rule = `WebFetch(domain:${host})`;
+			const seen = engine(on, ok(page({})), ANSWER, ["192.168.1.10"]);
 			on("tool.check", () => ({ decision: "allow", rule }));
-			const input = { url: `http://${host}/`, prompt: "q" };
-			const verdict = await $.tool.check({ tool: "WebFetch", input });
-			expect(verdict.decision).toBe(decision);
+			const verdict = await decide($, NAS);
+			expect(verdict.decision).toBe("ask");
+			expect(verdict.reason).toContain("nas.example.org");
+			expect(verdict.reason).toContain("192.168.1.10");
+			// Nobody answers here, so the call is refused.
+			const answer = await $.tool.call(fetch(NAS, "q"));
+			expect(answer.isError).toBe(true);
+			expect(seen.argvs).toEqual([]);
+			expect((await decide($, NAS)).decision).toBe("ask");
 		},
 	);
 }
