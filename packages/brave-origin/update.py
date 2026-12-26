@@ -74,7 +74,7 @@ def current_version(text: str) -> str:
 
 def replace_once(text: str, pattern: str, replacement: str, description: str) -> str:
     """Replace exactly one match in default.nix."""
-    updated, count = re.subn(pattern, replacement, text, count=1, flags=re.MULTILINE)
+    updated, count = re.subn(pattern, replacement, text, flags=re.MULTILINE)
     if count != 1:
         msg = f"Expected one {description} match in {PACKAGE_FILE}, found {count}"
         raise RuntimeError(msg)
