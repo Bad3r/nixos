@@ -87,19 +87,27 @@ let
     local utils = require("mp.utils")
     local ytdlp_browsers = ${luaStringSet ytdlpCookies.browsers}
 
+    -- yt-dlp reads a LibreWolf profile as a Firefox one, and takes the last used
+    -- Firefox profile when none is named.
+    local gecko_profiles = {
+      firefox = ".mozilla/firefox/primary",
+      librewolf = ".librewolf/primary",
+    }
+
     local function resolve_browser()
       local override = os.getenv(override_env)
-      if override ~= nil then
+      if override ~= nil and override ~= "librewolf" then
         return override
       end
-      local command = (os.getenv(browser_env) or ""):match("^%S+") or ""
+      local command = override or (os.getenv(browser_env) or ""):match("^%S+") or ""
       local name = command:match("[^/]+$") or ""
-      if name == "librewolf" then
-        -- yt-dlp does not know LibreWolf, but reads its profiles as Firefox ones.
-        local profile = os.getenv("HOME") .. "/.librewolf/primary"
+      if gecko_profiles[name] then
+        local profile = os.getenv("HOME") .. "/" .. gecko_profiles[name]
         if utils.file_info(profile .. "/cookies.sqlite") then
           return "firefox:" .. profile
         end
+      elseif name == "ungoogled-chromium" then
+        return "chromium"
       elseif ytdlp_browsers[name] then
         return name
       end
