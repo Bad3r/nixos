@@ -61,7 +61,7 @@ in
         xdg.userDirs.createDirectories = lib.mkDefault true;
 
         home.activation.ensureFlameshotScreenshotDir = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-          mkdir -p '${mkScreenshotDir}'
+          mkdir -p ${lib.escapeShellArg mkScreenshotDir}
         '';
 
         services.flameshot = {
