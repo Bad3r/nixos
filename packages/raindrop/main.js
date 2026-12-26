@@ -85,6 +85,8 @@ function childWindowOptions() {
 	};
 }
 
+let mainWindow = null;
+
 function createWindow() {
 	const window = new BrowserWindow({
 		width: 1280,
@@ -98,8 +100,28 @@ function createWindow() {
 		},
 	});
 
+	mainWindow = window;
+	window.on("closed", () => {
+		if (mainWindow === window) {
+			mainWindow = null;
+		}
+	});
+
 	configureWindow(window);
 	window.loadURL("https://app.raindrop.io");
+}
+
+function focusMainWindow() {
+	if (mainWindow === null || mainWindow.isDestroyed()) {
+		createWindow();
+		return;
+	}
+
+	if (mainWindow.isMinimized()) {
+		mainWindow.restore();
+	}
+	mainWindow.show();
+	mainWindow.focus();
 }
 
 function configureWindow(window) {
@@ -138,15 +160,26 @@ function configureWindow(window) {
 	});
 }
 
-app.whenReady().then(() => {
-	createWindow();
-
-	app.on("activate", () => {
-		if (BrowserWindow.getAllWindows().length === 0) {
-			createWindow();
+if (!app.requestSingleInstanceLock()) {
+	app.quit();
+} else {
+	app.on("second-instance", () => {
+		if (!app.isReady()) {
+			return;
 		}
+		focusMainWindow();
 	});
-});
+
+	app.whenReady().then(() => {
+		createWindow();
+
+		app.on("activate", () => {
+			if (BrowserWindow.getAllWindows().length === 0) {
+				createWindow();
+			}
+		});
+	});
+}
 
 app.on("window-all-closed", () => {
 	if (process.platform !== "darwin") {
