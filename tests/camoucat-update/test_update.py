@@ -258,6 +258,17 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(module.newest_below("fpgen", (2,)), ("1.4.0", DIGEST))
         self.assertEqual(downloads, ["https://pypi.invalid/camoucat/0.6.0"])
 
+    def test_pinned_release_still_pairs_after_a_yank(self) -> None:
+        """A yank of the camoucat pinned now does not stop the update."""
+        module = self.load()
+        releases = {"0.6.0": [{**sdist_entry("camoucat", "0.6.0"), "yanked": True}]}
+        with (
+            unittest.mock.patch.object(module, "pypi", return_value={"releases": releases}),
+            unittest.mock.patch.object(module, "_member_json", return_value={"tag": "v159.0"}),
+        ):
+            self.assertEqual(module.paired_library(["159.0"], "0.6.0"), ("159.0", "0.6.0", DIGEST))
+            self.assertIsNone(module.paired_library(["159.0"], "0.5.9"))
+
     def test_exact_dependency_can_still_use_its_only_sdist_after_a_yank(self) -> None:
         """A dependency pinned by upstream can still resolve its exact source archive."""
         module = self.load()

@@ -156,7 +156,10 @@ def paired_library(browsers: list[str], floor: str) -> tuple[str, str, str] | No
     for version in versions:
         if (_stable(version) or ()) < lowest or browsers[0] in found:
             break
-        entry = _find_sdist(cast("list[dict[str, Any]]", data["releases"][version]))
+        # The release pinned now stays usable after a yank, so the run can keep it.
+        entry = _find_sdist(
+            cast("list[dict[str, Any]]", data["releases"][version]), exact_pin=version == floor
+        )
         if entry is None:
             continue
         pin = _member_json(str(entry["url"]), f"camoucat-{version}/camoucat_pin/browser-pin.json")
