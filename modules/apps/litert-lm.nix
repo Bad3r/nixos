@@ -208,9 +208,11 @@ _: {
           timers.litert-lm-update = {
             description = "Check for a new LiteRT-LM model";
             wantedBy = [ "timers.target" ];
+            # OnActiveSec would fire again after every boot and daemon-reload.
             timerConfig = {
-              OnActiveSec = "2min";
-              OnUnitInactiveSec = "1d";
+              OnCalendar = "daily";
+              Persistent = true;
+              RandomizedDelaySec = "1h";
             };
           };
         };
