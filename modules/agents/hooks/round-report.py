@@ -22,6 +22,7 @@ import json
 import os
 import re
 import selectors
+import stat
 import subprocess
 import sys
 import tempfile
@@ -276,7 +277,7 @@ def repo_path(top: Path, rel: str) -> Path:
 
 
 def path_state(path: Path, *, hash_content: bool = True) -> str:
-    """Fingerprint one dirty path: content hash, size and mtime, link target, or nested repo."""
+    """Fingerprint one dirty path: execute bit with content hash, size and mtime, link target, or nested repo."""
     try:
         if path.is_symlink():
             return "link:" + str(path.readlink())
@@ -287,9 +288,11 @@ def path_state(path: Path, *, hash_content: bool = True) -> str:
             return "dir:" + digest
         if path.is_file():
             info = path.stat()
+            # The owner's execute bit is the only permission git tracks.
+            mode = "exec:" if info.st_mode & stat.S_IXUSR else ""
             if not hash_content or info.st_size > HASH_MAX_BYTES:
-                return f"stat:{info.st_size}:{info.st_mtime_ns}"
-            return hashlib.sha256(path.read_bytes()).hexdigest()
+                return f"{mode}stat:{info.st_size}:{info.st_mtime_ns}"
+            return mode + hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError as error:
         return f"unreadable:{error.errno}"
     return "absent"
