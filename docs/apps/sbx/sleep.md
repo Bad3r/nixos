@@ -74,8 +74,8 @@ As the owner, after a sleep cycle:
 
 ```sh
 journalctl -b -u workloads-vm-wake.service | grep -F sandbox=
-virsh -c qemu:///session list --all --managed-save
 sbx list
+LIBVIRT_AUTOSTART=0 virsh -c qemu:///session list --all --managed-save
 ```
 
 ## A sandbox stays paused or saved after resume
@@ -89,13 +89,36 @@ cat "$XDG_RUNTIME_DIR/sbx/paused" "$XDG_RUNTIME_DIR/sbx/saved"
 
 Fix: a name left in a record is retried by running its phase again.
 After resuming a recorded sandbox by hand, run `sbx sleep resume` once to clear its name; a later wake otherwise resumes it even if it was paused on purpose.
-A sandbox no record names is brought back by hand, which restores a managed save on `start`:
+That run does not set the guest's clock, so use the `domtime` step below.
 
 ```sh
 sbx sleep restore
 sbx sleep resume
-virsh -c qemu:///session resume sbx-<name>
+```
+
+A sandbox no record names is brought back by hand.
+Start the daemon's unit first, so the sandbox runs in `sbx.slice` with its memory limit, and check the emulator:
+
+```sh
+export LIBVIRT_AUTOSTART=0
+systemctl --user start sbx-libvirt.service &&
+  virsh -c qemu:///session dumpxml sbx-<name> | grep '<emulator>'
+```
+
+If the unit fails to start, stop the stray daemon as in [troubleshooting.md](troubleshooting.md#create-fails-with-daemon-outside-slice).
+If the emulator is not an `sbx-qemu`, run `sbx destroy <name>` and stop here, because the sandbox would run without vsock isolation.
+Otherwise `start` restores the managed save, and a sandbox that was paused when it was saved then still needs `resume`:
+
+```sh
 virsh -c qemu:///session start sbx-<name>
+virsh -c qemu:///session resume sbx-<name>
+```
+
+A guest restored or resumed by hand has a stale clock.
+Once `timedatectl` reports the host clock synchronized and the guest agent is up, set it:
+
+```sh
+virsh -c qemu:///session domtime sbx-<name> --now
 ```
 
 ## Hibernation aborts at a sandbox save

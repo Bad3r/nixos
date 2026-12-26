@@ -125,62 +125,42 @@ let
   bunInstallDir = "${config.xdg.dataHome}/bun";
   bunBin = lib.getExe osConfig.programs.bun.extended.package;
 
-  # Code Mode stops a REPL script turn after this long; upstream hardcodes 30000.
-  replWallClockMs = 60000;
-  replWallClockPatch = pkgs.writeShellApplication {
-    name = "claude-code-repl-wall-clock";
-    runtimeInputs = [ pkgs.coreutils ];
-    text = ''
-      bin=$(readlink -f "$1")
-      shopt -s nullglob
-      native=(${osConfig.programs.tweakcc.extended.package}/lib/tweakcc/dist/nativeInstallation-*.mjs)
-      if [ "''${#native[@]}" -ne 1 ]; then
-        echo "claude-code-repl-wall-clock: expected one tweakcc nativeInstallation module, found ''${#native[@]}" >&2
-        exit 1
-      fi
+  # patchBinary NAME SCRIPT ARGS: runs SCRIPT <binary> <output> ARGS on the binary
+  # and replaces the binary when SCRIPT wrote <output>.
+  patchBinary =
+    name: script: args:
+    pkgs.writeShellApplication {
+      name = "claude-code-${name}";
+      runtimeInputs = [ pkgs.coreutils ];
+      text = ''
+        bin=$(readlink -f "$1")
 
-      # A new file renamed over the binary leaves bun's hardlinked cache copy intact.
-      tmp=$(mktemp "$bin.repl-wall-clock-XXXXXX")
-      trap 'rm -f -- "$tmp"' EXIT
-      status=0
-      ${lib.getExe pkgs.nodejs_22} ${./repl-wall-clock.mjs} "''${native[0]}" "$bin" "$tmp" ${toString replWallClockMs} || status=$?
-      case $status in
-        0)
+        # A new file renamed over the binary leaves bun's hardlinked cache copy intact.
+        tmp=$(mktemp "$bin.${name}-XXXXXX")
+        trap 'rm -f -- "$tmp"' EXIT
+        status=0
+        ${lib.getExe pkgs.python3} -I ${script} "$bin" "$tmp" ${lib.escapeShellArgs args} || status=$?
+        # 4: a release moved one of several patch sites, the others are patched.
+        [ "$status" = 0 ] || [ "$status" = 4 ] || exit "$status"
+        if [ -s "$tmp" ]; then
           chmod --reference="$bin" -- "$tmp"
+          # A copy that cannot start never replaces the working binary.
+          "$tmp" --version >/dev/null
           mv -f -- "$tmp" "$bin"
-          ;;
-        3) ;;
-        *) exit "$status" ;;
-      esac
-    '';
-  };
+        fi
+        exit "$status"
+      '';
+    };
+
+  # Code Mode stops a REPL script that computes this long without a pause;
+  # upstream hardcodes 30000.
+  replWallClockPatch = patchBinary "repl-wall-clock" ./repl-wall-clock.py [ 60000 ];
 
   # Patches the gates that refuse only because telemetry is off.
-  telemetryGatesPatch = pkgs.writeShellApplication {
-    name = "claude-code-telemetry-gates";
-    runtimeInputs = [ pkgs.coreutils ];
-    text = ''
-      bin=$(readlink -f "$1")
-
-      # A new file renamed over the binary leaves bun's hardlinked cache copy intact.
-      tmp=$(mktemp "$bin.telemetry-gates-XXXXXX")
-      trap 'rm -f -- "$tmp"' EXIT
-      status=0
-      ${lib.getExe pkgs.python3} -I ${./telemetry-gates.py} "$bin" "$tmp" || status=$?
-      # 4: a release moved one gate, the others are patched.
-      [ "$status" = 0 ] || [ "$status" = 4 ] || exit "$status"
-      if [ -s "$tmp" ]; then
-        chmod --reference="$bin" -- "$tmp"
-        # A copy that cannot start never replaces the working binary.
-        "$tmp" --version >/dev/null
-        mv -f -- "$tmp" "$bin"
-      fi
-      exit "$status"
-    '';
-  };
+  telemetryGatesPatch = patchBinary "telemetry-gates" ./telemetry-gates.py [ ];
 in
 {
-  inherit applyConfig telemetryGatesPatch;
+  inherit applyConfig replWallClockPatch telemetryGatesPatch;
   activation = {
     claudeCodeSetup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       run ${lib.getExe applyConfig} ${claudeSettingsFile} ${claudeJsonConfigFile} ${stateFile}

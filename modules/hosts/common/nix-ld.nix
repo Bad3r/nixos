@@ -89,55 +89,7 @@ let
           NIX_LD_LIBRARY_PATH = lib.mkForce "${config.system.path}/share/nix-ld/lib";
         };
 
-        variables = {
-          VSCODE_SERVER_TAR = "${pkgs.gnutar}/bin/tar";
-          NODE_PATH = "${pkgs.nodejs_24}/lib/node_modules";
-        };
-
-        etc."vscode-server-fix.sh" = {
-          text = ''
-            #!/usr/bin/env bash
-            # VSCode Server fix script for NixOS
-            # This helps VSCode Server find the correct Node.js binary
-
-            VSCODE_SERVER_DIR="$HOME/.vscode-server"
-
-            set -euo pipefail
-
-            if [ -d "$VSCODE_SERVER_DIR" ]; then
-              echo "Fixing VSCode Server Node.js links..."
-
-              find "$VSCODE_SERVER_DIR" -name node -type f 2>/dev/null | while read -r node_path; do
-                node_dir=$(dirname "$node_path")
-
-                if [[ "$node_path" == *"/bin/"* ]]; then
-                  backup="$node_path.original"
-                  if [ ! -e "$backup" ]; then
-                    if ! mv "$node_path" "$backup"; then
-                      echo "Failed to back up $node_path" >&2
-                      exit 1
-                    fi
-                  fi
-                  cat > "$node_path" << EOF
-            #!/usr/bin/env bash
-            # Wrapper to use system Node.js if the bundled one cannot start
-            node="\$(dirname "\$0")/node.original"
-            if ! "\$node" --version >/dev/null 2>&1; then
-              node=${pkgs.nodejs_24}/bin/node
-            fi
-            exec "\$node" "\$@"
-            EOF
-                  chmod +x "$node_path"
-                fi
-              done
-
-              echo "VSCode Server fix applied successfully."
-            else
-              echo "VSCode Server directory not found. Run this script after connecting with VSCode Remote SSH."
-            fi
-          '';
-          mode = "0755";
-        };
+        variables.NODE_PATH = "${pkgs.nodejs_24}/lib/node_modules";
       };
     };
 in

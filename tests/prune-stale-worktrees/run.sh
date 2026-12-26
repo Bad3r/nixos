@@ -176,6 +176,66 @@ test_dry_run_reports_and_preserves() {
 	pass
 }
 
+test_dry_run_changes_no_ref() {
+	local out before
+	make_fixture dryrefs
+	add_worktree_branch feat/gone "${root}/proj/gone"
+	add_worktree_branch feat/recreated "${root}/proj/recreated"
+	add_worktree_branch feat/merged "${root}/proj/merged"
+	git -C "${root}/proj/merged" commit -q --allow-empty -m "merged on the remote"
+	git -C "${root}/proj/merged" push -q origin feat/merged:main
+	git -C "${root}/proj/recreated" fetch -q origin
+	# The remote has these states, but the tracking refs do not show them yet.
+	git -C "${repo}" update-ref refs/remotes/origin/main main
+	git -C "${repo}" update-ref -d refs/remotes/origin/feat/recreated
+	git -C "${repo}" symbolic-ref -d refs/remotes/origin/HEAD
+	delete_on_origin feat/gone
+	delete_on_origin feat/merged
+	git clone -q --bare "${origin}" "${tmpdir}/dryrefs-second.git"
+	git -C "${repo}" remote add second "${tmpdir}/dryrefs-second.git"
+	git -C "${repo}" config fetch.parallel 2
+	before="$(git -C "${repo}" for-each-ref)"
+
+	out="${tmpdir}/dryrefs.out"
+	run_sut "${out}" --root "${root}"
+	[[ ${sut_status} -eq 0 ]] || fail "dry-refs: expected exit 0, got ${sut_status}" "${out}"
+	assert_contains "${out}" "branch=feat/gone .*state=would-remove .*pushed=verified" "dry-refs"
+	assert_contains "${out}" "branch=feat/merged .*state=would-remove .*pushed=verified" "dry-refs"
+	assert_not_contains "${out}" "branch=feat/recreated" "dry-refs"
+	[[ $(git -C "${repo}" for-each-ref) == "${before}" ]] || fail "dry-refs: the dry run changed a ref" "${out}"
+
+	run_sut "${out}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "dry-refs: apply: expected exit 0, got ${sut_status}" "${out}"
+	assert_branch_absent feat/gone "dry-refs"
+	assert_branch_absent feat/merged "dry-refs"
+	assert_branch_exists feat/recreated "dry-refs"
+	pass
+}
+
+# A tracking ref that the fetch would prune is not on the remote any more.
+test_dry_run_does_not_trust_a_ref_that_is_gone() {
+	local out
+	make_fixture drystale
+	add_worktree_branch feat/local "${root}/proj/local"
+	git -C "${root}/proj/local" commit -q --allow-empty -m "work"
+	git -C "${root}/proj/local" push -q origin feat/local:feat/copy
+	# A name that runs a command when Bash expands it twice.
+	# shellcheck disable=SC2016
+	git -C "${root}/proj/local" push -q origin 'feat/local:feat/$(touch${IFS}pwned)'
+	delete_on_origin feat/local
+	delete_on_origin feat/copy
+	# shellcheck disable=SC2016
+	delete_on_origin 'feat/$(touch${IFS}pwned)'
+
+	out="${tmpdir}/drystale.out"
+	run_sut "${out}" --root "${root}"
+	assert_contains "${out}" "branch=feat/local .*state=skipped reason=unpushed" "dry-stale"
+	[[ ! -e pwned ]] || fail "dry-stale: a branch name was run as a command"
+	run_sut "${out}" --root "${root}" --apply
+	assert_contains "${out}" "branch=feat/local .*state=skipped reason=unpushed" "dry-stale"
+	pass
+}
+
 test_apply_removes_branch_worktree_and_backs_up() {
 	local out wt tip
 	make_fixture apply
@@ -340,8 +400,7 @@ test_removes_branch_behind_its_upstream() {
 	git -C "${wt}" reset -q --hard HEAD^
 	delete_on_origin feat/gamma
 
-	# The dry run deletes the tracking ref. A branch that is gone leaves a record
-	# in the way of a new one.
+	# A branch that is gone leaves a record in the way of a new one.
 	git -C "${repo}" update-ref refs/prune-upstream/feat HEAD
 	out="${tmpdir}/behind.out"
 	run_sut "${out}" --root "${root}"
@@ -548,6 +607,88 @@ test_missing_worktree_below_a_moved_root_is_removed() {
 	run_sut "${out}" --repo "${repo}" --root "${root}" --apply
 	[[ ${sut_status} -eq 0 ]] || fail "moved-root: expected exit 0, got ${sut_status}" "${out}"
 	assert_branch_absent feat/moved "moved-root"
+	pass
+}
+
+test_moved_worktree_is_kept() {
+	local out
+	make_fixture movedwt
+	add_worktree_branch feat/moved-wt "${root}/proj/old-place"
+	mv "${root}/proj/old-place" "${root}/proj/new-place"
+	delete_on_origin feat/moved-wt
+
+	out="${tmpdir}/movedwt.out"
+	run_sut "${out}" --root "${root}" --force
+	[[ ${sut_status} -eq 2 ]] || fail "moved-wt: expected exit 2, got ${sut_status}" "${out}"
+	assert_contains "${out}" "branch=feat/moved-wt .*state=skipped reason=moved" "moved-wt"
+	assert_branch_exists feat/moved-wt "moved-wt"
+	git -C "${root}/proj/new-place" status >/dev/null || fail "moved-wt: the worktree is broken" "${out}"
+	pass
+}
+
+test_missing_detached_worktrees() {
+	local out name kept=(unpushed amended staged rebasing rebasing2 picking locked moved) gone=(clean pushed left)
+	make_fixture detached
+	for name in "${kept[@]}" "${gone[@]}" present; do
+		git -C "${repo}" worktree add -q --detach "${root}/proj/${name}"
+	done
+	git -C "${repo}" worktree add -q --detach "${tmpdir}/detached-outside/wt"
+	git -C "${root}/proj/unpushed" commit -q --allow-empty -m "only here"
+	git -C "${root}/proj/amended" commit -q --allow-empty -m "moved away from"
+	git -C "${root}/proj/amended" reset -q --hard HEAD^
+	printf '%s\n' staged >"${root}/proj/staged/new.txt"
+	git -C "${root}/proj/staged" add new.txt
+	for name in rebasing rebasing2; do
+		git -C "${root}/proj/${name}" -c sequence.editor='sed -i 1ibreak' rebase -q -i HEAD --onto HEAD >/dev/null 2>&1
+	done
+	git -C "${root}/proj/picking" cherry-pick HEAD >/dev/null 2>&1 || true
+	git -C "${repo}" worktree lock "${root}/proj/locked"
+	# Only a pull request still has this commit.
+	git -C "${root}/proj/pushed" commit -q --allow-empty -m "in a pull request"
+	git -C "${root}/proj/pushed" push -q origin HEAD:refs/pull/7/head
+	git -C "${root}/proj/left" commit -q --allow-empty -m "also in a pull request"
+	git -C "${root}/proj/left" push -q origin HEAD:refs/pull/8/head
+	git -C "${root}/proj/left" reset -q --hard HEAD^
+	for name in "${kept[@]}" "${gone[@]}"; do
+		[[ ${name} == moved ]] || rm -r "${root}/proj/${name:?}"
+	done
+	mv "${root}/proj/moved" "${root}/proj/new-place"
+	rm -r "${tmpdir}/detached-outside"
+
+	out="${tmpdir}/detached.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}"
+	[[ ${sut_status} -eq 0 ]] || fail "detached: dry run: expected exit 0, got ${sut_status}" "${out}"
+	for name in "${gone[@]}"; do
+		assert_contains "${out}" "worktree=${root}/proj/${name} state=would-remove" "detached"
+		[[ -d ${repo}/.git/worktrees/${name} ]] || fail "detached: the dry run unregistered ${name}" "${out}"
+	done
+
+	run_sut "${out}" --repo "${repo}" --root "${root}" --include 'feat/*' --apply
+	assert_not_contains "${out}" "detached\\)" "detached: --include"
+
+	run_sut "${out}" --repo "${repo}" --root "${root}" --force
+	[[ ${sut_status} -eq 2 ]] || fail "detached: expected exit 2, got ${sut_status}" "${out}"
+	for name in "${gone[@]}"; do
+		assert_contains "${out}" "worktree=${root}/proj/${name} state=removed" "detached"
+		[[ ! -d ${repo}/.git/worktrees/${name} ]] || fail "detached: ${name} is still registered" "${out}"
+	done
+	for name in "${kept[@]}" present wt; do
+		[[ -d ${repo}/.git/worktrees/${name} ]] || fail "detached: ${name} was unregistered" "${out}"
+	done
+	for name in unpushed amended staged; do
+		assert_contains "${out}" "worktree=${root}/proj/${name} state=skipped reason=unsaved" "detached"
+	done
+	for name in rebasing rebasing2 picking; do
+		assert_contains "${out}" "worktree=${root}/proj/${name} state=skipped reason=in-use" "detached"
+	done
+	assert_contains "${out}" "commits on no branch: .* only here" "detached"
+	assert_contains "${out}" "commits on no branch: .* moved away from" "detached"
+	assert_contains "${out}" "staged changes: new.txt" "detached"
+	assert_dir_exists "${root}/proj/present" "detached"
+
+	"${SUT}" --repo "${repo}" --root "${root}" --json >"${out}" 2>/dev/null
+	jq -e '[.repos[].branches[] | select(.branch == null)] | length == 6' <"${out}" >/dev/null ||
+		fail "detached: JSON" "${out}"
 	pass
 }
 
@@ -956,6 +1097,8 @@ test_json_output_is_valid() {
 }
 
 test_dry_run_reports_and_preserves
+test_dry_run_changes_no_ref
+test_dry_run_does_not_trust_a_ref_that_is_gone
 test_apply_removes_branch_worktree_and_backs_up
 test_protects_master_branch
 test_protects_branch_checked_out_in_primary_worktree
@@ -974,6 +1117,8 @@ test_flake_lock_plus_other_dirt_is_skipped
 test_gone_branch_without_worktree_is_deleted
 test_missing_worktree_directories_do_not_stop_the_run
 test_missing_worktree_below_a_moved_root_is_removed
+test_moved_worktree_is_kept
+test_missing_detached_worktrees
 test_missing_worktree_with_unpushed_submodule_history_is_kept
 test_fetch_does_not_unregister_missing_worktrees
 test_apply_skips_the_worktrees_that_the_dry_run_skips

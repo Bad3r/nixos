@@ -25,7 +25,8 @@ Discarded `flake.lock` drift is not preserved.
 Unregistering the worktree deletes it, so save what you need before you run `git worktree remove <path>`.
 Unless `gc.worktreePruneExpire` is `never` for the repository, don't wait long: Git's own maintenance unregisters a missing worktree after that time, three months by default.
 
-- `logs/HEAD` names the commits of an unfinished rebase.
+- `logs/HEAD` names the commits of an unfinished rebase or a detached HEAD.
+  Keep one with `git branch <name> <commit>`.
 - Keep the changes that a rebase or merge set aside with `git stash store <commit>`; the report names the commit.
 
 ### Staged changes

@@ -97,6 +97,7 @@ Precondition: the host is registered, with a module directory and policy flags i
 
    ```sh
    NH_BYPASS_ROOT_CHECK=1 nix --extra-experimental-features "nix-command flakes" shell nixpkgs#git nixpkgs#nh -c ./build.sh --bootstrap --skip-hooks --allow-dirty --host <host> --boot
+   useradd --uid 1000 vx; passwd vx
    ```
 
    A freshly installed target ships no `git`, which `--allow-dirty` needs for `build.sh`'s secrets guard, and enables no experimental features, so both landing that checkout and running this command need the `nix shell nixpkgs#git nixpkgs#nh` wrapper shown above; [Songbird runbook: reinstall](../hosts/songbird/songbird-runbook-reinstall.md) works through this exact case end to end.
@@ -109,7 +110,8 @@ Precondition: the host is registered, with a module directory and policy flags i
    Land the target's checkout instead as a clone made without `--recurse-submodules`, per [Songbird runbook: reinstall](../hosts/songbird/songbird-runbook-reinstall.md), which keeps `secrets/` empty through this step.
    `--bootstrap` replaces the daemon's substituters and keys with the fleet caches, which only root may do, before `modules/hosts/common/nix-substituters.nix` activates, and `--skip-hooks` drops the `pre-commit run --all-files` stage that would build the whole devshell first; `nix flake check` still runs.
    `NH_BYPASS_ROOT_CHECK=1` is required because `nh os` refuses to run as an effective uid of 0, and a freshly installed target has no other account to run it from.
-   `modules/meta/owner.nix` declares the owner account, so this same activation creates it; no manual user setup precedes it.
+   `modules/meta/owner.nix` declares the owner account without a password, so `useradd` and `passwd` set one before the reboot; activation keeps it and fills in the rest of the account.
+   Without that password neither the greeter nor `sudo` accepts the owner, and an SSH key alone cannot fix it because root login over SSH is off.
 
 [Songbird runbook: reinstall](../hosts/songbird/songbird-runbook-reinstall.md) works through this same ladder for one host, starting at its first switch after a reinstall.
 
