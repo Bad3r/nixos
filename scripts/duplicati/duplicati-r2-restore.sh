@@ -20,6 +20,7 @@ Options:
   --dry-run                Compute matching files, dblocks, plaintext bytes,
                            and encrypted-fetch ceiling. Read-only against the
                            per-target SQLite. No restore, no network I/O.
+                           Waits for a running backup of the target.
   --restore-path <dir>     Output directory.
                            Default: /tmp/duplicati-restore/<slug>-<utc-ts>
                            A pre-existing non-empty directory is refused
@@ -472,8 +473,22 @@ if [[ ${#passthrough[@]} -gt 0 ]]; then
 fi
 echo
 
+# modules/services/duplicati-r2.nix takes the same lock for backup and verify
+# units.
+lock_target() {
+	local lock_dir="${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2/locks}"
+	install -d -m 0700 "$lock_dir"
+	exec 9>>"$lock_dir/$db_slug.lock"
+	if ! flock --nonblock 9; then
+		echo "Waiting for another operation on ${slug} to finish." >&2
+		flock 9
+	fi
+}
+
 # === Dry-run path ===
 if "$dry_run"; then
+	# The queries below each see their own state of the database.
+	lock_target
 	if [[ ! -r $db_path ]]; then
 		echo "db not readable at $db_path -- cannot perform dry-run analysis" >&2
 		echo "(without the local db, restore would trigger an implicit recreate)" >&2
@@ -770,15 +785,8 @@ if [[ -L $restore_path ]]; then
 	exit 64
 fi
 
-# modules/services/duplicati-r2.nix takes the same lock for backup and verify
-# units. Taken before the restore marker, which must not include the wait.
-lock_dir="${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2/locks}"
-install -d -m 0700 "$lock_dir"
-exec 9>>"$lock_dir/$db_slug.lock"
-if ! flock --nonblock 9; then
-	echo "Waiting for another operation on ${slug} to finish." >&2
-	flock 9
-fi
+# Taken before the restore marker, which must not include the wait.
+lock_target
 
 if [[ ! -r $db_path ]]; then
 	echo "WARNING: local db at $db_path is missing or unreadable."
