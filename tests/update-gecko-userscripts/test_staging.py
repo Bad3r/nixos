@@ -4,7 +4,9 @@
 
 import importlib.util
 import json
+import os
 import shutil
+import signal
 import sys
 import tempfile
 import unittest
@@ -111,6 +113,35 @@ class GeckoUpdateTest(unittest.TestCase):
         self.assertEqual(original.read_bytes(), self.before["first.js"])
         self.assertEqual(self.pins.read_bytes(), self.before["pins.json"])
         self.assertEqual((self.root / "second.js").read_bytes(), self.before["second.js"])
+
+    def test_no_stage_directory_while_fetching(self) -> None:
+        """A run killed during a fetch leaves nothing behind."""
+        fetch = self.updater.fetch_text.side_effect
+
+        def check(url: str) -> str:
+            self.assertEqual(self.snapshot(), self.before)
+            return fetch(url)
+
+        self.updater.fetch_text.side_effect = check
+        self.updater.main()
+        self.assertEqual(self.updater.fetch_text.call_count, 2)
+
+    def test_signal_waits_for_publication(self) -> None:
+        """A signal between two replacements arrives once the files match again."""
+        replace = Path.replace
+
+        def interrupt(staged: Path, dest: Path) -> Path:
+            result = replace(staged, dest)
+            if dest.name == "first.js":
+                os.kill(os.getpid(), signal.SIGINT)
+            return result
+
+        with patch.object(Path, "replace", interrupt), self.assertRaises(KeyboardInterrupt):
+            self.updater.main()
+        self.assertEqual(sorted(self.snapshot()), sorted(self.before))
+        for name, pin in json.loads(self.pins.read_bytes()).items():
+            self.assertEqual((self.root / pin["sourceFile"]).read_text(), source(name))
+            self.assertEqual(pin["meta"]["name"], name)
 
     def test_publish_failure_and_retry(self) -> None:
         """Roll back an existing source and a newly created source when pin publication fails."""

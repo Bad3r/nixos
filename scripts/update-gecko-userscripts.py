@@ -7,6 +7,7 @@ import fcntl
 import os
 import re
 import shutil
+import signal
 import sys
 from contextlib import ExitStack
 from datetime import datetime
@@ -40,6 +41,8 @@ META_BLOCK_RE = re.compile(
     r"(?:^|\n).*?//[\x20\t]*==UserScript==(?P<body>[\s\S]*?\n).*?//[\x20\t]*==/UserScript=="
 )
 META_ITEM_RE = re.compile(r"(?:^|\n).*?//[\x20\t]*@(?P<key>\S+)(?P<value>.*)")
+
+SIGNALS = (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP)
 
 LIST_KEYS = {
     "include",
@@ -156,14 +159,15 @@ def update_pin(name: str, pin: dict[str, Any]) -> tuple[dict[str, Any], str]:
     return new_pin, code
 
 
-def stage_updates(stage: Path) -> dict[Path, Path]:
-    """Prepare replacement files off to the side until every pin has validated."""
-    pins = load_hashes(PINS_FILE)
+def stage_updates(
+    stage: Path, pins: dict[str, Any], updates: dict[str, tuple[dict[str, Any], str]]
+) -> dict[Path, Path]:
+    """Write the replacement files off to the side."""
     replacements: dict[Path, Path] = {}
     pins_changed = False
 
-    for index, (name, pin) in enumerate(pins.items()):
-        new_pin, code = update_pin(name, pin)
+    for index, (name, (new_pin, code)) in enumerate(updates.items()):
+        pin = pins[name]
         target = PINS_FILE.parent / pin["sourceFile"]
         if not target.exists() or target.read_text() != code:
             staged = stage / f"source-{index}"
@@ -201,10 +205,16 @@ def main() -> None:
         directory = os.open(PINS_FILE.parent, os.O_RDONLY | os.O_DIRECTORY)
         resources.callback(os.close, directory)
         fcntl.flock(directory, fcntl.LOCK_EX)
+        pins = load_hashes(PINS_FILE)
+        updates = {name: update_pin(name, pin) for name, pin in pins.items()}
+        # Only local work is left. A signal waits for it, so it leaves neither
+        # a stage directory nor a new source beside the old pins.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        resources.callback(signal.pthread_sigmask, signal.SIG_SETMASK, mask)
         stage = Path(mkdtemp(prefix=".gecko-update-", dir=PINS_FILE.parent))
         cleanup = resources.enter_context(ExitStack())
         cleanup.callback(shutil.rmtree, stage)
-        replacements = stage_updates(stage)
+        replacements = stage_updates(stage, pins, updates)
         rollback = ExitStack()
         try:
             publish(replacements, rollback)
