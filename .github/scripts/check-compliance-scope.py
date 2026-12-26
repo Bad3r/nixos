@@ -277,6 +277,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/ci-upstream-tracker/",
         ".github/scripts/upstream-tracker.sh",
     ),
+    "script-tests-direnv": (
+        "modules/meta/script-tests.nix",
+        "tests/direnv/",
+        "modules/apps/direnv/home.nix",
+    ),
     "script-tests-dnsleak": (
         "modules/meta/script-tests.nix",
         "tests/dnsleak/",

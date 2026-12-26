@@ -398,6 +398,21 @@ let
         pkgs.gnused
       ];
     };
+    direnv = {
+      dir = ../../tests/direnv;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        let
+          stdlib = import ../../tests/direnv/stdlib.nix;
+        in
+        [
+          (pkgs.writeShellScriptBin "direnv-stdlib-fixture" ''
+            cat ${pkgs.writeText "direnv-stdlib.sh" stdlib}
+          '')
+        ];
+      extraInputs = _: [ ];
+    };
     python-docs-publisher = {
       dir = ../../tests/python-docs-publisher;
       subjects = [ ];

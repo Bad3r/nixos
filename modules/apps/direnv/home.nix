@@ -89,9 +89,12 @@ _: {
 
             # Use this in .envrc: use flake . --impure
             use_flake_impure() {
+              local _flake_layout _flake_env
               watch_file flake.nix
               watch_file flake.lock
-              eval "$(nix print-dev-env --impure --profile "$(direnv_layout_dir)/flake-profile")"
+              _flake_layout=$(direnv_layout_dir) || return
+              _flake_env=$(nix print-dev-env --impure --profile "$_flake_layout/flake-profile") || return
+              eval "$_flake_env"
             }
           '';
         };
