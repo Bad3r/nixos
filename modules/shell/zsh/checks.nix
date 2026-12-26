@@ -135,6 +135,19 @@
             start_shell
             wait_for netrc_gone
 
+            HOME=${homeDirectory} NIX_PROFILES="$profile" LC_ALL=C.UTF-8 zsh <<'ZEOF'
+            set -eu
+            fpath=("$NIX_PROFILES/share/zsh/site-functions" $fpath)
+            autoload -Uz urlencode
+            [[ $(urlencode $'a\nb\tc') == 'a%0Ab%09c' ]]
+            [[ $(urlencode -n) == '-n' ]]
+            [[ $(urlencode -e) == '-e' ]]
+            [[ $(urlencode "hello" "-r") == 'hello+-r' ]]
+            [[ $(urlencode -- -r) == '-r' ]]
+            [[ $(urlencode -- --) == '--' ]]
+            [[ $(urlencode -P "a b") == 'a%20b' ]]
+            ZEOF
+
             touch "$out"
           '';
     };
