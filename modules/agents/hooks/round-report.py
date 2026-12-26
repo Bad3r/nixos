@@ -815,11 +815,9 @@ def nested_changes(start: Json, name: str) -> tuple[list[str], list[str]]:
     before = nested_start(start, name) if (repo / ".git").exists() else None
     if before is None:
         return [], []
-    commits = (
-        git(repo, "rev-list", f"--max-count={NESTED_COMMIT_CAP}", f"{before['head']}..HEAD")
-        if before["head"]
-        else None
-    )
+    # A repository without a commit at round start got all of its commits this round.
+    revisions = f"{before['head']}..HEAD" if before["head"] else "HEAD"
+    commits = git(repo, "rev-list", f"--max-count={NESTED_COMMIT_CAP}", revisions)
     return changed_files(before, end_snapshot(before)), (commits or "").split()
 
 
