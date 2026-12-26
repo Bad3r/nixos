@@ -107,7 +107,11 @@ let
             };
           })
         ];
-      extraInputs = pkgs: [ pkgs.gnugrep ];
+      extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
     };
     duplicati-r2-repair = {
       dir = ../../tests/duplicati-r2-repair;

@@ -58,7 +58,7 @@ pkgs.writeShellApplication {
 
     clone_partial() {
       rm -rf "$partial"
-      git clone "$url" "$partial"
+      git clone --no-checkout "$url" "$partial"
     }
 
     clear_stale_locks() {
@@ -169,7 +169,11 @@ pkgs.writeShellApplication {
       # changes, so it only gets its name once it is complete.
       partial="$GIT_MIRROR_ROOT/.partial-''${dir##*/}"
       retry_git "clone" clone_partial || exit 1
+      # Separate, so that a failed smudge filter does not repeat the download.
+      retry_git "checkout" git -C "$partial" reset -q --hard || exit 1
       chmod g+s "$partial" || { log "$spec: chmod failed"; exit 1; }
+      # A power loss must not keep the new name and lose the files.
+      sync -f "$partial" || { log "$spec: flush failed"; exit 1; }
       mv -T "$partial" "$dir" || { log "$spec: rename failed"; exit 1; }
       run_maintenance
       log "$spec: cloned"
