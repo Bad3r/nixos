@@ -429,7 +429,13 @@
 - [apps/duplicati/README.md](apps/duplicati/README.md)
   - Maintainer reference for the duplicati-r2 service: architecture, options, runbooks, recovery, security.
 - [apps/duplicati/operations.md](apps/duplicati/operations.md)
-  - Runbooks for everyday duplicati-r2 changes: provisioning secrets, editing the manifest, manual backup and restore, post-deploy validation.
+  - Everyday duplicati-r2 changes: the manifest, targets, manual runs, post-deploy checks.
+- [apps/duplicati/restore.md](apps/duplicati/restore.md)
+  - Restoring a target: the restore script, download size, speed, and memory.
+- [apps/duplicati/query.md](apps/duplicati/query.md)
+  - duplicati-r2-list: snapshots, paths, and versions from the local database.
+- [apps/duplicati/extract.md](apps/duplicati/extract.md)
+  - duplicati-r2-extract: one file or a glob from R2, its cache, and leftover files.
 - [apps/duplicati/recovery.md](apps/duplicati/recovery.md)
   - Failure modes, repair flow, and the impact-analysis playbook for missing or damaged remote volumes.
 - [apps/duplicati/reference.md](apps/duplicati/reference.md)

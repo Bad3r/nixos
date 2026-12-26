@@ -30,8 +30,8 @@ The generator is the only piece that runs at activation. After it exits, all bac
 
 Two operator-facing CLIs read this state without invoking `duplicati-cli`:
 
-- `duplicati-r2-list` (Cut A): read-only path/snapshot/history/grep queries directly against the per-target SQLite. No R2 access, no AES decryption. See [operations.md](operations.md#query-the-local-sqlite-read-only).
-- `duplicati-r2-extract` (Cut B): single-file or glob-mode extract that fetches only the dblocks the file needs from R2 (or a `file://` mirror), decrypts them in process memory through `pyAesCrypt`, and writes plaintext to a destination file, stdout, or an output directory. See [operations.md](operations.md#extract-a-single-file-from-r2-cut-b).
+- `duplicati-r2-list` (Cut A): read-only path/snapshot/history/grep queries directly against the per-target SQLite. No R2 access, no AES decryption. See [query.md](query.md).
+- `duplicati-r2-extract` (Cut B): single-file or glob-mode extract that fetches only the dblocks the file needs from R2 (or a `file://` mirror), decrypts them in process memory through `pyAesCrypt`, and writes plaintext to a destination file, stdout, or an output directory. See [extract.md](extract.md).
 
 Both are auto-installed on every host where `services.duplicati-r2.stateDirReadableBy` is non-empty. The full design lives in [`../../drafts/duplicati-r2-readonly-mount-investigation.md`](../../drafts/duplicati-r2-readonly-mount-investigation.md); Cut C (read-only FUSE mount) is designed there but not implemented.
 
@@ -51,12 +51,15 @@ Both are auto-installed on every host where `services.duplicati-r2.stateDirReada
 
 ## Documentation index
 
-| File                           | Read when                                                                                                                        |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| [reference.md](reference.md)   | Looking up an option, manifest field, or runtime path.                                                                           |
-| [operations.md](operations.md) | Adding/editing/disabling a target, restoring, scheduling, post-deploy verification.                                              |
-| [recovery.md](recovery.md)     | A backup is failing, dblocks are missing, or impact analysis is required.                                                        |
-| [security.md](security.md)     | Rotating credentials, reviewing the threat model, evaluating the R2 bucket lifecycle policy, or auditing state directory access. |
+| File                           | Read when                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------- |
+| [reference.md](reference.md)   | Looking up an option, manifest field, or runtime path.                                            |
+| [operations.md](operations.md) | Changing the manifest or a target, running a unit by hand, checking a deploy.                     |
+| [restore.md](restore.md)       | Restoring many files or a whole target.                                                           |
+| [query.md](query.md)           | Looking up snapshots, paths, and versions.                                                        |
+| [extract.md](extract.md)       | Getting one file or a glob back.                                                                  |
+| [recovery.md](recovery.md)     | A backup is failing, dblocks are missing, or impact analysis is required.                         |
+| [security.md](security.md)     | Rotating credentials, or reviewing the threat model, bucket lifecycle and state directory access. |
 
 Cross-reference: the host composition pattern that imports this module is described in [../../architecture/05-host-composition.md](../../architecture/05-host-composition.md).
 
