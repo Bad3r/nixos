@@ -72,6 +72,7 @@ in
             pkgs
             ;
           homeDir = "/home/codex-config-check";
+          scratchDir = "/tmp/codex-config-check-scratch";
           inherit codexNotify;
         };
       execPolicy = import ./_exec-policy.nix {

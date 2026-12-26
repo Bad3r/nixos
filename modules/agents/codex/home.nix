@@ -84,6 +84,7 @@ in
       };
 
       codexSettings = import ./_settings.nix {
+        inherit (agents) scratchDir;
         inherit configDir;
         inherit (config.xdg) cacheHome;
         inherit (config.home) profileDirectory;

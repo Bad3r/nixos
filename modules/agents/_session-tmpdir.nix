@@ -1,6 +1,6 @@
 # Shell lines for the agent bash wrappers: TMPDIR becomes the root session's
 # throwaway dir, which subagents share because they carry the root session ID.
-# Commands never fail over it; TMPDIR stays the scratch root when it cannot be set.
+# Commands never fail over it; TMPDIR stays the harness temp dir when it cannot be set.
 { lib, scratchDir }:
 idVar: ''
   sessionId=''${${idVar}:-}

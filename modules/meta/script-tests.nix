@@ -57,6 +57,12 @@ let
         pkgs.gnugrep
       ];
     };
+    cp-progress = {
+      dir = ../../tests/cp-progress;
+      subjects = [ ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/cp-progress { }) ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     display-hotplug = {
       dir = ../../tests/display-hotplug;
       subjects = [
@@ -85,10 +91,15 @@ let
         { pkgs, ... }:
         [
           (pkgs.writeShellScriptBin "agents-scratch-sweep-test-subject" ''
-            sed "s|^scratch=.*|scratch=$SCRATCH_ROOT|" ${nixosConfigurations.songbird.config.systemd.services.agents-scratch-sweep.serviceConfig.ExecStart} | bash
+            sed -e "s|^scratch=.*|scratch=$SCRATCH_ROOT|" -e "s|[^ ]*/\.claude/sessions|$HOME/.claude/sessions|" ${nixosConfigurations.songbird.config.systemd.services.agents-scratch-sweep.serviceConfig.ExecStart} | bash
           '')
         ];
-      extraInputs = pkgs: [ pkgs.gnused ];
+      extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.python3
+      ];
     };
     backup-guard = {
       dir = ../../tests/backup-guard;
@@ -747,7 +758,7 @@ let
         }
       ];
       extraInputs = pkgs: [
-        pkgs.nix
+        pkgs.nixVersions.latest
         pkgs.python3
         pkgs.jq
         pkgs.gnused

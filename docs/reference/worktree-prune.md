@@ -61,8 +61,8 @@ only surface in the journal, not as a failed unit.
 - The helper is the final arbiter: a worktree the dry-run lists as removable can still be refused at apply time, reported as `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.
 - A worktree whose directory is gone is only unregistered, without the helper.
-  When it has staged changes other than `flake.lock`, its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](worktree-recovery.md#missing-worktree).
-- A branch whose worktree was moved with plain `mv` is skipped as `reason=moved`, if it is now at most two levels below a root.
+  When it has staged changes other than to a `flake.lock` that the branch already has, its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](worktree-recovery.md#missing-worktree).
+- A branch whose worktree was moved with plain `mv` is skipped as `reason=moved`, if it is now at most two levels below a root and in no directory with a leading dot.
   Run `git worktree repair` in the moved directory.
 - A missing worktree with a detached HEAD is unregistered too, reported as `branch=(detached)`, or `null` in JSON.
   It is skipped as `reason=unsaved`, also with `--force`, when it has such state or its HEAD is or was on a commit that no branch, tag, remote or pull request has.
