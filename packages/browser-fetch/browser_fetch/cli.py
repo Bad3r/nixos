@@ -7,6 +7,7 @@ import argparse
 import contextlib
 import fcntl
 import json
+import math
 import os
 import shutil
 import signal
@@ -38,6 +39,18 @@ OWNER = ".owner"
 ORPHAN_SECONDS = 60
 LOGIN = "login"
 LOGIN_URL = "https://kagi.com/signin"
+
+
+def _positive_seconds(raw: str) -> float:
+    try:
+        value = float(raw)
+    except ValueError:
+        msg = f"invalid float value: {raw!r}"
+        raise argparse.ArgumentTypeError(msg) from None
+    if not math.isfinite(value) or value <= 0:
+        msg = "must be a positive finite number"
+        raise argparse.ArgumentTypeError(msg)
+    return value
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -89,7 +102,7 @@ def _parser() -> argparse.ArgumentParser:
         help="neither read nor write Camoucat's cookie jar; the browser gets a throwaway profile",
     )
     parser.add_argument(
-        "--deadline", type=float, default=240.0, help="seconds the whole fetch may take"
+        "--deadline", type=_positive_seconds, default=240.0, help="seconds the whole fetch may take"
     )
     parser.add_argument(
         "--save-dir",

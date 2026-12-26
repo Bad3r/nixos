@@ -327,6 +327,18 @@ class MainTest(unittest.TestCase):
             with self.subTest(given=given), self.assertRaises(SystemExit):
                 self.run_main(*given, "https://example.org/")
 
+    def test_invalid_deadline_is_refused(self) -> None:
+        """Non-positive, non-finite and non-numeric --deadline values exit with usage status."""
+        for bad in ("0", "-0", "-1", "-0.5", "nan", "NaN", "inf", "-inf", "abc"):
+            with self.subTest(deadline=bad), self.assertRaises(SystemExit) as raised:
+                self.run_main("--deadline", bad, "https://example.org/")
+            self.assertEqual(raised.exception.code, cli.USAGE_EXIT)
+        self.assertEqual(self.fake.calls(), [])
+        self.assertEqual(
+            cli._arguments(["--deadline", "0.5", "https://example.org/"]).deadline,  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            0.5,
+        )
+
     def test_invalid_url(self) -> None:
         """An invalid URL exits 2 before any request."""
         status, _, err = self.run_main("ftp://example.org/")
