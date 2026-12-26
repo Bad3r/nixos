@@ -19,6 +19,9 @@
     -o <file>: Write findings to the specified output file.
     -j / -jsonl: Emit JSON-line output suitable for downstream tooling.
     -ud <dir>: Override the templates directory.
+
+  Notes:
+    * Templates come from the nuclei-templates package and update with the flake; `-update-templates` does nothing.
 */
 _:
 let
@@ -44,7 +47,20 @@ let
       };
 
       config = lib.mkIf cfg.enable {
-        environment.systemPackages = [ cfg.package ];
+        # nuclei updates its templates through the update check that the wrapper
+        # turns off, so it reads the packaged ones instead.
+        programs.nuclei-templates.extended.enable = lib.mkOverride 1050 true;
+
+        environment.systemPackages = [
+          (import ../_projectdiscovery.nix {
+            inherit lib pkgs;
+            wrapperArgs = [
+              "--set-default"
+              "NUCLEI_TEMPLATES_DIR"
+              "${config.programs.nuclei-templates.extended.package}/share/nuclei-templates"
+            ];
+          } cfg.package)
+        ];
       };
     };
 in
