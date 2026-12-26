@@ -19,6 +19,16 @@ printf '#!%s\n' "$(command -v bash)" >"$test_root/bin/cli"
 cat >>"$test_root/bin/cli" <<'CLI'
 set -euo pipefail
 jq -cn --args '$ARGS.positional' -- "$@" >>"${TEST_CALLS:?}"
+if [[ -n ${TEST_PASSPHRASE_OUT:-} ]]; then
+  printf '%s' "${PASSPHRASE:-}" >"$TEST_PASSPHRASE_OUT"
+fi
+if [[ -n ${TEST_ENV_OUT:-} ]]; then
+  jq -n \
+    --arg aws_region "${AWS_REGION-__UNSET__}" \
+    --arg aws_endpoint_url "${AWS_ENDPOINT_URL-__UNSET__}" \
+    --arg custom_test_var "${CUSTOM_TEST_VAR-__UNSET__}" \
+    '{AWS_REGION: $aws_region, AWS_ENDPOINT_URL: $aws_endpoint_url, CUSTOM_TEST_VAR: $custom_test_var}' >"$TEST_ENV_OUT"
+fi
 operation=$1
 shift 2
 # Backup credentials reach duplicati-cli through these; the local backend warns about them.
@@ -58,6 +68,8 @@ run_unit() {
 		TEST_REMOTE="$test_root/remote" TEST_CALLS="$test_root/calls" \
 		DUPLICATI_R2_CONFIG="$test_root/config.json" DUPLICATI_R2_TARGET=photos \
 		DUPLICATI_R2_VERIFY_SAMPLES=50 DUPLICATI_R2_LOCK_DIR="$test_root/lock" \
+		TEST_PASSPHRASE_OUT="${TEST_PASSPHRASE_OUT:-}" \
+		TEST_ENV_OUT="${TEST_ENV_OUT:-}" \
 		bash "$test_root/$operation.sh" >"$test_root/output" 2>&1 || status=$?
 	[[ $status == "$expected" ]] || fail "$operation: expected status $expected, got $status"
 }
@@ -126,3 +138,49 @@ printf 'PASS verify reports a damaged volume\n'
 mv "$test_root/source" "$test_root/moved"
 run_unit 100 backup
 printf 'PASS a failed backup keeps its exit status\n'
+
+# Credentials with shell metacharacters, outer quotes, and exports are parsed literally.
+cp "$test_root/credentials" "$test_root/credentials.good"
+literal_pw="a\$UNBOUND\\b'c;touch $test_root/pwned \$(exit 9)"
+cat >"$test_root/credentials" <<ENV
+AWS_ACCESS_KEY_ID=synthetic-key
+AWS_SECRET_ACCESS_KEY=synthetic-secret
+R2_ACCOUNT_ID=test-account
+DUPLICATI_PASSPHRASE=$literal_pw
+ENV
+: >"$test_root/passphrase"
+TEST_PASSPHRASE_OUT="$test_root/passphrase" run_unit 100 verify
+[[ ! -e $test_root/pwned ]] || fail 'env file executed shell metacharacters'
+[[ $(cat "$test_root/passphrase") == "$literal_pw" ]] || fail 'env file altered DUPLICATI_PASSPHRASE'
+
+for quoted_pw in '"my"pass"' "'wrapped'" '""'; do
+	cat >"$test_root/credentials" <<ENV
+AWS_ACCESS_KEY_ID=synthetic-key
+AWS_SECRET_ACCESS_KEY=synthetic-secret
+R2_ACCOUNT_ID=test-account
+DUPLICATI_PASSPHRASE=$quoted_pw
+ENV
+	: >"$test_root/passphrase"
+	TEST_PASSPHRASE_OUT="$test_root/passphrase" run_unit 100 verify
+	[[ $(cat "$test_root/passphrase") == "$quoted_pw" ]] || fail "env file altered quoted passphrase $quoted_pw"
+done
+
+cat >"$test_root/credentials" <<'ENV'
+AWS_ACCESS_KEY_ID=synthetic-key
+AWS_SECRET_ACCESS_KEY=synthetic-secret
+DUPLICATI_PASSPHRASE=synthetic-passphrase
+export AWS_REGION=weur
+export AWS_ENDPOINT_URL=https://aws.example
+export CUSTOM_TEST_VAR=hello
+ENV
+: >"$test_root/env.json"
+TEST_ENV_OUT="$test_root/env.json" run_unit 100 verify
+jq -e '.AWS_REGION == "weur" and .AWS_ENDPOINT_URL == "https://aws.example" and .CUSTOM_TEST_VAR == "hello"' \
+	"$test_root/env.json" >/dev/null || fail "env file dropped exported variables: $(cat "$test_root/env.json")"
+
+printf 'not a dotenv assignment\n' >>"$test_root/credentials"
+run_unit 1 verify
+grep -Fq 'malformed line in environment file' "$test_root/output" || fail 'malformed env line was not reported'
+[[ ! -s $test_root/calls ]] || fail 'verify ran with malformed env file'
+mv "$test_root/credentials.good" "$test_root/credentials"
+printf 'PASS env file is parsed literally, preserves exports and quotes, and rejects malformed lines\n'
