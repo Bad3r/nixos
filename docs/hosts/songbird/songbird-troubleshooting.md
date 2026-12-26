@@ -25,13 +25,14 @@ The optional LUKS `data` volume stays closed when its initrd unlock prompt in `m
 findmnt /data
 ```
 
-Open the volume and mount it, then start the ownership unit and the writer gate by hand.
+Open the volume and mount it, then start the ownership unit, the writer gate, and the qBittorrent ACL unit by hand.
 
 ```sh
 sudo cryptsetup open /dev/disk/by-id/ata-Samsung_SSD_860_PRO_2TB_S45DNF0K503930R-part1 data
 sudo mount /data
 sudo systemctl start data-ownership.service
 sudo systemctl start r2-runtime-paths.service
+sudo systemctl start qbittorrent-data-acl.service
 ```
 
 ## R2 mount, bisync, and restic units stay inactive
