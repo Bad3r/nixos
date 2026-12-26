@@ -54,6 +54,18 @@ class RenderTest(unittest.TestCase):
         page = html("https://a.org/dir/page", '<a href="My File.pdf">File</a>')
         self.assertEqual(render.render(page).links, ["https://a.org/dir/My%20File.pdf"])
 
+    def test_hostless_urls_and_invalid_ports_are_rejected(self) -> None:
+        """Links and base tags without a host or with a bad port never enter the link table."""
+        page = html(
+            "https://a.org/dir/page",
+            '<a href="http:///path">Broken</a> '
+            '<a href="https://example.com:99999/">BadPort</a> '
+            '<base href="http:///"><a href="rel">Rel</a>',
+        )
+        rendered = render.render(page)
+        self.assertEqual(rendered.lines, ["Broken BadPort \u30100\u2020Rel\u3011"])
+        self.assertEqual(rendered.links, ["https://a.org/dir/rel"])
+
     def test_structure(self) -> None:
         """Headings, lists, tables, and preformatted text keep their shape."""
         page = html(

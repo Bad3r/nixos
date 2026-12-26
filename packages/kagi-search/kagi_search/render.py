@@ -160,10 +160,11 @@ class _Renderer(HTMLParser):
             return None
         try:
             url = urls.join(self.base, href.strip())
-            scheme = urllib.parse.urlsplit(url).scheme.lower()
+            parts = urllib.parse.urlsplit(url)
+            _ = parts.port
         except ValueError:
             return None
-        return url if scheme in {"http", "https"} else None
+        return url if parts.scheme.lower() in {"http", "https"} and parts.hostname else None
 
     def _close_link(self) -> None:
         link = self.link
