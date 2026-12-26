@@ -60,14 +60,15 @@
 
       When the agent ends a round with a summary, check only what that hook
       cannot see, from the digests:
-      - A failed call or changed file the summary omits from before the latest
-        prompt or subagent report, such as in an interrupted turn, or from
-        after the hook sent the agent back.
+      - A failed call or changed file that no summary has covered, from before
+        the latest prompt or subagent report, such as in an interrupted turn,
+        or from after the hook sent the agent back.
       - A denied or blocked call the summary omits.
-      - A failure the hook does not count: an exit code hidden by a pipe or
-        `|| true`, an exit 1 from a command chained before a search or
-        comparison (`pytest && git diff --exit-code`), or a background command
-        that failed later.
+      - A failure the hook does not count: an exit code hidden by a pipe,
+        `|| true` or a later command that succeeds (`make build; ls result`),
+        an exit 1 from a command chained before a search or comparison
+        (`pytest && git diff --exit-code`), or a background command that
+        failed later.
       - Files claimed but unchanged, files the request implied that were never
         touched, and changed files the summary omits that are ignored by git
         or outside the session's repository, such as in another worktree.
