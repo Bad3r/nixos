@@ -15,19 +15,21 @@ One file or a small glob from a large archive comes back faster with [duplicati-
    sudo scripts/duplicati/duplicati-r2-restore.sh --dry-run <slug> '.*\.pdf$'
    ```
 
-2. Restore them:
+2. Restore them to a directory on a disk, below one that only root or you can write to.
+   `/tmp`, where files go without `--restore-path`, is in memory and suits small restores only:
 
    ```bash
    sudo scripts/duplicati/duplicati-r2-restore.sh \
-     --restore-path /tmp/restore <slug> '.*\.pdf$'
+     --restore-path /<disk>/restore <slug> '.*\.pdf$'
    ```
 
    The regex `.*` restores the whole target.
    `--time` or `--version` selects an older snapshot, and `--chown` sets the owner of the restored files.
 
-3. Compare the restored files with the count from the dry run, and copy them into place.
+3. Compare the restored files with the count from the dry run, which includes directories and symlinks.
+   Copy the files into place.
 
-4. Remove `/tmp/restore`.
+4. Remove the restore directory.
 
 ## Download size
 
@@ -63,11 +65,13 @@ The number of open connections says little, because one connection can carry man
 
 Duplicati keeps the encrypted volumes it works on in memory, about eight at a time.
 That is up to 1.6 GiB with volumes of 200 MiB.
+Its volume cache comes on top and has no limit of its own.
 
-Pass a limit through to Duplicati on a host with little free memory:
+Limit the cache on a host with little free memory:
 
 ```bash
-sudo scripts/duplicati/duplicati-r2-restore.sh <slug> '.*' -- \
+sudo scripts/duplicati/duplicati-r2-restore.sh \
+  --restore-path /<disk>/restore <slug> '.*' -- \
   --restore-volume-cache-hint=2gb
 ```
 
