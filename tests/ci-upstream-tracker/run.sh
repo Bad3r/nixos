@@ -56,39 +56,47 @@ for fixture in "$SCRIPT_DIR/fixtures"/*.md; do
 	rm -f "$stderr_file"
 done
 
-# Live mode against a stub gh: one issue whose only blocker is merged.
+# Live mode against a stub gh: issues 7 and 8 with the same merged blocker and
+# related issue.
 live_dir="$(mktemp -d)"
 mkdir "$live_dir/bin"
 printf '#!%s\n' "$(command -v bash)" >"$live_dir/bin/gh"
 cat >>"$live_dir/bin/gh" <<'GH'
-printf '%s\n' "$1 $2" >>"$GH_CALLS"
-case "$1 $2" in
-"issue list") echo 7 ;;
-"issue view")
-	[[ $* == *comments* ]] || cat "$GH_BODY"
-	;;
-"issue edit") [[ $GH_FAIL != edit ]] || { echo 'HTTP 502' >&2; exit 1; } ;;
-"issue comment") ;;
-api\ */pulls/*)
-	case "$GH_FAIL" in
-	auth) echo 'gh: Bad credentials (HTTP 401)' >&2; exit 1 ;;
-	missing) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
-	*) echo '{"state":"closed","merged":true}' ;;
-	esac
-	;;
-*) echo '[]' ;;
+call="$1 $2"
+case "$call" in
+"issue list") call=list ;;
+"issue view") [[ $* == *comments* ]] && call=comments || call=body ;;
+"issue edit") call="${4#--}" ;;
+"issue comment") call=comment ;;
+api*/pulls/*) call=blocker ;;
+api*/issues/*) call=related ;;
+esac
+case "$call" in
+add-label | comment | remove-label) printf '%s %s\n' "$call" "$3" >>"$GH_CALLS" ;;
+esac
+# "<call> <HTTP status>": that call fails for issue 7 only.
+if [[ $GH_FAIL == "$call "* && ( $1 == api || $3 == 7 ) ]]; then
+	echo "gh: stub (HTTP ${GH_FAIL#* })" >&2
+	exit 1
+fi
+case "$call" in
+list) printf '7\n8\n' ;;
+body) cat "$GH_BODY" ;;
+blocker) echo '{"state":"closed","merged":true}' ;;
+related) echo '{"state":"open"}' ;;
 esac
 GH
 chmod +x "$live_dir/bin/gh"
+sed '/^### Upstream issues/,/^### Upstream rel/s|^none$|related https://github.com/owner/repo/issues/9 - note|' \
+	"$SCRIPT_DIR/fixtures/02-blocker-pr-merged.md" >"$live_dir/body.md"
 
-# live <case> <expected status> <expected calls that change the issue>
+# live <failing call> <expected status> <expected changes>
 live() {
 	local status=0 calls
 	: >"$live_dir/calls"
 	env PATH="$live_dir/bin:$PATH" GH_FAIL="$1" GH_CALLS="$live_dir/calls" \
-		GH_BODY="$SCRIPT_DIR/fixtures/02-blocker-pr-merged.md" \
-		"$SUT" >"$live_dir/output" 2>&1 || status=$?
-	calls="$(grep -x 'issue edit\|issue comment' "$live_dir/calls" | tr '\n' ',' || true)"
+		GH_BODY="$live_dir/body.md" "$SUT" >"$live_dir/output" 2>&1 || status=$?
+	calls="$(paste -sd, "$live_dir/calls")"
 	if [[ $status == "$2" && $calls == "$3" ]]; then
 		pass=$((pass + 1))
 	else
@@ -98,10 +106,18 @@ live() {
 		fail=$((fail + 1))
 	fi
 }
-live none 0 'issue edit,issue comment,'
-live missing 0 ''
-live auth 1 ''
-live edit 1 'issue edit,'
+swap7='add-label 7,comment 7,remove-label 7'
+swap8='add-label 8,comment 8,remove-label 8'
+live none 0 "$swap7,$swap8"
+live 'blocker 404' 0 ''
+live 'blocker 401' 1 ''
+live 'related 410' 0 "$swap7,$swap8"
+live 'related 502' 1 ''
+live 'body 502' 1 "$swap8"
+live 'comments 502' 1 "$swap8"
+live 'add-label 502' 1 "add-label 7,$swap8"
+live 'comment 502' 1 "add-label 7,comment 7,$swap8"
+live 'remove-label 502' 1 "$swap7,$swap8"
 rm -r "$live_dir"
 
 printf '%d passed, %d failed\n' "$pass" "$fail"

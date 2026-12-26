@@ -47,6 +47,14 @@ fail_run() {
 	fi
 }
 
+failure_count() {
+	if [[ -n ${failures_file:-} ]]; then
+		wc -l <"$failures_file"
+	else
+		echo 0
+	fi
+}
+
 die() {
 	printf 'upstream-tracker: error: %s\n' "$*" >&2
 	exit 1
@@ -116,9 +124,10 @@ gh_api() {
 	if ((rc != 0)); then
 		local err
 		err="$(<"$tmp_stderr")"
-		# 404 is the normal "ref does not exist" signal; keep it quiet.
+		# 404 is the normal "ref does not exist" signal; keep it quiet. A deleted
+		# issue answers 410.
 		# Anything else (auth, rate limits, 5xx, network) is worth surfacing.
-		if [[ $err != *"HTTP 404"* && $err != *"Not Found"* ]]; then
+		if [[ $err != *"HTTP 404"* && $err != *"HTTP 410"* && $err != *"Not Found"* ]]; then
 			fail_run "gh api $path failed (rc=$rc): ${err//$'\n'/ }"
 		fi
 	fi
@@ -755,7 +764,8 @@ collect_seen_sigs() {
 		return 0
 	fi
 	local raw
-	if ! raw="$(gh issue view "$issue" --json comments --jq '.comments[].body' 2>/dev/null)"; then
+	if ! raw="$(gh issue view "$issue" --json comments --jq '.comments[].body')"; then
+		fail_run "failed to read the comments on #$issue"
 		return 0
 	fi
 	printf '%s' "$raw" |
@@ -815,17 +825,14 @@ compose_warning_body() {
 
 # ----- label transition -------------------------------------------------------
 
-transition_label() {
-	local issue="$1"
+edit_label() {
+	local issue="$1" option="$2" label="$3"
 	if is_dry_run || is_parse_only; then
-		printf '[dry-run] would relabel #%s: remove %s, add %s\n' "$issue" "$BLOCKED_LABEL" "$READY_LABEL" >&2
+		printf '[dry-run] would edit #%s: %s %s\n' "$issue" "$option" "$label" >&2
 		return 0
 	fi
-	local err
-	if ! err="$(gh issue edit "$issue" \
-		--remove-label "$BLOCKED_LABEL" \
-		--add-label "$READY_LABEL" 2>&1 >/dev/null)"; then
-		fail_run "failed to swap label on #$issue: ${err//$'\n'/ }"
+	if ! gh issue edit "$issue" "$option" "$label" >/dev/null; then
+		fail_run "failed to edit #$issue: $option $label"
 		return 1
 	fi
 }
@@ -837,10 +844,30 @@ emit_comment() {
 		printf '%s\n' "$body" >&2
 		return 0
 	fi
-	gh issue comment "$issue" --body "$body" >/dev/null
+	if ! gh issue comment "$issue" --body "$body" >/dev/null; then
+		fail_run "failed to comment on #$issue ($kind)"
+		return 1
+	fi
 }
 
 # ----- issue processing -------------------------------------------------------
+
+# Uses the variables of process_issue_body. The next run finds only issues with
+# the blocked label, so that goes last: a failure before it is retried.
+update_issue() {
+	if [[ $should_warn == true ]]; then
+		emit_comment "$issue" "$warnings_body" parse-warning || return 0
+	fi
+	if [[ $would_transition == true ]]; then
+		edit_label "$issue" --add-label "$READY_LABEL" || return 0
+	fi
+	if [[ $should_comment == true ]]; then
+		emit_comment "$issue" "$comment_body" digest || return 0
+	fi
+	if [[ $would_transition == true ]]; then
+		edit_label "$issue" --remove-label "$BLOCKED_LABEL" || return 0
+	fi
+}
 
 process_issue_body() {
 	local issue="$1" body="$2"
@@ -848,6 +875,9 @@ process_issue_body() {
 	parsed="$(printf '%s' "$body" | parse_issue_body)"
 	refs_json="$(jq -c '.refs' <<<"$parsed")"
 	warnings_json="$(jq -c '.warnings' <<<"$parsed")"
+
+	local failures_before
+	failures_before="$(failure_count)"
 
 	# probe every ref; enrich with state + sig + label.
 	local -a enriched_recs=()
@@ -936,16 +966,10 @@ process_issue_body() {
 
 	# side effects (skipped in parse-only mode).
 	if ! is_parse_only; then
-		if [[ $should_warn == true ]]; then
-			emit_comment "$issue" "$warnings_body" parse-warning
-		fi
-		# The digest says that the label was swapped, so it waits for the swap.
-		# Without either, the next run finds the issue again and retries both.
-		if [[ $would_transition == true ]] && ! transition_label "$issue"; then
-			should_comment=false
-		fi
-		if [[ $should_comment == true ]]; then
-			emit_comment "$issue" "$comment_body" digest
+		if (($(failure_count) == failures_before)); then
+			update_issue
+		else
+			log "#$issue is left as it is, because a request for it failed"
 		fi
 	fi
 
@@ -1024,15 +1048,18 @@ main() {
 	local issue body
 	while IFS= read -r issue; do
 		[[ -z $issue ]] && continue
-		body="$(gh issue view "$issue" --json body --jq '.body')"
+		if ! body="$(gh issue view "$issue" --json body --jq '.body')"; then
+			fail_run "failed to read #$issue"
+			continue
+		fi
 		process_issue_body "$issue" "$body" >/dev/null
 	done <<<"$issues"
 
-	local failure_count
-	failure_count="$(wc -l <"$failures_file")"
+	local failed
+	failed="$(failure_count)"
 	rm -f "$failures_file"
-	if ((failure_count > 0)); then
-		die "$failure_count request(s) failed; the affected issues are checked again on the next run"
+	if ((failed > 0)); then
+		die "$failed request(s) failed; the affected issues are checked again on the next run"
 	fi
 }
 
