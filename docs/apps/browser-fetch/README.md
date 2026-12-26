@@ -84,7 +84,7 @@ The browser navigates only once the guard addon that cancels it reports its list
 A navigation that never commits a document is a browser failure, not an empty page.
 Firefox shows its own error page for an empty 4xx or 5xx document, which comes back at once with that status; any other Firefox error page, such as an unreachable proxy's, is a browser failure.
 
-Force or skip the browser:
+Force or skip the browser, or [take a screenshot](screenshots.md):
 
 ```sh
 browser-fetch --browser always https://example.org/
