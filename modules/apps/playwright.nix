@@ -30,7 +30,10 @@ let
     let
       cfg = config.programs.playwright.extended;
       browserExecutable =
-        if cfg.browser == "google-chrome" then lib.getExe pkgs.google-chrome else lib.getExe pkgs.chromium;
+        if cfg.browser == "google-chrome" then
+          lib.getExe config.programs.google-chrome.extended.package
+        else
+          lib.getExe pkgs.chromium;
 
       wrappedPlaywright = pkgs.writeShellApplication {
         name = "playwright";
@@ -68,7 +71,7 @@ let
           }
 
           case "$command_name" in
-            open|codegen|pdf|screenshot)
+            open|codegen)
               # Playwright uses this path for any browser, so an explicit choice goes
               # without it. --channel=chrome looks only in /opt/google/chrome.
               if ! has_flag "--browser" && ! has_flag "-b" && ! has_flag "--channel"; then
@@ -77,8 +80,7 @@ let
               fi
 
               ${lib.optionalString cfg.useDedicatedProfile ''
-                # pdf and screenshot never exit with a persistent profile.
-                if [[ "$command_name" == @(open|codegen) ]] && ! has_flag "--user-data-dir"; then
+                if ! has_flag "--user-data-dir"; then
                   profile_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/${cfg.profileDirectory}"
                   mkdir -p "$profile_dir"
                   extra_args+=("--user-data-dir=$profile_dir")
@@ -112,8 +114,9 @@ let
           ];
           default = "google-chrome";
           description = ''
-            Browser backend for Playwright CLI browser-launch commands.
+            Browser that `open` and `codegen` start when the call names none.
             The wrapper passes its path in `PWTEST_CLI_EXECUTABLE_PATH`.
+            `screenshot` and `pdf` use the Chromium bundled with Playwright.
           '';
         };
 
@@ -123,6 +126,8 @@ let
           description = ''
             Whether to pass `--user-data-dir` to `open` and `codegen`.
             This keeps automation data in an isolated profile.
+            The browser allows one session per profile at a time.
+            Pass another `--user-data-dir` for a second one.
           '';
         };
 
@@ -139,6 +144,10 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ wrappedPlaywright ];
+
+        programs.google-chrome.extended.enable = lib.mkIf (cfg.browser == "google-chrome") (
+          lib.mkOverride 1050 true
+        );
       };
     };
 in
