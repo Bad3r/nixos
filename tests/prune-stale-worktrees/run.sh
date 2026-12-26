@@ -242,7 +242,8 @@ test_skips_branch_that_a_worktree_is_rebasing() {
 		git -C "${root}/proj/${wt}" commit -q --allow-empty -m "top"
 		git -C "${root}/proj/${wt}" push -q
 		git -C "${root}/proj/${wt}" -c protocol.file.allow=always submodule update -q --init
-		git -C "${root}/proj/${wt}" -c sequence.editor='sed -i 1ibreak' \
+		printf '%s\n' local >>"${root}/proj/${wt}/README.md"
+		git -C "${root}/proj/${wt}" -c rebase.autoStash=true -c sequence.editor='sed -i 1ibreak' \
 			rebase -q -i --update-refs HEAD~2 2>/dev/null
 		delete_on_origin "feat/rebase-${wt}"
 		delete_on_origin "feat/stacked-${wt}"
@@ -262,7 +263,8 @@ test_skips_branch_that_a_worktree_is_rebasing() {
 				assert_branch_exists "${branch}" "in-use"
 			done
 		done
-		assert_contains "${out}" "missing worktree ${root}/proj/gone: unpushed commit in sub: .* only copy" "in-use"
+		assert_contains "${out}" "missing worktree ${root}/proj/gone: uncommitted changes set aside by the rebase: [0-9a-f]{40}" "in-use"
+		assert_contains "${out}" "unpushed commit in sub: .* only copy" "in-use"
 	done
 	[[ -z $(git -C "${repo}" for-each-ref refs/prune-backup) ]] || fail "in-use: backup ref for a kept branch" "${out}"
 	pass
