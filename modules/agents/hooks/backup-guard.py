@@ -119,15 +119,20 @@ REF_NAMESPACES = frozenset(
 )
 
 REPO_HINT = (
-    " Git history and the reflog already keep every commit; save uncommitted work as"
-    " a patch with `git diff --binary HEAD > $TMPDIR/<name>.patch`, and copy untracked"
-    " files into $TMPDIR, instead."
+    " Git history and the reflog already keep every commit."
+    " Save staged changes with `git diff --cached --binary --no-textconv --no-ext-diff`"
+    " and unstaged changes with `git diff --binary --no-textconv --no-ext-diff`."
+    " Write each patch to a separate new file under"
+    " $TMPDIR. Copy any untracked files you need there too."
 )
 ASK_HINT = (
     " If this is not a backup, ask the user before retrying under another name;"
     " a backup the user asked for is theirs to run."
 )
-TRACKED_HINT = " A file git tracks needs no backup."
+TRACKED_HINT = (
+    " For a file git tracks, history preserves the committed version."
+    " Save uncommitted changes separately."
+)
 
 
 @dataclass
@@ -469,9 +474,16 @@ def segments(node: Node, ctx: Context) -> Iterator[Segment]:
 
 def string_segments(node: Node, ctx: Context) -> Iterator[Segment]:
     """The pieces of a double-quoted string."""
+    source = node.text or b""
+    end = 0
     for child in node.children:
+        # Tree-sitter leaves literal newlines between string_content nodes.
+        start = child.start_byte - node.start_byte
+        if start > end:
+            yield Segment(source[end:start].decode("utf-8", "replace"), quoted=True)
+        end = child.end_byte - node.start_byte
         if child.type == "string_content":
-            text = re.sub(r'\\([$`"\\\n])', r"\1", node_text(child))
+            text = re.sub(r'\\(?:([$`"\\])|\n)', r"\1", node_text(child))
             yield Segment(text, quoted=True)
         elif child.type in {"simple_expansion", "expansion"}:
             yield Segment(expansion(child, ctx), quoted=True)
@@ -895,9 +907,13 @@ class InPlace:
 
     def read(self, args: list[str]) -> None:
         """Read a whole argument list."""
-        for word in args:
+        words = iter(args)
+        for word in words:
             if self.skip_next:
                 self.skip_next = False
+            elif word == "--":
+                self.files.extend(words)
+                break
             elif word.startswith("--in-place="):
                 self.suffix = word.partition("=")[2] or self.suffix
             elif word in {"--expression", "--file"}:
@@ -1023,7 +1039,7 @@ def check_names(args: list[str], ctx: Context, *, mkdir: bool = False) -> None:
         if path is None:
             continue
         check_created(path, ctx)
-        while mkdir and posixpath.dirname(path) != path:
+        while mkdir and posixpath.dirname(path) != path and not ctx.is_dir(path):
             ctx.created.add(path)
             path = posixpath.dirname(path)
 

@@ -32,6 +32,38 @@ let
       packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
       extraInputs = pkgs: [ pkgs.nixVersions.latest ];
     };
+    rip = {
+      dir = ../../tests/rip;
+      subjects = [ ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/rip { }) ];
+      extraInputs = pkgs: [
+        pkgs.trash-cli
+        pkgs.gnugrep
+      ];
+    };
+    rip-expire-trash = {
+      dir = ../../tests/rip-expire-trash;
+      subjects = [ ];
+      packages = _: [ nixosConfigurations.songbird.config.programs.rip.extended.expirePackage ];
+      extraInputs = pkgs: [
+        pkgs.trash-cli
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.util-linux
+      ];
+    };
+    agents-scratch-sweep = {
+      dir = ../../tests/agents-scratch-sweep;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        [
+          (pkgs.writeShellScriptBin "agents-scratch-sweep-test-subject" ''
+            sed "s|^scratch=.*|scratch=$SCRATCH_ROOT|" ${nixosConfigurations.songbird.config.systemd.services.agents-scratch-sweep.serviceConfig.ExecStart} | bash
+          '')
+        ];
+      extraInputs = pkgs: [ pkgs.gnused ];
+    };
     backup-guard = {
       dir = ../../tests/backup-guard;
       subjects = [
@@ -96,7 +128,11 @@ let
             };
           })
         ];
-      extraInputs = pkgs: [ pkgs.gnugrep ];
+      extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
     };
     duplicati-r2-repair = {
       dir = ../../tests/duplicati-r2-repair;
@@ -119,6 +155,25 @@ let
           mkdir -p "$out/bin"
           cp ${nixosConfigurations.songbird.config.services.duplicati-r2.backupPackage}/bin/duplicati-r2-backup "$out/bin/duplicati-r2-backup-test-subject"
         '')
+      ];
+    };
+    duplicati-r2-restore = {
+      dir = ../../tests/duplicati-r2-restore;
+      subjects = [
+        {
+          src = ../../scripts/duplicati/duplicati-r2-restore.sh;
+          dest = "scripts/duplicati/duplicati-r2-restore.sh";
+        }
+      ];
+      extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.gawk
+        pkgs.gnugrep
+        pkgs.hostname
+        pkgs.jq
+        pkgs.python3
+        pkgs.sqlite
+        pkgs.util-linux
       ];
     };
     duplicati-r2-generator = {
@@ -159,6 +214,16 @@ let
           '')
         ];
     };
+    install-fork-sync-workflow = {
+      dir = ../../tests/install-fork-sync-workflow;
+      subjects = [
+        {
+          src = ../../scripts/install-fork-sync-workflow.sh;
+          dest = "scripts/install-fork-sync-workflow.sh";
+        }
+      ];
+      extraInputs = _: [ ];
+    };
     prune-old-stashes = {
       dir = ../../tests/prune-old-stashes;
       subjects = [
@@ -184,6 +249,7 @@ let
       extraInputs = pkgs: [
         pkgs.util-linux
         pkgs.jq
+        pkgs.findutils
         pkgs.gnused
       ];
     };
@@ -196,6 +262,15 @@ let
         }
       ];
       extraInputs = pkgs: [ pkgs.gnused ];
+    };
+    sss-nix-repair = {
+      dir = ../../tests/sss-nix-repair;
+      subjects = [ ];
+      extraInputs = pkgs: [
+        pkgs.nixVersions.latest
+        pkgs.gnugrep
+      ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/sss-nix-repair { }) ];
     };
     sync-pre-commit-hooks = {
       dir = ../../tests/sync-pre-commit-hooks;
@@ -247,10 +322,6 @@ let
           dest = "scripts/updater/__init__.py";
         }
         {
-          src = ../../scripts/updater/bun.py;
-          dest = "scripts/updater/bun.py";
-        }
-        {
           src = ../../scripts/updater/deps.py;
           dest = "scripts/updater/deps.py";
         }
@@ -269,10 +340,6 @@ let
         {
           src = ../../scripts/updater/nix.py;
           dest = "scripts/updater/nix.py";
-        }
-        {
-          src = ../../scripts/updater/npm.py;
-          dest = "scripts/updater/npm.py";
         }
         {
           src = ../../scripts/updater/platforms.py;

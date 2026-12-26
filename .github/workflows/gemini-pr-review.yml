@@ -144,7 +144,7 @@ jobs:
           script: |
             const body = process.env.SUMMARY;
             if (!body || !body.trim()) {
-              core.warning('Gemini produced no review output; nothing to submit.');
+              core.setFailed('Gemini produced no review output; nothing to submit.');
               return;
             }
             await github.rest.pulls.createReview({

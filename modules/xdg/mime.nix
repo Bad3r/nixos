@@ -16,7 +16,7 @@
 #   in
 #   { ... xdg.mime.mkBrowserDefaults "librewolf.desktop" ... }
 #
-# Desktop file mappings are also exported for CI validation:
+# Desktop file mappings are also exported:
 #   xdg.desktopFiles.browser.librewolf = { desktop = "librewolf.desktop"; module = "librewolf"; };
 #
 { lib, ... }:
@@ -241,7 +241,7 @@ let
   ];
 
   # Desktop file mappings: app key → { desktop file name, app module name }
-  # Used by default-apps.nix for MIME configuration and ci.nix for validation
+  # Used by default-apps.nix for MIME configuration and by i3wm/services.nix for udiskie's file manager
   desktopFiles = {
     browser = {
       "brave-origin" = {

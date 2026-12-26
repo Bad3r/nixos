@@ -3,13 +3,13 @@
 -- (Block, BlocksetEntry, Remotevolume, BlocklistHash, ...) is omitted because
 -- Cut A is metadata-only.
 
-PRAGMA user_version = 19;
+CREATE TABLE Version (ID INTEGER PRIMARY KEY, Version INTEGER NOT NULL);
+INSERT INTO Version VALUES (1, 19);
 
 CREATE TABLE Configuration (Key TEXT PRIMARY KEY, Value TEXT);
 INSERT INTO Configuration VALUES
   ('blocksize', '102400'),
-  ('blockhash', 'SHA256'),
-  ('Version', '19');
+  ('blockhash', 'SHA256');
 
 CREATE TABLE PathPrefix (ID INTEGER PRIMARY KEY, Prefix TEXT NOT NULL UNIQUE);
 INSERT INTO PathPrefix VALUES
@@ -83,17 +83,17 @@ CREATE TABLE FilesetEntry (
   PRIMARY KEY (FilesetID, FileID)
 );
 INSERT INTO FilesetEntry VALUES
-  (1, 1, 1767200000),
-  (1, 2, 1767200100),
-  (1, 3, 1767200200),
-  (1, 4, 1767200300),  -- /data/sub/ directory entry
-  (1, 5, 1767200400),  -- /data/link.txt symlink
-  (1, 6, 1767200500),
-  (1, 7, 1767200600),
-  (2, 1, 1769900000),  -- one.txt appears in both snapshots
-  (2, 2, 1769900100),  -- two.log appears in both
-  (2, 4, 1769900200),  -- /data/sub/ persists in snapshot 2
-  (2, 5, 1769900300),  -- /data/link.txt persists in snapshot 2
-  (2, 6, 1769900400),
-  (2, 7, 1769900500);
+  (1, 1, 639027968000000000),
+  (1, 2, 639027969000000000),
+  (1, 3, 639027970000000000),
+  (1, 4, 639027971000000000),  -- /data/sub/ directory entry
+  (1, 5, 639027972000000000),  -- /data/link.txt symlink
+  (1, 6, 639027973000000000),
+  (1, 7, 639027974000000000),
+  (2, 1, 639054968000000000),  -- one.txt appears in both snapshots
+  (2, 2, 639054969000000000),  -- two.log appears in both
+  (2, 4, 639054970000000000),  -- /data/sub/ persists in snapshot 2
+  (2, 5, 639054971000000000),  -- /data/link.txt persists in snapshot 2
+  (2, 6, 639054972000000000),
+  (2, 7, 639054973000000000);
 -- three.txt only in snapshot 1; absent from snapshot 2 (deletion).

@@ -52,16 +52,12 @@ let
 
   availableBrowsers = flattenBrowsers config.flake.nixosModules.browsers;
 
-  helpers = rec {
+  helpers = {
     hasBrowser = name: availableBrowsers ? ${name};
 
     getBrowser = name: availableBrowsers.${name} or (throw "Unknown NixOS browser '${name}'");
 
-    getBrowsers = names: map getBrowser names;
-
     getAllBrowsers = lib.attrValues availableBrowsers;
-
-    getBrowserOr = name: default: availableBrowsers.${name} or default;
   };
 in
 {

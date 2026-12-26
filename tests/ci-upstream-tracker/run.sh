@@ -72,17 +72,26 @@ api*/pulls/*) call=blocker ;;
 api*/issues/*) call=related ;;
 esac
 case "$call" in
-add-label | comment | remove-label) printf '%s %s\n' "$call" "$3" >>"$GH_CALLS" ;;
+add-label | remove-label) printf '%s %s %s\n' "$call" "$3" "$5" >>"$GH_CALLS" ;;
+comment) printf '%s %s\n' "$call" "$3" >>"$GH_CALLS" ;;
 esac
-# "<call> <HTTP status>": that call fails for issue 7 only.
+# "<call> <HTTP status>": that call fails. A call about issue 7 or 8 itself fails
+# for 7 only; one about their references fails for both.
 if [[ $GH_FAIL == "$call "* && ( $1 == api || $3 == 7 ) ]]; then
 	echo "gh: stub (HTTP ${GH_FAIL#* })" >&2
 	exit 1
 fi
 case "$call" in
 list) printf '7\n8\n' ;;
-body) cat "$GH_BODY" ;;
-blocker) echo '{"state":"closed","merged":true}' ;;
+body)
+	labels='status(blocked-upstream)'
+	[[ $GH_FAIL == reopened && $3 == 7 ]] && labels+=' status(ready-to-unblock)'
+	jq -n --rawfile body "$GH_BODY" --arg labels "$labels" \
+		'{body: $body, labels: ($labels | split(" ") | map({name: .}))}'
+	;;
+blocker)
+	if [[ $GH_FAIL == reopened ]]; then echo '{"state":"open","merged":false}'; else echo '{"state":"closed","merged":true}'; fi
+	;;
 related) echo '{"state":"open"}' ;;
 esac
 GH
@@ -90,7 +99,7 @@ chmod +x "$live_dir/bin/gh"
 sed '/^### Upstream issues/,/^### Upstream rel/s|^none$|related https://github.com/owner/repo/issues/9 - note|' \
 	"$SCRIPT_DIR/fixtures/02-blocker-pr-merged.md" >"$live_dir/body.md"
 
-# live <failing call> <expected status> <expected changes>
+# live <failing call, "none" or "reopened"> <expected status> <expected changes>
 live() {
 	local status=0 calls
 	: >"$live_dir/calls"
@@ -106,17 +115,21 @@ live() {
 		fail=$((fail + 1))
 	fi
 }
-swap7='add-label 7,comment 7,remove-label 7'
-swap8='add-label 8,comment 8,remove-label 8'
+ready='status(ready-to-unblock)' blocked='status(blocked-upstream)'
+swap7="add-label 7 $ready,comment 7,remove-label 7 $blocked"
+swap8="add-label 8 $ready,comment 8,remove-label 8 $blocked"
 live none 0 "$swap7,$swap8"
 live 'blocker 404' 0 ''
 live 'blocker 401' 1 ''
+live 'blocker 451' 0 ''
+live reopened 0 "remove-label 7 $ready"
 live 'related 410' 0 "$swap7,$swap8"
+live 'related 451' 0 "$swap7,$swap8"
 live 'related 502' 1 ''
 live 'body 502' 1 "$swap8"
 live 'comments 502' 1 "$swap8"
-live 'add-label 502' 1 "add-label 7,$swap8"
-live 'comment 502' 1 "add-label 7,comment 7,$swap8"
+live 'add-label 502' 1 "add-label 7 $ready,$swap8"
+live 'comment 502' 1 "add-label 7 $ready,comment 7,$swap8"
 live 'remove-label 502' 1 "$swap7,$swap8"
 rm -r "$live_dir"
 

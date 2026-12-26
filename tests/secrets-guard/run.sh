@@ -602,6 +602,37 @@ test_enforce_returns_zero_on_a_clean_tree() {
 	pass
 }
 
+test_enforce_reads_crlf_ignore_rules() {
+	local repo
+	repo="$(make_repo enforce-crlf)"
+	mkdir -p "${repo}/scripts/lib"
+	: >"${repo}/scripts/lib/secrets-guard.sh"
+	git -C "${repo}" add scripts/lib/secrets-guard.sh
+	sed -i 's/$/\r/' "${repo}/.gitignore"
+
+	enforce "${repo}"
+	[[ ${enforce_rc} -eq 0 ]] || fail "CRLF: expected a clean scan, got ${enforce_rc}" "${tmpdir}/enforce.err"
+	: >"${repo}/probe.pem"
+	git -C "${repo}" check-ignore -q probe.pem || fail "Git did not recognize the CRLF rule"
+	enforce "${repo}"
+	[[ ${enforce_rc} -eq 1 ]] || fail "CRLF: expected a hit, got ${enforce_rc}" "${tmpdir}/enforce.err"
+	grep -qxF probe.pem "${tmpdir}/enforce.err" || fail "CRLF: did not report the matching path"
+
+	mkdir "${repo}/sub"
+	enforce "${repo}/sub"
+	[[ ${enforce_rc} -eq 2 ]] || fail "CRLF: expected a referral to the root" "${tmpdir}/enforce.err"
+	grep -q 'whose .gitignore carries the secrets block' "${tmpdir}/enforce.err" ||
+		fail "CRLF: did not recognize the root block" "${tmpdir}/enforce.err"
+	cp "${repo}/.gitignore" "${repo}/sub/.gitignore"
+	enforce "${repo}/sub"
+	[[ ${enforce_rc} -eq 0 ]] || fail "CRLF: failed to scan the subdirectory" "${tmpdir}/enforce.err"
+	: >"${repo}/sub/probe.pem"
+	enforce "${repo}/sub"
+	[[ ${enforce_rc} -eq 1 ]] || fail "CRLF: expected a hit in the subdirectory" "${tmpdir}/enforce.err"
+	grep -qxF probe.pem "${tmpdir}/enforce.err" || fail "CRLF: did not report the subdirectory hit"
+	pass
+}
+
 test_enforce_reports_a_hit_and_names_the_copier() {
 	local repo
 	repo="$(make_repo enforce-hit)"
@@ -1060,6 +1091,7 @@ test_scan_fails_closed_on_an_unwritable_hit_list
 test_scan_fails_closed_on_an_unwritable_submodule_hit
 test_scan_fails_closed_on_an_unreadable_listing
 test_enforce_returns_zero_on_a_clean_tree
+test_enforce_reads_crlf_ignore_rules
 test_enforce_reports_a_hit_and_names_the_copier
 test_enforce_keeps_stdout_clear
 test_enforce_honours_the_override

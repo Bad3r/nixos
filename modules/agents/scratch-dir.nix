@@ -1,6 +1,6 @@
 # The agent scratch root: sessions/<root session id> (each agent shell's TMPDIR),
 # sessions/.harness (the agent processes' TMPDIR), and named topic dirs. Only
-# sessions/ expires.
+# sessions/ and the trash expire.
 {
   config,
   lib,
@@ -45,7 +45,7 @@ in
         text = ''
           scratch=${lib.escapeShellArg scratchDir}
           sessions="$scratch/sessions"
-          harness=${lib.escapeShellArg harnessTmp}
+          harness="${import ./_harness-tmp.nix "$scratch"}"
 
           failed=0
           live=" "
@@ -71,8 +71,13 @@ in
             return 1
           }
 
+          # Returns 2 when find cannot read everything, since what it missed can
+          # be recent.
           idleFor() {
-            [ -z "$(find "$1" -newermt "-$2 days" -print -quit)" ]
+            local recent unread=0
+            recent="$(find "$1" -newermt "-$2 days" -print -quit)" || unread=2
+            [ -z "$recent" ] || return 1
+            return "$unread"
           }
 
           if [ -d "$sessions" ]; then
@@ -88,36 +93,47 @@ in
                 ${lib.escapeShellArg "${ownerHome}/.gemini/antigravity-ide"}/presence/"$id".lock; then
                 continue
               fi
-              if idleFor "$dir" 7; then
+              idle=0
+              idleFor "$dir" 7 || idle=$?
+              if [ "$idle" = 0 ]; then
                 echo "trashing idle session dir ''${dir%/}"
                 trash-put -- "''${dir%/}" || {
                   echo "failed to trash ''${dir%/}" >&2
                   failed=1
                 }
+              elif [ "$idle" = 2 ]; then
+                echo "keeping ''${dir%/}: cannot tell whether it is idle" >&2
+                failed=1
               fi
             done
           fi
 
           # Harness temp names carry no session ID, so nothing written since the
-          # oldest running agent started counts as idle.
+          # oldest running agent started counts as idle. These are kernel names, which
+          # the nix wrappers of Claude, agy and the Hub change.
           harnessDays=7
           while read -r age; do
             if [ $((age / 86400 + 1)) -gt "$harnessDays" ]; then
               harnessDays=$((age / 86400 + 1))
             fi
-          done < <(ps -C claude,codex,agy,.agy-wrapped,antigravity -o etimes= || true)
+          done < <(ps -C claude,.claude-wrapped,codex,agy,.agy-wrapped,antigravity-app -o etimes= || true)
 
           # claude-<uid> holds state shared by running sessions, so only its
           # per-session dirs and loose files expire. A socket may still be in use.
           if [ -d "$harness" ]; then
             while IFS= read -r -d "" entry; do
               [ -z "$(find "$entry" -type s -print -quit)" ] || continue
-              if idleFor "$entry" "$harnessDays"; then
+              idle=0
+              idleFor "$entry" "$harnessDays" || idle=$?
+              if [ "$idle" = 0 ]; then
                 echo "trashing idle harness temp $entry"
                 trash-put -- "$entry" || {
                   echo "failed to trash $entry" >&2
                   failed=1
                 }
+              elif [ "$idle" = 2 ]; then
+                echo "keeping $entry: cannot tell whether it is idle" >&2
+                failed=1
               fi
             done < <(
               find "$harness" -mindepth 1 -maxdepth 1 ! -name 'claude-[0-9]*' -print0
@@ -164,7 +180,7 @@ in
           };
         };
 
-        # Session dirs and harness temp idle 7 days go to the trash. Nothing else in the scratch root expires; idle topic dirs only get logged.
+        # Session dirs and harness temp idle 7 days go to the trash. Except for the trash, nothing else in the scratch root expires; idle topic dirs only get logged.
         services.agents-scratch-sweep = {
           description = "Sweep idle agent session scratch";
           inherit (mountGate) after unitConfig;

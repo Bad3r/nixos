@@ -50,6 +50,7 @@ nix eval nixpkgs#python3Packages.<name>.version --raw
 ```
 
 - The package option takes the list-path form: `package = lib.mkPackageOption pkgs [ "python3Packages" "<name>" ] { };`.
+- A CLI that needs optional extras builds its default with `python3.withPackages` and links only its own program; see `modules/apps/markitdown.nix`.
 - Everything else, the outer `_:`, the `let` binding, the options namespace, `lib.mkIf`, and the export, matches a nixpkgs module.
 - A library-only package with no CLI documents its key API entry points, functions or classes, under `Options:`.
 
