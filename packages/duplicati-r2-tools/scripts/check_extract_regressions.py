@@ -318,6 +318,16 @@ def check_endpoint_host_strips_pasted_scheme() -> None:
     )
 
 
+def check_endpoint_order_matches_backups() -> None:
+    env = {"R2_S3_ENDPOINT_URL": "https://url.example.com"}
+    assert _resolve_endpoint_url({}) is None
+    assert _resolve_endpoint_url(env) == "https://url.example.com"
+    env["R2_ACCOUNT_ID"] = "account"
+    assert _resolve_endpoint_url(env) == "https://account.r2.cloudflarestorage.com"
+    env["R2_S3_ENDPOINT"] = "host.example.com"
+    assert _resolve_endpoint_url(env) == "https://host.example.com"
+
+
 def check_private_output_dirs(work: Path) -> None:
     private_target = work / "private-out" / "nested" / "file.txt"
     with _atomic_writer(private_target) as write:
@@ -857,6 +867,7 @@ def main(argv: list[str] | None = None) -> int:
     check_env_acl_group_grant_rejected(args.work)
     check_env_unquoted_values_strip_padding(args.work)
     check_endpoint_host_strips_pasted_scheme()
+    check_endpoint_order_matches_backups()
     check_private_output_dirs(args.work)
     check_sink_partial_cleanup_not_following_symlink(args.work)
     check_output_preserves_siblings(args.work)
