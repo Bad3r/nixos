@@ -124,11 +124,15 @@ submodule_history() {
 			[[ ! -e ${git_dir}/logs || (-d ${git_dir}/logs && -x ${git_dir}/logs) ]] || exit 1
 			[[ ! -e ${git_dir}/logs/HEAD || (-f ${git_dir}/logs/HEAD && -r ${git_dir}/logs/HEAD) ]] || exit 1
 			mapfile -t commits < <(git reflog show --format=%H HEAD --)
-			# Tags of the remote can be on none of its branches. Without an answer
-			# from it, every tag counts as local.
+			# Tags of a remote can be on none of its branches. Without an answer
+			# from it, its tags count as local.
 			pushed_tags=()
 			if [[ -n $(git tag) ]]; then
-				mapfile -t pushed_tags < <(GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs origin </dev/null |
+				# The empty value keeps git from the SSH_ASKPASS dialog.
+				export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=
+				mapfile -t pushed_tags < <(git remote | while IFS= read -r remote; do
+					git ls-remote --tags --refs "${remote}" </dev/null || true
+				done |
 					cut -f1 | git cat-file --batch-check='%(objectname)' | sed '/ missing$/d')
 			fi
 			git log --format="unpushed commit in ${name}: %h %s" \

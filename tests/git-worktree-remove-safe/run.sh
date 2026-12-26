@@ -291,6 +291,44 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 	done
 }
 
+test_asks_every_submodule_remote_for_tags() {
+	local repo submodule_source fork worktree sub
+	repo="${tmpdir}/remotes"
+	worktree="${tmpdir}/remotes-worktree"
+	sub="${worktree}/deps/sub"
+
+	mkdir -p "${repo}" "${tmpdir}/bin"
+	init_repo "${repo}"
+	printf '%s\n' root >"${repo}/README.md"
+	commit_all "${repo}" "initial root"
+	submodule_source="$(make_submodule_source remotes)"
+	add_submodule "${repo}" "${submodule_source}"
+	fork="${tmpdir}/remotes-fork"
+	git clone -q "${submodule_source}" "${fork}"
+	git -C "${fork}" config user.email tests@example.invalid
+	git -C "${fork}" config user.name "git-worktree-remove-safe tests"
+	git -C "${fork}" checkout -q --detach
+	git -C "${fork}" commit -q --allow-empty -m "release of the fork"
+	git -C "${fork}" tag fork-release
+
+	git -C "${repo}" worktree add -q -b remotes-test "${worktree}"
+	git -C "${worktree}" -c protocol.file.allow=always submodule update -q --init
+	git -C "${sub}" fetch -q "${fork}" tag fork-release
+	# A remote that does not answer, listed before the one with the tag.
+	# shellcheck disable=SC2016 # Expanded by the remote helper.
+	printf '%s\n' '#!/bin/sh' 'echo "${GIT_ASKPASS-unset}" >"$2"' 'exit 1' >"${tmpdir}/bin/git-remote-askpass"
+	chmod +x "${tmpdir}/bin/git-remote-askpass"
+	git -C "${sub}" remote add broken "askpass::${tmpdir}/askpass"
+	git -C "${sub}" remote add fork "${fork}"
+
+	(cd "${repo}" && PATH="${tmpdir}/bin:${PATH}" GIT_ASKPASS=dialog "${SUT}" "${worktree}") 2>/dev/null
+	assert_worktree_removed "${repo}" "${worktree}"
+	[[ -f ${tmpdir}/askpass && -z $(<"${tmpdir}/askpass") ]] || {
+		printf 'FAIL: git can ask for a password in a dialog\n' >&2
+		exit 1
+	}
+}
+
 test_refuses_commits_only_on_a_detached_head() {
 	local repo worktree stderr_file
 	repo="${tmpdir}/detached"
@@ -413,10 +451,11 @@ test_tracked_root_precommit_config_refuses_removal_with_submodules
 test_ignored_submodule_precommit_config_allows_removal
 test_force_removes_dirty_worktree_with_submodules
 test_refuses_unpushed_submodule_commits_and_stashes
+test_asks_every_submodule_remote_for_tags
 test_refuses_commits_only_on_a_detached_head
 test_refuses_changes_that_a_rebase_set_aside
 test_force_still_refuses_the_primary_worktree
 test_removes_from_outside_the_owning_repository
 test_refuses_the_worktree_containing_the_current_directory
 
-printf '10 passed\n'
+printf '11 passed\n'
