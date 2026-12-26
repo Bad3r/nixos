@@ -275,6 +275,8 @@ class Admission(Storage):
     def _wait_timeout(
         self, request: Request, name: str, ticket: waitqueue.Ticket | None
     ) -> SbxError:
+        # A waiter behind the head skips _claim and may hold a connection from before a restart.
+        self.backend(require_slice=True)
         problem = self._capacity_problem(request)
         message = f"'{name}' waited {request.wait:g} s for capacity"
         if problem is not None:
