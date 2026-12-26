@@ -57,6 +57,16 @@ let
         pkgs.gnugrep
       ];
     };
+    display-hotplug = {
+      dir = ../../tests/display-hotplug;
+      subjects = [
+        {
+          src = ../../modules/apps/i3wm/_display-hotplug.py;
+          dest = "modules/apps/i3wm/_display-hotplug.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     rip-expire-trash = {
       dir = ../../tests/rip-expire-trash;
       subjects = [ ];

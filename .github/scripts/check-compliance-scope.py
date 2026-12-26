@@ -351,6 +351,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/services/duplicati-r2.nix",
         "modules/hosts/songbird/",
     ),
+    "script-tests-display-hotplug": (
+        "modules/meta/script-tests.nix",
+        "tests/display-hotplug/",
+        "modules/apps/i3wm/_display-hotplug.py",
+    ),
     "script-tests-flameshot": (
         "modules/meta/script-tests.nix",
         "tests/flameshot/",
