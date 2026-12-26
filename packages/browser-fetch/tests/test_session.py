@@ -85,6 +85,30 @@ class PolicyTest(unittest.TestCase):
         self.assertTrue(policy.check("navigate", "about:blank", TARGET, 0))
         self.assertFalse(policy.check("navigate", "about:blank", "https://a.example/elsewhere", 0))
 
+    def test_history_back_downgrade_after_upgrade_is_refused(self) -> None:
+        """An upgraded policy refuses unattributed navigations back to http URLs."""
+        plain = "http://a.example/start"
+        hop = "http://a.example/hop1"
+        secure = "https://a.example/secure"
+        secure2 = "https://a.example/next"
+        policy = session.Policy(target=plain, token="t")  # noqa: S106
+        self.assertTrue(policy.check("navigate", "", plain, 0))
+        self.assertTrue(policy.check("redirect", plain, hop, 302))
+        self.assertTrue(policy.check("redirect", hop, secure, 301))
+        self.assertTrue(policy.check("navigate", secure, secure2, 0))
+        self.assertTrue(policy.check("navigate", "", secure, 0))
+        for origin, back in (("", plain), ("", hop), ("about:blank", plain)):
+            with self.subTest(origin=origin, back=back):
+                upgraded = session.Policy(target=plain, token="t")  # noqa: S106
+                self.assertTrue(upgraded.check("navigate", "", plain, 0))
+                self.assertTrue(upgraded.check("redirect", plain, hop, 302))
+                self.assertTrue(upgraded.check("redirect", hop, secure, 301))
+                self.assertFalse(upgraded.check("navigate", origin, back, 0))
+                if origin == "":
+                    self.assertEqual(
+                        upgraded.blocked, {"origin": secure, "target": back, "status": 0}
+                    )
+
     def test_unrequested_browser_navigation_is_refused(self) -> None:
         """A browser-initiated load of anything but the target is refused."""
         self.assertFalse(self.policy().check("navigate", "", "https://a.example/elsewhere", 0))
@@ -399,6 +423,38 @@ class DriveTest(unittest.TestCase):
         page.then = lambda: setattr(page, "url", plain)
         result = self.drive(page)
         self.assertEqual(result["blocked"], {"origin": secure, "target": plain, "status": 200})
+
+    def test_verify_allows_legitimate_http_to_https_redirect_after_upgrade(self) -> None:
+        """An http target upgraded to https passes verification of its initial redirect chain."""
+        plain = "http://a.example/start"
+        secure = "https://a.example/secure"
+        self.policy = session.Policy(target=plain, token="t")  # noqa: S106
+        self.policy.ready.set()
+        self.policy.check("navigate", "", plain, 0)
+        self.policy.check("redirect", plain, secure, 301)
+        first = FakeRequest(plain, status=301)
+        result = self.drive(FakePage([first, FakeRequest(secure, first)]))
+        self.assertNotIn("blocked", result)
+        self.assertEqual((result["url"], result["status"]), (secure, 200))
+
+    def test_verify_blocks_committed_downgrade_response(self) -> None:
+        """A committed downgrade response after an https upgrade is caught even if earlier."""
+        plain = "http://a.example/start"
+        secure = "https://a.example/secure"
+        self.policy = session.Policy(target=plain, token="t")  # noqa: S106
+        self.policy.ready.set()
+        self.policy.check("navigate", "", plain, 0)
+        self.policy.check("redirect", plain, secure, 301)
+        first = FakeRequest(plain, status=301)
+        result = self.drive(FakePage([first, FakeRequest(secure, first), FakeRequest(plain)]))
+        self.assertEqual(result["blocked"], {"origin": secure, "target": plain, "status": 200})
+
+    def test_verify_blocks_unguarded_cross_host_detour_that_returns(self) -> None:
+        """An unguarded cross-host document response is caught even after returning."""
+        self.policy.ready.set()
+        evil = "https://b.example/evil"
+        result = self.drive(FakePage([FakeRequest(TARGET), FakeRequest(evil), FakeRequest(TARGET)]))
+        self.assertEqual(result["blocked"], {"origin": TARGET, "target": evil, "status": 200})
 
     def test_script_navigation_blocked_during_goto_has_the_documents_status(self) -> None:
         """A page's own cross-host navigation, refused before goto returns, reports its status.

@@ -141,6 +141,7 @@ class Policy:
     token: str
     environ: Mapping[str, str] = field(default_factory=dict[str, str])
     approved: set[str] = field(default_factory=set[str])
+    upgraded: str | None = None
     blocked: dict[str, Any] | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
     # Set once the guard's listeners are in place, before any navigation.
@@ -159,9 +160,15 @@ class Policy:
             else:
                 allow = self.may_start(to)
             if allow:
-                self.approved.add(urls.canonical(to))
+                canonical = urls.canonical(to)
+                self.approved.add(canonical)
+                if canonical.startswith("https://") and not urls.canonical(self.target).startswith(
+                    "https://"
+                ):
+                    self.upgraded = to
+                    self.approved = {u for u in self.approved if u.startswith("https://")}
             else:
-                self.block(origin or self.target, to, status)
+                self.block(origin or self.upgraded or self.target, to, status)
             return allow
 
     def follows(self, origin: str, to: str) -> bool:
@@ -184,6 +191,8 @@ class Policy:
     def may_start(self, url: str) -> bool:
         """Whether a navigation that no page started may load url."""
         wanted = urls.canonical(url)
+        if self.upgraded is not None and not wanted.startswith("https://"):
+            return False
         return wanted in self.approved or wanted == urls.canonical(self.target)
 
     def block(self, origin: str, target: str, status: int) -> None:
@@ -823,31 +832,60 @@ def _shown(page: Page, state: dict[str, Any]) -> str:
         return ""
 
 
-def _verify(page: Page, policy: Policy, document: list[Response]) -> None:
-    """Hold the main document's redirect chain and final URL to the policy as well.
-
-    The guard stops a hop before it is sent; this catches one it never saw.
-    """
-    hops: list[Request] = []
-    if document:
-        request: Request | None = document[-1].request
-        while request is not None:
-            hops.insert(0, request)
-            request = request.redirected_from
-    if hops and not policy.may_start(hops[0].url):
-        policy.block(policy.target, hops[0].url, 0)
-        return
+def _verify_response(policy: Policy, response: Response, seen: set[int], landed: str) -> str | None:
+    """Check one response's unseen redirect hops; return its URL, or None if blocked."""
+    hops: list[Request] = [response.request]
+    request: Request | None = response.request.redirected_from
+    while request is not None and id(request) not in seen:
+        hops.append(request)
+        request = request.redirected_from
+    hops.reverse()
+    if request is not None:
+        hops.insert(0, request)
+    else:
+        start = hops[0]
+        if not seen:
+            allowed = urls.canonical(start.url) == urls.canonical(policy.target) or (
+                policy.may_start(start.url)
+            )
+            origin = policy.target
+        else:
+            allowed = policy.follows(landed, start.url)
+            origin = landed
+        if not allowed:
+            policy.block(origin, start.url, 0)
+            return None
+        seen.add(id(start))
     for before, after in itertools.pairwise(hops):
         if not policy.follows(before.url, after.url):
             sent = before.response()
             policy.block(before.url, after.url, sent.status if sent is not None else 0)
+            return None
+        seen.add(id(after))
+    return hops[-1].url
+
+
+def _verify(page: Page, policy: Policy, document: list[Response]) -> None:
+    """Hold every main-document response chain and the final URL to the policy as well.
+
+    The guard stops a hop before it is sent; this catches one it never saw.
+    """
+    if policy.blocked is not None:
+        return
+    seen: set[int] = set()
+    landed = policy.target
+    for response in document:
+        next_landed = _verify_response(policy, response, seen, landed)
+        if next_landed is None:
             return
+        landed = next_landed
     final = page.url
     if final.startswith(("about:", "data:")) or policy.blocked is not None:
         return
-    landed = hops[-1].url if hops else policy.target
+    if not seen and policy.upgraded is not None:
+        landed = policy.upgraded
     if not policy.follows(landed, final) and (
-        bool(hops) or urls.canonical(final) not in policy.approved
+        bool(seen) or policy.upgraded is not None or urls.canonical(final) not in policy.approved
     ):
         policy.block(landed, final, 0)
 
