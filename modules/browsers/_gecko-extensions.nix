@@ -7,11 +7,6 @@
   config,
   lib,
   pkgs,
-  # Whether the host enables programs.firefoxpwa.extended. Gates the firefoxpwa
-  # management extension so it is only installed where the native connector and
-  # CLI also exist (see firefox.nix/librewolf.nix).
-  firefoxpwaEnabled ? false,
-  firefoxpwaPackage ? null,
 }:
 let
   geckoExtensionData = import ./_gecko-extension-data.nix { inherit lib; };
@@ -34,8 +29,6 @@ let
     tridactyl
     violentmonkey
     webArchives
-    firefoxpwaExt
-    mkFirefoxpwaInstallUrl
     policyExtensionIds
     privateBrowsingExtensionIds
     mkNormalInstalledPolicy
@@ -295,21 +288,7 @@ let
     # Whole-attrset override, not a nested `.private_browsing` assignment: `//`
     # is shallow, so the nested form would drop installation_mode/install_url
     # and leave these two add-ons uninstalled.
-    // (lib.genAttrs privateBrowsingExtensionIds mkPrivateBrowsingPolicy)
-    # The firefoxpwa management extension is only useful when the host enables
-    # firefoxpwa: the native connector and `firefoxpwa` CLI are gated on the same
-    # option, so an opt-out host gets no policy entry at all and cannot end up
-    # with a policy-installed add-on stuck in a "connector not installed" state.
-    # normal_installed still blocks uninstall here; it only adds Disable back.
-    // lib.optionalAttrs firefoxpwaEnabled {
-      "${firefoxpwaExt}" = {
-        installation_mode = "normal_installed";
-        install_url = mkFirefoxpwaInstallUrl (
-          firefoxpwaPackage.version
-            or (throw "firefoxpwaPackage.version is required when firefoxpwaEnabled is true")
-        );
-      };
-    };
+    // (lib.genAttrs privateBrowsingExtensionIds mkPrivateBrowsingPolicy);
 
   primaryPackages = [ ];
 

@@ -11,21 +11,12 @@ _: {
       legacyProfilesPath = ".mozilla/firefox";
       xdgProfilesPath = ".config/mozilla/firefox";
       nixosEnabled = lib.attrByPath [ "programs" "firefox" "extended" "enable" ] false osConfig;
-      firefoxpwaEnabled = lib.attrByPath [ "programs" "firefoxpwa" "extended" "enable" ] false osConfig;
-      firefoxpwaPackage = lib.attrByPath [
-        "programs"
-        "firefoxpwa"
-        "extended"
-        "package"
-      ] pkgs.firefoxpwa osConfig;
       gecko = import ../_gecko-mk-profile.nix {
         inherit
           pkgs
           lib
           config
           osConfig
-          firefoxpwaEnabled
-          firefoxpwaPackage
           ;
       };
       xdgProfileRoot = gecko.mkXdgProfileRoot {
@@ -72,13 +63,11 @@ _: {
           );
           # `home.packages` is not on Firefox's native-messaging discovery
           # path. Use HM's browser-native option so manifests land in
-          # ~/.mozilla/native-messaging-hosts. firefoxpwa ships the PWA connector
-          # manifest (firefoxpwa.json); add it when the host enables firefoxpwa.
+          # ~/.mozilla/native-messaging-hosts.
           nativeMessagingHosts = [
             pkgs.tridactyl-native
           ]
-          ++ gecko.nativeMessagingHosts
-          ++ lib.optional firefoxpwaEnabled firefoxpwaPackage;
+          ++ gecko.nativeMessagingHosts;
 
           inherit (gecko) policies;
 
