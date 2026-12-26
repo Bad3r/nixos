@@ -16,7 +16,7 @@ import unittest.mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from browser_fetch import cli, fetch
+from browser_fetch import browser, cli, fetch
 from browser_fetch import cookies as jar
 
 from tests.fakes import FakeBrowser, fake_curl
@@ -178,6 +178,15 @@ class MainTest(unittest.TestCase):
         for escaped, plain in (("a%2Fb", "a/b"), ("a%2Fb/c", "a/b%2Fc"), ("?q=a%26b", "?q=a&b")):
             _, out, _ = self.run_main("--json", f"https://example.org/{escaped}")
             self.assertEqual(json.loads(out)["finalUrl"], f"https://example.org/{plain}")
+
+    def test_firefoxs_escaped_apostrophe_is_no_redirect(self) -> None:
+        """Firefox writes an apostrophe in a query as %27, which is the URL asked for."""
+        url = "https://example.org/?q=it's"
+        rendered = url.replace("'", "%27")
+        self.browser.rendered = browser.Rendered(rendered, 200, "text/html", "<p>hi</p>")
+        _, out, _ = self.run_main("--json", "--browser", "always", url)
+        self.assertEqual(json.loads(out)["via"], "browser")
+        self.assertNotIn("finalUrl", json.loads(out))
 
     def test_raw_failure_still_prints_the_warnings(self) -> None:
         """A page that failed under --raw keeps the warnings of its fetch."""
