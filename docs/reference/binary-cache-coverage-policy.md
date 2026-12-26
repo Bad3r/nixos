@@ -120,7 +120,9 @@ Residual local builds accepted with reasons:
 - pentest wrappers (`pentest-*`): the wrapper derivations embed the flake
   self path and change on every commit; their heavy runtime payloads are
   either Hydra-built (metasploit, nmap, sqlmap, ...) or covered by
-  cache-roots entries (wappalyzer-next, charles).
+  cache-roots entries (wappalyzer-next, charles). The exception is
+  `burpsuitepro`, which comes from the `burpsuite-pro-flake` input and is
+  built locally.
 - nix-index-with-full-db: fetch-dominated assembly of a prebuilt database,
   negligible build cost.
 - host config and systemd unit text derivations: cheap by design.

@@ -4,11 +4,6 @@
 
 ## Web Application Testing & Proxies
 
-- burpsuite
-  - run..: `burpsuite`
-  - Repo.: <https://portswigger.net/burp>
-  - Docs.: <https://portswigger.net/burp/documentation>
-  - Desc.: PortSwigger Burp Suite Community edition.
 - burpsuite-loader
   - run..: `burpsuite-loader`
   - Repo.: <https://portswigger.net/burp>
