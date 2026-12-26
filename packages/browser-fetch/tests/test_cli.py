@@ -136,6 +136,62 @@ class MainTest(unittest.TestCase):
         status, out, _ = self.run_main("--offset", "2", "--max-chars", "2", "https://example.org/")
         self.assertEqual((status, out), (0, "?b\n"))
 
+    def test_raw_prints_the_source(self) -> None:
+        """--raw prints an HTML page's source; without it the page is Markdown."""
+        url = "https://example.org/"
+        body = "<h1>Hi</h1><p>" + "words " * 40 + "</p>"
+        headers = {"Content-Type": "text/html"}
+        self.fake.serve({url: {"status": 200, "headers": headers, "body": body}})
+        self.assertEqual(self.run_main("--raw", url)[:2], (0, f"{body}\n"))
+        status, out, _ = self.run_main("--json", url)
+        self.assertEqual(status, 0)
+        self.assertIn("# Hi", json.loads(out)["text"])
+        self.assertNotIn("finalUrl", json.loads(out))
+
+    def test_raw_keeps_an_http_error_off_stdout(self) -> None:
+        """With --raw, a page that failed is an error, so stdout holds only a page's source."""
+        url = "https://example.org/"
+        self.fake.serve({url: {"status": 404}})
+        status, out, err = self.run_main("--raw", url)
+        self.assertEqual((status, out), (cli.FETCH_EXIT, ""))
+        self.assertIn(f"{url} answered HTTP 404 Not Found", err)
+
+    def test_final_url_names_only_a_redirects_end(self) -> None:
+        """Another spelling of the URL is no redirect; an HTTP error after one is."""
+        self.fake.serve(
+            {
+                "https://example.org": {"status": 200, "headers": {"Content-Type": "text/plain"}},
+                "https://example.org/old": {"status": 301, "headers": {"Location": "/new"}},
+                "https://example.org/new": {"status": 404},
+                "https://example.org/a%2Fb": {"status": 301, "headers": {"Location": "/a/b"}},
+                "https://example.org/a/b": {"status": 404},
+                "https://example.org/a%2Fb/c": {"status": 301, "headers": {"Location": "/a/b%2Fc"}},
+                "https://example.org/a/b%2Fc": {"status": 404},
+                "https://example.org/?q=a%26b": {"status": 301, "headers": {"Location": "/?q=a&b"}},
+                "https://example.org/?q=a&b": {"status": 404},
+            }
+        )
+        _, out, _ = self.run_main("--json", "https://Example.org")
+        self.assertNotIn("finalUrl", json.loads(out))
+        _, out, _ = self.run_main("--json", "https://example.org/old")
+        self.assertEqual(json.loads(out)["finalUrl"], "https://example.org/new")
+        for escaped, plain in (("a%2Fb", "a/b"), ("a%2Fb/c", "a/b%2Fc"), ("?q=a%26b", "?q=a&b")):
+            _, out, _ = self.run_main("--json", f"https://example.org/{escaped}")
+            self.assertEqual(json.loads(out)["finalUrl"], f"https://example.org/{plain}")
+
+    def test_raw_failure_still_prints_the_warnings(self) -> None:
+        """A page that failed under --raw keeps the warnings of its fetch."""
+        page = fetch.Page("http_error", "https://example.org/", 404, warnings=["not saved"])
+        page.notes = ["no fingerprint"]
+        with (
+            unittest.mock.patch.object(fetch, "fetch", return_value=page),
+            unittest.mock.patch.dict(os.environ, {"BROWSER_FETCH_DEBUG": "1"}),
+        ):
+            status, out, err = self.run_main("--raw", page.url)
+        self.assertEqual((status, out), (cli.FETCH_EXIT, ""))
+        self.assertIn("warning: not saved", err)
+        self.assertIn("note: no fingerprint", err)
+
     def test_failure_leaves_no_work_directory_and_no_cookie(self) -> None:
         """A failed fetch exits 4, masks the cookie and removes its work directory."""
         self.fake.serve(
