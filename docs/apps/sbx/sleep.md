@@ -89,14 +89,16 @@ cat "$XDG_RUNTIME_DIR/sbx/paused" "$XDG_RUNTIME_DIR/sbx/saved"
 
 Fix: a name left in a record is retried by running its phase again.
 After resuming a recorded sandbox by hand, run `sbx sleep resume` once to clear its name; a later wake otherwise resumes it even if it was paused on purpose.
-A sandbox no record names is brought back by hand.
+A sandbox no record names is brought back by hand, unless the journal says its emulator is not an `sbx-qemu`; run `sbx destroy <name>` on that one.
+Start the daemon's unit first and keep `virsh` from starting its own, which would run outside `sbx.slice` and its memory limit.
 `start` restores a managed save, and a sandbox that was paused when it was saved then still needs `resume`:
 
 ```sh
 sbx sleep restore
 sbx sleep resume
-virsh -c qemu:///session start sbx-<name>
-virsh -c qemu:///session resume sbx-<name>
+systemctl --user start sbx-libvirt.service
+LIBVIRT_AUTOSTART=0 virsh -c qemu:///session start sbx-<name>
+LIBVIRT_AUTOSTART=0 virsh -c qemu:///session resume sbx-<name>
 ```
 
 ## Hibernation aborts at a sandbox save
