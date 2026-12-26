@@ -164,6 +164,7 @@
             [[ $(urlencode -rP "a b=") == 'a%20b%3D' ]]
             [[ $(urlencode -) == '-' ]]
             [[ $(urlencode "-rate=5") == '-rate=5' ]]
+            [[ $(urldecode "$(urlencode $'a\tb\nc')") == $'a\tb\nc' ]]
             ZEOF
 
             touch "$out"
