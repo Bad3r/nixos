@@ -25,10 +25,10 @@ scanned roots and deletes the local branch. Dry-run unless --apply.
 
 options:
   --apply                     perform safe deletions (default: dry-run)
-  --force                     also prune candidates with unpushed commits or a
-                              dirty worktree; unpushed tips are kept as backup
-                              refs and dirty state is stashed first (implies
-                              --apply)
+  --force                     also prune candidates whose commits are not known
+                              to be on the remote, or with a dirty worktree;
+                              tips are kept as backup refs and dirty state is
+                              stashed first (implies --apply)
   --root DIR                  worktree root to scan (repeatable,
                               default: \$HOME/trees)
   --repo DIR                  repository to scan even when it has no worktree
@@ -317,6 +317,8 @@ done
 
 # Per-repo working state, populated by load_repo_state.
 declare -A pre_fetch_sha=()
+declare -A pull_heads=()
+declare -A pull_heads_loaded=()
 declare -A branch_worktree=()
 declare -A worktree_locked=()
 declare -A worktree_registered=() # resolved path -> path as Git has it
@@ -330,6 +332,30 @@ snapshot_remote_refs() {
 		[[ -n ${line} ]] || continue
 		pre_fetch_sha["${line%% *}"]="${line#* }"
 	done < <(git -C "$1" for-each-ref --format='%(refname:short) %(objectname)' refs/remotes)
+}
+
+# is_on_remote <repo> <remote> <tip>
+# True when a remote branch contains the tip or a pull request has it as its
+# head. GitHub keeps refs/pull/<n>/head after the branch is deleted.
+is_on_remote() {
+	local repo remote tip containing heads sha
+	repo="$1"
+	remote="$2"
+	tip="$3"
+	containing="$(git -C "${repo}" for-each-ref --count=1 --contains "${tip}" refs/remotes)" || return 1
+	[[ -z ${containing} ]] || return 0
+	[[ -n ${remote} ]] || return 1
+	if [[ -z ${pull_heads_loaded[${remote}]:-} ]]; then
+		pull_heads_loaded["${remote}"]=1
+		if ! heads="$(git -C "${repo}" ls-remote "${remote}" 'refs/pull/*/head' 2>/dev/null)"; then
+			error_msg "cannot list the pull requests of ${remote} for ${repo}"
+			return 1
+		fi
+		while IFS=$'\t' read -r sha _; do
+			[[ -z ${sha} ]] || pull_heads["${remote} ${sha}"]=1
+		done <<<"${heads}"
+	fi
+	[[ -n ${pull_heads["${remote} ${tip}"]:-} ]]
 }
 
 load_worktree_map() {
@@ -466,11 +492,12 @@ delete_branch() {
 }
 
 process_branch() {
-	local repo branch upstream tip worktree missing_path pushed drift reason status_class
+	local repo branch upstream tip remote worktree missing_path pushed drift reason status_class
 	repo="$1"
 	branch="$2"
 	upstream="$3"
 	tip="$4"
+	remote="$5"
 
 	worktree="${branch_worktree[${branch}]:-none}"
 	drift=""
@@ -483,6 +510,9 @@ process_branch() {
 		fi
 	else
 		pushed=unverified
+	fi
+	if [[ ${pushed} != verified ]] && is_on_remote "${repo}" "${remote}" "${tip}"; then
+		pushed=verified
 	fi
 
 	if ! branch_matches_filters "${branch}"; then
@@ -500,8 +530,8 @@ process_branch() {
 		return
 	fi
 
-	if [[ ${pushed} == unpushed && ${mode} != force ]]; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped unpushed "${pushed}" ""
+	if [[ ${pushed} != verified && ${mode} != force ]]; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped "${pushed}" "${pushed}" ""
 		count_blocked=$((count_blocked + 1))
 		return
 	fi
@@ -592,8 +622,10 @@ process_branch() {
 }
 
 process_repo() {
-	local repo line branch upstream track tip
+	local repo line branch upstream track tip remote
 	repo="$1"
+	pull_heads=()
+	pull_heads_loaded=()
 
 	snapshot_remote_refs "${repo}"
 
@@ -611,7 +643,7 @@ process_repo() {
 
 	# %1f (unit separator) keeps empty fields intact; tab would collapse as
 	# IFS whitespace and shift fields for branches without an upstream.
-	while IFS=$'\x1f' read -r branch upstream track tip; do
+	while IFS=$'\x1f' read -r branch upstream track tip remote; do
 		[[ -n ${branch} ]] || continue
 		if [[ ${track} != "[gone]" ]]; then
 			if [[ -n ${upstream} ]]; then
@@ -621,9 +653,9 @@ process_repo() {
 			fi
 			continue
 		fi
-		process_branch "${repo}" "${branch}" "${upstream}" "${tip}"
+		process_branch "${repo}" "${branch}" "${upstream}" "${tip}" "${remote}"
 	done < <(git -C "${repo}" for-each-ref \
-		--format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
+		--format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)%1f%(upstream:remotename)' refs/heads)
 
 	# No 'git worktree prune': the next run would take a skipped candidate whose
 	# worktree it unregistered for a branch without one, and delete it.

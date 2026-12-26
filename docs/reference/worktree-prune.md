@@ -29,8 +29,8 @@ The rebuilt user environment also installs the same script as
 ## Flags
 
 - `--apply`: perform safe deletions. Default is dry-run.
-- `--force`: additionally prune candidates with unpushed commits or a dirty
-  worktree. Implies `--apply`. Never used by the timer.
+- `--force`: additionally prune candidates whose commits are not known to be on
+  the remote, or with a dirty worktree. Implies `--apply`. Never used by the timer.
 - `--root DIR` (repeatable): worktree roots to scan. Default `$HOME/trees`.
 - `--repo DIR` (repeatable): repositories to scan even without a worktree
   under the roots. Missing paths are reported and skipped.
@@ -62,11 +62,14 @@ only surface in the journal, not as a failed unit.
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
   backup ref instead, and deletion uses `-D` after the backup exists.
-- `pushed=verified` means the branch tip matched the last-seen upstream SHA
-  captured before the prune fetch. `pushed=unpushed` blocks the candidate
-  without `--force`. `pushed=unverified` means the tracking ref was already
-  pruned earlier, so the tip cannot be compared; the candidate is still
-  cleaned in apply mode because the backup ref keeps it recoverable.
+- `pushed=verified` means the remote has the branch tip: it matched the
+  last-seen upstream SHA captured before the prune fetch, a remote branch
+  contains it, or it is the head of a pull request (`refs/pull/<n>/head`, which
+  GitHub keeps after the branch is deleted).
+- `pushed=unpushed` means the tip differs from the last-seen upstream SHA.
+  `pushed=unverified` means the tracking ref was already pruned by an earlier
+  fetch or run, so there is nothing to compare.
+  Both block the candidate without `--force`.
 - `--force` stashes dirty worktree state
   (`git stash push --include-untracked`) before removal, so even forced
   cleanup keeps the work recoverable via `git stash list`.
