@@ -128,6 +128,21 @@ class CheckUrlTest(unittest.TestCase):
             "https://bücher.example/a%20b/%C3%A9%2F?q=%C3%BC&r=[1]#%C3%B6",
         )
 
+    def test_a_given_url_is_encoded(self) -> None:
+        """A URL with spaces or non-ASCII characters is requested as browsers do."""
+        for given, wanted in (
+            ("/My File.pdf?q=a b#c d", "/My%20File.pdf?q=a%20b#c%20d"),
+            ("/é/a%20b%2Fc?q=ü'", "/%C3%A9/a%20b%2Fc?q=%C3%BC%27"),
+            ("/a \n", "/a"),
+        ):
+            with self.subTest(given=given):
+                self.assertEqual(
+                    urls.check_url(f" https://example.org{given}"), f"https://example.org{wanted}"
+                )
+                self.assertEqual(
+                    urls.join("https://example.org", given), f"https://example.org{wanted}"
+                )
+
     def test_the_length_limit_is_the_callers(self) -> None:
         """A URL past WebFetch's limit is refused, unless the caller sets no limit."""
         long = "https://example.org/" + "a" * urls.MAX_URL_LENGTH
