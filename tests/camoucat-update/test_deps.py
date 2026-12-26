@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import shutil
 import signal
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -178,6 +180,34 @@ class DependencyHashTest(unittest.TestCase):
             self.hashes.write_text("new")
         self.assertEqual(self.hashes.read_text(), "new")
         self.assertEqual(list(self.hashes.parent.iterdir()), [self.hashes])
+
+    def test_a_second_updater_changes_nothing(self) -> None:
+        """Its failure would undo the first one's update, and the reverse."""
+        script = (
+            "import sys; from pathlib import Path; from updater import *\n"
+            "path = Path(sys.argv[1])\n"
+            "if sys.argv[2] == 'save': save_hashes(path, {})\n"
+            "with restored_on_error(path): path.write_text('second')\n"
+        )
+        command = [sys.executable, "-c", script, self.hashes]
+        environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+        with restored_on_error(self.hashes):
+            for action in ("save", "update"):
+                with self.subTest(action=action):
+                    second = subprocess.run(
+                        [*command, action],
+                        env=environment,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(second.returncode, 1)
+                    self.assertIn("Another updater is changing", second.stderr)
+                    self.assertEqual(self.hashes.read_text(), BEFORE)
+            save_hashes(self.hashes, {"version": "2.0"})
+        self.assertEqual(load_hashes(self.hashes), {"version": "2.0"})
+        subprocess.run([*command, "update"], env=environment, check=True)
+        self.assertEqual(self.hashes.read_text(), "second")
 
 
 if __name__ == "__main__":
