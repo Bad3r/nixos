@@ -9,7 +9,7 @@ import os
 import shutil
 import signal
 import tempfile
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
@@ -43,6 +43,18 @@ def replace_text(path: Path, text: str) -> None:
             signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
+def _copy(path: Path) -> Path:
+    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".orig", dir=path.parent)
+    os.close(descriptor)
+    copy = Path(name)
+    try:
+        shutil.copy(path, copy)
+    except BaseException:
+        copy.unlink()
+        raise
+    return copy
+
+
 @contextmanager
 def restored_on_error(path: Path) -> Iterator[None]:
     """Put the file's contents back when the block raises or is interrupted.
@@ -53,43 +65,48 @@ def restored_on_error(path: Path) -> Iterator[None]:
         path: Path to the file with the version and its hashes
 
     """
-    # Copied first: a failed build can leave no room to write the contents again.
-    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".orig", dir=path.parent)
-    os.close(descriptor)
-    backup = Path(name)
-    try:
-        shutil.copy(path, backup)
-    except BaseException:
-        backup.unlink()
-        raise
-
     # By default SIGQUIT, SIGTERM and SIGHUP end Python without running a finally block.
     # An ignored signal stays ignored, as under nohup.
     handlers = {signum: signal.getsignal(signum) for signum in _SIGNALS}
 
     def restore() -> None:
-        # A second signal can have moved it already.
-        with suppress(FileNotFoundError):
+        try:
             os.replace(backup, path)
+        except FileNotFoundError:
+            # A second signal moved it already.
+            pass
+        except OSError as error:
+            error.add_note(f"The old contents are in {backup}")
+            raise
 
     def restore_and_exit(signum: int, _frame: FrameType | None) -> NoReturn:
         # Restore here: the exception can cut the except clause below short.
         restore()
         raise SystemExit(128 + signum)
 
+    # A signal waits until the handlers can remove the backup.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
+    try:
+        # Copied first: a failed build can leave no room to write the contents again.
+        backup = _copy(path)
+    except BaseException:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        raise
     for signum in _SIGNALS:
         if handlers[signum] is not signal.SIG_IGN:
             signal.signal(signum, restore_and_exit)
 
     try:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
         yield
     except BaseException:
         restore()
         raise
+    else:
+        backup.unlink(missing_ok=True)
     finally:
         for signum, handler in handlers.items():
             signal.signal(signum, handler)
-        backup.unlink(missing_ok=True)
 
 
 def load_hashes(path: Path) -> dict[str, Any]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import tempfile
 import unittest
@@ -120,6 +121,38 @@ class DependencyHashTest(unittest.TestCase):
         self.assertEqual(self.hashes.read_text(), BEFORE)
         self.assertEqual(self.hashes.stat().st_mode & 0o777, 0o644)
         self.assertEqual(list(self.hashes.parent.iterdir()), [self.hashes])
+
+    def test_a_signal_never_leaves_the_backup(self) -> None:
+        """Neither one while the copy is made nor one while it is removed."""
+        for target, name in ((shutil, "copy"), (Path, "unlink")):
+            original = getattr(target, name)
+
+            def interrupted(*args: Any, original: Any = original, **kwargs: Any) -> Any:
+                signal.raise_signal(signal.SIGHUP)
+                return original(*args, **kwargs)
+
+            with (
+                self.subTest(name=name),
+                self.assertRaises(SystemExit),
+                mock.patch.object(target, name, interrupted),
+                restored_on_error(self.hashes),
+            ):
+                pass
+            self.assertEqual(self.hashes.read_text(), BEFORE)
+            self.assertEqual(list(self.hashes.parent.iterdir()), [self.hashes])
+
+    def test_a_failed_restore_keeps_the_backup(self) -> None:
+        """The error says where the old contents are."""
+        with (
+            self.assertRaises(OSError) as raised,
+            mock.patch("updater.hashes_file.os.replace", side_effect=OSError("I/O error")),
+            restored_on_error(self.hashes),
+        ):
+            self.hashes.write_text("new")
+            raise ValueError
+        (backup,) = self.hashes.parent.glob(".hashes.json.*.orig")
+        self.assertEqual(backup.read_text(), BEFORE)
+        self.assertIn(str(backup), raised.exception.__notes__[0])
 
     def test_a_signal_waits_for_the_save(self) -> None:
         """Ctrl-C during a save leaves the complete new file."""
