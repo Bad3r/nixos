@@ -1147,10 +1147,6 @@ class Extractor:
     ) -> None:
         entry = self.resolver.lookup_file(snapshot_id, abs_path)
         refs = self.resolver.block_refs(entry.blockset_id, entry.full_size)
-        if not refs:
-            # Zero-byte file: opener still needs to create the destination,
-            # but there is nothing to fetch, decrypt, hash, or write.
-            return
         digest = hashlib.new(self.file_hash_algo) if self.file_hash_algo else None
         bytes_written = 0
         for ref in refs:
