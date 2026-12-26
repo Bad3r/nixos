@@ -225,7 +225,6 @@ let
       extraInputs = pkgs: [
         pkgs.jq
         pkgs.gnugrep
-        pkgs.gnused
       ];
     };
     prune-old-stashes = {
