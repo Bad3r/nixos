@@ -227,30 +227,22 @@ let
 
           services.rip-expire-trash = {
             description = "Delete trash entries older than ten days";
+            # For newuidmap and newgidmap.
+            path = [ "/run/wrappers" ];
             serviceConfig = {
               Type = "oneshot";
               User = owner;
-              # Trashed directories can be read-only, or hold files of another
-              # user, such as those of a rootless container. These capabilities
-              # delete them. The owner can replace a directory in the trash with a
-              # link, so everything outside it is read-only or hidden.
-              AmbientCapabilities = [
-                "CAP_DAC_OVERRIDE"
-                "CAP_FOWNER"
-              ];
-              CapabilityBoundingSet = [
-                "CAP_DAC_OVERRIDE"
-                "CAP_FOWNER"
-              ];
+              # The owner can replace a directory in the trash with a link, so the
+              # service gets no capabilities. In a user namespace, as with
+              # `podman unshare`, the owner can delete read-only directories and
+              # files of rootless containers.
               ProtectSystem = "strict";
-              ReadWritePaths = [ cfg.trashPath ];
+              ReadWritePaths = [ "\"${cfg.trashPath}\"" ];
               PrivateTmp = true;
-              PrivateDevices = true;
-              InaccessiblePaths = [ "/dev/shm" ];
-              ProtectKernelTunables = true;
-              ProtectControlGroups = true;
-              NoNewPrivileges = true;
               ExecStart = lib.escapeShellArgs [
+                (lib.getExe' pkgs.util-linux "unshare")
+                "--map-root-user"
+                "--map-auto"
                 (lib.getExe cfg.expirePackage)
                 cfg.trashPath
               ];

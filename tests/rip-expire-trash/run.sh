@@ -56,7 +56,7 @@ else
 	printf 'SKIP a mount below the trash: no mount namespace here\n'
 fi
 
-# The service has the capabilities to delete this one; the test does not.
+# The service can delete this one; the test cannot.
 chmod a-w read-only/src
 trash-put read-only
 sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$trash/info/read-only.trashinfo"
