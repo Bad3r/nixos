@@ -180,7 +180,7 @@ ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
 # A line that says what went wrong: "error: ...", "ValueError: ...".
 ERROR_LINE = re.compile(
     r"(?:^|[\s:\]])[\w.]*(?:error|exception|fatal|panic)(?:\[\w+\])?:\s*\S"
-    r"|^failed (?:to\b|\S+ - \S)|\bpanicked at\b"
+    r"|^failed (?:to\b|\S.*? - \S)|\bpanicked at\b"
     r"|\bsyntax error\b|\b(?:unrecognized|unknown|invalid|illegal) option\b",
     re.IGNORECASE,
 )
@@ -575,7 +575,7 @@ def error_line(output: str, limit: int = 200) -> str:
     """The line of a failed command's output that names the error, or its last line."""
     last = named = ""
     traceback_indent: int | None = None
-    panicked = caused = False
+    panicked = caused = poisoned = False
     for line in ANSI_STYLE.sub("", output).splitlines():
         text = line.strip()
         if not text:
@@ -587,7 +587,7 @@ def error_line(output: str, limit: int = 200) -> str:
         indent = len(line) - len(line.lstrip())
         if panicked:
             panicked = False
-            caused = True
+            caused = poisoned = True
             named = text
         elif text == TRACEBACK:
             traceback_indent = indent
@@ -602,6 +602,8 @@ def error_line(output: str, limit: int = 200) -> str:
             or QUOTED_ERROR.match(text)
             # A tool's own "error: ..." only sums up the exception or panic above it.
             or (caused and text.lower().startswith("error: "))
+            # The first panic often sets off others.
+            or (poisoned and "panicked at" in text)
         ):
             named = text
             # Rust puts the reason on the line after "thread 'main' panicked at src/main.rs:2:5:".
@@ -1154,8 +1156,12 @@ def path_mentioned(path: str, message: str, top: str | None = None) -> bool:
 
 def nested_start(start: Json, name: str) -> Json | None:
     """A nested repository's state at round start; None when it was not recorded."""
+    recorded = cast("dict[str, Json | None]", start.get("nested") or {})
     if name in cast("dict[str, str]", start["files"]):
-        return cast("dict[str, Json | None]", start.get("nested") or {}).get(name)
+        return recorded.get(name)
+    # Staging an untracked repository drops the slash from its name.
+    if f"{name}/" in recorded:
+        return recorded[f"{name}/"]
     # A submodule clean at round start had its pinned commit checked out.
     top = Path(str(start["top"]))
     pinned = pins(top, name, str(start["head"]))[0]
