@@ -874,7 +874,9 @@ class CookieRoundTripTest(unittest.TestCase):
                     "isPartitionedAttributeSet": int(bool(cookie.partition)),
                 }
                 self.assertEqual({k: row[k] for k in TIMELESS}, mine)
-                self.assertEqual(row["expiry"] - row["creationTime"] // 1000, 3_600_000)
+                # Gecko reads the clock once for each, so they can differ by a little.
+                lifetime = row["expiry"] - row["creationTime"] // 1000
+                self.assertAlmostEqual(lifetime, 3_600_000, delta=1000)
                 self.assertEqual(row["updateTime"], row["creationTime"])
                 self.assertLessEqual(row["lastAccessed"], row["creationTime"])
 
