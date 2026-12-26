@@ -62,8 +62,12 @@ jq -n --arg root "$test_root" '{
 
 run_unit() {
 	local expected=$1 operation=$2 status=0
+	local extra_env=()
+	if [[ -v TEST_AWS_ENDPOINT_URL ]]; then
+		extra_env+=("AWS_ENDPOINT_URL=$TEST_AWS_ENDPOINT_URL")
+	fi
 	: >"$test_root/calls"
-	env -i PATH="$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
+	env -i "${extra_env[@]}" PATH="$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
 		LC_ALL="${TEST_LC_ALL:-C}" \
 		TEST_CLI="$test_root/bin/cli" TEST_REAL_CLI="$real_cli" \
 		TEST_REMOTE="$test_root/remote" TEST_CALLS="$test_root/calls" \
@@ -233,6 +237,34 @@ ENV
 				fail "$operation did not trim AWS_ENDPOINT_URL: $(cat "$test_root/env.json")"
 		fi
 	done
+done
+# Exported and inherited AWS_ENDPOINT_URL values are trimmed before reaching duplicati-cli.
+cat >"$test_root/credentials" <<ENV
+AWS_ACCESS_KEY_ID=synthetic-key
+AWS_SECRET_ACCESS_KEY=synthetic-secret
+DUPLICATI_PASSPHRASE=synthetic-passphrase
+export AWS_ENDPOINT_URL=   https://aws.example   
+ENV
+for operation in backup verify; do
+	: >"$test_root/env.json"
+	TEST_ENV_OUT="$test_root/env.json" run_unit 100 "$operation"
+	dest=$(jq -r '.[1]' "$test_root/calls")
+	[[ $dest == *"&s3-server-name=aws.example" ]] || fail "$operation omitted s3-server-name=aws.example: $dest"
+	jq -e '.AWS_ENDPOINT_URL == "https://aws.example"' "$test_root/env.json" >/dev/null ||
+		fail "$operation did not trim exported AWS_ENDPOINT_URL: $(cat "$test_root/env.json")"
+done
+cat >"$test_root/credentials" <<ENV
+AWS_ACCESS_KEY_ID=synthetic-key
+AWS_SECRET_ACCESS_KEY=synthetic-secret
+DUPLICATI_PASSPHRASE=synthetic-passphrase
+ENV
+for operation in backup verify; do
+	: >"$test_root/env.json"
+	TEST_AWS_ENDPOINT_URL=$'\thttps://aws.example   ' TEST_ENV_OUT="$test_root/env.json" run_unit 100 "$operation"
+	dest=$(jq -r '.[1]' "$test_root/calls")
+	[[ $dest == *"&s3-server-name=aws.example" ]] || fail "$operation omitted s3-server-name=aws.example: $dest"
+	jq -e '.AWS_ENDPOINT_URL == "https://aws.example"' "$test_root/env.json" >/dev/null ||
+		fail "$operation did not trim inherited AWS_ENDPOINT_URL: $(cat "$test_root/env.json")"
 done
 for bad_endpoint in \
 	'' \

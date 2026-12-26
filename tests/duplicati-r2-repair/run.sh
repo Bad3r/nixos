@@ -79,9 +79,13 @@ write_manifest() {
 run_subject() {
 	local expected=$1
 	shift
+	local extra_env=()
+	if [[ -v TEST_AWS_ENDPOINT_URL ]]; then
+		extra_env+=("AWS_ENDPOINT_URL=$TEST_AWS_ENDPOINT_URL")
+	fi
 	: >"$test_root/calls"
 	local status=0
-	env -i PATH="$test_root/bin:$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
+	env -i "${extra_env[@]}" PATH="$test_root/bin:$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
 		LC_ALL="${TEST_LC_ALL:-C}" \
 		TEST_CALLS="$test_root/calls" TEST_LIST_STATUS="${list_status:-0}" TEST_PURGE_STATUS="${purge_status:-0}" \
 		DUPLICATI_R2_CONFIG="$test_root/config.json" DUPLICATI_R2_LOCK_DIR="$test_root/lock" \
@@ -194,6 +198,19 @@ for endpoint in \
 			fail "repair did not trim AWS_ENDPOINT_URL: $(cat "$test_root/env.json")"
 	fi
 done
+# Exported and inherited AWS_ENDPOINT_URL values are trimmed before reaching duplicati-cli.
+write_env 'export AWS_ENDPOINT_URL=   https://aws.example   '
+: >"$test_root/env.json"
+TEST_ENV_OUT="$test_root/env.json" run_subject 0 photos
+assert_destination aws.example
+jq -e '.AWS_ENDPOINT_URL == "https://aws.example"' "$test_root/env.json" >/dev/null ||
+	fail "repair did not trim exported AWS_ENDPOINT_URL: $(cat "$test_root/env.json")"
+write_env
+: >"$test_root/env.json"
+TEST_AWS_ENDPOINT_URL=$'\thttps://aws.example   ' TEST_ENV_OUT="$test_root/env.json" run_subject 0 photos
+assert_destination aws.example
+jq -e '.AWS_ENDPOINT_URL == "https://aws.example"' "$test_root/env.json" >/dev/null ||
+	fail "repair did not trim inherited AWS_ENDPOINT_URL: $(cat "$test_root/env.json")"
 write_env
 run_subject 78 photos
 [[ ! -s $test_root/calls ]] || fail 'CLI invoked without endpoint'

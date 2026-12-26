@@ -336,6 +336,9 @@ let
           export AWS_ENDPOINT_URL="$trimmed_endpoint_url"
         elif [ -n "$endpoint_host" ]; then
           export AWS_ENDPOINT_URL="https://$endpoint_host"
+        elif [ -n "''${AWS_ENDPOINT_URL:-}" ] && [[ ''${AWS_ENDPOINT_URL@a} == *x* ]]; then
+          trimmed_aws_endpoint_url=$(_duplicati_trim_ws "$AWS_ENDPOINT_URL")
+          export AWS_ENDPOINT_URL="$trimmed_aws_endpoint_url"
         fi
 
         export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
