@@ -439,10 +439,11 @@
               for bad in '{}{}' '[]' '{'; do
                 printf '%s' "$bad" >"$HOME/.claude/.nix-flag-base.json"
                 cp "$HOME/.claude/.nix-flag-base.json" bad-base.json
-                if merge ${first} 2>/dev/null; then
+                if merge ${first} 2>bad-base.err; then
                   echo "FAIL: accepted bad base record: $bad" >&2
                   exit 1
                 fi
+                grep -qF 'fix it, or delete it to reseed' bad-base.err
                 cmp before.json "$HOME/.claude.json"
                 cmp bad-base.json "$HOME/.claude/.nix-flag-base.json"
               done

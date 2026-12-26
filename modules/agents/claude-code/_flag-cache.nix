@@ -38,7 +38,7 @@ let
       mkdir -p "$HOME/.claude"
       if [ -s "$base" ]; then cat -- "$base"; else printf '{}\n'; fi >"$work/base.json"
       if ! jq -e --slurp 'length == 1 and (.[0] | type) == "object"' "$work/base.json" >/dev/null 2>&1; then
-        echo "claude-code-merge-flags: $base is not a single JSON object" >&2
+        echo "claude-code-merge-flags: $base is not a single JSON object; fix it, or delete it to reseed" >&2
         exit 1
       fi
 
