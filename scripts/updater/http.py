@@ -13,25 +13,19 @@ type JsonObject = dict[str, JsonValue]
 type JsonArray = list[JsonValue]
 
 
-def _require_http_url(url: str) -> None:
-    """Reject non-HTTP(S) URLs before handing them to urllib."""
-    scheme = urllib.parse.urlparse(url).scheme.lower()
-    if scheme not in {"http", "https"}:
+def _request(url: str) -> urllib.request.Request:
+    """Authenticate only the initial request to the GitHub HTTPS API origin."""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in {"http", "https"}:
         msg = f"Refusing to fetch non-HTTP(S) URL: {url}"
         raise ValueError(msg)
-
-
-def _github_request(url: str) -> urllib.request.Request:
-    """Build an authenticated GitHub API request.
-
-    Uses the GITHUB_TOKEN environment variable so that CI jobs don't hit
-    the unauthenticated rate limit (60 req/h to 5 000 req/h).
-    """
-    _require_http_url(url)
     req = urllib.request.Request(url)  # noqa: S310
-    token = os.environ.get("GITHUB_TOKEN", "")
-    if token:
-        req.add_header("Authorization", f"token {token}")
+    if (
+        parsed.scheme == "https"
+        and parsed.netloc.lower() in {"api.github.com", "api.github.com:443"}
+        and (token := os.environ.get("GITHUB_TOKEN"))
+    ):
+        req.add_unredirected_header("Authorization", f"token {token}")
     return req
 
 
@@ -54,11 +48,7 @@ def fetch_text(url: str, *, timeout: int = 30, user_agent: str = DEFAULT_USER_AG
         urllib.error.URLError: If the request fails
 
     """
-    _require_http_url(url)
-    host = urllib.parse.urlparse(url).hostname
-    req = (
-        _github_request(url) if host == "api.github.com" else urllib.request.Request(url)  # noqa: S310
-    )
+    req = _request(url)
     req.add_header("User-Agent", user_agent)
     with urllib.request.urlopen(req, timeout=timeout) as response:  # noqa: S310
         data: bytes = response.read()

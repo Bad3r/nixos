@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 import unittest
 import unittest.mock
+import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -156,6 +157,32 @@ class UpdateTest(unittest.TestCase):
         ):
             module.main()
         return out.getvalue()
+
+    def test_github_auth_stays_on_initial_https_api_request(self) -> None:
+        """Only the initial request to the HTTPS API origin carries authorization."""
+        module = self.load()
+        api = "https://api.github.com"
+        with (
+            unittest.mock.patch("os.environ", {"GITHUB_TOKEN": "fixture"}),
+            unittest.mock.patch("urllib.request.urlopen") as opened,
+        ):
+            for url, authenticated in (
+                (api, True),
+                ("https://API.GITHUB.COM:443", True),
+                ("http://api.github.com", False),
+                ("https://api.github.com:8443", False),
+                ("https://example.invalid", False),
+            ):
+                with self.subTest(url=url):
+                    opened.return_value = io.BytesIO(b"[]")
+                    self.assertEqual(module.fetch_json(url), [])
+                    request = opened.call_args.args[0]
+                    self.assertEqual(request.has_header("Authorization"), authenticated)
+                    redirected = urllib.request.HTTPRedirectHandler().redirect_request(
+                        request, None, 302, "Found", {}, "https://destination.invalid/"
+                    )
+                    self.assertIsNotNone(redirected)
+                    self.assertFalse(redirected.has_header("Authorization"))
 
     def test_browser_without_a_launcher_yet_keeps_the_browser(self) -> None:
         """A browser no launcher names yet stays out; the pinned browser's launcher still moves."""
