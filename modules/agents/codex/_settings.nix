@@ -127,6 +127,8 @@ let
     };
 
     memories = {
+      version = "v1";
+      dual_write = true;
       use_memories = true;
       generate_memories = true;
       #max_raw_memories_for_consolidation = 128; # Default: 256
