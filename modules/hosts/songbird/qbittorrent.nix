@@ -252,8 +252,6 @@ let
                         lib.concatMapStrings (root: "A+ ${root} - - - - ${saveRootAcl}\n") onData.right
                       )
                     }";
-                    # As systemd-tmpfiles-setup.service: a root that does not exist yet is no failure.
-                    SuccessExitStatus = "DATAERR CANTCREAT";
                   };
                 };
 
