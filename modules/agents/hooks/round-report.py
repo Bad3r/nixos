@@ -69,6 +69,9 @@ ERROR_LINE = re.compile(
     re.IGNORECASE,
 )
 TRACEBACK = "Traceback (most recent call last):"
+NESTED_HEAD = re.compile(r"dir:([0-9a-f]+):")
+NESTED_COMMIT_CAP = 200
+COMMIT_HASH = re.compile(r"\b[0-9a-f]{7,64}\b")
 INPUT_KEYS = ("command", "cmd", "file_path", "path", "url", "pattern", "code")
 EDIT_PATH_KEYS = ("file_path", "notebook_path", "path")
 PATCH_PATH = re.compile(
@@ -258,9 +261,9 @@ def path_state(path: Path, *, hash_content: bool = True) -> str:
             return "link:" + str(path.readlink())
         if path.is_dir():
             nested = git(path, "status", "--porcelain=v1", "-z") or ""
-            head = git(path, "rev-parse", "HEAD") or ""
-            digest = hashlib.sha256((head + nested).encode("utf-8", "surrogateescape")).hexdigest()
-            return "dir:" + digest
+            head = (git(path, "rev-parse", "-q", "--verify", "HEAD") or "").strip()
+            digest = hashlib.sha256(nested.encode("utf-8", "surrogateescape")).hexdigest()
+            return f"dir:{head}:{digest}"
         if path.is_file():
             info = path.stat()
             if not hash_content or info.st_size > HASH_MAX_BYTES:
@@ -693,7 +696,7 @@ def round_end(payload: Json) -> Json | None:
         ([f for f in changed if f not in elsewhere], sorted(elsewhere)),
         failures,
         log_path,
-        top=str(start["top"]) if start else None,
+        start=start,
     )
     state["cursor"] = cursor
     if output is None or "decision" not in output:
@@ -725,6 +728,36 @@ def path_mentioned(path: str, message: str, top: str | None = None) -> bool:
     return bool(re.search(rf"(?<![A-Za-z0-9_./~-]){prefix}{target}{end}", message))
 
 
+def nested_changes(start: Json, name: str) -> tuple[list[str], list[str]]:
+    """Files and commits that changed inside a submodule or nested repository this round."""
+    top = Path(str(start["top"]))
+    repo = repo_path(top, name)
+    if not (repo / ".git").exists():
+        return [], []
+    tracked, untracked = porcelain_entries(git(repo, "status", "--porcelain=v1", "-z") or "")
+    files = [*tracked, *untracked]
+    # A submodule clean at round start is not in the snapshot; its commit is the pinned one.
+    recorded = NESTED_HEAD.search(cast("dict[str, str]", start["files"]).get(name, ""))
+    pinned = f"{start['head']}:{name.rstrip('/')}"
+    base = recorded[1] if recorded else git(top, "rev-parse", "-q", "--verify", pinned)
+    if not base:
+        return files, []
+    base = base.strip()
+    diff = git(repo, "diff", "--name-only", "-z", "--no-renames", base, "HEAD") or ""
+    commits = git(repo, "rev-list", f"--max-count={NESTED_COMMIT_CAP}", f"{base}..HEAD") or ""
+    return files + [path for path in diff.split("\0") if path], commits.split()
+
+
+def nested_mentioned(start: Json, name: str, message: str) -> bool:
+    """Tell whether message names a file or commit that changed inside a nested repository."""
+    files, commits = nested_changes(start, name)
+    repo = display_path(str(Path(str(start["top"])) / name))
+    hashes = tuple(COMMIT_HASH.findall(message))
+    return any(path_mentioned(display_path(path), message, repo) for path in files) or any(
+        commit.startswith(hashes) for commit in commits
+    )
+
+
 def display_path(path: str) -> str:
     """Replace surrogate-escaped non-UTF-8 bytes so JSON output stays valid Unicode."""
     return path.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
@@ -736,7 +769,7 @@ def round_output(
     failures: list[Json],
     log_path: Path,
     *,
-    top: str | None = None,
+    start: Json | None = None,
 ) -> Json | None:
     """The round report, with a block when files or failures are unaccounted for.
 
@@ -748,7 +781,7 @@ def round_output(
 
     display_files = [display_path(f) for f in files]
     elsewhere_files = [display_path(f) for f in elsewhere]
-    display_top = display_path(top) if top else None
+    display_top = display_path(str(start["top"])) if start else None
     failure_lines = [
         f"{e.get('agent')} {e.get('tool')}: {e.get('input')} -> {e.get('error') or 'failed'}"
         for e in failures
@@ -768,7 +801,12 @@ def round_output(
     output: Json = {"systemMessage": "Round report\n" + "\n".join(shown)}
 
     message = str(payload.get("last_assistant_message") or "")
-    unmentioned = [f for f in display_files if not path_mentioned(f, message, display_top)]
+    unmentioned = [
+        shown_name
+        for name, shown_name in zip(files, display_files, strict=True)
+        if not path_mentioned(shown_name, message, display_top)
+        and not (start and nested_mentioned(start, name, message))
+    ]
     if not payload.get("stop_hook_active") and (unmentioned or failures):
         output["decision"] = "block"
         output["reason"] = block_reason(unmentioned, failure_lines)
