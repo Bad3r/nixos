@@ -219,7 +219,7 @@ pkgs.writeShellApplication {
       # A killed or failed reset has changed files, but not the index.
       target="$(cat "$update_mark")"
       if git -C "$dir" cat-file -e "$target^{commit}"; then
-        python3 ${./_mirror-undo-update.py} "$dir" "$target" || { log "$spec: cannot undo an unfinished update"; exit 1; }
+        env -C "$dir" python3 ${./_mirror-undo-update.py} "$target" || { log "$spec: cannot undo an unfinished update"; exit 1; }
       fi
     fi
 

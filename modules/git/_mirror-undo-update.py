@@ -1,5 +1,8 @@
 # Copyright (c) 2026 Bad3r
-"""Undo the worktree changes of an update that was stopped before it wrote the index."""
+"""Undo the worktree changes of an update that was stopped before it wrote the index.
+
+Runs at the top of the worktree, where the paths that git prints are relative to.
+"""
 
 import os
 import subprocess
@@ -21,40 +24,37 @@ def _parents(path: bytes) -> Iterator[bytes]:
         yield path
 
 
-class _Repo:
-    def __init__(self, path: str) -> None:
-        self.git_command = ["git", "-C", path]
-        self.root = os.fsencode(path) + b"/"
-
-    def git(
-        self, *args: str, stdin: bytes = b"", index: str | None = None, check: bool = True
-    ) -> bytes:
-        env = os.environ | ({"GIT_INDEX_FILE": index} if index else {})
-        return subprocess.run(
-            [*self.git_command, *args], input=stdin, stdout=subprocess.PIPE, env=env, check=check
-        ).stdout
-
-    def paths(self, *args: str, index: str | None = None) -> set[bytes]:
-        return set(self.git(*args, "-z", index=index).split(b"\0")) - {b""}
-
-    def behind_link(self, path: bytes) -> bool:
-        return any(Path(os.fsdecode(self.root + parent)).is_symlink() for parent in _parents(path))
-
-    def file(self, path: bytes) -> Path:
-        return Path(os.fsdecode(self.root + path))
-
-    def remove(self, path: bytes) -> None:
-        self.file(path).unlink()
-        for parent in _parents(path):
-            try:
-                self.file(parent).rmdir()
-            except OSError:
-                break
+def _git(*args: str, stdin: bytes = b"", index: str | None = None, check: bool = True) -> bytes:
+    env = os.environ | ({"GIT_INDEX_FILE": index} if index else {})
+    return subprocess.run(
+        ["git", *args], input=stdin, stdout=subprocess.PIPE, env=env, check=check
+    ).stdout
 
 
-def _changes(repo: _Repo, revision: str) -> dict[bytes, tuple[bytes, bytes]]:
+def _git_paths(*args: str, index: str | None = None) -> set[bytes]:
+    return set(_git(*args, "-z", index=index).split(b"\0")) - {b""}
+
+
+def _file(path: bytes) -> Path:
+    return Path(os.fsdecode(path))
+
+
+def _behind_link(path: bytes) -> bool:
+    return any(_file(parent).is_symlink() for parent in _parents(path))
+
+
+def _remove(path: bytes) -> None:
+    _file(path).unlink()
+    for parent in _parents(path):
+        try:
+            _file(parent).rmdir()
+        except OSError:
+            break
+
+
+def _changes(revision: str) -> dict[bytes, tuple[bytes, bytes]]:
     """Map each path that the update changes to its new mode and object."""
-    output = repo.git("diff-tree", "-r", "-z", "--no-renames", "HEAD", revision, "--")
+    output = _git("diff-tree", "-r", "-z", "--no-renames", "HEAD", revision, "--")
     fields = output.split(b"\0")
     changes = {}
     for entry, path in zip(fields[::2], fields[1::2], strict=False):
@@ -63,15 +63,15 @@ def _changes(repo: _Repo, revision: str) -> dict[bytes, tuple[bytes, bytes]]:
     return changes
 
 
-def _written(repo: _Repo, changes: dict[bytes, tuple[bytes, bytes]]) -> set[bytes]:
+def _written(changes: dict[bytes, tuple[bytes, bytes]]) -> set[bytes]:
     """Return the paths whose file is the one that the update writes."""
     files = {p: entry for p, entry in changes.items() if entry[0] not in (ABSENT, GITLINK)}
     with tempfile.TemporaryDirectory() as directory:
         index = f"{directory}/index"
         entries = (mode + b" " + oid + b"\t" + path for path, (mode, oid) in files.items())
-        repo.git("update-index", "-z", "--index-info", stdin=_joined(entries), index=index)
-        repo.git("update-index", "-q", "--refresh", index=index, check=False)
-        return set(files) - repo.paths("diff-files", "--name-only", index=index)
+        _git("update-index", "-z", "--index-info", stdin=_joined(entries), index=index)
+        _git("update-index", "-q", "--refresh", index=index, check=False)
+        return set(files) - _git_paths("diff-files", "--name-only", index=index)
 
 
 def _joined(items: Iterable[bytes]) -> bytes:
@@ -80,33 +80,31 @@ def _joined(items: Iterable[bytes]) -> bytes:
 
 def main() -> int:
     """Restore what the index has; leave the user's own changes in place."""
-    path, revision = sys.argv[1:]
-    repo = _Repo(path)
-    changes = _changes(repo, revision)
-    for written in _written(repo, changes):
-        repo.remove(written)
+    changes = _changes(sys.argv[1])
+    for written in _written(changes):
+        _remove(written)
 
-    cached = repo.paths("ls-files", "--cached")
+    cached = _git_paths("ls-files", "--cached")
     # The update deletes files before it writes others.
-    missing = (p for p in changes if p in cached and not os.path.lexists(repo.root + p))
-    restore = _joined(p for p in missing if not repo.behind_link(p))
+    missing = (p for p in changes if p in cached and not os.path.lexists(p))
+    restore = _joined(p for p in missing if not _behind_link(p))
     # A path that cannot be restored counts as a local change.
-    repo.git("checkout-index", "-z", "--stdin", stdin=restore, check=False)
+    _git("checkout-index", "-z", "--stdin", stdin=restore, check=False)
 
     # What is left of the added files was cut off while git wrote it, or edited
     # since. Staged, it goes into the stash. Git cannot stash a file that takes
     # the place of a tracked directory, or the reverse.
-    cached_dirs = {parent for p in cached for parent in _parents(p)}
+    taken = cached | {parent for p in cached for parent in _parents(p)}
     stage = (
         p
         for p, (mode, _) in changes.items()
         if mode not in (ABSENT, GITLINK)
-        and p not in cached | cached_dirs
+        and p not in taken
         and cached.isdisjoint(_parents(p))
-        and (repo.file(p).is_file() or repo.file(p).is_symlink())
-        and not repo.behind_link(p)
+        and (_file(p).is_file() or _file(p).is_symlink())
+        and not _behind_link(p)
     )
-    repo.git("update-index", "--add", "-z", "--stdin", stdin=_joined(stage))
+    _git("update-index", "--add", "-z", "--stdin", stdin=_joined(stage))
     return 0
 
 
