@@ -157,6 +157,16 @@ class FetchTest(unittest.TestCase):
             fetch.fetch("http://localhost/", settings)
         self.assertEqual(self.requested(), [])
 
+    def test_curls_page_stands_when_the_browser_may_not_open_it(self) -> None:
+        """The host is looked up again for the browser, and may have moved by then."""
+        body = "<html><body><p>Short</p><script src=a.js></script></body></html>"
+        page = {"status": 200, "headers": {"Content-Type": "text/html"}, "body": body}
+        self.fake.serve({"https://a.example/": page})
+        with unittest.mock.patch.object(network, "addresses", side_effect=[[PUBLIC], [LAN]]):
+            found = fetch.fetch("https://a.example/", self.settings)
+        self.assertEqual((found.text.strip(), self.browser.calls), ("Short", None))
+        self.assertIn("curl's copy stands", found.warnings[-1])
+
     def test_a_proxy_is_refused(self) -> None:
         """A proxy resolves names itself, so nothing goes through one."""
         with (

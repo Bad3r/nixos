@@ -505,7 +505,7 @@ def _answer(run: _Fetch, url: str, current: str, response: curl.Response) -> Pag
     if reason is not None and run.settings.browser_mode == "auto":
         try:
             return _via_browser(run, url, current, reason)
-        except browser.BrowserError as error:
+        except (browser.BrowserError, FetchError) as error:
             # A short page with scripts is still the page curl got.
             if reason != challenge.SHELL:
                 raise

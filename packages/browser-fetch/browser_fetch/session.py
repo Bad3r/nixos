@@ -291,7 +291,9 @@ def block_local(workdir: Path, networks: list[str]) -> None:
 
     The kernel refuses them, so a redirect, a script or a name that changes
     its address gets no further than the URL itself. Names are asked of the
-    address pasta forwards to the host's resolver.
+    address pasta forwards to the host's resolver. The kernel drops that
+    resolv.conf when the host recreates its own during a render: names may
+    then fail to resolve, but the routes stay.
     """
     # Replaced, not added: a host's interface may be on a network listed already.
     _ip(["-batch", "-"], stdin="".join(f"route replace unreachable {n}\n" for n in networks))
