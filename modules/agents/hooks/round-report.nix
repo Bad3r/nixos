@@ -410,6 +410,22 @@ in
             stop 'Updated shared.txt.' | jq -e '.decision == "block" and (.reason | split("\n") | map(select(startswith("    "))) == ["    sub"])' > /dev/null
             stop 'Updated shared.txt and sub/shared.txt.' | jq -e 'has("decision") | not' > /dev/null
 
+            # A second edit to a file that is already dirty inside it counts too.
+            payload '{}' | hook round-start
+            [ -z "$(stop done)" ]
+            payload '{}' | hook round-start
+            echo inner-again > "$repo/sub/shared.txt"
+            stop done | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null
+            stop done true > /dev/null
+
+            # A file name that changed in two nested repositories accounts for neither.
+            for name in one two; do git init -q "$repo/$name"; done
+            payload '{}' | hook round-start
+            for name in one two; do echo x > "$repo/$name/README.md"; done
+            stop 'Updated README.md.' | jq -e '.reason | contains("    one/") and contains("    two/")' > /dev/null
+            stop 'Updated one/README.md and two/README.md.' | jq -e 'has("decision") | not' > /dev/null
+            rm -rf "$repo/one" "$repo/two"
+
             # A repository's first commit has nothing before it to compare with.
             for reply in FILE COMMIT neither; do
               git init -q "$repo/fresh"
@@ -459,6 +475,24 @@ in
             echo again >> "$repo/theirs.txt"
             edited other '{tool_name: "Edit", tool_input: {file_path: "theirs.txt"}}'
             stop done | jq -e '(has("decision") | not) and (.systemMessage | contains("theirs.txt"))' > /dev/null
+
+            # The same holds inside a submodule, unless another file or a commit changed there too.
+            for extra in none file commit; do
+              payload '{}' | hook round-start
+              echo "$extra" >> "$repo/sub/shared.txt"
+              edited other '{tool_name: "Edit", tool_input: {file_path: "sub/shared.txt"}}'
+              case $extra in
+                file) echo x > "$repo/sub/own.txt" ;;
+                commit) inSub commit -q --allow-empty -m own ;;
+              esac
+              got=$(stop done)
+              if [ "$extra" = none ]; then
+                echo "$got" | jq -e '(has("decision") | not) and (.systemMessage | contains("Files another session edited this round (1):\n  sub"))' > /dev/null
+              else
+                echo "$got" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null
+                stop done true > /dev/null
+              fi
+            done
 
             # A mode change after that edit is this session's to account for.
             payload '{}' | hook round-start

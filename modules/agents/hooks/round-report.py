@@ -28,7 +28,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import IO, cast
+from typing import IO, NamedTuple, cast
 
 type Json = dict[str, object]
 
@@ -139,6 +139,17 @@ def state_dir(payload: Json) -> Path:
     path = Path(target)
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+class Changes(NamedTuple):
+    """What changed in the working tree during a round."""
+
+    # Changed paths this session has to account for.
+    files: list[str]
+    # Changed paths another session's edit tools left as they are.
+    elsewhere: list[str]
+    # Files and commits that changed inside each submodule or nested repository.
+    nested: dict[str, tuple[list[str], list[str]]]
 
 
 GIT_TIMEOUT_S = 15
@@ -730,9 +741,13 @@ def round_start(payload: Json) -> Json | None:
     started = time.time()
     start = snapshot(cwd)
     if start:
-        start |= {"time": started, "nested": nested_snapshots(start)}
+        start["time"] = started
     state["starts"] = {round_key(payload): start}
     write_state(state_path, state)
+    # Slow nested repositories can run into the hook's timeout, so the rest is saved first.
+    if start and (nested := nested_snapshots(start)):
+        start["nested"] = nested
+        write_state(state_path, state)
     return None
 
 
@@ -810,16 +825,8 @@ def round_end(payload: Json) -> Json | None:
     failures, cursor = new_failures(log_path, int(cast("int", state.get("cursor", 0))))
     starts = cast("dict[str, Json | None]", state.get("starts") or {})
     start = starts.get(round_key(payload))
-    end = end_snapshot(start) if start else None
-    changed = changed_files(start, end)
-    elsewhere = edited_elsewhere(directory, changed, start)
-    output = round_output(
-        payload,
-        ([f for f in changed if f not in elsewhere], sorted(elsewhere)),
-        failures,
-        log_path,
-        start=start,
-    )
+    changes = round_changes(directory, start) if start else Changes([], [], {})
+    output = round_output(payload, changes, failures, log_path, start=start)
     state["cursor"] = cursor
     if output is None or "decision" not in output:
         starts.pop(round_key(payload), None)
@@ -873,13 +880,39 @@ def nested_changes(start: Json, name: str) -> tuple[list[str], list[str]]:
     return changed_files(before, end_snapshot(before)), (commits or "").split()
 
 
-def nested_mentioned(start: Json, name: str, message: str, outer: list[str]) -> bool:
+def round_changes(directory: Path, start: Json) -> Changes:
+    """Everything that changed since start, split by the session that has to account for it."""
+    changed = set(changed_files(start, end_snapshot(start)))
+    # git's status stays the same when a dirty file inside a nested repository changes
+    # again, so those recorded at round start are compared file by file.
+    recorded = cast("dict[str, Json | None]", start.get("nested") or {})
+    nested = {
+        name: inner
+        for name in changed | recorded.keys()
+        if any(inner := nested_changes(start, name))
+    }
+    changed |= nested.keys()
+    elsewhere = edited_elsewhere(directory, sorted(changed), start)
+    for name, (files, commits) in nested.items():
+        inside: Json = {
+            "top": str(repo_path(Path(str(start["top"])), name)),
+            "time": start.get("time"),
+        }
+        if not commits and edited_elsewhere(directory, files, inside) == set(files):
+            elsewhere.add(name)
+    return Changes(sorted(changed - elsewhere), sorted(elsewhere), nested)
+
+
+def nested_mentioned(start: Json, name: str, message: str, changes: Changes) -> bool:
     """Tell whether message names a file or commit that changed inside a nested repository.
 
-    A file name that is also a changed path of the outer repository names that one only.
+    A file name that also changed in the outer or another nested repository could mean
+    either, so it does not count.
     """
-    changed, commits = nested_changes(start, name)
-    files = [path for path in changed if path not in outer]
+    changed, commits = changes.nested.get(name, ([], []))
+    taken = {*changes.files, *changes.elsewhere}
+    taken.update(*(files for other, (files, _) in changes.nested.items() if other != name))
+    files = [path for path in changed if path not in taken]
     repo = display_path(str(Path(str(start["top"])) / name))
     hashes = tuple(COMMIT_HASH.findall(message))
     return any(path_mentioned(display_path(path), message, repo) for path in files) or any(
@@ -894,17 +927,14 @@ def display_path(path: str) -> str:
 
 def round_output(
     payload: Json,
-    changed: tuple[list[str], list[str]],
+    changes: Changes,
     failures: list[Json],
     log_path: Path,
     *,
     start: Json | None = None,
 ) -> Json | None:
-    """The round report, with a block when files or failures are unaccounted for.
-
-    changed holds the files to account for, then those another session edited.
-    """
-    files, elsewhere = changed
+    """The round report, with a block when files or failures are unaccounted for."""
+    files, elsewhere = changes.files, changes.elsewhere
     if not files and not elsewhere and not failures:
         return None
 
@@ -934,7 +964,7 @@ def round_output(
         shown_name
         for name, shown_name in zip(files, display_files, strict=True)
         if not path_mentioned(shown_name, message, display_top)
-        and not (start and nested_mentioned(start, name, message, files + elsewhere))
+        and not (start and nested_mentioned(start, name, message, changes))
     ]
     if not payload.get("stop_hook_active") and (unmentioned or failures):
         output["decision"] = "block"
