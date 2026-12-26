@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
@@ -18,11 +19,45 @@ if TYPE_CHECKING:
     from types import FrameType
 
 
+# The directories that this process holds.
+_locked: set[Path] = set()
+
 _SIGNALS = (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP)
 
 
+class UpdateRunningError(RuntimeError):
+    """Another updater is changing the same package."""
+
+
+@contextmanager
+def _package_lock(path: Path) -> Generator[None]:
+    """Keep other updaters away from the file, or fail when one is at work on it.
+
+    A failed updater puts the old contents back, which would undo the other one's.
+    The lock is on the directory, because every write replaces the file.
+    """
+    directory = path.parent.resolve()
+    if directory in _locked:
+        yield
+        return
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            msg = f"Another updater is changing {path}. Run this one again when it is done."
+            raise UpdateRunningError(msg) from None
+        _locked.add(directory)
+        try:
+            yield
+        finally:
+            _locked.discard(directory)
+    finally:
+        os.close(descriptor)
+
+
 def replace_text(path: Path, text: str) -> None:
-    """Write a file in one step.
+    """Write a file in one step, unless another updater is changing it.
 
     A signal waits until the file is complete, and never finds it empty.
 
@@ -32,15 +67,16 @@ def replace_text(path: Path, text: str) -> None:
 
     """
     temporary = path.with_name(f".{path.name}.tmp")
-    mask = signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
-    try:
-        temporary.write_text(text)
-        os.replace(temporary, path)  # noqa: PTH105 -- the tests patch this name
-    finally:
+    with _package_lock(path):
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
         try:
-            temporary.unlink(missing_ok=True)
+            temporary.write_text(text)
+            os.replace(temporary, path)  # noqa: PTH105 -- the tests patch this name
         finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+            try:
+                temporary.unlink(missing_ok=True)
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 def _copy(path: Path) -> Path:
@@ -56,15 +92,22 @@ def _copy(path: Path) -> Path:
 
 
 @contextmanager
-def restored_on_error(path: Path) -> Generator[None]:  # noqa: C901
+def restored_on_error(path: Path) -> Generator[None]:
     """Put the file's contents back when the block raises or is interrupted.
 
     A new version left there would make the next run report "Already up to date".
+    No other updater can change the file meanwhile.
 
     Args:
         path: Path to the file with the version and its hashes
 
     """
+    with _package_lock(path), _restored_on_error(path):
+        yield
+
+
+@contextmanager
+def _restored_on_error(path: Path) -> Generator[None]:  # noqa: C901
     # By default SIGQUIT, SIGTERM and SIGHUP end Python without running a finally block.
     # An ignored signal stays ignored, as under nohup.
     handlers = {signum: signal.getsignal(signum) for signum in _SIGNALS}
@@ -110,7 +153,9 @@ def restored_on_error(path: Path) -> Generator[None]:  # noqa: C901
 
 
 def load_hashes(path: Path) -> dict[str, Any]:
-    """Load hashes.json file.
+    """Load hashes.json file, unless another updater is changing it.
+
+    That one writes the new version before its hashes are known.
 
     Args:
         path: Path to hashes.json file
@@ -119,7 +164,8 @@ def load_hashes(path: Path) -> dict[str, Any]:
         Parsed JSON data as dictionary
 
     """
-    return cast("dict[str, Any]", json.loads(path.read_text()))
+    with _package_lock(path):
+        return cast("dict[str, Any]", json.loads(path.read_text()))
 
 
 def save_hashes(path: Path, data: dict[str, Any]) -> None:
