@@ -142,6 +142,15 @@ class Sleep:
     def _by_name(self) -> dict[str, Sandbox]:
         return {sandbox.name: sandbox for sandbox in self.sandboxes.owned()}
 
+    @staticmethod
+    def _keep_unresolved(record: Path, names: list[str]) -> None:
+        if names:
+            staged = record.with_suffix(".tmp")
+            staged.write_text("".join(f"{name}\n" for name in names))
+            staged.replace(record)
+        else:
+            record.unlink(missing_ok=True)
+
     def _sync_clocks(self, names: list[str]) -> None:
         """Set each running sandbox's clock to the host's, as `domtime --now` does."""
         if not names:
@@ -196,29 +205,39 @@ class Sleep:
 
     def resume(self) -> None:
         """Resume the sandboxes `pause` recorded, then resync their clocks."""
-        names = self._recorded("paused")
-        if not names:
+        record = self.state / "paused"
+        if not record.exists():
             return
         with self.sandboxes.locked(LOCK_WAIT):
+            names = self._recorded("paused")
+            if not names:
+                return
             backend = self.sandboxes.backend()
             sandboxes = self._by_name()
             resumed: list[str] = []
+            unresolved: list[str] = []
             for name in names:
                 sandbox = sandboxes.get(name)
-                # Gone, or resumed or saved by someone else.
-                if sandbox is None or sandbox.domain.state != "paused":
+                if sandbox is None:
+                    continue
+                # A paused sandbox comes back paused from a managed save.
+                if sandbox.domain.managed_save and not sandbox.domain.active:
+                    unresolved.append(name)
+                    continue
+                if sandbox.domain.state != "paused":
                     continue
                 try:
                     backend.resume(sandbox.domain.name)
                 except SbxError as failure:
                     if failure.code == "not-found":
                         continue
+                    unresolved.append(name)
                     self._fail("resume", f"{name} stays paused: {failure}")
                 else:
                     self._emit(name, "resumed")
                     resumed.append(name)
             self._sync_clocks(resumed)
-            (self.state / "paused").unlink(missing_ok=True)
+            self._keep_unresolved(record, unresolved)
 
     def _check_room(self, sandboxes: list[Sandbox]) -> None:
         """Refuse when the save images could push the save filesystem below the floor."""
@@ -335,12 +354,13 @@ class Sleep:
 
     def restore(self) -> None:
         """Restore every recorded sandbox and resync clocks; expiry is left to `sbx gc`."""
-        names = self._recorded("saved")
-        if not names:
+        if not self._recorded("saved"):
             return
         # Restored guests join the daemon's cgroup, so it must run in the slice.
         backend = self.sandboxes.backend(require_slice=True)
         with self.sandboxes.locked(LOCK_WAIT):
+            # A save that held the lock can have added names.
+            names = self._recorded("saved")
             sandboxes = self._by_name()
             job_deadline = time.monotonic() + JOB_WAIT
             unresolved: list[str] = []
@@ -359,8 +379,4 @@ class Sleep:
                     unresolved.append(name)
             restored = [item["sandbox"] for item in self.actions if item["action"] == "restored"]
             self._sync_clocks(restored)
-            record = self.state / "saved"
-            if unresolved:
-                record.write_text("".join(f"{name}\n" for name in unresolved))
-            else:
-                record.unlink(missing_ok=True)
+            self._keep_unresolved(self.state / "saved", unresolved)

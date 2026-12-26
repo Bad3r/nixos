@@ -82,7 +82,7 @@ def run(  # noqa: PLR0913 - keyword-only options of the search
     with fetch_cli.workspace() as workdir:
         settings = fetch.Settings(
             curl=tools.CURL,
-            browser=fetch_cli.camoucat(workdir),
+            browser=fetch_cli.camoucat(workdir, jar_wait=client.JAR_WAIT_SECONDS),
             workdir=workdir,
             save_dir=fetch_cli.save_dir(),
             browser_mode="never",

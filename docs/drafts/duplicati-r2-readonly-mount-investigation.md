@@ -196,7 +196,7 @@ A `read(offset, length)` for a file backed by `n` blocks at default settings (`B
 
 ### 3.1 Tables required
 
-Schema source: `Duplicati/Library/Main/Database/Database schema/Schema.sql` (current version `19`). Relevant tables and the path-to-bytes responsibility of each:
+Schema source: `Duplicati/Library/Main/Database/Database schema/Schema.sql` (version `22` in Duplicati 2.4.1.0). Relevant tables and the path-to-bytes responsibility of each:
 
 | Table                                               | Role                                                                                                                                                                      |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -357,7 +357,7 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 ### 4.4 Zip-entry seek
 
 - After AES decryption, the inner bytes are a standard zip archive. Cut B opens it with `zipfile.ZipFile(io.BytesIO(...))` and reads each block via `.open(name).read()`. The first read of any volume parses and validates the `manifest` JSON entry; Cut C can cache central-directory byte ranges to avoid re-parsing on every block read.
-- Block-entry names are base64url of the block hash. The implementation in `duplicati_r2_extract.py:base64url_name` does `base64.urlsafe_b64encode(hash_bytes).rstrip(b'=').decode('ascii')`; the rstrip is required because Duplicati omits zip-name padding.
+- Block-entry names are base64url of the block hash. The implementation in `duplicati_r2_extract.py:base64url_name` does `base64.urlsafe_b64encode(hash_bytes).decode('ascii')`; Duplicati keeps the `=` padding in the zip names. The `manifest` entry starts with a UTF-8 byte-order mark.
 
 ### 4.5 FUSE mount runtime (Cut C only)
 
@@ -394,7 +394,7 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 
 ### 4.8 Per-invocation lifecycle (Cut B)
 
-- `duplicati-r2-extract <slug> <path> --output <dest>`: opens the SQLite DB (`mode=ro`), checks `Configuration.Version` is in the supported set, reads `Configuration.blockhash` / `Configuration.filehash` for the BlockHash and FileHash algorithms, sources `/etc/duplicati/r2.env` (or the file specified by `--env-file`) for credentials and the passphrase, then plans + fetches + decrypts + writes in one pass and exits. No background daemon, no mount, no FUSE.
+- `duplicati-r2-extract <slug> <path> --output <dest>`: opens the SQLite DB (`mode=ro`), checks that the version in the `Version` table is supported (19 or 22), reads `Configuration.blockhash` / `Configuration.filehash` for the BlockHash and FileHash algorithms, sources `/etc/duplicati/r2.env` (or the file specified by `--env-file`) for credentials and the passphrase, then plans + fetches + decrypts + writes in one pass and exits. No background daemon, no mount, no FUSE.
 - The encrypted-dblock cache persists between invocations under `$XDG_CACHE_HOME/duplicati-r2-tools/<host>/<slug>/`. Move that directory aside with `rip` to drop it; subsequent runs re-fetch.
 - Cut C lifecycle is the foreground `duplicati-r2-mount mount ...` process plus `duplicati-r2-mount unmount <mountpoint>`, optionally supervised by the NixOS systemd service described above. The managed service keeps existing mounts across activation with `restartIfChanged=false` and `stopIfChanged=false`, and restarts after unexpected failures with `Restart=on-failure`. If `--allow-other` is passed, it must be visible in the CLI invocation and backed by the NixOS `services.duplicati-r2.mount.allowOther` gate.
 
@@ -422,7 +422,7 @@ duplicati-r2-list grep     <slug> <pattern>           # path-glob, not content
 
 ### 5.2 Cut B: single-file extract CLI (decrypts on demand)
 
-**Status**: implemented in this branch as `pkgs.duplicati-r2-tools.extract` (binary `duplicati-r2-extract`). Operator workflow: [`../apps/duplicati/operations.md`](../apps/duplicati/operations.md#extract-a-single-file-from-r2-cut-b).
+**Status**: implemented in this branch as `pkgs.duplicati-r2-tools.extract` (binary `duplicati-r2-extract`). Operator workflow: [`../apps/duplicati/extract.md`](../apps/duplicati/extract.md).
 
 **Scope**: extract one file (or a glob) from a chosen snapshot to stdout, a path, or `-`. Downloads only the dblocks needed.
 
@@ -523,7 +523,7 @@ Cut C's implementation should keep FUSE permissions private by default. Add `dup
 
 - **Write paths**: forbidden by the issue and by `docs/apps/duplicati/security.md`.
 - **Re-encryption / passphrase rotation**: forbidden by `docs/apps/duplicati/security.md`.
-- **Replacing `duplicati-cli restore`**: a mount or extract tool and a full restore are complementary. Bulk restore stays as documented in `docs/apps/duplicati/operations.md`.
+- **Replacing `duplicati-cli restore`**: a mount or extract tool and a full restore are complementary. Bulk restore stays as documented in `docs/apps/duplicati/restore.md`.
 - **GPG-encrypted archives**: not in production; the design above is AES-only by intent.
 - **Cross-platform**: not relevant; this repo manages NixOS hosts only.
 
@@ -643,7 +643,7 @@ A 44-path `*.torrent` restore from `bankdata` (~10 MiB plaintext) was performed 
 
 - The fetch list resolved to 8 unique dblocks (~400 MiB encrypted), matching the `(unique dblocks touched) * dblock_size` figure derived from the §3 SQL: every torrent file's content blocks lived inside one of those 8 dblocks. This is the same `Block.VolumeID -> Remotevolume` join Cut A and Cut B will use.
 - The run executed fully in-memory: `find /tmp /var/tmp -name '*.dblock.zip*'` returned nothing during the restore, confirming `duplicati-cli` does not stage encrypted dblocks to disk under default `--restore-volume-cache-hint`. This validates §4's design assumption that the future tools' on-disk cache is an optimisation, not a requirement.
-- Default `duplicati-cli restore` concurrency was the dominant bottleneck. Six downloaders / six decryptors / six decompressors / channel buffer 12 produced a single TCP connection to R2 and ~130 KiB/s sustained throughput, putting the ~425 MiB fetch on a 30-minute path. Setting `--restore-volume-downloaders=8`, `--restore-volume-decryptors=8`, `--restore-volume-decompressors=8`, and `--restore-channel-buffer-size=32` is needed to saturate R2's per-bucket concurrent-request envelope. Full recipe: [`../apps/duplicati/operations.md`](../apps/duplicati/operations.md#concurrency-tuning-for-r2).
+- Default `duplicati-cli restore` concurrency was the dominant bottleneck. Six downloaders / six decryptors / six decompressors / channel buffer 12 produced a single TCP connection to R2 and ~130 KiB/s sustained throughput, putting the ~425 MiB fetch on a 30-minute path. Setting `--restore-volume-downloaders=8`, `--restore-volume-decryptors=8`, `--restore-volume-decompressors=8`, and `--restore-channel-buffer-size=32` is needed to saturate R2's per-bucket concurrent-request envelope. Full recipe: [`../apps/duplicati/restore.md`](../apps/duplicati/restore.md#speed).
 - `duplicati-cli restore` reads each dblock as a single object: it does not issue HTTP range requests into the inner zip to fetch only the needed entries. The shipped Cut B implementation follows the same whole-dblock fetch model, but narrows the workflow to one file or a glob set, keeps encrypted cache usage bounded, and never stages plaintext outside the chosen sink. HTTP range reads remain a possible Cut C or later Cut B optimisation, not a property of the current implementation.
 
 ## 10. References
@@ -659,7 +659,7 @@ A 44-path `*.torrent` restore from `bankdata` (~10 MiB plaintext) was performed 
 
 ### Upstream Duplicati (cited by file + symbol)
 
-- `Duplicati/Library/Main/Database/Database schema/Schema.sql` (current schema, version 19).
+- `Duplicati/Library/Main/Database/Database schema/Schema.sql` (current schema, version 22 in Duplicati 2.4.1.0).
 - `Duplicati/Library/Main/Database/Database schema/9. Refactor Paths.sql` (path-prefix optimisation).
 - `Duplicati/Library/Main/Volumes/VolumeBase.cs:ParseFilename` (filename grammar).
 - `Duplicati/Library/Main/Volumes/{BlockVolumeReader,IndexVolumeReader,FilesetVolumeReader}.cs` (zip-entry layout).

@@ -87,13 +87,14 @@ Fix: export it as in [Export a Windows base](#export-a-windows-base).
 
 ## sbx-base fails
 
-Cause: the guest has no golden copy, or the export would pass the free-space floor.
+Cause: the guest has no golden copy, the export would pass the free-space floor, or the newest export is dated later than now.
 
 ```sh
 journalctl -u sbx-base@<name>.service -b -p err
 ```
 
 Fix: take the golden copy, or free space and run `sbx gc` to drop superseded exports.
+For a future date, correct the host clock; if the newest export was made on a wrong clock, wait until that time or remove it once no sandbox uses it.
 
 ## A Windows sandbox is paused
 
