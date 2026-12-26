@@ -74,10 +74,10 @@ run_case implicit-enabled '{"targets":{"active":{"onCalendar":"daily"}}}' 0 1 ''
 run_case mixed '{"targets":{"paused":{"enable":false},"active":{"onCalendar":"daily"}}}' 0 1 ''
 run_case verified '{"targets":{"active":{"onCalendar":"daily"}},"verify":{"onCalendar":"weekly","samples":50}}' 0 1 ''
 for operation in backup verify; do
-	grep -Fxq "Environment=DUPLICATI_R2_DEFAULT_STATE_DIR=$test_root/verified/state" \
+	grep -Fxq "Environment=\"DUPLICATI_R2_DEFAULT_STATE_DIR=$test_root/verified/state\"" \
 		"$test_root/verified/units/duplicati-r2-$operation-active.service"
 done
-grep -Fxq 'Environment=DUPLICATI_R2_VERIFY_SAMPLES=50' "$test_root/verified/units/duplicati-r2-verify-active.service"
+grep -Fxq 'Environment="DUPLICATI_R2_VERIFY_SAMPLES=50"' "$test_root/verified/units/duplicati-r2-verify-active.service"
 printf 'PASS verify units share the backup state directory\n'
 # A retry would download other random samples and could hide the damage.
 if grep -q '^Restart=' "$test_root/verified/units/duplicati-r2-verify-active.service"; then
@@ -85,3 +85,55 @@ if grep -q '^Restart=' "$test_root/verified/units/duplicati-r2-verify-active.ser
 	exit 1
 fi
 printf 'PASS a failed verify unit stays failed\n'
+
+# Spaces, specifiers, quotes, and backslashes stay intact in unit directives.
+special_dir="$test_root/special"
+mkdir -p "$special_dir/units"
+: >"$special_dir/systemctl.log"
+jq -n --arg root "$special_dir" '{
+  stateDir: ($root + "/state dir"),
+  targets: {"my photos 100%data \"q\" \\b\\": {onCalendar: "daily"}}
+}' >"$special_dir/manifest.json"
+DUPLICATI_R2_CONFIG_SOURCE="$special_dir/manifest.json" \
+	DUPLICATI_R2_CONFIG_DEST="$special_dir/manifest.json" \
+	DUPLICATI_R2_BACKUP_EXEC=/bin/false \
+	DUPLICATI_R2_VERIFY_EXEC=/bin/false \
+	DUPLICATI_R2_DEFAULT_STATE_DIR="$special_dir/state" \
+	DUPLICATI_R2_TEST_UNIT_DIR="$special_dir/units" \
+	DUPLICATI_R2_TEST_SYSTEMCTL_LOG="$special_dir/systemctl.log" \
+	bash "$test_root/generator.sh" >"$special_dir/stdout" 2>"$special_dir/stderr"
+special_unit=("$special_dir/units/duplicati-r2-backup-"*.service)
+grep -Fxq 'Description=Duplicati R2 backup (my photos 100%%data "q" \b\)' "${special_unit[0]}"
+grep -Fxq 'Environment="DUPLICATI_R2_TARGET=my photos 100%%data \"q\" \\b\\"' "${special_unit[0]}"
+grep -Fxq "Environment=\"DUPLICATI_R2_DEFAULT_STATE_DIR=$special_dir/state dir\"" "${special_unit[0]}"
+printf 'PASS generated units quote and escape special characters\n'
+
+# Interior and trailing newlines fail closed without creating stateDir or partial units.
+for newline_case in \
+	'target-key|{"targets":{"bad\nkey":{"onCalendar":"daily"}}}|target key contains a newline' \
+	'trailing-target-key|{"targets":{"photos\n":{"onCalendar":"daily"}}}|target key contains a newline' \
+	'schedule|{"targets":{"active":{"onCalendar":"daily\nExecStart=/bin/sh"}}}|contains a newline' \
+	'trailing-schedule|{"targets":{"active":{"onCalendar":"daily\n"}}}|contains a newline'; do
+	IFS='|' read -r nl_name nl_manifest nl_diag <<<"$newline_case"
+	run_case "newline-$nl_name" "$nl_manifest" 1 0 "$nl_diag"
+done
+
+nl_state_manifest=$(jq -nc --arg dir "$test_root/newline-statedir/evil"$'\n'"ExecStart=/bin/sh" \
+	'{stateDir: $dir, targets: {active: {onCalendar: "daily"}}}')
+run_case newline-statedir "$nl_state_manifest" 1 0 'stateDir contains a newline'
+[[ ! -e "$test_root/newline-statedir/evil"$'\n'"ExecStart=/bin/sh" ]]
+
+nl_trailing_state_manifest=$(jq -nc --arg dir "$test_root/newline-trailing-statedir/trailing"$'\n' \
+	'{stateDir: $dir, targets: {active: {onCalendar: "daily"}}}')
+run_case newline-trailing-statedir "$nl_trailing_state_manifest" 1 0 'stateDir contains a newline'
+[[ ! -e "$test_root/newline-trailing-statedir/trailing" ]]
+[[ ! -e "$test_root/newline-trailing-statedir/trailing"$'\n' ]]
+printf 'PASS newline validation rejects trailing newlines before mkdir\n'
+
+# Trailing backslashes in OnCalendar= would act as systemd line continuations.
+for backslash_case in \
+	'schedule|{"targets":{"active":{"onCalendar":"daily\\"}}}|onCalendar ends with a backslash' \
+	'verify-schedule|{"targets":{"active":{"onCalendar":"daily"}},"verify":{"onCalendar":"weekly\\"}}|verify.onCalendar ends with a backslash'; do
+	IFS='|' read -r bs_name bs_manifest bs_diag <<<"$backslash_case"
+	run_case "backslash-$bs_name" "$bs_manifest" 1 0 "$bs_diag"
+done
