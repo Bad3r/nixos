@@ -247,10 +247,22 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/lib/octicons/",
         "modules/stylix/",
     ),
+    "script-tests-agents-scratch-sweep": (
+        "modules/meta/script-tests.nix",
+        "tests/agents-scratch-sweep/",
+        "modules/agents/scratch-dir.nix",
+    ),
     "script-tests-backup-guard": (
         "modules/meta/script-tests.nix",
         "tests/backup-guard/",
         "modules/agents/hooks/backup-guard.py",
+    ),
+    "script-tests-cache-coverage": (
+        "modules/meta/script-tests.nix",
+        "tests/cache-coverage/",
+        "scripts/cache-coverage.sh",
+        "scripts/lib/secrets-guard.sh",
+        "scripts/lib/flake-ref.sh",
     ),
     "script-tests-cache-coverage-wrapper-inputs": (
         "modules/meta/script-tests.nix",
@@ -429,6 +441,16 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/sync-pre-commit-hooks/",
         "scripts/hooks/",
+    ),
+    "script-tests-url-catalog-add": (
+        "modules/meta/script-tests.nix",
+        "tests/url-catalog-add/",
+        "scripts/url-catalog-add.py",
+    ),
+    "script-tests-usbguard-ensure-allow": (
+        "modules/meta/script-tests.nix",
+        "tests/usbguard-ensure-allow/",
+        "scripts/usbguard-ensure-allow.py",
     ),
 }
 

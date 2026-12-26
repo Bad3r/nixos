@@ -53,7 +53,7 @@ def replace_once(
     flags: int = 0,
 ) -> str:
     """Replace exactly one match in default.nix."""
-    updated, count = re.subn(pattern, replacement, text, count=1, flags=flags)
+    updated, count = re.subn(pattern, replacement, text, flags=flags)
     if count != 1:
         msg = f"Expected one {description} match in {PACKAGE_FILE}, found {count}"
         raise RuntimeError(msg)

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import io
 import os
 import re
@@ -295,7 +296,6 @@ def render_entry(entry: CommentedMap, yaml: YAML) -> str:
 
 
 def write_catalog(path: Path, catalog: CommentedMap, yaml: YAML) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     mode = path.stat().st_mode if path.exists() else None
     # A kill between creation and replacement must leave only an ignored local-decryption name.
     tmp_fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f"decrypted_{path.name}.")
@@ -339,12 +339,19 @@ def main(argv: list[str] | None = None) -> int:
         print("No changes made.")
         return 0
 
-    entries = catalog["entries"]
-    if not isinstance(entries, list):
-        raise SystemExit("Catalog field `entries` must be a YAML list.")
-    entries.append(entry)
-    catalog["updated_at"] = q(date.today().isoformat())
-    write_catalog(path, catalog, yaml)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Lock the directory because replacement changes the catalog inode.
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        catalog = load_catalog(path, yaml)
+        if entry["id"] in existing_ids(catalog):
+            raise SystemExit(f"Entry id already exists: {entry['id']}")
+        catalog["entries"].append(entry)
+        catalog["updated_at"] = q(date.today().isoformat())
+        write_catalog(path, catalog, yaml)
+    finally:
+        os.close(directory)
     print(f"{styled('Added entry', 'success')} `{entry['id']}` to {styled(path, 'path')}")
     return 0
 
