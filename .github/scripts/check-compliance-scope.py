@@ -418,7 +418,8 @@ def _is_inert_path(path: str) -> bool:
         return True
     if path.startswith(("scripts/", "tests/")) and path.endswith(".md") and path.count("/") == 1:
         return True
-    if path.startswith(".github/ISSUE_TEMPLATE/"):
+    # Review eval cases sit outside modules/, and no check reads them.
+    if path.startswith((".github/ISSUE_TEMPLATE/", ".claude/code-review/")):
         return True
     return (
         path.startswith(".github/workflows/")
