@@ -700,34 +700,61 @@ def keep_declared_staged(target: Path, sha256: str | None) -> bool:
     return False
 
 
-def stage_media(manifest_path: Path, directory: Path, owner: str) -> None:
-    """Stage every declared media file, then prune the undeclared ones."""
-    manifest: dict[str, dict[str, str]] = json.loads(manifest_path.read_text())
-    for name, spec in sorted(manifest.items()):
-        source = Path(spec["source"])
-        target = directory / name
-        expected_sha256 = spec.get("sha256")
-        # Media are fetched by hand, so a missing one waits instead of failing the switch.
-        if not source.exists():
-            if keep_declared_staged(target, expected_sha256):
-                if expected_sha256 is None:
-                    warn(f"{source} is missing; retaining {target} without a declared SHA-256")
-                continue
+def stage_declared(name: str, spec: dict[str, str], directory: Path, owner: str) -> None:
+    """Stage one declared file; without a usable source, keep only a copy that fits."""
+    source = Path(spec["source"])
+    target = directory / name
+    expected_sha256 = spec.get("sha256")
+    # Media are fetched by hand, so a missing one waits instead of failing the switch.
+    if not source.exists():
+        if not keep_declared_staged(target, expected_sha256):
             warn(
                 f"{source} is missing, so '{name}' is not staged; put it in place and run "
                 "`sudo systemctl restart workloads-vm-media.service`"
             )
-            continue
+        elif expected_sha256 is None:
+            warn(
+                f"{source} is missing; retaining {target} without a declared SHA-256, "
+                "possibly from an earlier source; put it in place and run "
+                "`sudo systemctl restart workloads-vm-media.service`"
+            )
+        return
+    try:
         stage(name, source, target, expected_sha256, owner)
+    except ReconcileError, OSError:
+        # Guests only check that the file exists, so a copy with another hash must not stay.
+        if keep_declared_staged(target, expected_sha256) and expected_sha256 is None:
+            warn(
+                f"{source} was not staged; retaining {target} without a declared SHA-256, "
+                "possibly from an earlier source"
+            )
+        raise
+
+
+def stage_media(manifest_path: Path, directory: Path, owner: str) -> None:
+    """Stage every declared media file, prune the undeclared ones, then report failures."""
+    manifest: dict[str, dict[str, str]] = json.loads(manifest_path.read_text())
+    errors: list[str] = []
+    for name, spec in sorted(manifest.items()):
+        try:
+            stage_declared(name, spec, directory, owner)
+        except (ReconcileError, OSError) as error:
+            errors.append(f"{name}: {error}")
 
     for entry in sorted(directory.iterdir()):
         if entry.name in manifest:
             continue
         if entry.is_dir() and not entry.is_symlink():
-            msg = f"{entry} is a directory; the media directory holds staged files only"
-            raise ReconcileError(msg)
-        entry.unlink()
+            errors.append(f"{entry} is a directory; the media directory holds staged files only")
+            continue
+        try:
+            entry.unlink()
+        except OSError as error:
+            errors.append(f"{entry.name}: {error}")
+            continue
         log(f"pruned {entry}")
+    if errors:
+        raise ReconcileError("; ".join(errors))
 
 
 def parser() -> argparse.ArgumentParser:

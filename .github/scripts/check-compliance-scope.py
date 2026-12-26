@@ -236,6 +236,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/hosts/common/checks.nix",
         "modules/hosts/common/gsettings.nix",
     ),
+    "shell/cmd-clipboard": ("modules/shell/cmd-clipboard.nix",),
     "shell/zsh-startup": (
         "modules/shell/zsh/",
         "packages/cp-progress/",
@@ -356,6 +357,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/services/duplicati-r2.nix",
         "modules/hosts/songbird/",
     ),
+    "script-tests-display-hotplug": (
+        "modules/meta/script-tests.nix",
+        "tests/display-hotplug/",
+        "modules/apps/i3wm/_display-hotplug.py",
+    ),
     "script-tests-flameshot": (
         "modules/meta/script-tests.nix",
         "tests/flameshot/",
@@ -365,6 +371,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/flake-ref/",
         "scripts/lib/flake-ref.sh",
+    ),
+    "script-tests-fdf": (
+        "modules/meta/script-tests.nix",
+        "tests/fdf/",
+        "packages/fdf/",
     ),
     "script-tests-generation-manager": (
         "modules/meta/script-tests.nix",
