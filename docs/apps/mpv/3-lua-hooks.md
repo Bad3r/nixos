@@ -30,7 +30,7 @@ F3 script-binding playlist_filter-cycle
 ## `ytdlp_cookies.lua`
 
 The script resolves a browser at mpv startup and appends `cookies-from-browser=<browser>` to `ytdl-raw-options`.
-Streaming URLs that need session cookies, such as members-only videos or region-locked content, then authenticate with the active browser profile.
+Streaming URLs that need session cookies, such as members-only videos or region-locked content, then authenticate with that browser's cookies.
 Resolution order:
 
 - `MPV_YTDLP_BROWSER`, the dedicated override: a browser name forces the value, and the empty string disables cookie passthrough entirely.
@@ -39,7 +39,10 @@ Resolution order:
 
 yt-dlp has no `librewolf` browser, so the script passes `firefox:$HOME/.librewolf/primary` for it.
 For Firefox it names the `primary` profile too.
-It skips a browser that yt-dlp cannot read and a LibreWolf or Firefox profile without a `cookies.sqlite`.
+`MPV_YTDLP_BROWSER=firefox:<profile path>` selects another profile of either one.
+The script skips a LibreWolf or Firefox `primary` profile without a `cookies.sqlite`, and a `$BROWSER` that yt-dlp cannot read.
+Any other `MPV_YTDLP_BROWSER` value reaches yt-dlp unchanged, so a misspelled name makes the stream fail.
+
 Any other browser must have been started once, or yt-dlp fails for lack of a cookie database.
 
 LibreWolf and Firefox wipe their cookies on exit, except for the sites in `Cookies.Allow` (`modules/browsers/_gecko-policies.nix`).
