@@ -188,6 +188,7 @@ test_dry_run_changes_no_ref() {
 	# The remote has these states, but the tracking refs do not show them yet.
 	git -C "${repo}" update-ref refs/remotes/origin/main main
 	git -C "${repo}" update-ref -d refs/remotes/origin/feat/recreated
+	git -C "${repo}" symbolic-ref -d refs/remotes/origin/HEAD
 	delete_on_origin feat/gone
 	delete_on_origin feat/merged
 	before="$(git -C "${repo}" for-each-ref)"
