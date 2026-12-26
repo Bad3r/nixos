@@ -401,10 +401,10 @@ def check_block_hash_before_sink() -> None:
 
 
 def check_volume_manifest_validation() -> None:
-    def zip_bytes(manifest: dict[str, object]) -> bytes:
+    def zip_bytes(manifest_raw: bytes) -> bytes:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
-            zf.writestr("manifest", json.dumps(manifest).encode("utf-8"))
+            zf.writestr("manifest", manifest_raw)
         return buf.getvalue()
 
     valid_manifest = {
@@ -414,11 +414,28 @@ def check_volume_manifest_validation() -> None:
     }
     OpenedVolume(
         "valid.dblock.zip.aes",
-        zip_bytes(valid_manifest),
+        zip_bytes(json.dumps(valid_manifest).encode("utf-8")),
         1024,
         "SHA256",
         "SHA256",
     ).close()
+    OpenedVolume(
+        "bom.dblock.zip.aes",
+        zip_bytes(json.dumps(valid_manifest).encode("utf-8-sig")),
+        1024,
+        "SHA256",
+        "SHA256",
+    ).close()
+
+    expect_exit(
+        EXIT_DATA_ERR,
+        OpenedVolume,
+        "bad-utf8.dblock.zip.aes",
+        zip_bytes(b"\xff\xfe"),
+        1024,
+        "SHA256",
+        "SHA256",
+    )
 
     mismatch_manifest = dict(valid_manifest)
     mismatch_manifest["Blocksize"] = 2048
@@ -426,7 +443,7 @@ def check_volume_manifest_validation() -> None:
         EXIT_DATA_ERR,
         OpenedVolume,
         "mismatch.dblock.zip.aes",
-        zip_bytes(mismatch_manifest),
+        zip_bytes(json.dumps(mismatch_manifest).encode("utf-8")),
         1024,
         "SHA256",
         "SHA256",

@@ -781,10 +781,10 @@ class OpenedVolume:
             fail(f"{name}: not a zip after decrypt: {exc}", EXIT_DATA_ERR)
         try:
             with self._zip.open("manifest") as fh:
-                self.manifest = json.loads(fh.read().decode("utf-8"))
+                self.manifest = json.loads(fh.read().decode("utf-8-sig"))
         except KeyError:
             fail(f"{name}: missing manifest entry inside zip", EXIT_DATA_ERR)
-        except json.JSONDecodeError as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             fail(f"{name}: manifest is not valid JSON: {exc}", EXIT_DATA_ERR)
         self._validate_manifest(
             expected_blocksize,

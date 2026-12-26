@@ -232,7 +232,7 @@ def main() -> int:
     passphrase = args.passphrase
     for idx, vol in enumerate(dblock_volumes):
         entries: list[tuple[str, bytes]] = [
-            ("manifest", json.dumps(manifest_dict()).encode("utf-8")),
+            ("manifest", json.dumps(manifest_dict()).encode("utf-8-sig")),
         ]
         for b in vol:
             entries.append((base64url_name(b.raw_hash), b.payload))
