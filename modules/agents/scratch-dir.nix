@@ -71,8 +71,13 @@ in
             return 1
           }
 
+          # Returns 2 when find cannot read everything, since what it missed can
+          # be recent.
           idleFor() {
-            [ -z "$(find "$1" -newermt "-$2 days" -print -quit)" ]
+            local recent unread=0
+            recent="$(find "$1" -newermt "-$2 days" -print -quit)" || unread=2
+            [ -z "$recent" ] || return 1
+            return "$unread"
           }
 
           if [ -d "$sessions" ]; then
@@ -88,12 +93,17 @@ in
                 ${lib.escapeShellArg "${ownerHome}/.gemini/antigravity-ide"}/presence/"$id".lock; then
                 continue
               fi
-              if idleFor "$dir" 7; then
+              idle=0
+              idleFor "$dir" 7 || idle=$?
+              if [ "$idle" = 0 ]; then
                 echo "trashing idle session dir ''${dir%/}"
                 trash-put -- "''${dir%/}" || {
                   echo "failed to trash ''${dir%/}" >&2
                   failed=1
                 }
+              elif [ "$idle" = 2 ]; then
+                echo "keeping ''${dir%/}: cannot tell whether it is idle" >&2
+                failed=1
               fi
             done
           fi

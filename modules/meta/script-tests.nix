@@ -52,6 +52,18 @@ let
         pkgs.util-linux
       ];
     };
+    agents-scratch-sweep = {
+      dir = ../../tests/agents-scratch-sweep;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        [
+          (pkgs.writeShellScriptBin "agents-scratch-sweep-test-subject" ''
+            sed "s|^scratch=.*|scratch=$SCRATCH_ROOT|" ${nixosConfigurations.songbird.config.systemd.services.agents-scratch-sweep.serviceConfig.ExecStart} | bash
+          '')
+        ];
+      extraInputs = pkgs: [ pkgs.gnused ];
+    };
     backup-guard = {
       dir = ../../tests/backup-guard;
       subjects = [
