@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, override
 
+from browser_fetch import urls
+
 from kagi_search.fetch import HTML_TYPES
 from kagi_search.page import VOID
 
@@ -157,7 +159,7 @@ class _Renderer(HTMLParser):
         if not href:
             return None
         try:
-            url = urllib.parse.urljoin(self.base, href.strip())
+            url = urls.join(self.base, href.strip())
             scheme = urllib.parse.urlsplit(url).scheme.lower()
         except ValueError:
             return None

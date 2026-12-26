@@ -1,6 +1,6 @@
 # The agent scratch root: sessions/<root session id> (each agent shell's TMPDIR),
 # sessions/.harness (the agent processes' TMPDIR), and named topic dirs. Only
-# sessions/ expires.
+# sessions/ and the trash expire.
 {
   config,
   lib,
@@ -99,13 +99,14 @@ in
           fi
 
           # Harness temp names carry no session ID, so nothing written since the
-          # oldest running agent started counts as idle.
+          # oldest running agent started counts as idle. These are kernel names, which
+          # the nix wrappers of Claude, agy and the Hub change.
           harnessDays=7
           while read -r age; do
             if [ $((age / 86400 + 1)) -gt "$harnessDays" ]; then
               harnessDays=$((age / 86400 + 1))
             fi
-          done < <(ps -C claude,codex,agy,.agy-wrapped,antigravity -o etimes= || true)
+          done < <(ps -C claude,.claude-wrapped,codex,agy,.agy-wrapped,antigravity-app -o etimes= || true)
 
           # claude-<uid> holds state shared by running sessions, so only its
           # per-session dirs and loose files expire. A socket may still be in use.
@@ -164,7 +165,7 @@ in
           };
         };
 
-        # Session dirs and harness temp idle 7 days go to the trash. Nothing else in the scratch root expires; idle topic dirs only get logged.
+        # Session dirs and harness temp idle 7 days go to the trash. Except for the trash, nothing else in the scratch root expires; idle topic dirs only get logged.
         services.agents-scratch-sweep = {
           description = "Sweep idle agent session scratch";
           inherit (mountGate) after unitConfig;

@@ -13,7 +13,7 @@ journalctl --user -u git-mirror.service -n 50 --no-pager
 
 ## Steps per mirror
 
-A spec without a directory is cloned, gets the [maintenance](#maintenance) run, and is finished.
+A spec without a directory is cloned into `.partial-<directory>`, renamed when the clone is complete, gets the [maintenance](#maintenance) run, and is finished.
 An existing mirror goes through these steps:
 
 1. Fetch every remote, pruning deleted branches.
@@ -23,8 +23,13 @@ An existing mirror goes through these steps:
 5. Update to the tracking branch, or to the remote's default branch when `HEAD` tracks none.
 6. Run [maintenance](#maintenance).
 
-A failed clone or fetch is retried with a growing delay before the spec fails.
+A failed clone, first checkout, or fetch is retried with a growing delay before the spec fails.
+A first checkout that failed or was interrupted is repeated by the next sync without a second download.
 Any failed spec fails the whole run once the other specs finish.
+
+The next sync first undoes an update that failed or was interrupted, or finishes one that only lacked its new `HEAD`.
+It restores a file only while that has upstream's content or just the beginning of it, so an edit made since goes into the usual stash.
+After a power loss or `SIGKILL`, a lock that git left behind can delay this until the lock is an hour old.
 
 ## Local work
 
@@ -57,6 +62,7 @@ The fetch runs with auto-maintenance off, since that run detaches from the sync 
 Mirrors stay out of `maintenance.repo`, so the sync is the only maintenance they get.
 A leftover `objects/maintenance.lock` that no process holds open is removed with a log line, because git skips maintenance silently while one exists.
 A lock that a process holds fails the spec.
+Partial packs (`tmp_*`) that an interrupted fetch left behind are removed after a day.
 
 ## Unit behavior
 

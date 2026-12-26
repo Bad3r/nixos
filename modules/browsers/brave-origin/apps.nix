@@ -46,6 +46,12 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ cfg.package ];
+
+        environment.etc."brave/policies/managed/telemetry.json".text = builtins.toJSON {
+          BraveP3AEnabled = false;
+          BraveStatsPingEnabled = false;
+          MetricsReportingEnabled = false;
+        };
       };
     };
 in

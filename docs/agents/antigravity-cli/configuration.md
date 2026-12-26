@@ -54,12 +54,15 @@ The `builtins` patch ungates all Mendel-gated built-in skills and plugins (`unga
 The `internal_url_policy` patch disables the `InternalURLPolicy` blocklist checks in `urlutils` and `permissions`.
 The `template_overrides` patch runs in `local-first` mode, so a section's own template loads before server model prompt sections, `snapshotmendelfp`, and server Mendel overrides.
 The server text applies only when that load fails.
+Without server text, a failed load stops the conversation or, as with `work_efficiently`, silently uses the built-in text.
 A section whose file is missing from `TEMPLATE_DATA_DIR` uses the template embedded in `agy`, and an empty server section can still remove a section from the prompt.
 Edit prompts and assets directly in the [local template tree](../../../modules/agents/antigravity-cli/templates/).
 For text shared by several agents, edit the [included fragment](../../../modules/agents/antigravity-cli/templates/fragments/builtin_agents/).
 For a change specific to one agent, edit its [template source](../../../modules/agents/antigravity-cli/templates/builtin_agents/).
 The CLI and Hub load the flat directory rendered from these files.
 The `antigravity-cli/binary-patches` check compares the rendered file list with the templates and assets extracted from the pinned CLI.
+The `antigravity-cli/prompt-templates` check sends a prompt through the wrapped CLI to a local stand-in for the Gemini API and looks for the local templates in the system prompt.
+It covers only the sections of a print-mode system prompt, not agent, browser, or model-specific templates.
 Set `templatesDir` to a Nix path or package to render a complete replacement tree.
 An absolute path string points directly to an existing flat runtime tree.
 A section without a template keeps its built-in string.
@@ -95,7 +98,7 @@ Both launchers export `GOOGLE_APPLICATION_CREDENTIALS` to that file when the var
 
 ## Controlled shell and permissions
 
-Both launchers prepend the controlled `bash` wrapper and `rm` trash shim to `PATH` and default `TMPDIR` to the agent scratch root.
+Both launchers prepend the controlled `bash` wrapper and `rm` trash shim to `PATH` and default `TMPDIR` to `sessions/.harness` under the agent scratch root.
 Every wrapper call strips its own directory from `PATH` so nested `bash` calls reach the real shell.
 It sets per-conversation `TMPDIR` from `ANTIGRAVITY_CONVERSATION_ID` and falls back to `/tmp` when the scratch root is unwritable inside a sandbox.
 It unsets `GOOGLE_APPLICATION_CREDENTIALS` when the variable names the managed service-account key.
@@ -118,13 +121,14 @@ Configure overrides under `programs."antigravity-cli".extended.proxy` and `templ
 
 ## Validation
 
-Build the Antigravity activation, shim, binary patch, proxy, shell wrapper, and shared hook checks before switching:
+Build the Antigravity activation, shim, binary patch, prompt template, proxy, shell wrapper, and shared hook checks before switching:
 
 ```sh
 nix build --accept-flake-config --no-link \
   '.#checks.x86_64-linux."antigravity-cli/activation-merge"' \
   '.#checks.x86_64-linux."antigravity-cli/agentapi-shims"' \
   '.#checks.x86_64-linux."antigravity-cli/binary-patches"' \
+  '.#checks.x86_64-linux."antigravity-cli/prompt-templates"' \
   '.#checks.x86_64-linux."antigravity-cli/proxy-overrides"' \
   '.#checks.x86_64-linux."antigravity-cli/shell-wrapper"' \
   '.#checks.x86_64-linux."agents/hooks/backup-guard"' \

@@ -221,7 +221,17 @@ let
           dest_subpath="$slug"
         fi
 
-        mapfile -t extra_args < <(jq -r '.extraArgs // [] | .[] | select(. != "")' <<<"$target_json")
+        mapfile -d "" -t extra_args < <(jq --raw-output0 '
+          .extraArgs
+          | if . == null then empty
+            elif type == "array" and all(.[]; type == "string") then .[] | select(. != "")
+            else error("expected an array of strings") end
+        ' <<<"$target_json")
+        # mapfile succeeds on the partial list of a jq that failed.
+        if ! wait "$!"; then
+          echo "Duplicati R2: invalid extraArgs for target $slug: expected an array of strings without NUL" >&2
+          exit 1
+        fi
 
         state_dir=$(jq -r '.stateDir // empty' <<<"$target_json")
         if [ -z "$state_dir" ]; then
@@ -698,11 +708,10 @@ let
             through default ACLs on the state directory and on each
             per-target subdirectory. The base mode stays 0700 root:root.
 
-            The same usernames are also granted `u:<user>:r--` on
-            `services.duplicati-r2.environmentFile` so `duplicati-r2-extract`
-            (Cut B) can read R2 credentials and the AES passphrase without
-            sudo. The env file's base mode stays 0400 root:root and other
-            users still see `permission denied`.
+            Each of these users also gets a copy of
+            `services.duplicati-r2.environmentFile`, owned by them with mode
+            0400, so `duplicati-r2-extract` can read the R2 credentials and
+            the passphrase without sudo.
           '';
         };
 
@@ -766,6 +775,16 @@ let
               owner = "root";
             }
           ) cfg.credentials;
+          envTemplate = {
+            mode = "0400";
+            content =
+              concatStringsSep "\n" (
+                mapAttrsToList (
+                  envName: _: "${envName}=${config.sops.placeholder."duplicati-r2/${envName}"}"
+                ) cfg.credentials
+              )
+              + "\n";
+          };
         in
         {
           assertions = [
@@ -820,24 +839,21 @@ let
 
           sops.templates = lib.mkMerge [
             {
-              "duplicati-r2-env" = {
+              "duplicati-r2-env" = envTemplate // {
                 path = cfg.environmentFile;
-                mode = "0400";
                 owner = "root";
                 group = "root";
                 restartUnits = [ "${generatorServiceName}.service" ];
-                content =
-                  let
-                    renderEnv =
-                      envName:
-                      let
-                        placeholderKey = "duplicati-r2/${envName}";
-                      in
-                      "${envName}=${config.sops.placeholder.${placeholderKey}}";
-                  in
-                  concatStringsSep "\n" (mapAttrsToList (envName: _: renderEnv envName) cfg.credentials) + "\n";
               };
             }
+            # sops-nix puts a symlink at environmentFile and renders the content
+            # anew on each activation, so an ACL there gives a user no access.
+            # duplicati-r2-extract looks for these copies by name.
+            (lib.listToAttrs (
+              map (
+                user: lib.nameValuePair "duplicati-r2-env-${user}" (envTemplate // { owner = user; })
+              ) cfg.stateDirReadableBy
+            ))
             (mkIf usingSecret {
               ${manifestTemplateName} = {
                 path = manifestDest;
@@ -899,10 +915,6 @@ let
             ''A+ "${cfg.stateDir}" - - - - u:${user}:rX,m::r-x,d:u:${user}:rX,d:m::r-x''
             ''A+ "${cfg.stateDir}"/* - - - - u:${user}:rX,m::r-x,d:u:${user}:rX,d:m::r-x''
             ''A+ "${cfg.stateDir}"/*/* - - - - u:${user}:rX,m::r-x''
-            # Cut B: grant read on the env-file so duplicati-r2-extract can
-            # source R2 credentials and DUPLICATI_PASSPHRASE without sudo.
-            # Same mask requirement as above applies to the mode-0400 file.
-            ''A+ "${cfg.environmentFile}" - - - - u:${user}:r--,m::r--''
           ]) cfg.stateDirReadableBy;
         }
       );

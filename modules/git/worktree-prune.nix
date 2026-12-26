@@ -31,6 +31,7 @@
         runtimeInputs = with pkgs; [
           git
           coreutils
+          findutils
           util-linux
           jq
           worktreeRemoveSafe
@@ -112,7 +113,12 @@
             Service = {
               Type = "oneshot";
               ExecStart = "${pruneScript}/bin/prune-stale-worktrees ${lib.escapeShellArgs applyArgs}";
-              Environment = [ "GIT_TERMINAL_PROMPT=0" ];
+              # A run without a terminal would otherwise wait on the SSH_ASKPASS dialog.
+              Environment = [
+                "GIT_TERMINAL_PROMPT=0"
+                "GIT_ASKPASS="
+                "SSH_ASKPASS_REQUIRE=never"
+              ];
               # Exit 2 means candidates were skipped by a safety check, which
               # is expected on a schedule (dirty WIP trees stay in place).
               SuccessExitStatus = "2";

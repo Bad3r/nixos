@@ -34,7 +34,7 @@ FLAKE_ROOT, PACKAGE_DIR = bootstrap(__file__, PACKAGE_NAME)
 PACKAGE_FILE = PACKAGE_DIR / "default.nix"
 sys.path.insert(0, str(FLAKE_ROOT / "scripts"))
 
-from updater import fetch_text  # noqa: E402
+from updater import fetch_text, replace_text  # noqa: E402
 
 
 def latest_version() -> str:
@@ -111,7 +111,7 @@ def update_package_file(version: str, hashes: dict[str, str]) -> bool:
     if updated == text:
         return False
 
-    PACKAGE_FILE.write_text(updated, encoding="utf-8")
+    replace_text(PACKAGE_FILE, updated)
     return True
 
 

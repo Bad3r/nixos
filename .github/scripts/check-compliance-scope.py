@@ -28,7 +28,6 @@ FULL_TRIGGER_PATHS: frozenset[str] = frozenset(
         "modules/hosts/common/custom-overlays-base.nix",
         "modules/meta/nixpkgs-allowed-unfree.nix",
         "modules/meta/systems.nix",
-        "modules/meta/output.nix",
         "modules/meta/flake-output.nix",
     }
 )
@@ -49,6 +48,7 @@ EVAL_EXEMPT_PATHS: frozenset[str] = frozenset(
 
 CODEX_CONFIG_INPUTS = (
     "modules/agents/codex/",
+    "modules/agents/_harness-tmp.nix",
     "modules/agents/_notify.jq",
     "modules/agents/_plugin-options.nix",
     "modules/agents/_plugins.nix",
@@ -108,8 +108,16 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/antigravity-cli/",
         "modules/apps/antigravity-hub/",
     ),
+    "antigravity-cli/prompt-templates": (
+        "modules/agents/antigravity-cli/",
+        "modules/agents/_rm-shim.nix",
+        "modules/agents/_session-tmpdir.nix",
+        "modules/agents/scratch-dir.nix",
+        "packages/rip/",
+    ),
     "antigravity-cli/proxy-overrides": (
         "modules/agents/antigravity-cli/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "packages/rip/",
@@ -144,6 +152,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/kagi-search.nix",
         "modules/apps/browser-fetch.nix",
     ),
+    "apps/markitdown-formats": ("modules/apps/markitdown.nix",),
     "apps/qbittorrent-webui-add-dialog": ("modules/apps/qbittorrent-webui.nix",),
     "apps/rclone-proton-drive-sync": ("modules/apps/rclone/",),
     "apps/rclone-protondrive-otp": ("modules/apps/rclone/",),
@@ -167,6 +176,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/launcher-env": (
         "modules/agents/claude-code/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
@@ -180,6 +190,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/wrapper-target-contract": (
         "modules/agents/claude-code/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
@@ -301,6 +312,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/services/duplicati-r2.nix",
         "modules/hosts/songbird/",
     ),
+    "script-tests-duplicati-r2-restore": (
+        "modules/meta/script-tests.nix",
+        "tests/duplicati-r2-restore/",
+        "scripts/duplicati/duplicati-r2-restore.sh",
+    ),
     "script-tests-duplicati-r2-units": (
         "modules/meta/script-tests.nix",
         "tests/duplicati-r2-units/",
@@ -326,6 +342,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/i3-window-rules/",
         "modules/apps/i3wm/",
+    ),
+    "script-tests-install-fork-sync-workflow": (
+        "modules/meta/script-tests.nix",
+        "tests/install-fork-sync-workflow/",
+        "scripts/install-fork-sync-workflow.sh",
     ),
     "script-tests-kitty-ssh-url-handler": (
         "modules/meta/script-tests.nix",
@@ -368,6 +389,17 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/python-docs-publisher/",
         "modules/git/",
     ),
+    "script-tests-rip": (
+        "modules/meta/script-tests.nix",
+        "tests/rip/",
+        "packages/rip/",
+    ),
+    "script-tests-rip-expire-trash": (
+        "modules/meta/script-tests.nix",
+        "tests/rip-expire-trash/",
+        "modules/apps/rip.nix",
+        "modules/hosts/songbird/",
+    ),
     "script-tests-run-packages-updaters": (
         "modules/meta/script-tests.nix",
         "tests/run-packages-updaters/",
@@ -382,6 +414,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
+    ),
+    "script-tests-sss-nix-repair": (
+        "modules/meta/script-tests.nix",
+        "tests/sss-nix-repair/",
+        "packages/sss-nix-repair/",
     ),
     "script-tests-sync-pre-commit-hooks": (
         "modules/meta/script-tests.nix",

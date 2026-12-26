@@ -131,6 +131,7 @@ if [[ ${tracked} == true ]] && git -C "${clone_path}" diff --quiet HEAD -- "${wo
 	printf '%s already current on %s:%s\n' "${workflow_rel_path}" "${repo}" "${branch}"
 else
 	git -C "${clone_path}" add "${workflow_rel_path}"
+	# Leave out what the user has staged for another commit.
 	git -C "${clone_path}" commit \
 		-m 'ci: add scheduled upstream sync workflow' \
 		-m 'Replaces the manual git-fork-sync cadence for this fork. The job calls
@@ -140,7 +141,11 @@ HTTP 409 instead of rewriting history, so recovery stays manual via
 git-fork-sync. The target branch is the fork default branch because
 scheduled workflows fire only from the default branch.
 
-Validation: nix run nixpkgs#actionlint -- .github/workflows/sync-upstream.yml'
+Validation: nix run nixpkgs#actionlint -- .github/workflows/sync-upstream.yml' \
+		-- "${workflow_rel_path}"
+fi
+# An earlier run can have committed the workflow and failed to push it.
+if ! git -C "${clone_path}" diff --quiet "refs/remotes/origin/${branch}" HEAD -- "${workflow_rel_path}"; then
 	git -C "${clone_path}" push origin "${branch}"
 fi
 

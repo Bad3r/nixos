@@ -23,6 +23,11 @@ secrets_guard_error() {
 	printf '%bError:%b %s\n' "${RED:-}" "${NC:-}" "$1" >&2
 }
 
+secrets_guard_has_heading() {
+	local heading='# Secrets safety (defense-in-depth)'
+	grep -qxF -e "${heading}" -e "${heading}"$'\r' -- "$1"
+}
+
 # Reads the deny and allow arrays of secrets_guard_paths, which is the only
 # caller: bash scopes locals dynamically, so both scans classify through one
 # copy of the rules rather than two that can drift apart.
@@ -91,6 +96,7 @@ secrets_guard_paths() {
 	# helper calls this directly, and that is the entry point covered here.
 	local block awk_rc=0
 	block="$(awk '
+    { sub(/\r$/, "") }
     /^# Secrets safety \(defense-in-depth\)/ { in_block = 1; next }
     in_block && /^#/ { next }
     in_block && /^[[:space:]]*$/ { exit }
@@ -423,7 +429,7 @@ secrets_guard_enforce() {
 		local dir_heading_rc=1
 		if [[ -f "${dir}/.gitignore" ]]; then
 			dir_heading_rc=0
-			grep -qxF '# Secrets safety (defense-in-depth)' "${dir}/.gitignore" || dir_heading_rc=$?
+			secrets_guard_has_heading "${dir}/.gitignore" || dir_heading_rc=$?
 			if [[ ${dir_heading_rc} -gt 1 ]]; then
 				secrets_guard_error "Reading ${dir}/.gitignore failed (grep exit ${dir_heading_rc}), so the secrets guard cannot tell whether it defines a secrets block of its own. Fix its permissions, or pass --allow-secret-copy to continue anyway."
 				return 2
@@ -432,7 +438,7 @@ secrets_guard_enforce() {
 		if [[ ${dir_heading_rc} -ne 0 ]]; then
 			if [[ -f "${toplevel}/.gitignore" ]]; then
 				local root_heading_rc=0
-				grep -qxF '# Secrets safety (defense-in-depth)' "${toplevel}/.gitignore" || root_heading_rc=$?
+				secrets_guard_has_heading "${toplevel}/.gitignore" || root_heading_rc=$?
 				if [[ ${root_heading_rc} -gt 1 ]]; then
 					secrets_guard_error "Reading ${toplevel}/.gitignore failed (grep exit ${root_heading_rc}), so the secrets guard cannot tell whether the root of ${dir}'s worktree defines a secrets block for it. Fix its permissions, or pass --allow-secret-copy to continue anyway."
 					return 2
@@ -500,7 +506,7 @@ secrets_guard_enforce() {
 	# already selected, and sends a tree that tracks this guard to the parser,
 	# which then reports drift in a block it never managed to read.
 	local heading_rc=0
-	grep -qxF '# Secrets safety (defense-in-depth)' "${dir}/.gitignore" || heading_rc=$?
+	secrets_guard_has_heading "${dir}/.gitignore" || heading_rc=$?
 	if [[ ${heading_rc} -gt 1 ]]; then
 		secrets_guard_error "Reading ${dir}/.gitignore failed (grep exit ${heading_rc}), so the secrets guard cannot tell a missing secrets block from a file it could not read. Fix its permissions, or pass --allow-secret-copy to continue anyway."
 		return 2

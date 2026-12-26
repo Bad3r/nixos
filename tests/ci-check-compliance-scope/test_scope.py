@@ -261,6 +261,16 @@ class TestPlanScope(unittest.TestCase):
                 ["codex/browser-cache", "codex/config", "codex/no-openai-telemetry"],
             ),
             (
+                "modules/agents/_harness-tmp.nix",
+                [
+                    "antigravity-cli/proxy-overrides",
+                    "claude-code/launcher-env",
+                    "claude-code/wrapper-target-contract",
+                    "codex/browser-cache",
+                    "codex/config",
+                ],
+            ),
+            (
                 "modules/agents/_session-tmpdir.nix",
                 [
                     "antigravity-cli/proxy-overrides",
@@ -309,6 +319,7 @@ class TestPlanScope(unittest.TestCase):
                     "claude-code/launcher-env",
                     "claude-code/wrapper-target-contract",
                     "codex/config",
+                    "script-tests-rip",
                 ],
             ),
             (

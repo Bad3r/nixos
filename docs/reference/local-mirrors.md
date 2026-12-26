@@ -5,7 +5,7 @@ Every host on the common baseline turns it on in `modules/hosts/common/mirrors.n
 
 - [Local mirror sync](local-mirrors-sync.md): what a sync does to a mirror, how local work survives it, and the maintenance run.
 - [Local mirror docs](local-mirrors-docs.md): the Firefox source docs and Python documentation trees published beside their mirrors.
-- [Local mirror troubleshooting](local-mirrors-troubleshooting.md): failed syncs and docs runs, by the line they log.
+- [Local mirror troubleshooting](local-mirrors-troubleshooting.md): failed syncs, by the line they log.
 
 ## Finding a mirror
 
@@ -61,7 +61,7 @@ Run builds and untrusted code in a disposable sandbox, following the agent's san
 
 The sync logs `<spec>: cloned` in `journalctl --user -u git-mirror.service`, and the directory appears under `$LOCAL_MIRRORS`.
 A mirror that only one host needs goes into `programs.gitMirror.repos` in that host's module, which merges with the common list.
-Removing a spec stops its sync and leaves its directory in place until it is deleted by hand.
+Removing a spec stops its sync and leaves its directory in place until it is deleted by hand, and also the hidden `.partial-<directory>` of a clone that was interrupted.
 
 ## Mirror root
 

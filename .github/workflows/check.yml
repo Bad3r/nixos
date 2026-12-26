@@ -16,7 +16,9 @@ concurrency:
   # gitleaks-scan also builds (the hook and its fixture suite), but those are
   # small and cheap to redo; cache-push.yml opts out because its long builds
   # are worth preserving.
-  group: check-${{ github.event.pull_request.number || github.run_id }}
+  # Pushes to main share a group, where a new run replaces the one that waits
+  # and leaves the running one alone. Dispatched runs and re-runs get their own group.
+  group: check-${{ github.event.pull_request.number || (github.event_name == 'push' && github.run_attempt == 1 && github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   # No job here writes. The trigger above mints this token for every pull
@@ -63,6 +65,7 @@ jobs:
         run: nix run --accept-flake-config "path:.#hook-gitleaks"
   flake-lock-health:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,6 +180,7 @@ jobs:
           nix run --accept-flake-config "path:.#formatter.x86_64-linux" -- --ci
   module-validation:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # No Nix here: every step is plain grep/awk/find over the checkout.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

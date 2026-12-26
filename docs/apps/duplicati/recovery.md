@@ -7,7 +7,7 @@ Failure modes, repair flow, and the impact-analysis playbook for missing or dama
 | Symptom (journal)                                                       | Meaning                                                                                                                                                                                       | First response                                                                                                                                  |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SourceIsMissing`                                                       | The source path declared in the manifest does not exist on the host.                                                                                                                          | Confirm the source mount/path. If permanently gone, set `enable: false` on the target (see [operations.md](operations.md#disable-a-target)).    |
-| `MissingRemoteFiles`                                                    | The local DB references one or more `*.dblock`/`*.dindex` objects that R2 no longer has.                                                                                                      | Run `repair` (see below). If repair cannot rebuild every missing volume, fall through to `list-broken-files` + `purge-broken-files`.            |
+| `MissingRemoteFiles`                                                    | The local DB references one or more `*.dblock`/`*.dindex` objects that R2 does not have.                                                                                                      | Run `repair` (see below). If repair cannot rebuild every missing volume, fall through to `list-broken-files` + `purge-broken-files`.            |
 | HMAC-SHA256 verification failure                                        | A remote volume is truncated, mangled, or corrupted in transit. The AES Crypt wrapper is AES-256-CBC + HMAC-SHA256 (Encrypt-then-MAC); a damaged byte in the ciphertext flips the final HMAC. | Same as `MissingRemoteFiles`. Duplicati treats damaged volumes as missing because partial-block recovery is not supported.                      |
 | `missing onCalendar` or `Failed to start systemd timer` (generator log) | The schedule string is absent, or invalid (systemd logs `Failed to parse calendar specification`).                                                                                            | Validate with `scripts/validate-oncalendar.sh '<expr>'`, fix the manifest, redeploy.                                                            |
 | `missing environment file ...`                                          | `/etc/duplicati/r2.env` was not produced.                                                                                                                                                     | Confirm the credentials secret exists and `modules/hosts/common/imports.nix` still imports the SOPS runtime plus the optional Duplicati module. |
@@ -20,27 +20,12 @@ Failure modes, repair flow, and the impact-analysis playbook for missing or dama
 A missing volume is fully replaced only when every constituent block can be located in still-present source data; only then does repair drop the old volume and its index files from the database. Blocks that cannot be recovered stay missing, and the files referencing them remain broken until `purge-broken-files` removes them from the snapshots.
 
 ```bash
-sudo flock "/run/duplicati-r2/locks/<slug>.lock" bash <<'REPAIR'
-set -euo pipefail
-set -a
-. /etc/duplicati/r2.env
-set +a
-
-# duplicati's S3 backend reads credentials from AUTH_USERNAME / AUTH_PASSWORD.
-# Without these, the operation fails with `S3NoAmzUserID: No S3 userID given`.
-export AUTH_USERNAME="$AWS_ACCESS_KEY_ID"
-export AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
-
-dest="s3://${R2_BUCKET}/$(hostname --short)/<slug>?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio&s3-server-name=${R2_S3_ENDPOINT}"
-
-duplicati-cli repair "$dest" \
-  --dbpath=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite \
-  --rebuild-missing-dblock-files=true \
-  --passphrase="$DUPLICATI_PASSPHRASE"
-REPAIR
+sudo scripts/duplicati-r2-repair.sh --rebuild-missing-dblocks <slug>
 ```
 
-`--dbpath` must point at the service's per-target SQLite; without it, `duplicati-cli` resolves a database under root's config directory and triggers an unintended recreate-from-remote. The packaged wrapper `scripts/duplicati-r2-repair.sh <slug>` performs the same setup from the runtime manifest (`--rebuild-missing-dblocks` adds the rebuild flag). If repair completes cleanly, the next scheduled backup proceeds normally.
+The script reads the destination, the credentials and the database path from the runtime manifest.
+A direct `duplicati-cli repair` needs `--dbpath`, or it starts to recreate a database under root's config directory from R2.
+If repair completes cleanly, the next scheduled backup proceeds normally.
 
 ## When repair cannot help
 
@@ -75,7 +60,8 @@ sqlite3 -header "$DB" "
 "
 ```
 
-`State='Uploaded'` (without ever advancing to `Verified`) is the diagnostic signature of a multipart upload that was started but never confirmed. `Verified` rows match the objects currently on R2.
+`State='Uploaded'` without a change to `Verified` is the sign of a multipart upload that started and never completed.
+`Verified` rows match the objects on R2.
 
 ```bash
 # Step 2. Map missing volumes to their affected source files.
@@ -103,63 +89,59 @@ sqlite3 -header "$DB" "
 "
 ```
 
-The output row count is the exact number of damaged paths, and the `bad_blocks / total_blocks` ratio shows the fraction of each file that is unrecoverable. Files with a low ratio (often a single MiB block out of thousands) might still be salvageable as zero-padded artifacts, but duplicati's standard `restore` will refuse to write them. Use `purge-broken-files` to clean up the snapshot, then restore the rest.
+The output has one row per damaged version of a file, and `bad_blocks / total_blocks` is the part of that version that is lost.
+Duplicati's `restore` refuses to write a damaged file, even when only one block is missing.
+Use `purge-broken-files` to clean up the snapshot, then restore the rest.
 
 ## Verification
 
-`services.duplicati-r2.verify` enables shared verification timers for every backup target. The unit calls `duplicati-cli test <dest> <n>` with the target's database on each `verify.onCalendar` tick; each sample downloads one random dlist, dindex, and dblock and checks recorded sizes and content hashes (the AES Crypt HMAC-SHA256 tag is verified during decryption). Failures surface as a non-zero exit status in the journal (3 or 100 when sampled volumes fail verification) long before the next backup attempt. A unit without a local database fails, since the test compares volumes with the hashes recorded there. A failed unit stays failed until the next tick, because a retry would pick other samples and could miss the damage. Backup, verification, `scripts/duplicati-r2-repair.sh` and `scripts/duplicati/duplicati-r2-restore.sh` take turns on that database through `/run/duplicati-r2/locks/<slug>.lock`; run a direct `duplicati-cli` call under `sudo flock /run/duplicati-r2/locks/<slug>.lock`.
+The manifest's `verify` field turns on verification timers for every backup target.
+On each `verify.onCalendar` tick the unit runs `duplicati-cli test <dest> <n>` with the target's database.
+Each sample downloads one random dlist, dindex and dblock, and checks their sizes and content hashes.
 
-Recommended cadence:
+A run that finds damage exits with 3 or 100 and shows up in the journal.
+A unit without a local database fails, because the hashes are recorded there.
+A failed unit stays failed until the next tick, because a retry would pick other samples and could miss the damage.
 
-| Cadence   | Use case                                                                 |
-| --------- | ------------------------------------------------------------------------ |
-| `daily`   | Active targets where loss of a recent dblock should page within the day. |
-| `weekly`  | Default for long-retention archives.                                     |
-| `monthly` | Cold archives with low write rate.                                       |
+Backups, verification and the repair and restore scripts take turns on the database through `/run/duplicati-r2/locks/<slug>.lock`.
+Run a direct `duplicati-cli` call under `sudo flock /run/duplicati-r2/locks/<slug>.lock`.
 
-Sample count rule of thumb: 200 samples is enough to catch ~0.5% volume corruption with high probability over a few cycles. Increase for paranoia, lower for bandwidth.
+A weekly run suits most archives.
+A daily run finds a lost volume within a day, and a monthly one is enough for an archive that rarely changes.
+At 200 samples, a few runs find corruption in 0.5% of the volumes with high probability.
 
 ## When the local DB is the problem
 
-Catastrophic DB corruption (file removed, drive replaced, inconsistent state after a crash) is fixable from R2 alone:
+A database that is damaged, lost or out of step after a crash can be rebuilt from R2 alone.
+Run these from the repository root.
+A target key that is not in [slug form](reference.md#slug-normalization) needs its slug in the unit, lock and file names:
 
 ```bash
-sudo flock "/run/duplicati-r2/locks/<slug>.lock" bash <<'RECREATE'
-set -euo pipefail
-set -a
-. /etc/duplicati/r2.env
-set +a
+slug=<slug>
+dir=$(sudo jq -r --arg slug "$slug" \
+  '.targets[$slug].stateDir // .stateDir // "/var/lib/duplicati-r2"' /run/duplicati-r2/config.json)
 
-# duplicati's S3 backend reads credentials from AUTH_USERNAME / AUTH_PASSWORD.
-# Without these, the operation fails with `S3NoAmzUserID: No S3 userID given`.
-export AUTH_USERNAME="$AWS_ACCESS_KEY_ID"
-export AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
+# Keep the units from running without a database
+sudo systemctl stop duplicati-r2-{backup,verify}-"$slug".{timer,service}
 
-dest="s3://${R2_BUCKET}/$(hostname --short)/<slug>?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio&s3-server-name=${R2_S3_ENDPOINT}"
+# Keep a damaged database and its journal files for a later look; skip this if they are gone
+kept="$dir/damaged-$slug-$(date -u +%Y%m%d-%H%M%S)"
+sudo mkdir "$kept"
+sudo flock "/run/duplicati-r2/locks/$slug.lock" \
+  find "$dir" -maxdepth 1 -name "duplicati-r2-$slug.sqlite*" -exec mv -t "$kept" {} +
 
-# Move the damaged DB aside (do not delete; useful for forensics).
-ts=$(date -u +%Y%m%d-%H%M%S)
-mv /var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite \
-   /var/lib/duplicati-r2/backup-duplicati-r2-<slug>-${ts}.sqlite
-
-duplicati-cli repair "$dest" \
-  --dbpath=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite \
-  --passphrase="$DUPLICATI_PASSPHRASE"
-RECREATE
+sudo scripts/duplicati-r2-repair.sh "$slug" &&
+  sudo systemctl start duplicati-r2-{backup,verify}-"$slug".timer
 ```
 
-`repair` against a missing DB rebuilds it from the dlist and dindex files on R2. This is the heaviest recovery path and downloads every index file in the archive, plan accordingly.
+If the repair fails, the timers stay stopped until the next reboot or deploy.
+Run the whole block again before that: it moves the partial database aside, and a backup must not start on it.
+
+Without verification in the manifest, `systemctl` reports that the verify units do not exist.
+Users in `stateDirReadableBy` can read the new database after the next backup.
+
+A repair without a database downloads every dlist and dindex file of the archive, which makes it the slowest way to recover.
 
 ## Single-file recovery from R2
 
-For ad-hoc recovery of one file (or a small glob set) against a multi-TiB archive that cannot be fully restored on the host, use `duplicati-r2-extract` instead of `duplicati-cli restore`. It fetches only the dblocks containing the file's content blocks and decrypts them in process memory; plaintext goes only to the operator-chosen sink. Full surface and worked example: [`operations.md`](operations.md#extract-a-single-file-from-r2-cut-b).
-
-```bash
-# Recover one path to a local file.
-duplicati-r2-extract <slug> /abs/path --output /tmp/recovered
-
-# Recover by glob (mirrors snapshot tree under --output-dir).
-duplicati-r2-extract <slug> --include '*.torrent' --output-dir /tmp/torrents
-```
-
-`duplicati-cli restore` remains the bulk-restore path.
+`duplicati-r2-extract` gets one file or a glob back without a full restore: [extract.md](extract.md).

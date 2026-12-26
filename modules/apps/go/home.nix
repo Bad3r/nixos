@@ -20,6 +20,7 @@ _: {
         programs.go = {
           enable = true;
           package = null;
+          telemetry.mode = "off";
         };
 
         # `go install` writes here under Go's default GOPATH.
