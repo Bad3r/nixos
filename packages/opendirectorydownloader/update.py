@@ -142,7 +142,6 @@ def replace_once(
         pattern,
         lambda _match: replacement,
         text,
-        count=1,
         flags=flags,
     )
     if count != 1:
