@@ -56,6 +56,62 @@ for fixture in "$SCRIPT_DIR/fixtures"/*.md; do
 	rm -f "$stderr_file"
 done
 
+# Dynamic parse-only checks keep CRLF, tab, and trailing-space inputs intact
+# (mdformat normalizes .md fixture files to LF and strips trailing spaces).
+check_parse_only() {
+	local name="$1" mocks_dir="$2" expected_file="$3" jq_check="$4"
+	local input_file="$5" actual_raw stderr_file diff_out
+	stderr_file="$(mktemp)"
+	actual_raw="$(UPSTREAM_TRACKER_FAKE_NOW="$FAKE_NOW" \
+		UPSTREAM_TRACKER_OFFLINE_MOCKS="$mocks_dir" \
+		UPSTREAM_TRACKER_PARSE_ONLY=1 \
+		"$SUT" <"$input_file" 2>"$stderr_file")"
+	if [[ -n $expected_file ]]; then
+		diff_out="$(diff -u \
+			<(printf '%s' "$actual_raw" | jq -S .) \
+			<(jq -S . "$expected_file") || true)"
+		if [[ -n $diff_out ]]; then
+			printf 'FAIL: %s\n%s\n' "$name" "$diff_out" >&2
+			if [[ -s $stderr_file ]]; then
+				printf '  script stderr:\n' >&2
+				sed 's/^/    /' "$stderr_file" >&2
+			fi
+			failures+=("$name")
+			fail=$((fail + 1))
+		else
+			pass=$((pass + 1))
+		fi
+	elif printf '%s' "$actual_raw" | jq -e "$jq_check" >/dev/null; then
+		pass=$((pass + 1))
+	else
+		printf 'FAIL: %s — jq check failed: %s\n' "$name" "$jq_check" >&2
+		printf '  actual: %s\n' "$actual_raw" >&2
+		if [[ -s $stderr_file ]]; then
+			printf '  script stderr:\n' >&2
+			sed 's/^/    /' "$stderr_file" >&2
+		fi
+		failures+=("$name")
+		fail=$((fail + 1))
+	fi
+	rm -f "$stderr_file"
+}
+
+ws_dir="$(mktemp -d)"
+ws_mocks="$SCRIPT_DIR/api-mocks/02-blocker-pr-merged"
+ws_fixture="$SCRIPT_DIR/fixtures/02-blocker-pr-merged.md"
+ws_golden="$SCRIPT_DIR/golden/02-blocker-pr-merged.json"
+sed 's/$/\r/' "$ws_fixture" >"$ws_dir/crlf.md"
+check_parse_only "dynamic-crlf" "$ws_mocks" "$ws_golden" "" "$ws_dir/crlf.md"
+sed 's/blocker https:/blocker\thttps:/; s/ - /\t- /' "$ws_fixture" >"$ws_dir/tabs.md"
+check_parse_only "dynamic-tabs" "$ws_mocks" "" \
+	'(.refs | length == 1) and .refs[0].state == "merged" and .refs[0].note == "r-ryantm envfs bump" and .warnings == [] and .would_transition_label == true' \
+	"$ws_dir/tabs.md"
+sed '/^blocker /s/^/  /; /^  blocker /s/ - .*$/  /' "$ws_fixture" >"$ws_dir/spaces.md"
+check_parse_only "dynamic-spaces" "$ws_mocks" "" \
+	'(.refs | length == 1) and .refs[0].state == "merged" and .warnings == [] and .would_transition_label == true' \
+	"$ws_dir/spaces.md"
+rm -r "$ws_dir"
+
 # Live mode against a stub gh: issues 7 and 8 with the same merged blocker and
 # related issue.
 live_dir="$(mktemp -d)"

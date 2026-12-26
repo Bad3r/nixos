@@ -142,7 +142,8 @@ gh_api() {
 # section is empty for content above the first `### <label>` heading.
 split_sections() {
 	awk 'BEGIN { section = "" }
-    /^### / { section = substr($0, 5); next }
+    { sub(/\r$/, "") }
+    /^### / { section = substr($0, 5); sub(/[[:space:]]+$/, "", section); next }
     { print section "\t" $0 }'
 }
 
@@ -150,7 +151,10 @@ split_sections() {
 extract_section() {
 	local body="$1" label="$2"
 	printf '%s\n' "$body" | split_sections |
-		awk -F '\t' -v lbl="$label" '$1 == lbl { print $2 }'
+		awk -v lbl="$label" '{
+      i = index($0, "\t")
+      if (i > 0 && substr($0, 1, i - 1) == lbl) print substr($0, i + 1)
+    }'
 }
 
 # split_url_and_note takes "<url> - <note>" and emits two US-separated tokens.
@@ -294,8 +298,9 @@ parse_issue_body() {
 		local -a raw_lines=()
 		local line
 		while IFS= read -r line; do
-			local trimmed="${line## }"
-			trimmed="${trimmed%% }"
+			local trimmed="$line"
+			trimmed="${trimmed#"${trimmed%%[![:space:]]*}"}"
+			trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
 			[[ -z $trimmed ]] && continue
 			case "$trimmed" in
 			"_No response_") : ;;
