@@ -99,6 +99,7 @@ Edit an encrypted catalog through SOPS:
 EDITOR='uv run --script scripts/url-catalog-add.py' sops secrets/url-catalog.yaml
 ```
 
+Run one encrypted edit at a time: each `sops` run edits its own copy, and the last one to finish wins.
 The helper refuses direct edits to an already encrypted file, and asks before writing plaintext to a non-`decrypted_` path under `secrets/`.
 
 ### Programmatic / Scripted Editing
