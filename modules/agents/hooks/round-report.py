@@ -62,6 +62,14 @@ QUOTED_TEXT = re.compile(
     re.DOTALL,
 )
 REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+|&>")
+ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
+# A line that says what went wrong: "error: ...", "ValueError: ...", "FAILED ...".
+ERROR_LINE = re.compile(
+    r"(?:^|[\s:\]])[\w.]*(?:error|exception|fatal|panic)(?:\[\w+\])?:\s*\S"
+    r"|^failed\b|\bpanicked at\b",
+    re.IGNORECASE,
+)
+TRACEBACK = "Traceback (most recent call last):"
 INPUT_KEYS = ("command", "cmd", "file_path", "path", "url", "pattern", "code")
 SHELL_TOOLS = frozenset({"Bash", "run_command"})
 # Antigravity reports a command's exit status only in the result text.
@@ -414,6 +422,28 @@ def first_line(text: object, limit: int = 200) -> str:
     return ""
 
 
+def error_line(output: str, limit: int = 200) -> str:
+    """The line of a failed command's output that names the error, or its last line."""
+    last = named = ""
+    traceback_indent: int | None = None
+    for line in ANSI_STYLE.sub("", output).splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        last = text
+        indent = len(line) - len(line.lstrip())
+        if text == TRACEBACK:
+            traceback_indent = indent
+        elif traceback_indent is not None:
+            # The exception follows the deeper frames, whatever its name.
+            if indent <= traceback_indent:
+                traceback_indent = None
+                named = text
+        elif ERROR_LINE.search(text):
+            named = text
+    return (named or last)[:limit]
+
+
 def span(text: object, limit: int = 160) -> str:
     """First and last non-blank lines of text; the last one decides a script's exit."""
     lines = [line.strip() for line in str(text).splitlines() if line.strip()]
@@ -499,13 +529,14 @@ def log_failure(payload: Json) -> Json | None:
     command = tool_command(tool_input)
     last_command = REDIRECT.sub("", (shell_code(command)[0].strip().splitlines() or [""])[-1])
     exit_match = re.match(r"Exit code (\d+)", error)
-    detail = error.split("\n", 1)[-1] if exit_match else error
+    # A command's error follows its other output; any other tool leads with it.
+    detail = error_line(error.partition("\n")[2]) if exit_match else first_line(error)
     entry = {
         "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "agent": agent,
         "tool": payload.get("tool_name"),
         "input": describe_input(tool_input),
-        "error": first_line(detail) or first_line(error),
+        "error": detail or first_line(error),
         "exit": int(exit_match.group(1)) if exit_match else None,
         "benign": bool(
             payload.get("tool_name") in SHELL_TOOLS

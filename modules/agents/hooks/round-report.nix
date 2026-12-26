@@ -154,6 +154,18 @@ in
             fail "rg 'a|b' bad-path" 2
             stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (8)"))' > /dev/null
 
+            # A failure shows the line that names the error, not a banner or a bare "Traceback".
+            failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }
+            payload '{}' | hook round-start
+            failed 'python3 a.py' 'Exit code 1\nloading\nTraceback (most recent call last):\n  File \"a.py\", line 1, in <module>\n    raise ValueError\nqueue.Empty: no items\ncleanup done'
+            failed 'pip install p' 'Exit code 1\nbuilding\n  Traceback (most recent call last):\n    File \"b.py\", line 1, in <module>\n  mod.Missing: no x\nnote: see the log'
+            failed 'nix build' 'Exit code 1\nwarning: dirty\n\u001b[31;1merror:\u001b[0m builder failed\n  see the log'
+            failed 'tool.sh' 'Exit code 3\n== tool 1.0 ==\ndisk quota exceeded\n'
+            failed 'silent' 'Exit code 4'
+            payload '{tool_name: "Edit", tool_input: {file_path: "/e"}, error: "String not found.\nerror: file text"}' | hook log-failure
+            got=$(stop done)
+            echo "$got" | jq -e '.decision == "block" and (.reason | contains("python3 a.py -> queue.Empty: no items\n") and contains("pip install p -> mod.Missing: no x\n") and contains("nix build -> error: builder failed\n") and contains("tool.sh -> disk quota exceeded\n") and contains("silent -> Exit code 4\n") and contains("/e -> String not found.\n"))' > /dev/null
+
             # Edits to a file already dirty, renames and commits are all listed.
             payload '{}' | hook round-start
             echo more >> "$repo/dirty-before.txt"
