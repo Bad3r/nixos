@@ -142,7 +142,7 @@ stdenv.mkDerivation {
 
     makeWrapper ${jdk}/bin/java $out/bin/charles \
       --prefix LD_LIBRARY_PATH : ${lib.escapeShellArg libPath} \
-      --add-flags "-Xms${heapSize} -Xmx${heapSize} -XX:SoftMaxHeapSize=6144M -XX:MaxDirectMemorySize=${directMemorySize} -XX:MetaspaceSize=${metaspaceSize} -XX:MaxMetaspaceSize=${maxMetaspaceSize} -XX:ReservedCodeCacheSize=${codeCacheSize} -XX:SoftRefLRUPolicyMSPerMB=50 -Xss4m -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -Djdk.nio.maxCachedBufferSize=1048576 -Djava.awt.headless=false -Dawt.useSystemAAFontSettings=on -XX:+PrintCommandLineFlags -Xlog:gc*:file=/tmp/charles-gc.log:time,level,tags -XX:+UseZGC -XX:+ZGenerational -XX:+UseNUMA -XX:ZAllocationSpikeTolerance=2 -XX:ZCollectionInterval=5 -XX:ZFragmentationLimit=25 -Dcharles.config='~/.charles.config' -Djava.library.path='\$out/share/java' --add-opens java.base/sun.security.ssl=com.charlesproxy --add-opens java.desktop/java.awt.event=com.charlesproxy --add-opens java.base/java.io=com.charlesproxy --add-modules com.jthemedetector,com.formdev.flatlaf --module-path '\$out/share/java' -m com.charlesproxy"
+      --add-flags "-Xms${heapSize} -Xmx${heapSize} -XX:SoftMaxHeapSize=6144M -XX:MaxDirectMemorySize=${directMemorySize} -XX:MetaspaceSize=${metaspaceSize} -XX:MaxMetaspaceSize=${maxMetaspaceSize} -XX:ReservedCodeCacheSize=${codeCacheSize} -XX:SoftRefLRUPolicyMSPerMB=50 -Xss4m -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -Djdk.nio.maxCachedBufferSize=1048576 -Djava.awt.headless=false -Dawt.useSystemAAFontSettings=on -XX:+PrintCommandLineFlags -Xlog:gc*:file=/tmp/charles-gc.log:time,level,tags -XX:+UseZGC -XX:+ZGenerational -XX:+UseNUMA -XX:ZAllocationSpikeTolerance=2 -XX:ZCollectionInterval=5 -XX:ZFragmentationLimit=25 -Dcharles.config='~/.charles.config' -Djava.library.path='$out/share/java' --add-opens java.base/sun.security.ssl=com.charlesproxy --add-opens java.desktop/java.awt.event=com.charlesproxy --add-opens java.base/java.io=com.charlesproxy --add-modules com.jthemedetector,com.formdev.flatlaf --module-path '$out/share/java' -m com.charlesproxy"
 
     for fn in lib/*.jar; do
       install -D -m644 $fn $out/share/java/$(basename $fn)
@@ -155,6 +155,17 @@ stdenv.mkDerivation {
     cp -r icon $out/share/icons/hicolor
 
     runHook postInstall
+  '';
+
+  doInstallCheck = true;
+  installCheckPhase = ''
+    runHook preInstallCheck
+    if grep -Fq '$out' "$out/bin/charles"; then
+      echo "charles wrapper contains unexpanded \$out" >&2
+      exit 1
+    fi
+    ${jdk}/bin/java --module-path "$out/share/java" --describe-module com.charlesproxy >/dev/null
+    runHook postInstallCheck
   '';
 
   meta = {
