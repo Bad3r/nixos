@@ -74,7 +74,10 @@ _: {
                     if (depth == fence_depth && stripped ~ ("^" fence_char "{" fence_len ",}[ \t]*$")) { in_fence = 0 }
                     next
                   }
-                  if (match(stripped, /^`{3,}/)) {
+                  # CommonMark forbids backticks in a backtick fence info string,
+                  # so a line starting with an inline code span like ```foo``` is
+                  # prose rather than an unclosed fence that blanks the file to EOF.
+                  if (stripped ~ /^`{3,}[^`]*$/ && match(stripped, /^`{3,}/)) {
                     fence_char = "`"; fence_len = RLENGTH; fence_depth = depth; in_fence = 1; print ""; next
                   }
                   if (match(stripped, /^~{3,}/)) {
