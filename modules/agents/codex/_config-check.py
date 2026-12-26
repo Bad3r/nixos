@@ -307,3 +307,57 @@ projects.unlink()
 expected["projects"] = read_config(base)["projects"] | read_config(managed)["projects"]
 expect_merge("removing mutable projects removes their entries and restores managed precedence")
 print("Configuration layer precedence, regeneration, overrides, and failure recovery passed.")
+
+
+def check_merge_edge_cases() -> None:
+    bad_utf8 = Path.cwd() / "merge-utf8"
+    bad_utf8.mkdir()
+    (bad_utf8 / "config.base.toml").write_bytes(cli_base.read_bytes())
+    ok_result = launch(bad_utf8)
+    require(condition=ok_result.returncode == 0, message=exit_report(ok_result))
+    out = bad_utf8 / "config.toml"
+    st = bad_utf8 / "config.merge.sha256"
+    prev_out = out.read_bytes()
+    prev_st = st.read_bytes()
+    (bad_utf8 / "overrides.toml").write_bytes(b"\xff\xfe\n")
+    utf8_result = launch(bad_utf8)
+    require(condition=utf8_result.returncode != 0, message="accepted invalid UTF-8 overrides.toml")
+    require(
+        condition="user overrides" in utf8_result.stderr and "Traceback" not in utf8_result.stderr,
+        message=f"unexpected UTF-8 failure: {exit_report(utf8_result)}",
+    )
+    require(
+        condition=out.read_bytes() == prev_out and st.read_bytes() == prev_st,
+        message="invalid UTF-8 overrides.toml changed valid config or stamp",
+    )
+
+    non_table = Path.cwd() / "merge-non-table"
+    non_table.mkdir()
+    (non_table / "config.base.toml").write_bytes(cli_base.read_bytes())
+    (non_table / "overrides.toml").write_text(
+        "marketplaces = false\nplugins = false\nmcp_servers = false\n"
+    )
+    nt_result = launch(non_table)
+    require(
+        condition="Traceback" not in nt_result.stderr,
+        message=f"non-table overrides crashed merge: {exit_report(nt_result)}",
+    )
+
+    bare_key = Path.cwd() / "merge-bare-key"
+    bare_key.mkdir()
+    (bare_key / "config.base.toml").write_bytes(cli_base.read_bytes())
+    (bare_key / "overrides.toml").write_text("[plugins.openai-bundled]\nenabled = false\n")
+    bk_result = launch(bare_key)
+    require(
+        condition="Traceback" not in bk_result.stderr,
+        message=f"bare plugin key crashed merge: {exit_report(bk_result)}",
+    )
+    merged_plugins = read_config(bare_key / "config.toml").get("plugins", {})
+    require(
+        condition=merged_plugins.get("openai-bundled") == {"enabled": False},
+        message=f"bare plugin key openai-bundled was stripped: {merged_plugins!r}",
+    )
+    print("Config merge handled invalid UTF-8, non-table overrides, and bare plugin keys.")
+
+
+check_merge_edge_cases()
