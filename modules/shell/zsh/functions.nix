@@ -18,8 +18,14 @@
           (lib.mkOrder 1000 ''
             # rsync gives other meanings to cp's options: -n is a dry run and -i does
             # not ask. It also skips a file whose size and mtime match the target.
+            # A colon names a remote host to it, a slash after a source directory
+            # means its contents, a directory copied to a new name lands inside it, and
+            # a single argument is listed.
             cp() {
-              if [[ -n ''${(M)@:#-*} ]]; then command cp -av "$@"; return; fi
+              if [[ $# -lt 2 || -n ''${(M)@:#(-*|*:*)} || -n ''${(M)@[1,-2]:#*/} || ( -d $1 && ! -e ''${@[-1]} ) ]]; then
+                command cp -av "$@"
+                return
+              fi
               rsync -lav --ignore-times -HAX -hhh --progress "$@"
             }
             cpv() { rsync -av --ignore-times -HAX -hhh --out-format="[%t] %o: '%n', size %''''b, Last Modified: %M" "$@" }
