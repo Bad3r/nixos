@@ -149,7 +149,7 @@ git -C "${clone_path}" merge --ff-only "${origin_ref}"
 # only active workflow. Re-enable a workflow later with:
 # gh workflow enable <id> -R <owner>/<repo>
 disable_inherited_workflows() {
-	gh workflow list --all -R "${repo}" --json id,name,state,path \
+	gh workflow list --all --limit 1000 -R "${repo}" --json id,name,state,path \
 		--jq '.[] | select(.state == "active")
 	    | select(.path | startswith(".github/workflows/"))
 	    | select(.path != ".github/workflows/sync-upstream.yml")

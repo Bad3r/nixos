@@ -19,7 +19,7 @@ from unittest import mock
 from ruamel.yaml import YAML
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-SOURCE = Path(sys.argv.pop(1) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2])
+SOURCE = Path(__file__).resolve().parents[2]
 SUT = SOURCE / "scripts" / "url-catalog-add.py"
 
 
