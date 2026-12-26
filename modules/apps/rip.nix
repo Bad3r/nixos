@@ -71,7 +71,7 @@ let
           enc="''${enc//$'\t'/\\011}"
           enc="''${enc//$'\n'/\\012}"
           while read -r _ _ _ _ mount_point _; do
-            if [[ $mount_point == "$enc/files/"* ]]; then
+            if [[ $mount_point == "$enc/files" || $mount_point == "$enc/files/"* ]]; then
               printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
               exit 1
             fi

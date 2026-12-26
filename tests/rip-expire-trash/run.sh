@@ -43,17 +43,19 @@ if unshare -rm true 2>/dev/null; then
 	echo content >"$test_root/volume/file"
 	trash-put mounted
 	sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$trash/info/mounted.trashinfo"
-	# shellcheck disable=SC2016 # Expanded by the inner shell.
-	if unshare -rm bash -c 'mount --bind "$1" "$2" && exec rip-expire-trash "$3"' _ \
-		"$test_root/volume" "$trash/files/mounted/data" "$trash" >"$test_root/output" 2>&1; then
-		fail 'a mount below the trash went unreported'
-	fi
-	grep -q 'not emptying: .*/mounted/data is still mounted' "$test_root/output" || fail "$(<"$test_root/output")"
-	[[ -e $test_root/volume/file && -e $trash/files/mounted ]] || fail 'files on a mount below the trash were deleted'
-	printf 'PASS a mount below the trash is left alone\n'
+	for mount_point in "$trash/files" "$trash/files/mounted/data"; do
+		# shellcheck disable=SC2016 # Expanded by the inner shell.
+		if unshare -rm bash -c 'mount --bind "$1" "$2" && exec rip-expire-trash "$3"' _ \
+			"$test_root/volume" "$mount_point" "$trash" >"$test_root/output" 2>&1; then
+			fail "a mount on $mount_point went unreported"
+		fi
+		grep -qF "not emptying: ${mount_point// /\\040} is still mounted" "$test_root/output" || fail "$(<"$test_root/output")"
+		[[ -e $test_root/volume/file && -e $trash/files/mounted ]] || fail "files on a mount on $mount_point were deleted"
+	done
+	printf 'PASS a mount on or below the files directory is left alone\n'
 	rip-expire-trash "$trash" || fail 'the entry was not deleted after the unmount'
 else
-	printf 'SKIP a mount below the trash: no mount namespace here\n'
+	printf 'SKIP a mount on or below the files directory: no mount namespace here\n'
 fi
 
 # The services can delete this one; the test cannot.
