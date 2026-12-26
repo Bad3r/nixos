@@ -616,6 +616,19 @@ let
         ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
     };
+    kernel-reboot-required = {
+      dir = ../../tests/kernel-reboot-required;
+      subjects = [
+        {
+          src = ../../scripts/check-kernel-reboot-required.sh;
+          dest = "scripts/check-kernel-reboot-required.sh";
+        }
+      ];
+      extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.python3
+      ];
+    };
     kitty-ssh-url-handler = {
       dir = ../../tests/kitty-ssh-url-handler;
       subjects = [ ];

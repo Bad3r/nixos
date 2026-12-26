@@ -105,7 +105,7 @@ resolve_runtime_path() {
 		die "${label} path does not exist: ${path}"
 	fi
 
-	if ! resolved="$(readlink -f -- "${path}")" || [[ -z ${resolved} ]]; then
+	if ! resolved="$(readlink -e -- "${path}")" || [[ -z ${resolved} ]]; then
 		die "cannot resolve ${label} path: ${path}"
 	fi
 
@@ -124,7 +124,7 @@ kernel_releases() {
 
 	# Sorted so the JSON report is byte-stable across runs; find walks the
 	# directory in whatever order the filesystem returns.
-	if ! releases="$(find "${modules_dir}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)"; then
+	if ! releases="$(find -H "${modules_dir}" -mindepth 1 -maxdepth 1 -xtype d -printf '%f\n' | sort)"; then
 		die "cannot inspect ${label} kernel modules directory: ${modules_dir}"
 	fi
 	if [[ -z ${releases} ]]; then
