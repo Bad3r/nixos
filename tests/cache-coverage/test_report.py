@@ -70,7 +70,7 @@ class CoverageReport(unittest.TestCase):
         stock = {"widget": {"p": "/nix/store/stock-widget", "v": "1", "m": "widget-1"}}
         (self.fixture / "stock.json").write_text(json.dumps(stock))
 
-    def _report(self, size: str, *extra: str) -> subprocess.CompletedProcess[str]:
+    def _report(self, size: str, *extra: str, count: str = "1") -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [
                 REPORT,
@@ -79,7 +79,7 @@ class CoverageReport(unittest.TestCase):
                 "--host",
                 "test",
                 "--max-count",
-                "1",
+                count,
                 "--max-size",
                 "1K",
                 *extra,
@@ -106,6 +106,22 @@ class CoverageReport(unittest.TestCase):
                 if expected == ENV_ERROR:
                     self.assertNotIn("result: OK", result.stdout)
                     self.assertIn("NarSize", result.stderr)
+
+    def test_unknown_size_keeps_the_report(self) -> None:
+        """The entry is still printed, and a count over the threshold already fails."""
+        result = self._report("offline")
+        self.assertIn("unexpected-local (1)", result.stdout)
+        self.assertEqual(self._report("offline", count="0").returncode, 1)
+
+    def test_nix_failure_is_an_environment_error(self) -> None:
+        """Neither Nix call may exit with the code of a coverage failure."""
+        for name in ("graph.json", "stock.json"):
+            with self.subTest(name=name):
+                file = self.fixture / name
+                content = file.read_text()
+                file.unlink()
+                self.assertEqual(self._report("1024").returncode, ENV_ERROR)
+                file.write_text(content)
 
     def test_allowlisted_size_excluded(self) -> None:
         """Allowlisted entries consume none of the size budget."""
