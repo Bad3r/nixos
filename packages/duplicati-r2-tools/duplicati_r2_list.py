@@ -374,7 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     versions = sub.add_parser("versions", help="List snapshots (newest first).")
-    versions.add_argument("slug", help="Target slug (manifest .targets.<slug>).")
+    versions.add_argument("slug", help="Target key in the manifest.")
     versions.set_defaults(func=cmd_versions)
 
     ls = sub.add_parser("ls", help="List directory children at a snapshot.")

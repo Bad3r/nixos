@@ -4,7 +4,7 @@ umask 077
 
 usage() {
 	cat <<'USAGE'
-Usage: duplicati-r2-restore.sh [OPTIONS] <target-slug> <regex> [-- <duplicati-cli args>]
+Usage: duplicati-r2-restore.sh [OPTIONS] <target> <regex> [-- <duplicati-cli args>]
 
 Restore files from a duplicati-r2 target whose paths match a POSIX regex.
 The regex is auto-wrapped as duplicati's bracketed-regex filter form and
@@ -13,7 +13,7 @@ paired with a catch-all --exclude=*, so '.*\.torrent$' becomes:
 Without the paired exclude, Duplicati includes non-matching files by default.
 
 Required positionals:
-  <target-slug>            Target name as registered in the runtime manifest.
+  <target>                 Target key in the runtime manifest.
   <regex>                  POSIX (ERE) regex matched against full source paths.
 
 Options:

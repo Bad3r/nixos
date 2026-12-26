@@ -169,8 +169,10 @@ def resolve_db_path(args: argparse.Namespace) -> str:
     # Manifest unreadable (typically mode 0400 on /run/duplicati-r2/config.json).
     # The backup script resolves db_path from the per-target .stateDir when the
     # manifest provides one, otherwise from the top-level .stateDir, so probe
-    # both candidate locations rooted at the default state dir before failing.
+    # the candidate locations rooted at the default state dir before failing.
+    # The module names a per-target directory after the key, not its slug.
     candidates = [
+        os.path.join(state_dir, slug, db_filename),
         os.path.join(state_dir, db_slug, db_filename),
         os.path.join(state_dir, db_filename),
     ]
