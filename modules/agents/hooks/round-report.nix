@@ -182,12 +182,13 @@ in
               "1 [[ -f x ]] && echo yes" "1 [[ -f x && -f y ]]" "1 LC_ALL=C grep foo f" "1 [ -d x ] && exit 0; cmp a b" \
               "1 git add -N .; git diff --exit-code" "1 ls; cat f | rg pipefail" "1 set -e; echo start; hits=\$(rg foo);" \
               "1 (git log && git status) | rg foo" "1 (make && ls) 2>&1 | rg foo" \
-              "1 for f in a b; do rg foo \$f; done" "1 { cd sub; rg foo; }" "1 set -o pipefail; rg foo | head" "8 set -o pipefail; gh pr checks 12 | tail -20" \
+              "1 for f in a b; do rg foo \$f; done" "1 { cd sub; rg foo; }" "1 while read -r f; do rg foo \$f; done < list" "1 n=\$(rg -c x f); [ \$n -gt 3 ] && echo many" "1 set -o pipefail; rg foo | head" "8 set -o pipefail; gh pr checks 12 | tail -20" \
               "1 STATUS=\$(gh pr view 12); [ \\\"\$STATUS\\\" = MERGED ]" "1 status=x; [ \$status = y ]" "1 cd x && f=a && [ -f \$f ]" \
               "1 if [ ! -d x ]; then exit 2; fi; rg foo" "8 sleep 60 && gh pr checks 12" "8 git push && gh pr checks 12"; do
               fail "''${call#* }" "''${call%% *}"
             done
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cat log | rg foo"}, error: "Exit code 1"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "[ -d x ] || { echo missing; exit 1; }; rg foo"}, error: "Exit code 1"}' | hook log-failure
             [ -z "$(stop done)" ]
             for call in "1 gh pr checks 12" "8 gh pr view 12" "8 gh pr checks 12; make" "2 cmp a b" "128 git merge-base --is-ancestor a b" \
               "1 git merge-base a b" "1 git -C sub push" "1 command tool" "3 systemctl is-active u" "1 systemctl is-failed u" \
@@ -201,6 +202,9 @@ in
               "1 out=\$(make) # out=\$(rg foo)" "1 LC_ALL=C make" \
               "1 set -o pipefail; (rg foo && make) | cmp - b" "1 make && (cd x && ls) | rg foo" "1 set -e; out=\$(make); out=\$(rg foo)" \
               "1 make; if true; then exit 1; fi; cmp a b" \
+              "1 bad=(); for t in a b; do make \$t || bad+=(\\\"\$t\\\"); done; [ \''${#bad[@]} -eq 0 ] && echo PASS" "1 make || let n+=1; [ \$n = 0 ]" \
+              "1 n=0; for t in a b; do make \$t || { echo x; ((n++)); }; done; [ \$n -eq 0 ] && echo PASS" "1 if make; then echo built; ok=1; fi; [ -n \\\"\$ok\\\" ] && echo PASS" \
+              "1 (cd /nope) 2>/dev/null && rg foo" \
               "1 make; [ \$? -eq 0 ] && echo PASS" "1 make; rc=\$?; tail log; [ \$rc -eq 0 ] && echo ok" "1 make; [[ \\\"\$?\\\" -eq 0 ]]" \
               "1 make; [ \$? -eq 0 ] || exit 1; cmp a b" "1 grep -q FAIL log && echo failed && exit 1" "1 [ -s errors.txt ] && exit 1; cmp a b" \
               "1 failed=0; make || failed=1; [ \$failed -eq 0 ] && echo PASS" "1 make && ok=1; [ -n \\\"\$ok\\\" ] && echo PASS" \
@@ -215,7 +219,7 @@ in
               payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && echo x > /nope/f && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
             done
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cmp a b | head /nope"}, error: "Exit code 1\nhead: cannot open /nope for reading: No such file or directory"}' | hook log-failure
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (69)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (74)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }

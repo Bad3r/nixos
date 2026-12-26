@@ -71,8 +71,13 @@ DELIBERATE = re.compile(r"(?:^|[;\n&(){]|\b(?:then|else|do)\s)\s*(?:exit|return)
 # A test of an earlier command's status answers for that command, not for itself.
 STATUS_TEST = re.compile(r"(?:test|\[\[?)(?:[\s)]|$)")
 STATUS_READ = re.compile(r"\$\{?(\?|(?:PIPESTATUS|pipestatus|status)\b)")
-ASSIGNED = re.compile(r"(?:^|(?<=[\s;&|(]))(\w+)\+?=")
-FLAG = re.compile(r"(?:\|\||\b(?:then|else)\s)[\s(]*(\w+)(?:\+?=|\+\+)")
+VARIABLE_READ = re.compile(r"\$\{?[#!]?([A-Za-z_]\w*)")
+# Anything that changes a variable, and a plain assignment at the start of a statement.
+CHANGED = re.compile(r"(?<![\w$])([A-Za-z_]\w*)(?=(?:\[[^\]]*\])?(?:[-+*/%|&^]?=(?!=)|\+\+|--))")
+ASSIGNED = re.compile(r"\s*(?:(?:export|local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?(\w+)=")
+INCREMENTED = re.compile(r"(?:\+\+|--)([A-Za-z_]\w*)")
+GROUP = re.compile(r"\([^()]*\)")
+BRANCHES = re.compile(r"\b(?:if|case)\s.*\b(?:fi|esac)\b", re.DOTALL)
 # Between these brackets, "&&" and "||" belong to the test.
 CONDITION = re.compile(r"(?<![^\s;&|(])\[\[\s.*?\s\]\](?![^\s;&|)])", re.DOTALL)
 # Variables set for one command only.
@@ -98,9 +103,14 @@ LOOP = re.compile(
     r"\b(?:for|while|until)\s[^;\n()]*[;\n]\s*do\s((?:(?!\bdo\s|\bdone\b).)*)(?<=[;\n\s])done\b",
     re.DOTALL,
 )
+# Input for a loop or output of a group. Error output stays, since setup must not hide it.
+GROUP_REDIRECT = re.compile(r"\)[ \t]*[01]?[<>][ \t]*[^\s|;&()<>]+")
+# A guard that says why it ends the command.
+LOUD_EXIT = re.compile(r"\|\|\s*\(\s*(?:echo|printf)\s+[^\s;&|()>][^;&|()>]*;[^()]*\)")
 BRACE = re.compile(r"(?<![^\s;&|(])\{(?=\s)|(?<=[;\n\s])\}(?![^\s;&|)])")
 # Under pipefail these pass on the status of the command that feeds them.
 FILTER = re.compile(r"(?:head|tail|sort|uniq|wc|cat|tee)(?:[\s)]|$)")
+STATEMENT = re.compile(r"[;\n]|(?<![&|])&(?!&)")
 STATEMENT_END = re.compile(r"[;\n]|\|\||(?<![&|])&(?!&)")
 # A variable set to one substitution, as shell_code shows it.
 ASSIGNMENT = re.compile(r"(\w+=)\$_[\s)]*")
@@ -672,7 +682,8 @@ def flat_code(command: str, status: int | None) -> str:
     loops = 1
     while loops:
         code, loops = LOOP.subn(r"(\1)", code)
-    return PIPED_GROUP.sub("_ ", BRACE.sub(lambda brace: "(" if brace[0] == "{" else ")", code))
+    code = BRACE.sub(lambda brace: "(" if brace[0] == "{" else ")", code)
+    return GROUP_REDIRECT.sub(")", PIPED_GROUP.sub("_ ", code))
 
 
 def split_statements(code: str) -> list[list[list[str]]]:
@@ -692,16 +703,26 @@ def split_statements(code: str) -> list[list[list[str]]]:
     return statements
 
 
-def reads_status(command: str, code: str, statements: list[list[list[str]]]) -> bool:
-    """Tell whether a command reads the status of an earlier part, directly or from a flag."""
-    names = Counter(ASSIGNED.findall(code))
-    if any(name == "?" or name not in names for name in STATUS_READ.findall(command)):
+def reads_status(command: str, code: str) -> bool:
+    """Tell whether a command reads the status of an earlier part, directly or from a flag.
+
+    A flag is a variable that the command changes more than once, or only on a condition.
+    """
+    changed = Counter([*CHANGED.findall(code), *INCREMENTED.findall(code)])
+    if any(name == "?" or name not in changed for name in STATUS_READ.findall(command)):
         return True
-    # A flag is set depending on another command, or set again.
-    flags = {name for name, count in names.items() if count > 1} | set(FLAG.findall(code))
-    for parts in statements[:-2]:
-        flags.update(name for part in parts[1:] for name in ASSIGNED.findall(part[-1]))
-    return any(re.search(rf"\$\{{?{name}\b", command) for name in flags)
+    groups = 1
+    while groups:
+        code, groups = GROUP.subn("", code)
+    always = [text.partition("||")[0] for text in STATEMENT.split(BRANCHES.sub("", code))]
+    # A command joined to the final test with "&&" is checked with it.
+    plain = {
+        found[1] for text in [*always, *always[-1].split("&&")] if (found := ASSIGNED.match(text))
+    }
+    return any(
+        name in changed and (changed[name] > 1 or name not in plain)
+        for name in VARIABLE_READ.findall(command)
+    )
 
 
 def is_answer(command: str, status: int | None, error: str) -> bool:
@@ -710,13 +731,16 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     if not answer or COMMAND_ERROR.search(error):
         return False
     code = flat_code(command, status)
+    silent = not error.partition("\n")[2].strip()
+    if silent:
+        code = LOUD_EXIT.sub("", code)
     if DELIBERATE.search(code):
         return False
     statements = split_statements(code)
     last = statements[-1]
     deciding = statements if ENDS_EARLY.search(code) else [last]
     if any(STATUS_TEST.match(part[-1]) for parts in deciding for part in parts) and reads_status(
-        command, code, statements
+        command, code
     ):
         return False
     # The status of name=$(...) is that of the code inside.
@@ -734,7 +758,6 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     # The status can also be another command's: any joined with "&&", with pipefail any of
     # a pipeline, and any earlier statement's if that can end the command. All of those
     # must be setup or an answer too. A failure in the last two cases also leaves a message.
-    silent = not error.partition("\n")[2].strip()
     first = 0 if PIPEFAIL.search(code) and not silent else -1
     checked = [last] if silent else deciding
     return all(
@@ -1123,7 +1146,7 @@ def agy_failure(call: Json, payload: Json) -> str | None:
         AGY_EXIT_ERROR.fullmatch(error.strip()) if call.get("name") == "run_command" else None
     )
     if error_exit:
-        return f"Exit code {error_exit.group(1)}"
+        return f"Exit code {error_exit.group(1)}\n{error}"
     if error:
         return error
     header, _, output = str(payload.get("result") or "").partition(AGY_OUTPUT)
