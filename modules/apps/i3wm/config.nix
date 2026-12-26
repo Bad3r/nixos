@@ -143,11 +143,15 @@ in
           pkgs.i3
           pkgs.coreutils
           pkgs.jq
+          pkgs.util-linux
           config.gui.scratchpad.geometryPackage
         ]
         ++ lib.optional (pkgs ? raindrop) pkgs.raindrop;
         text = /* bash */ ''
           set -euo pipefail
+
+          exec 9>"''${XDG_RUNTIME_DIR:-/tmp}/toggle-raindrop.lock"
+          flock -n 9 || exit 0
 
           eval "$(scratchpad-geometry)"
 
@@ -170,12 +174,15 @@ in
 
           if ! raindrop_window_exists; then
             notify-send "Raindrop" "Starting Raindrop..." || echo "notify-send failed; starting Raindrop anyway" >&2
-            raindrop &
+            raindrop 9>&- &
+            launch_pid=$!
 
             for _ in $(seq 1 150); do
               if raindrop_window_exists; then
                 break
               fi
+              # A launcher that hands over to an existing instance exits with 0.
+              kill -0 "''${launch_pid}" 2>/dev/null || wait "''${launch_pid}" || break
               sleep 0.2
             done
           fi
