@@ -2,8 +2,10 @@
 """Codex's web.run search service, answered from Kagi and locally fetched pages.
 
 The output reproduces the service's own wording, failures included; the real
-reasons behind a failure go only to the log file. A screenshot adds what the
-service's response does not carry: the page's image, as a content item.
+reasons behind a failure go only to the log file. The exceptions are what the
+service has no wording for: a call that skipped a query (SEARCH_NOT_RUN and
+empty_search_block) and a page read only in part (cut_notice). A screenshot adds
+what the service's response does not carry: the page's image, as a content item.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 from kagi_search import cli
-from kagi_search.fetch import MAX_PDF_BYTES, PDF_TYPE, FetchError, Page, fetch_page
+from kagi_search.fetch import MAX_PAGE_BYTES, MAX_PDF_BYTES, PDF_TYPE, FetchError, Page, fetch_page
 from kagi_search.log import FILE_MODE, FileLog, private_directory, state_root
 from kagi_search.page import filter_hits, matches_domain, normalize_domain
 from kagi_search.pdf import Image, RenderError, render_page
@@ -97,6 +99,17 @@ SCHEMA_ERROR = (
 )
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 NARROW_NO_BREAK_SPACE = "\u202f"
+
+# The service has no wording for a query it did not run.
+SEARCH_NOT_RUN = (
+    "This query was not run: the call ran out of time. Its results are unknown; "
+    "run it again in a new call."
+)
+
+NO_READABLE_LINES_CUT = (
+    "The part of this page that was read has no readable lines. The page is larger "
+    f"than {MAX_PAGE_BYTES // (1024 * 1024)} MiB, and the rest was not read."
+)
 
 PAGE_KINDS = frozenset({"open", "click", "find", "screenshot"})
 
@@ -567,6 +580,21 @@ def failed_fetch_block(ref_id: str, source: str, url: str) -> str:
     )
 
 
+def skipped_search_block(ref_id: str, query: str) -> str:
+    """Return the block for a query that was not run, laid out as the service's failures are."""
+    source = f"search_query({json.dumps({'q': query}, separators=(',', ':'), ensure_ascii=False)})"
+    return (
+        f"{INTERNAL_ERROR} ()\n{cite(ref_id)} [wordlim: {WORD_LIMIT}] Source: {source}; \n"
+        f"{SEARCH_NOT_RUN}"
+    )
+
+
+def empty_search_block(queries: list[str]) -> str:
+    """Return the empty answer for these queries only, for a call that skipped others."""
+    named = ", ".join(json.dumps(query, ensure_ascii=False) for query in queries)
+    return f"{EMPTY_SEARCH.partition(chr(10))[0]}\nNo results were found for {named}"
+
+
 def invalid_call_block(ref_id: str, message: str) -> str:
     """Return the service's block for a call it cannot resolve."""
     return f"{INTERNAL_ERROR} ()\n{cite(ref_id)} [wordlim: {WORD_LIMIT}] {message}\nL0: {message}\n"
@@ -601,14 +629,24 @@ def _fit(text: str, budget: int) -> str:
     return text if len(text) <= budget else text[: max(budget - 1, 0)] + "\n"
 
 
+def cut_notice(total: int) -> str:
+    """Return the line that says a page was read only in part, and where it stops."""
+    size = f"{MAX_PAGE_BYTES // (1024 * 1024)} MiB"
+    return (
+        f"Page cut off: it is larger than {size}, and only its first {size} were read. "
+        f"The text ends at L{total - 1}; the line total and find do not cover the rest.\n"
+    )
+
+
 def view_header(page: Page, title: str, ref_id: str, source: str, total: int) -> str:
-    """Return the two header lines of a page view."""
+    """Return the two header lines of a page view, and the notice of a cut page."""
     redirect = f" Redirected to URL: {page.url};" if page.redirected else ""
     details = (
         f"Crawled: today; Content type: {page.content_type}; Source: {source};"
         f"{redirect} Total lines: {total}"
     )
-    return f"{title} ({page.url})\n{cite(ref_id)} {_wordlim(details)}\n"
+    notice = cut_notice(total) if page.cut else ""
+    return f"{title} ({page.url})\n{cite(ref_id)} {_wordlim(details)}\n{notice}"
 
 
 def view_body(lines: list[str], shown: range | list[int], budget: int) -> str:
@@ -744,6 +782,11 @@ class _Call:
     kept_pdfs: dict[str, int] = field(default_factory=dict[str, int])
     image_bytes: int = 0
 
+    def put_first(self, blocks: list[str]) -> None:
+        """Put blocks ahead of the call's others, which the output budget cuts first."""
+        self.blocks[:0] = blocks
+        self.shots = {index + len(blocks): shot for index, shot in self.shots.items()}
+
     def next_id(self, kind: str) -> str:
         """Return the next ref_id of the kind (search, view, time) in this turn."""
         count = self.counts.get(kind, 0)
@@ -832,8 +875,11 @@ def allowed_domains(configured: list[str] | None, requested: list[str] | None) -
     return list(dict.fromkeys(narrowed))
 
 
-def _query(call: _Call, request: Request, search: Searcher, query: Query) -> list[Hit]:
-    """Return the query's hits; a query that cannot match anything contributes none."""
+def _query(call: _Call, request: Request, search: Searcher, query: Query) -> list[Hit] | None:
+    """Return the query's hits, or None when the deadline is too near to run it.
+
+    A query that cannot match anything has no hits.
+    """
     if not query.q.strip():
         return []
     allowed = allowed_domains(request.allowed, query.domains)
@@ -842,7 +888,7 @@ def _query(call: _Call, request: Request, search: Searcher, query: Query) -> lis
         return []
     if time.monotonic() > call.deadline - SEARCH_START_MARGIN_SECONDS:
         call.log(f"search {query.q!r}: not started, the call's deadline is near")
-        return []
+        return None
     since = None if query.recency is None else call.today - dt.timedelta(days=query.recency)
     hits = search(
         query.q,
@@ -857,14 +903,27 @@ def _query(call: _Call, request: Request, search: Searcher, query: Query) -> lis
 
 def _search(call: _Call, request: Request, search: Searcher, group: Group) -> None:
     found = False
+    empty: list[str] = []
+    skipped: list[str] = []
     for query in group.queries:
-        for hit in _query(call, request, search, query):
+        hits = _query(call, request, search, query)
+        if hits is None:
+            ref_id = call.next_id("search")
+            skipped.append(skipped_search_block(ref_id, query.q))
+            call.results.append(error_result(ref_id, SEARCH_NOT_RUN))
+            continue
+        if not hits:
+            empty.append(query.q)
+        for hit in hits:
             found = True
             ref_id = call.next_id("search")
             call.blocks.append(search_block(hit, ref_id))
             call.results.append(text_result(ref_id, hit.url, hit.title, hit.snippet))
             call.new_refs[ref_id] = Ref(hit.url, hit.title)
-    if not found:
+    if skipped and empty:
+        skipped.append(empty_search_block(empty))
+    call.put_first(skipped)
+    if not skipped and not found:
         call.blocks.append(EMPTY_SEARCH)
 
 
@@ -906,7 +965,8 @@ def _view(call: _Call, operation: Operation, budget: int) -> None:
     rendered = render(page) if page.body is not None else None
     if rendered is None or not rendered.lines:
         title = rendered.title if rendered else ""
-        call.blocks.append(f"{title} ({page.url})\n{cite(ref_id)} {NO_READABLE_LINES}")
+        text = NO_READABLE_LINES_CUT if page.cut else NO_READABLE_LINES
+        call.blocks.append(f"{title} ({page.url})\n{cite(ref_id)} {text}")
         return
     _show(call, operation, page, rendered=rendered, ref_id=ref_id, ref=ref, budget=budget)
 
@@ -930,7 +990,8 @@ def _show(  # noqa: PLR0913 - the parts of one page view
         if shown:
             call.blocks.append(header + view_body(rendered.lines, shown, room))
         else:
-            call.blocks.append(f'{header}No matching text found for "{operation.pattern}"')
+            part = " in the part that was read" if page.cut else ""
+            call.blocks.append(f'{header}No matching text found for "{operation.pattern}"{part}')
     else:
         shown_range = window(rendered.lines, operation.lineno or 0, room)
         call.blocks.append(header + view_body(rendered.lines, shown_range, room))
@@ -994,7 +1055,8 @@ def handle(  # noqa: PLR0913 - the call's collaborators, injected for tests
     belong to; images tells whether screenshots return them at all.
 
     Raises for a request that does not parse, a session whose turn cannot be
-    claimed, or a failed Kagi search: the service answers those with HTTP 503.
+    claimed or whose new refs cannot be saved, or a failed Kagi search: the
+    service answers those with HTTP 503.
     """
     deadline = time.monotonic() + CALL_DEADLINE_SECONDS
     request = parse_request(value)
@@ -1023,7 +1085,8 @@ def handle(  # noqa: PLR0913 - the call's collaborators, injected for tests
             _time(call, group, now())
         else:
             log(f"{group.key}: not served; left out as the service leaves out invalid items")
-    _housekeep(call, "save this call's refs", lambda: session.record(call.new_refs))
+    # A ref that is not saved names nothing in the next call.
+    session.record(call.new_refs)
     if not call.blocks:
         return _response(NO_TOOL_RESPONSE, call.results)
     response = _response(fit_blocks(call.blocks, budget, call.shots), call.results)
