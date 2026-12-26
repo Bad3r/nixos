@@ -370,6 +370,22 @@ in
               cat actual-d-u64.err >&2
               exit 1
             fi
+            (
+              export LOCALE_ARCHIVE=${checkLocales}/lib/locale/locale-archive
+              export LC_ALL=en_US.UTF-8
+              for bad_dur in '٠٨m' '²'; do
+                if duration_playlist -d "$bad_dur" \
+                  >actual-d-locale.out 2>actual-d-locale.err; then
+                  echo "-d $bad_dur unexpectedly succeeded under en_US.UTF-8" >&2
+                  exit 1
+                fi
+                if ! grep -Fq "invalid duration '$bad_dur'" actual-d-locale.err; then
+                  echo "-d $bad_dur failed with an unexpected error under en_US.UTF-8" >&2
+                  cat actual-d-locale.err >&2
+                  exit 1
+                fi
+              done
+            )
 
             # 6. Empty duration ranges are rejected and repeated -d resets bounds.
             if duration_playlist -d : >actual-d-colon.out 2>actual-d-colon.err; then

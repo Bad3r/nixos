@@ -40,6 +40,8 @@ writeShellApplication {
 
     parse_duration() {
       local val="$1"
+      # Restrict [0-9] to ASCII digits regardless of caller locale.
+      local LC_ALL=C
       if [[ "$val" =~ ^([0-9]+)([smh]?)$ ]]; then
         local n="''${BASH_REMATCH[1]}"
         local unit="''${BASH_REMATCH[2]}"
