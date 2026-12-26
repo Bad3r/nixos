@@ -263,7 +263,7 @@ test_skips_branch_that_a_worktree_is_rebasing() {
 				assert_branch_exists "${branch}" "in-use"
 			done
 		done
-		assert_contains "${out}" "missing worktree ${root}/proj/gone: uncommitted changes set aside by the rebase: [0-9a-f]{40}" "in-use"
+		assert_contains "${out}" "missing worktree ${root}/proj/gone: uncommitted changes set aside: [0-9a-f]{40}" "in-use"
 		assert_contains "${out}" "unpushed commit in sub: .* only copy" "in-use"
 	done
 	[[ -z $(git -C "${repo}" for-each-ref refs/prune-backup) ]] || fail "in-use: backup ref for a kept branch" "${out}"
@@ -551,12 +551,26 @@ test_missing_worktree_below_a_moved_root_is_removed() {
 	pass
 }
 
+# merge_with_autostash <worktree>
+merge_with_autostash() {
+	printf '%s\n' secret >>"$1/README.md"
+	git -C "$1" merge -q --no-ff --no-commit --autostash \
+		"$(git -C "$1" commit-tree -p HEAD -m side 'HEAD^{tree}')" >/dev/null 2>&1
+}
+
 test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	local out wt source sub kind mode sub_git
 	source="${tmpdir}/missingsub-source"
 	git init -q -b main "${source}"
 	init_repo_config "${source}"
-	git -C "${source}" commit -q --allow-empty -m "initial submodule"
+	printf '%s\n' root >"${source}/README.md"
+	git -C "${source}" add README.md
+	git -C "${source}" commit -q -m "initial submodule"
+	# A tag of the remote on none of its branches.
+	git -C "${source}" checkout -q --detach
+	git -C "${source}" commit -q --allow-empty -m "release"
+	git -C "${source}" tag release
+	git -C "${source}" checkout -q main
 	make_fixture missingsub
 	git -C "${repo}" -c protocol.file.allow=always submodule add -q "${source}" deps/sub
 	# Git names the submodule's repository after its path.
@@ -564,7 +578,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	git -C "${repo}" commit -q -m "add submodule"
 	git -C "${repo}" push -q origin main
 
-	for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable no-reflog pushed; do
+	for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash sub-autostash pushed; do
 		wt="${root}/proj/feat-sub-${kind}"
 		add_worktree_branch "feat/sub-${kind}" "${wt}"
 		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
@@ -590,10 +604,12 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			rm "${sub_git}/logs/HEAD"
 			mkdir "${sub_git}/logs/HEAD"
 			;;
-		stash | expired-stash | archived)
+		stash | expired-stash | broken-stash | archived)
 			printf '%s\n' secret >"${sub}/file"
 			git -C "${sub}" stash push -q --include-untracked -m "only copy"
 			[[ ${kind} != expired-stash ]] || git -C "${sub}" reflog expire --expire=now refs/stash
+			# A crash can leave an empty file.
+			[[ ${kind} != broken-stash ]] || : >"${sub_git}/refs/stash"
 			if [[ ${kind} == archived ]]; then
 				# The ref that prune-old-stashes keeps.
 				git -C "${sub}" update-ref refs/stash-archive/20260101/only-copy 'stash@{0}'
@@ -602,6 +618,12 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			;;
 		unreadable)
 			printf '%s\n' 0123456789012345678901234567890123456789 >"${sub_git}/HEAD"
+			;;
+		merge-autostash)
+			merge_with_autostash "${wt}"
+			;;
+		sub-autostash)
+			merge_with_autostash "${sub}"
 			;;
 		esac
 		delete_on_origin "feat/sub-${kind}"
@@ -616,7 +638,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
 			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
 		fi
-		for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable no-reflog; do
+		for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash sub-autostash; do
 			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
 			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
 		done
@@ -625,6 +647,8 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 		[[ $(grep -c "stash in deps/sub: " "${out}") -eq 2 ]] ||
 			fail "missing-sub ${mode}: expected one line for each stash" "${out}"
 		assert_contains "${out}" "unreadable history in .*/modules/deps/sub" "missing-sub ${mode}"
+		assert_contains "${out}" "feat-sub-merge-autostash: uncommitted changes set aside: [0-9a-f]{40}" "missing-sub ${mode}"
+		assert_contains "${out}" "feat-sub-sub-autostash: uncommitted changes set aside in deps/sub: [0-9a-f]{40}" "missing-sub ${mode}"
 	done
 	assert_branch_absent feat/sub-pushed "missing-sub"
 	pass

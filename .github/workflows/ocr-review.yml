@@ -171,7 +171,8 @@ jobs:
             | .result // empty' "$EXECUTION_FILE")
           if [ -z "$summary" ]; then
             jq -r '[.[] | select(.type == "result")] | last
-              | "::error::Claude Code returned no summary"
+              | "::error::Claude did not finish this review: "
+                + (.result // "no reply" | gsub("\\s+"; " ") | .[0:300])
                 + " (subtype=\(.subtype // "none"),"
                 + " is_error=\(.is_error | tostring))"' \
               "$EXECUTION_FILE"

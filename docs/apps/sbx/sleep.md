@@ -92,8 +92,8 @@ After resuming a recorded sandbox by hand, run `sbx sleep resume` once to clear 
 A sandbox no record names is brought back by hand, which restores a managed save on `start`:
 
 ```sh
-sbx sleep resume
 sbx sleep restore
+sbx sleep resume
 virsh -c qemu:///session resume sbx-<name>
 virsh -c qemu:///session start sbx-<name>
 ```

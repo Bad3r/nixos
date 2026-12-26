@@ -308,6 +308,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/services/duplicati-r2.nix",
         "modules/hosts/songbird/",
     ),
+    "script-tests-duplicati-r2-restore": (
+        "modules/meta/script-tests.nix",
+        "tests/duplicati-r2-restore/",
+        "scripts/duplicati/duplicati-r2-restore.sh",
+    ),
     "script-tests-duplicati-r2-units": (
         "modules/meta/script-tests.nix",
         "tests/duplicati-r2-units/",
@@ -333,6 +338,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/i3-window-rules/",
         "modules/apps/i3wm/",
+    ),
+    "script-tests-install-fork-sync-workflow": (
+        "modules/meta/script-tests.nix",
+        "tests/install-fork-sync-workflow/",
+        "scripts/install-fork-sync-workflow.sh",
     ),
     "script-tests-kitty-ssh-url-handler": (
         "modules/meta/script-tests.nix",
