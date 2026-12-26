@@ -62,11 +62,12 @@ only surface in the journal, not as a failed unit.
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
   backup ref instead, and deletion uses `-D` after the backup exists.
-- `pushed=verified` means the remote has the branch tip: it matched the
-  last-seen upstream SHA captured before the prune fetch, a remote branch
+- `pushed=verified` means the remote has the branch tip: the last-seen
+  upstream SHA captured before the prune fetch contained it, a remote branch
   contains it, or it is the head of a pull request (`refs/pull/<n>/head`, which
   GitHub keeps after the branch is deleted).
-- `pushed=unpushed` means the tip differs from the last-seen upstream SHA.
+- `pushed=unpushed` means the tip has commits that the last-seen upstream SHA
+  lacks.
   `pushed=unverified` means the tracking ref was already pruned by an earlier
   fetch or run, so there is nothing to compare.
   Both block the candidate without `--force`.
