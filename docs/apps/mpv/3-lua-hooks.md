@@ -41,6 +41,7 @@ yt-dlp has no `librewolf` browser, so the script passes `firefox:$HOME/.librewol
 For Firefox it names the `primary` profile too.
 It skips a browser that yt-dlp cannot read and a LibreWolf or Firefox profile without a `cookies.sqlite`.
 Any other browser must have been started once, or yt-dlp fails for lack of a cookie database.
+
 LibreWolf and Firefox wipe their cookies on exit, except for the sites in `Cookies.Allow` (`modules/browsers/_gecko-policies.nix`).
 A login on any other site therefore works in mpv only while that browser is open.
 

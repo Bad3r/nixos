@@ -96,7 +96,7 @@ let
 
     local function resolve_browser()
       local override = os.getenv(override_env)
-      if override ~= nil and override ~= "librewolf" then
+      if override and not gecko_profiles[override] and override ~= "ungoogled-chromium" then
         return override
       end
       local command = override or (os.getenv(browser_env) or ""):match("^%S+") or ""
