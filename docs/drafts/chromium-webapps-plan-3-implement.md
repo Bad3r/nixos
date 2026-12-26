@@ -1314,7 +1314,7 @@ matching private key can package a CRX that the policy admits into a browser
 that refuses everything else. Writing the key to a `mktemp` file and removing it
 with `rip` would not have destroyed it: `rip` is this repo's `rm` and is
 trash-cli backed (`modules/apps/rip.nix`), so the key would sit in
-`~/.local/share/Trash` indefinitely. It stays in a shell variable instead.
+`~/.local/share/Trash` for ten days. It stays in a shell variable instead.
 
 ```bash
 (
