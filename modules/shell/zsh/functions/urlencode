@@ -1,8 +1,13 @@
 emulate -L zsh
 zmodload zsh/langinfo
 
+# zparseopts also takes options out of words such as -rate, and drops a lone -.
 local -a opts
-zparseopts -D -a opts r m P
+while [[ ${1-} =~ '^-[rmP]+$' ]]; do
+  opts+=(-${(s::)^1#-})
+  shift
+done
+if [[ ${1-} == -- ]]; then shift; fi
 
 local in_str="$@"
 local spaces_as_plus
