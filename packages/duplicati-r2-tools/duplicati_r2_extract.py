@@ -1474,12 +1474,12 @@ def main(argv: list[str] | None = None) -> int:
     # Exit through SystemExit, so that an interrupted restore removes its plaintext partial file.
     # Later signals are ignored, so that they cannot interrupt that cleanup.
     def terminate(received: int, _frame: object) -> None:
-        for signum in (signal.SIGTERM, signal.SIGHUP):
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(signum, signal.SIG_IGN)
         sys.exit(128 + received)
 
     # An ignored signal stays ignored: nohup relies on it.
-    for signum in (signal.SIGTERM, signal.SIGHUP):
+    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(signum) != signal.SIG_IGN:
             signal.signal(signum, terminate)
     parser = build_parser()
@@ -1503,7 +1503,7 @@ def main(argv: list[str] | None = None) -> int:
             fail("missing --output (use '-' for stdout)", EXIT_USAGE)
         if args.output_dir:
             fail("--output-dir is only valid with --include", EXIT_USAGE)
-        if os.path.isdir(args.output):
+        if args.output != "-" and os.path.isdir(args.output):
             fail(f"--output {args.output} is a directory", EXIT_USAGE)
 
     # Database open (Cut A semantics).
@@ -1681,4 +1681,11 @@ def _normalize_include_pattern(pattern: str) -> str:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except SystemExit as exc:
+        if exc.code == 128 + signal.SIGINT:
+            # A shell stops its loop or script only when the signal ended the tool.
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
+            signal.raise_signal(signal.SIGINT)
+        raise
