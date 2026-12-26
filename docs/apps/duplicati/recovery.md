@@ -114,12 +114,14 @@ At 200 samples, a few runs find corruption in 0.5% of the volumes with high prob
 
 A database that is damaged, lost or out of step after a crash can be rebuilt from R2 alone.
 Run these from the repository root.
-A target key that is not in [slug form](reference.md#slug-normalization) needs its slug in the unit, lock and file names:
+The manifest and the repair script know a target by its key, and the unit, lock and file names use its [slug](reference.md#slug-normalization).
+For most targets both are the same, but the slug of `archive.2026` is `archive-2026`:
 
 ```bash
+target=<target>
 slug=<slug>
-dir=$(sudo jq -r --arg slug "$slug" \
-  '.targets[$slug].stateDir // .stateDir // "/var/lib/duplicati-r2"' /run/duplicati-r2/config.json)
+dir=$(sudo jq -r --arg target "$target" \
+  '.targets[$target].stateDir // .stateDir // "/var/lib/duplicati-r2"' /run/duplicati-r2/config.json)
 
 # Keep the units from running without a database
 sudo systemctl stop duplicati-r2-{backup,verify}-"$slug".{timer,service}
@@ -130,7 +132,7 @@ sudo mkdir "$kept"
 sudo flock "/run/duplicati-r2/locks/$slug.lock" \
   find "$dir" -maxdepth 1 -name "duplicati-r2-$slug.sqlite*" -exec mv -t "$kept" {} +
 
-sudo scripts/duplicati-r2-repair.sh "$slug" &&
+sudo scripts/duplicati-r2-repair.sh "$target" &&
   sudo systemctl start duplicati-r2-{backup,verify}-"$slug".timer
 ```
 
