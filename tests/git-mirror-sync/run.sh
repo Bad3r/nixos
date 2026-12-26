@@ -196,11 +196,15 @@ git -C "$mirror" fetch -q origin
 git -C "$upstream" branch -D -q topic
 touch -d '2 hours ago' "$mirror/.git/refs/remotes/origin/topic.lock"
 touch "$mirror/.git/refs/remotes/origin/live.lock"
-touch -d '2 hours ago' "$mirror/.git/index.lock" "$mirror/.git/HEAD.lock" "$mirror/.git/packed-refs.lock"
+touch -d '2 hours ago' "$mirror/.git/index.lock" "$mirror/.git/HEAD.lock" "$mirror/.git/packed-refs.lock" "$mirror/.git/packed-refs.new"
+mkdir -p "$mirror/.git/objects/info/commit-graphs"
+touch -d '2 hours ago' "$mirror/.git/objects/info/commit-graphs/commit-graph-chain.lock" "$mirror/.git/objects/pack/multi-pack-index.lock"
 sync_ok
 [[ ! -e $mirror/.git/refs/remotes/origin/topic.lock ]] || fail 'stale ref lock survived'
 [[ ! -e $mirror/.git/index.lock ]] || fail 'stale index lock survived'
 [[ ! -e $mirror/.git/HEAD.lock && ! -e $mirror/.git/packed-refs.lock ]] || fail 'stale HEAD or packed-refs lock survived'
+[[ ! -e $mirror/.git/packed-refs.new ]] || fail 'stale packed-refs.new survived'
+[[ -z $(find "$mirror/.git/objects" -name '*.lock') ]] || fail 'stale object lock survived'
 [[ -e $mirror/.git/refs/remotes/origin/live.lock ]] || fail 'fresh ref lock removed'
 git -C "$mirror" rev-parse --verify -q refs/remotes/origin/topic >/dev/null && fail 'pruned branch survived'
 grep -Fq 'removed stale locks' "$case_root/sync.log" || fail 'stale lock removal not logged'

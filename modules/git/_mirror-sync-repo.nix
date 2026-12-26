@@ -65,10 +65,15 @@ pkgs.writeShellApplication {
       # A run killed mid-fetch or mid-reset leaves ref and index locks that git
       # never clears. A ref lock fails every later prune of its ref, the
       # packed-refs lock every later prune, and the HEAD and index locks every
-      # later stash and reset. A live lock exists for seconds at most.
-      stale="$(find "$dir/.git" \( -path "$dir/.git/refs/*" -o -path "$dir/.git/packed-refs.lock" \
-        -o -path "$dir/.git/HEAD.lock" -o -path "$dir/.git/index.lock" \) \
-        -name '*.lock' -type f -mmin +60 -print -delete)"
+      # later stash and reset. A leftover packed-refs.new blocks the prune like
+      # its lock, and the two object locks fail every later maintenance run.
+      # A live lock exists for seconds at most.
+      stale="$(find "$dir/.git" \( -path "$dir/.git/refs/*.lock" \
+        -o -path "$dir/.git/packed-refs.lock" -o -path "$dir/.git/packed-refs.new" \
+        -o -path "$dir/.git/HEAD.lock" -o -path "$dir/.git/index.lock" \
+        -o -path "$dir/.git/objects/info/commit-graphs/commit-graph-chain.lock" \
+        -o -path "$dir/.git/objects/pack/multi-pack-index.lock" \) \
+        -type f -mmin +60 -print -delete)"
       if [ -n "$stale" ]; then
         log "$spec: removed stale locks: $stale"
       fi
