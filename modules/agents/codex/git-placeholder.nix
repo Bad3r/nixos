@@ -1,4 +1,4 @@
-# Codex puts an empty .git in a writable folder without one while a command runs,
+# Codex puts an empty .git in each writable folder without one while a command runs,
 # so that the command cannot create it. A killed run leaves the folder behind, and
 # Claude's Remote Control cannot start a session in a folder with an empty .git.
 #
@@ -14,11 +14,7 @@ let
   mountGateFor =
     config.flake.lib.nixos._localMirrorsMountGate
       or (throw "modules/git/mirror-root.nix no longer exports flake.lib.nixos._localMirrorsMountGate");
-  folders = [
-    "/data/projects"
-    "/data/projects/igit"
-    config.flake.lib.agents.scratchDir
-  ];
+  inherit (config.flake.lib.agents) scratchDir;
 in
 {
   config.flake.nixosModules.hosts-common =
@@ -29,6 +25,19 @@ in
       ...
     }:
     let
+      ownerHome = config.users.users.${metaOwner.username}.home;
+      # Writable for Codex and not repositories themselves. git also looks for a
+      # .git in the parent folders, so /data counts for everything below it.
+      folders = [
+        "/data"
+        "/data/projects"
+        "/data/projects/igit"
+        scratchDir
+        "${ownerHome}/trees"
+        "${ownerHome}/git"
+        "${ownerHome}/igit"
+        "${ownerHome}/.config"
+      ];
       cleanup = pkgs.writeShellApplication {
         name = "codex-git-placeholder-cleanup";
         runtimeInputs = [
@@ -51,7 +60,7 @@ in
           done
         '';
       };
-      mountGate = mountGateFor (lib.head folders) config.fileSystems utils;
+      mountGate = mountGateFor scratchDir config.fileSystems utils;
     in
     {
       systemd = {
