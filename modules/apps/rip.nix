@@ -18,7 +18,7 @@
   Notes:
     * `rm` is aliased to `rip`; the agent `rm` shim runs it with rm's own flags only.
     * An operand that is itself a mount point is skipped: trash-put cannot move it intact.
-    * Home-filesystem trash entries expire ten days after they were trashed.
+    * Trash entries on the home filesystem and in `extraTrashPaths` expire ten days after they were trashed.
 */
 let
   ripModule =
@@ -32,6 +32,7 @@ let
     let
       cfg = config.programs.rip.extended;
       owner = metaOwner.username;
+      userTrashPaths = [ "/home/${owner}/.local/share/Trash" ] ++ cfg.extraTrashPaths;
 
       ripWrapper = pkgs.rip.override { trash-cli = cfg.package; };
 
@@ -43,36 +44,64 @@ let
           pkgs.findutils
         ];
         text = ''
-          trash_dir=$1
-
-          # trash-put moves a directory together with the mounts inside it, and
-          # trash-empty would delete what is on them. mountinfo has resolved paths
-          # with backslash, space, tab and newline as octal escapes.
-          enc="$(realpath -m -- "$trash_dir")"
-          enc="''${enc//\\/\\134}"
-          enc="''${enc// /\\040}"
-          enc="''${enc//$'\t'/\\011}"
-          enc="''${enc//$'\n'/\\012}"
-          while read -r _ _ _ _ mount_point _; do
-            if [[ $mount_point == "$enc/files/"* ]]; then
-              printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
-              exit 1
-            fi
-          done </proc/self/mountinfo
-
-          trash-empty -f --trash-dir "$trash_dir" 10
-
-          # trash-empty exits 0 when it cannot delete an entry, and drops its
-          # .trashinfo file all the same.
-          [[ -d $trash_dir/files ]] || exit 0
           status=0
-          while IFS= read -r -d "" entry; do
-            if [[ ! -e $trash_dir/info/''${entry##*/}.trashinfo ]]; then
-              printf 'left in the trash: %s\n' "$entry" >&2
-              status=1
+          for trash_dir; do
+            linked=""
+            for dir in "$trash_dir/files" "$trash_dir/info" "$trash_dir"; do
+              [[ ! -L $dir ]] || linked=$dir
+            done
+            if [[ $linked ]]; then
+              printf 'not emptying: %s is a link\n' "$linked" >&2
+              # The home trash is normally a link to the store.
+              [[ $linked == "$trash_dir" ]] || status=1
+              continue
             fi
-          done < <(find "$trash_dir/files" -mindepth 1 -maxdepth 1 -print0)
+
+            # trash-put moves a directory together with the mounts inside it, and
+            # trash-empty would delete what is on them. mountinfo has resolved paths
+            # with backslash, space, tab and newline as octal escapes.
+            enc="$(realpath -m -- "$trash_dir")"
+            enc="''${enc//\\/\\134}"
+            enc="''${enc// /\\040}"
+            enc="''${enc//$'\t'/\\011}"
+            enc="''${enc//$'\n'/\\012}"
+            while read -r _ _ _ _ mount_point _; do
+              if [[ $mount_point == "$enc/files/"* ]]; then
+                printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
+                status=1
+                continue 2
+              fi
+            done </proc/self/mountinfo
+
+            trash-empty -f --trash-dir "$trash_dir" 10
+
+            # trash-empty exits 0 when it cannot delete an entry, and drops its
+            # .trashinfo file all the same.
+            [[ -d $trash_dir/files ]] || continue
+            while IFS= read -r -d "" entry; do
+              if [[ ! -e $trash_dir/info/''${entry##*/}.trashinfo ]]; then
+                printf 'left in the trash: %s\n' "$entry" >&2
+                status=1
+              fi
+            done < <(find "$trash_dir/files" -mindepth 1 -maxdepth 1 -print0)
+          done
           exit "$status"
+        '';
+      };
+
+      # Succeeds once ten days have passed since its first run.
+      trashNotice = pkgs.writeShellApplication {
+        name = "rip-trash-notice";
+        runtimeInputs = [
+          pkgs.coreutils
+          pkgs.findutils
+        ];
+        text = ''
+          stamp=$1
+          [[ -e $stamp ]] || touch "$stamp"
+          [[ ! $(find "$stamp" -mtime +9) ]] || exit 0
+          printf 'expired entries are kept until %s\n' "$(date -d "$(date -r "$stamp") + 10 days")"
+          exit 1
         '';
       };
 
@@ -171,11 +200,24 @@ let
             the trash.
 
             `rip-expire-trash.timer` deletes entries daily, ten days after they
-            were trashed. It empties this path only, not a real directory at
-            `~/.local/share/Trash`. Files in the store without a `.trashinfo`
-            record cannot be restored, and it deletes them at any age.
+            were trashed. Files in the store without a `.trashinfo` record cannot
+            be restored, and it deletes them at any age.
+            `rip-expire-user-trash.timer` does the same for a real directory at
+            `~/.local/share/Trash` and for `extraTrashPaths`, from ten days after
+            its first run.
           '';
           example = "/home/alice/.local/share/Trash";
+        };
+
+        extraTrashPaths = lib.mkOption {
+          type = lib.types.listOf lib.types.path;
+          default = [ ];
+          description = ''
+            Trash directories of the owner on other volumes, whose entries also
+            expire after ten days. `trash-cli` creates `.Trash-<uid>` at the root
+            of the volume.
+          '';
+          example = [ "/data/.Trash-1000" ];
         };
 
         expirePackage = lib.mkOption {
@@ -183,7 +225,7 @@ let
           internal = true;
           readOnly = true;
           default = expireTrash;
-          description = "Script that deletes expired entries from the trash directory in its first argument.";
+          description = "Script that deletes expired entries from the trash directories in its arguments.";
         };
       };
 
@@ -256,13 +298,42 @@ let
               ];
             };
           };
-          timers.rip-expire-trash = {
+          # The owner can replace these directories themselves with links, so this
+          # service gets no capabilities. The user namespace lets it delete
+          # read-only directories and files of rootless containers, as
+          # `podman unshare` does.
+          services.rip-expire-user-trash = {
+            description = "Delete entries older than ten days from the other trash directories";
+            # For newuidmap and newgidmap.
+            path = [ "/run/wrappers" ];
+            serviceConfig = {
+              Type = "oneshot";
+              User = owner;
+              ProtectSystem = "strict";
+              ReadWritePaths = map (path: "-${path}") userTrashPaths;
+              StateDirectory = "rip-expire-user-trash";
+              # These directories held entries before anything expired there, so
+              # nothing is deleted in the first ten days.
+              ExecCondition = "${lib.getExe trashNotice} %S/rip-expire-user-trash/first-run";
+              PrivateTmp = true;
+              ExecStart = lib.escapeShellArgs (
+                [
+                  (lib.getExe' pkgs.util-linux "unshare")
+                  "--map-root-user"
+                  "--map-auto"
+                  (lib.getExe cfg.expirePackage)
+                ]
+                ++ userTrashPaths
+              );
+            };
+          };
+          timers = lib.genAttrs [ "rip-expire-trash" "rip-expire-user-trash" ] (_: {
             wantedBy = [ "timers.target" ];
             timerConfig = {
               OnCalendar = "daily";
               Persistent = true;
             };
-          };
+          });
         };
       };
     };

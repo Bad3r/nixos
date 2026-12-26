@@ -56,7 +56,7 @@ else
 	printf 'SKIP a mount below the trash: no mount namespace here\n'
 fi
 
-# The service has the capabilities to delete this one; the test does not.
+# The services can delete this one; the test cannot.
 chmod a-w read-only/src
 trash-put read-only
 sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$trash/info/read-only.trashinfo"
@@ -65,6 +65,23 @@ if rip-expire-trash "$trash" >"$test_root/output" 2>&1; then
 fi
 grep -q 'left in the trash: .*/read-only$' "$test_root/output" || fail "$(<"$test_root/output")"
 printf 'PASS an entry that could not be deleted fails the run\n'
+
+# The other trash directory is still emptied.
+other="$test_root/other"
+mkdir -p "$other" "$test_root/kept/files" "$test_root/kept/info"
+echo content >"$test_root/kept/files/file"
+ln -s "$test_root/kept" "$test_root/link"
+echo content >expired
+trash-put --trash-dir "$other" expired
+sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$other/info/expired.trashinfo"
+rip-expire-trash "$test_root/link" "$other" || fail 'a trash directory that is a link is an error'
+[[ -e $test_root/kept/files/file ]] || fail 'files behind a link were deleted'
+[[ ! -e $other/files/expired ]] || fail 'the second trash directory was not emptied'
+rmdir "$other/files"
+ln -s "$test_root/kept/files" "$other/files"
+if rip-expire-trash "$other" 2>/dev/null; then fail 'a linked files directory went unreported'; fi
+[[ -e $test_root/kept/files/file ]] || fail 'files behind a linked files directory were deleted'
+printf 'PASS links are not followed\n'
 
 rip-expire-trash "$test_root/none" || fail 'a missing trash directory is an error'
 printf 'PASS a missing trash directory is fine\n'
