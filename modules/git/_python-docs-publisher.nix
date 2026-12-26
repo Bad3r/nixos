@@ -46,17 +46,30 @@ pkgs.writeShellApplication {
     }
 
     prune_revisions() {
+      keep_revision="''${1:-}"
       [ -d "$output_root/revisions" ] || return 0
 
-      find "$output_root/revisions" -mindepth 1 -maxdepth 1 -type d ! -name '.tmp-*' -printf '%T@ %p\0' |
-        sort -z -nr |
-        tail -z -n +"$((max_revisions + 1))" |
-        while IFS= read -r -d "" entry; do
-          old_path=''${entry#* }
-          log "pruning old Python docs revision: $old_path"
-          find "$old_path" -depth -mindepth 1 -delete
-          rmdir "$old_path"
-        done
+      kept=0
+      if [ -n "$keep_revision" ] && [ -d "$keep_revision" ]; then
+        kept=1
+      fi
+
+      while IFS= read -r -d "" entry; do
+        old_path=''${entry#* }
+        if [ -n "$keep_revision" ] && [ "$old_path" = "$keep_revision" ]; then
+          continue
+        fi
+        if [ "$kept" -lt "$max_revisions" ]; then
+          kept=$((kept + 1))
+          continue
+        fi
+        log "pruning old Python docs revision: $old_path"
+        find "$old_path" -depth -mindepth 1 -delete
+        rmdir "$old_path"
+      done < <(
+        find "$output_root/revisions" -mindepth 1 -maxdepth 1 -type d ! -name '.tmp-*' -printf '%T@ %p\0' |
+          sort -z -nr
+      )
     }
 
     resolve_stable_branch() {
@@ -122,7 +135,7 @@ pkgs.writeShellApplication {
       [ "$current_target" = "$docs_dir" ] &&
       has_docs_source "$docs_dir"; then
       touch "$revision_root"
-      prune_revisions
+      prune_revisions "$revision_root"
       log "skipping; Python docs for $branch at $sha are already current"
       exit 0
     fi
@@ -152,7 +165,7 @@ pkgs.writeShellApplication {
     mv -Tf "$marker.tmp" "$marker"
 
     touch "$revision_root"
-    prune_revisions
+    prune_revisions "$revision_root"
 
     log "published $output_root/current from CPython $branch at $sha"
   '';
