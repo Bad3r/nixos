@@ -13,6 +13,16 @@ let
     overrideEnv = "MPV_YTDLP_BROWSER";
     browserEnv = "BROWSER";
     logPrefix = "ytdlp_cookies";
+    browsers = [
+      "brave"
+      "chrome"
+      "chromium"
+      "edge"
+      "firefox"
+      "opera"
+      "vivaldi"
+      "whale"
+    ];
   };
 
   playlistFilter = {
@@ -74,15 +84,34 @@ let
     local browser_env = ${luaString ytdlpCookies.browserEnv}
     local log_prefix = ${luaString ytdlpCookies.logPrefix}
 
+    local utils = require("mp.utils")
+    local ytdlp_browsers = ${luaStringSet ytdlpCookies.browsers}
+
+    -- yt-dlp reads a LibreWolf profile as a Firefox one, and takes the last used
+    -- Firefox profile when none is named.
+    local gecko_profiles = {
+      firefox = ".mozilla/firefox/primary",
+      librewolf = ".librewolf/primary",
+    }
+
     local function resolve_browser()
       local override = os.getenv(override_env)
-      if override ~= nil then
+      if override and not gecko_profiles[override] and override ~= "ungoogled-chromium" then
         return override
       end
-      local xdg = os.getenv(browser_env)
-      if xdg and xdg ~= "" then
-        return (xdg:match("^(%S+)") or xdg)
+      local command = override or (os.getenv(browser_env) or ""):match("^%S+") or ""
+      local name = command:match("[^/]+$") or ""
+      if gecko_profiles[name] then
+        local profile = os.getenv("HOME") .. "/" .. gecko_profiles[name]
+        if utils.file_info(profile .. "/cookies.sqlite") then
+          return "firefox:" .. profile
+        end
+      elseif name == "ungoogled-chromium" then
+        return "chromium"
+      elseif ytdlp_browsers[name] then
+        return name
       end
+      -- yt-dlp fails on a browser that it does not know.
       return ""
     end
 
@@ -91,7 +120,7 @@ let
       local browser = resolve_browser()
       if browser ~= "" then
         mp.msg.info(log_prefix .. ": " .. option_name .. "=" .. browser)
-        mp.set_property("ytdl-raw-options-append", option_name .. "=" .. browser)
+        mp.commandv("change-list", "ytdl-raw-options", "append", option_name .. "=" .. browser)
       else
         mp.msg.verbose(log_prefix .. ": no browser resolved, skipping cookie passthrough")
       end
