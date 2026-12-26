@@ -133,6 +133,26 @@ def copy_sparse(source: int, target: Path) -> None:
         os.close(out)
 
 
+def _matches_source(
+    version: Path, source: list[list[object]], files: list[tuple[int, str]]
+) -> bool:
+    record = version / SOURCE_RECORD
+    try:
+        recorded = json.loads(record.read_text()) if record.is_file(follow_symlinks=False) else None
+    except OSError, ValueError:
+        return False
+    if recorded != source or not (version / "tpm").is_dir(follow_symlinks=False):
+        return False
+    for fd, name in files:
+        try:
+            info = (version / name).lstat()
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISREG(info.st_mode) or info.st_size != os.fstat(fd).st_size:
+            return False
+    return True
+
+
 def receive(
     directory: Path,
     version: str,
@@ -150,10 +170,11 @@ def receive(
             raise ExportError(msg)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     current = sorted(
-        entry for entry in directory.iterdir() if VERSION_PATTERN.fullmatch(entry.name)
+        entry
+        for entry in directory.iterdir()
+        if VERSION_PATTERN.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False)
     )
-    record = current[-1] / SOURCE_RECORD if current else None
-    if record is not None and record.is_file() and json.loads(record.read_text()) == source:
+    if current and _matches_source(current[-1], source, files):
         log(f"{current[-1]} matches the golden copy; nothing to export")
         return current[-1]
     target = directory / version

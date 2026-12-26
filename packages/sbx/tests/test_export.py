@@ -99,6 +99,27 @@ class ExportTest(unittest.TestCase):
         with self.assertRaises(OSError):
             self.export("20261001T000000Z")
 
+    def test_refresh_incomplete_export(self) -> None:
+        """A surviving source record cannot stand in for missing or truncated base data."""
+        self.export("20261001T000000Z")
+        first = self.directory / "20261001T000000Z"
+        (first / "nvram.fd").unlink()
+        self.export("20261002T000000Z")
+        second = self.directory / "20261002T000000Z"
+        self.assertEqual((second / "nvram.fd").read_bytes(), b"vars")
+        state = second / "tpm" / "tpm2-00.permall"
+        state.chmod(0o600)
+        state.write_bytes(b"t")
+        self.export("20261003T000000Z")
+        third = self.directory / "20261003T000000Z"
+        self.assertEqual((third / "tpm" / state.name).read_bytes(), b"tpm")
+        (third / export.SOURCE_RECORD).write_text("{")
+        self.export("20261004T000000Z")
+        fourth = self.directory / "20261004T000000Z"
+        self.assertEqual((fourth / "nvram.fd").read_bytes(), b"vars")
+        self.export("20261005T000000Z")
+        self.assertFalse((self.directory / "20261005T000000Z").exists())
+
     def test_receiver_checks_names(self) -> None:
         """The receiver writes only the base file names, under a valid version."""
         source = json.dumps([])
