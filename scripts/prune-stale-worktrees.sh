@@ -385,8 +385,8 @@ fetch_remotes() {
 	remote_tips=()
 	dry_changes=()
 	if [[ ${mode} == dry-run ]]; then
-		# --quiet would hide the changes.
-		options=(--all --prune --no-progress --dry-run --porcelain)
+		# --quiet would hide the changes, and parallel fetches write them to stderr.
+		options=(--all --prune --no-progress --dry-run --porcelain --jobs=1)
 		# Even with --dry-run, Git creates a missing <remote>/HEAD.
 		while IFS= read -r remote; do
 			config+=(-c "remote.${remote}.followRemoteHEAD=never")

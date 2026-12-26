@@ -191,6 +191,9 @@ test_dry_run_changes_no_ref() {
 	git -C "${repo}" symbolic-ref -d refs/remotes/origin/HEAD
 	delete_on_origin feat/gone
 	delete_on_origin feat/merged
+	git clone -q --bare "${origin}" "${tmpdir}/dryrefs-second.git"
+	git -C "${repo}" remote add second "${tmpdir}/dryrefs-second.git"
+	git -C "${repo}" config fetch.parallel 2
 	before="$(git -C "${repo}" for-each-ref)"
 
 	out="${tmpdir}/dryrefs.out"
