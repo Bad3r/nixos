@@ -172,10 +172,13 @@ class DependencyHashTest(unittest.TestCase):
         self.assertEqual(killed.returncode, -signal.SIGKILL)
         backup = self.hashes.with_name(".hashes.json.orig")
         self.assertEqual(backup.read_text(), BEFORE)
-        with self.assertRaisesRegex(RuntimeError, "was stopped before its build was checked"):
+        with self.assertRaisesRegex(RuntimeError, "was killed or could not restore the file"):
             load_hashes(self.hashes)
-        backup.replace(self.hashes)
+        self.assertEqual(backup.read_text(), BEFORE)
+        # Back at the old contents, by hand or with `git checkout`, nothing is left to do.
+        self.hashes.write_text(BEFORE)
         self.assertEqual(load_hashes(self.hashes)["version"], "1.0")
+        self.assertFalse(backup.exists())
 
     def test_a_deleted_backup_does_not_stop_the_restore(self) -> None:
         """`git clean -f` during the build removes the untracked backup."""

@@ -29,7 +29,7 @@ class UpdateRunningError(RuntimeError):
 
 
 class UnfinishedUpdateError(RuntimeError):
-    """An earlier updater was killed before it could check or restore the file."""
+    """An earlier updater left the file without restoring it."""
 
 
 def _backup_path(path: Path) -> Path:
@@ -54,12 +54,14 @@ def package_lock(path: Path) -> Generator[None]:
         except BlockingIOError:
             msg = f"Another updater is changing {path}. Run this one again when it is done."
             raise UpdateRunningError(msg) from None
-        # Only a killed updater leaves its backup. The file may have been edited since,
-        # so it is not put back here.
+        # A killed updater leaves its backup, and so does one that could not put it back.
+        # The file may have been edited since, so it is not put back here.
         backup = _backup_path(path)
+        if backup.exists() and backup.read_bytes() == path.read_bytes():
+            backup.unlink()
         if backup.exists():
             msg = (
-                f"An earlier update of {path} was stopped before its build was checked. "
+                f"An earlier update of {path} was killed or could not restore the file. "
                 f"The old contents are in {backup}. Move that file back over {path.name}, "
                 "or delete it to keep the current contents, then run this again."
             )
