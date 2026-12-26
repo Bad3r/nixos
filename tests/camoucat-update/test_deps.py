@@ -55,9 +55,19 @@ class DependencyHashTest(unittest.TestCase):
                 self.calculate(error)
             self.assertEqual(self.hashes.read_text(), BEFORE)
 
+    def test_a_failed_write_leaves_no_temporary_file(self) -> None:
+        """A full disk keeps the old file and nothing else."""
+        with (
+            mock.patch("updater.hashes_file.os.replace", side_effect=OSError("disk full")),
+            self.assertRaises(OSError),
+        ):
+            save_hashes(self.hashes, {"version": "2.0"})
+        self.assertEqual(self.hashes.read_text(), BEFORE)
+        self.assertEqual(list(self.hashes.parent.iterdir()), [self.hashes])
+
     def test_a_signal_restores_the_file(self) -> None:
-        """SIGTERM and SIGHUP end the updater only after the file is back."""
-        for signum in (signal.SIGTERM, signal.SIGHUP):
+        """SIGQUIT, SIGTERM and SIGHUP end the updater only after the file is back."""
+        for signum in (signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP):
             before = signal.getsignal(signum)
 
             def build(*_args: object, signum: int = signum, **_kwargs: object) -> None:

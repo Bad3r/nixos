@@ -16,17 +16,18 @@ if TYPE_CHECKING:
     from types import FrameType
 
 
-_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+_SIGNALS = (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP)
 
 
 def _replace_text(path: Path, text: str) -> None:
     # A signal waits until the file is complete, and never finds it empty.
+    temporary = path.with_name(f".{path.name}.tmp")
     mask = signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
     try:
-        temporary = path.with_name(f".{path.name}.tmp")
         temporary.write_text(text)
         os.replace(temporary, path)
     finally:
+        temporary.unlink(missing_ok=True)
         signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
@@ -37,11 +38,11 @@ def restored_on_error(path: Path) -> Iterator[None]:
     A new version left there would make the next run report "Already up to date".
 
     Args:
-        path: Path to hashes.json file
+        path: Path to the file with the version and its hashes
 
     """
     original_text = path.read_text()
-    # By default SIGTERM and SIGHUP end Python without running a finally block.
+    # By default SIGQUIT, SIGTERM and SIGHUP end Python without running a finally block.
     # An ignored signal stays ignored, as under nohup.
     handlers = {signum: signal.getsignal(signum) for signum in _SIGNALS}
 
