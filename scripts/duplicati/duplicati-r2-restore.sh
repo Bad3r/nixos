@@ -310,6 +310,7 @@ fi
 target_enabled=$(jq -r --arg slug "$slug" '.targets[$slug].enable | if . == null then true else . end' "$config_path")
 if [[ $target_enabled != "true" ]]; then
 	echo "target '$slug' is disabled (enable: $target_enabled). Refusing to restore." >&2
+	echo "  To restore it, set enable: true and redeploy, or point DUPLICATI_R2_CONFIG at a copy of the manifest with the target enabled." >&2
 	exit 66
 fi
 
@@ -327,7 +328,8 @@ fi
 bucket=$(jq -r --arg slug "$slug" \
 	'.targets[$slug].bucket // .bucket // "duplicati-nixos-backups"' \
 	"$config_path")
-dest_subpath=$(jq -r --arg slug "$slug" '.destSubpath // $slug' <<<"$target_json")
+dest_subpath=$(jq -r '.destSubpath // empty' <<<"$target_json")
+[[ -n $dest_subpath ]] || dest_subpath="$slug"
 state_dir=$(jq -r --arg slug "$slug" \
 	'.targets[$slug].stateDir // .stateDir // "/var/lib/duplicati-r2"' \
 	"$config_path")
@@ -379,14 +381,17 @@ export AUTH_USERNAME="$AWS_ACCESS_KEY_ID" AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
 # Use the env var: cmdline args are world-readable via /proc/<pid>/cmdline.
 export DUPLICATI_PASSPHRASE PASSPHRASE="$DUPLICATI_PASSPHRASE"
 
+endpoint_host="${R2_S3_ENDPOINT:-}"
+if [[ -z $endpoint_host && -n ${R2_ACCOUNT_ID:-} ]]; then
+	endpoint_host="${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+fi
+
 if [[ -n ${R2_S3_ENDPOINT_URL:-} ]]; then
 	export AWS_ENDPOINT_URL="$R2_S3_ENDPOINT_URL"
-elif [[ -n ${R2_S3_ENDPOINT:-} ]]; then
-	export AWS_ENDPOINT_URL="https://${R2_S3_ENDPOINT}"
+elif [[ -n $endpoint_host ]]; then
+	export AWS_ENDPOINT_URL="https://${endpoint_host}"
 elif [[ -n ${AWS_ENDPOINT_URL:-} ]]; then
 	export AWS_ENDPOINT_URL
-elif [[ -n ${R2_ACCOUNT_ID:-} ]]; then
-	export AWS_ENDPOINT_URL="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 fi
 
 if [[ -z ${AWS_REGION:-} && -z ${AWS_DEFAULT_REGION:-} ]]; then
@@ -397,14 +402,11 @@ if [[ -z ${AWS_REGION:-} && -z ${AWS_DEFAULT_REGION:-} ]]; then
 	fi
 fi
 
-server_name=""
-if [[ -n ${R2_S3_ENDPOINT:-} ]]; then
-	server_name="$R2_S3_ENDPOINT"
-elif [[ -n ${R2_S3_ENDPOINT_URL:-} ]]; then
-	server_name=${R2_S3_ENDPOINT_URL#https://}
-	server_name=${server_name#http://}
-elif [[ -n ${AWS_ENDPOINT_URL:-} ]]; then
-	server_name=${AWS_ENDPOINT_URL#https://}
+server_name="$endpoint_host"
+# Match the backup producer before applying the URL-only fallbacks.
+if [[ -z $server_name ]]; then
+	server_name=${R2_S3_ENDPOINT_URL:-${AWS_ENDPOINT_URL:-}}
+	server_name=${server_name#https://}
 	server_name=${server_name#http://}
 fi
 if [[ -z $server_name ]]; then

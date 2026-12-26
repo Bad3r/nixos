@@ -117,20 +117,32 @@ class RestoreTests(unittest.TestCase):
             self.calls.unlink()
 
     def test_account_endpoint(self) -> None:
-        """The account supplies the default host for both the SDK and the restore URL."""
-        for endpoint, host in (
-            ([], "test-account.r2.cloudflarestorage.com"),
-            (["AWS_ENDPOINT_URL=https://aws.invalid"], "aws.invalid"),
-            (["R2_S3_ENDPOINT=host.invalid"], "host.invalid"),
-            (["R2_S3_ENDPOINT_URL=https://url.invalid"], "url.invalid"),
+        """Restores read from the host that the backup units write to."""
+        account = "R2_ACCOUNT_ID=test-account"
+        account_host = "test-account.r2.cloudflarestorage.com"
+        aws = "AWS_ENDPOINT_URL=https://aws.invalid"
+        url = "R2_S3_ENDPOINT_URL=https://url.invalid"
+        for endpoint, host, sdk_host in (
+            ([account], account_host, account_host),
+            ([account, aws], account_host, account_host),
+            ([account, "R2_S3_ENDPOINT=host.invalid"], "host.invalid", "host.invalid"),
+            ([account, url], account_host, "url.invalid"),
+            ([url], "url.invalid", "url.invalid"),
+            ([aws], "aws.invalid", "aws.invalid"),
         ):
-            with self.subTest(host=host):
-                self._write_settings("R2_ACCOUNT_ID=test-account", *endpoint)
+            with self.subTest(endpoint=endpoint):
+                self._write_settings(*endpoint)
                 self._restore()
                 call = self._last_call()
-                self.assertEqual(call["endpoint"], f"https://{host}")
+                self.assertEqual(call["endpoint"], f"https://{sdk_host}")
                 self.assertIn(f"&s3-server-name={host}&", call["argv"][1])
                 self.calls.unlink()
+
+    def test_empty_subpath(self) -> None:
+        """An empty subpath means the slug, as in the backup units."""
+        self._write_target({"destSubpath": ""})
+        self._restore()
+        self.assertIn("test-host/photos?", self._last_call()["argv"][1])
 
     def test_multiline_argument(self) -> None:
         """Embedded and trailing newlines belong to the same CLI argument."""
