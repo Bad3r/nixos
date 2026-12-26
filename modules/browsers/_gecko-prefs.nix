@@ -87,7 +87,7 @@ in
       "pref.privacy.disable_button.view_cookies" = false;
       "security.disable_button.openCertManager" = false;
 
-      # Disable the built-in password manager; Bitwarden / 1Password handle this.
+      # Disable the built-in password manager; 1Password handles this.
       "signon.rememberSignons" = false;
       "signon.autofillForms" = false;
       "signon.generation.enabled" = false;

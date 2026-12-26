@@ -81,7 +81,7 @@ keyed `<host>/<package>/<output>`.
 
 - Host-sourced entries read `programs.<name>.extended.package` on each host,
   which is the value those modules install, so custom overlays (firefoxpwa
-  policy injection, john patches), nixpkgs config, and any per-host override
+  policy injection, proton-vpn tray icons), nixpkgs config, and any per-host override
   of that option produce exactly the derivations a host switch evaluates.
   Reading the bare package-set attribute instead would desync silently: an
   override keeps `extended.enable = true`, so the gate stays green while the
@@ -92,7 +92,7 @@ keyed `<host>/<package>/<output>`.
   distinct closure is published separately for each host that enables it.
   Entries are gated per host on `programs.<name>.extended.enable`, so a host
   that turns an app off contributes nothing for it and the cache never carries
-  a closure that host will not install (which is why wfuzz is not listed).
+  a closure that host will not install.
   `nix build --dry-run ".#cache-roots"` on a host that has switched
   recently should report no unexpected package rebuilds; that is the
   derivation-parity check.

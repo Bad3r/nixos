@@ -153,6 +153,7 @@ let
           "${homeDir}/.cache/nix" = "write";
           "${homeDir}/trees" = "write";
           "${homeDir}/.cache/uv" = "write";
+          "${homeDir}/.cache/treefmt" = "write";
           "${homeDir}/git" = "write";
           "${homeDir}/igit" = "write";
           "${homeDir}/nixos" = "write";

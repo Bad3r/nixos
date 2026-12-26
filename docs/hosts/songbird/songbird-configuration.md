@@ -57,8 +57,8 @@ Songbird takes the hosts-common baseline through its registry entry in [registry
 
 ## Services
 
-- A Samba media share renders from a host secret and starts only on demand; `openFirewall` opens its ports on every interface, so Samba's own `hosts allow` and `hosts deny` pair limits clients to loopback, the LAN, and Cloudflare Mesh: [services.nix](../../../modules/hosts/songbird/services.nix).
-- Samba WSDD runs beside it with its own `openFirewall`, opening TCP 5357 and UDP 3702 (WS-Discovery) on every interface as well: [services.nix](../../../modules/hosts/songbird/services.nix).
+- A Samba media share renders from a host secret and starts only on demand; the firewall opens its ports to the LAN and Cloudflare Mesh, and Samba's own `hosts allow` and `hosts deny` pair admits only those clients and loopback: [services.nix](../../../modules/hosts/songbird/services.nix).
+- Samba WSDD runs beside it and answers WS-Discovery on the LAN: [services.nix](../../../modules/hosts/songbird/services.nix).
 - Sunshine streams the X11 session to Moonlight clients on the LAN, the Mesh interface, and the `win11` guest workload link while exposing its Web UI on the Mesh interface: [sunshine.nix](../../../modules/apps/sunshine.nix), [workloads.nix](../../../modules/hosts/songbird/workloads.nix).
 - Sunshine unpairs idle clients once the `sunshine.yaml` secret lists the trusted client certificate fingerprints, so a guest needs a new PIN after its timeout: [sunshine.nix](../../../modules/hosts/songbird/sunshine.nix).
 - cloudflared runs as a tunnel service, beyond the CLI package the baseline installs: [services.nix](../../../modules/hosts/songbird/services.nix).

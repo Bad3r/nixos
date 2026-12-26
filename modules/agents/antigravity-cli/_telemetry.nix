@@ -6,10 +6,13 @@ let
 
   # Disable implicit config watch, usage statistics, and npm update checks in
   # `chrome-devtools-mcp` child processes spawned by Antigravity.
+  # DISABLE_TELEMETRY stops the modern-web-guidance plugin's CLI from sending
+  # its search queries to Google.
   sharedEnv = {
     CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY = "1";
     CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1";
     CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS = "1";
+    DISABLE_TELEMETRY = "1";
   };
 
   cliEnv = sharedEnv // {

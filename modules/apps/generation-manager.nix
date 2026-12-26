@@ -14,7 +14,7 @@
     rollback [N]: Roll back N generations.
     diff <g1> <g2>: Compare two generations.
     current: Show current generation information.
-    gc: Garbage collect after cleaning.
+    gc: Delete store paths that no generation uses.
     info <gen>: Show detailed information about a generation.
 
   Notes:
@@ -42,11 +42,11 @@ let
                 DRY_RUN="''${DRY_RUN:-false}"
 
                 # Color codes for output
-                RED='\033[0;31m'
-                GREEN='\033[0;32m'
-                YELLOW='\033[1;33m'
-                BLUE='\033[0;34m'
-                NC='\033[0m' # No Color
+                RED=$'\033[0;31m'
+                GREEN=$'\033[0;32m'
+                YELLOW=$'\033[1;33m'
+                BLUE=$'\033[0;34m'
+                NC=$'\033[0m' # No Color
 
                 execute_cmd() {
                   if [ "$DRY_RUN" = "true" ]; then
@@ -56,6 +56,12 @@ let
                   else
                     "$@"
                   fi
+                }
+
+                # Any garbage collection, also one that min-free starts, deletes the
+                # store paths of deleted generations, so drop their boot entries.
+                refresh_boot_menu() {
+                  execute_cmd sudo /nix/var/nix/profiles/system/bin/switch-to-configuration boot
                 }
 
                 print_help() {
@@ -71,7 +77,7 @@ let
           ''${GREEN}rollback [N]''${NC}      Rollback N generations (default: 1)
           ''${GREEN}diff <g1> <g2>''${NC}    Compare two generations
           ''${GREEN}current''${NC}           Show current generation info
-          ''${GREEN}gc''${NC}                Garbage collect after cleaning
+          ''${GREEN}gc''${NC}                Delete store paths no generation uses
           ''${GREEN}info <gen>''${NC}        Show detailed info about a generation
 
         Environment:
@@ -82,7 +88,8 @@ let
                 case "''${1:-help}" in
                   list)
                     echo -e "''${BLUE}System generations:''${NC}"
-                    nix-env --list-generations -p /nix/var/nix/profiles/system
+                    # Listing takes the profile lock, which only root can open.
+                    sudo nix-env --list-generations -p /nix/var/nix/profiles/system
                     ;;
 
                   current)
@@ -108,7 +115,7 @@ let
                     echo -e "''${BLUE}Generation $2 Information:''${NC}"
                     echo "Path: $gen_path"
                     echo "Date: $(stat -c %y "$gen_path" | cut -d' ' -f1,2)"
-                    echo "Kernel: $(readlink "$gen_path/kernel" | xargs basename)"
+                    echo "Kernel: $(basename "$gen_path"/kernel-modules/lib/modules/*)"
                     echo "NixOS Version: $(cat "$gen_path/nixos-version" 2>/dev/null || echo "Unknown")"
                     ;;
 
@@ -116,13 +123,13 @@ let
                     keep="''${2:-5}"
                     echo -e "''${YELLOW}Keeping $keep most recent generations...''${NC}"
                     execute_cmd sudo nix-env --delete-generations "+$keep" -p /nix/var/nix/profiles/system
+                    refresh_boot_menu
                     ;;
 
                   gc)
                     echo -e "''${YELLOW}Running garbage collection...''${NC}"
-                    execute_cmd nix-collect-garbage -d
-                    echo -e "''${YELLOW}Running system garbage collection...''${NC}"
-                    execute_cmd sudo nix-collect-garbage -d
+                    refresh_boot_menu
+                    execute_cmd sudo nix-collect-garbage
                     ;;
 
                   switch)
