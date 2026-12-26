@@ -382,6 +382,23 @@ test_missing_worktree_directories_do_not_stop_the_run() {
 		assert_contains "${out}" "branch=${branch} .*state=removed" "missing-dir"
 		assert_branch_absent "${branch}" "missing-dir"
 	done
+	[[ ! -e "${root}/proj" ]] || fail "missing-dir: empty container left behind" "${out}"
+	pass
+}
+
+test_missing_worktree_below_a_moved_root_is_removed() {
+	local out
+	make_fixture movedroot
+	add_worktree_branch feat/moved "${root}/other/moved"
+	rm -r "${root}/other"
+	mv "${root}" "${root}-new"
+	ln -s "${root}-new" "${root}"
+	delete_on_origin feat/moved
+
+	out="${tmpdir}/movedroot.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "moved-root: expected exit 0, got ${sut_status}" "${out}"
+	assert_branch_absent feat/moved "moved-root"
 	pass
 }
 
@@ -396,7 +413,7 @@ test_apply_skips_the_worktrees_that_the_dry_run_skips() {
 	delete_on_origin feat/lost-gitfile
 
 	out="${tmpdir}/sameskips.out"
-	for mode in "" --apply; do
+	for mode in "" --apply --apply; do
 		run_sut "${out}" --repo "${repo}" --root "${root}" ${mode:+"${mode}"}
 		assert_contains "${out}" "branch=feat/outside-gone .*state=skipped reason=outside-roots" "same-skips"
 		assert_contains "${out}" "branch=feat/lost-gitfile .*state=skipped reason=dirty" "same-skips"
@@ -644,6 +661,7 @@ test_flake_lock_only_drift_is_discarded_in_safe_apply
 test_flake_lock_plus_other_dirt_is_skipped
 test_gone_branch_without_worktree_is_deleted
 test_missing_worktree_directories_do_not_stop_the_run
+test_missing_worktree_below_a_moved_root_is_removed
 test_apply_skips_the_worktrees_that_the_dry_run_skips
 test_still_remote_and_no_upstream_branches_untouched
 test_already_gone_upstream_removed_with_unverified_backup

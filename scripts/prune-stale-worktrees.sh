@@ -319,6 +319,7 @@ done
 declare -A pre_fetch_sha=()
 declare -A branch_worktree=()
 declare -A worktree_locked=()
+declare -A worktree_registered=() # resolved path -> path as Git has it
 main_worktree=""
 main_branch=""
 
@@ -336,6 +337,7 @@ load_worktree_map() {
 	repo="$1"
 	branch_worktree=()
 	worktree_locked=()
+	worktree_registered=()
 	main_worktree=""
 	main_branch=""
 	current_path=""
@@ -345,6 +347,7 @@ load_worktree_map() {
 		worktree\ *)
 			# -m: the worktree and its parent directories can be gone.
 			current_path="$(readlink -m -- "${entry#worktree }")"
+			worktree_registered["${current_path}"]="${entry#worktree }"
 			if ${first}; then
 				main_worktree="${current_path}"
 				first=false
@@ -570,10 +573,13 @@ process_branch() {
 	fi
 
 	# Git refuses to delete a branch while its missing worktree is registered.
-	if [[ ${worktree} == missing ]] && ! git -C "${repo}" worktree remove "${missing_path}"; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped worktree-remove-failed "${pushed}" ""
-		count_blocked=$((count_blocked + 1))
-		return
+	if [[ ${worktree} == missing ]]; then
+		if ! git -C "${repo}" worktree remove "${worktree_registered[${missing_path}]}"; then
+			record_branch "${repo}" "${branch}" "${worktree}" skipped worktree-remove-failed "${pushed}" ""
+			count_blocked=$((count_blocked + 1))
+			return
+		fi
+		remove_empty_container "${missing_path}"
 	fi
 
 	if ! delete_branch "${repo}" "${branch}" "${tip}"; then
@@ -619,11 +625,9 @@ process_repo() {
 	done < <(git -C "${repo}" for-each-ref \
 		--format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
 
+	# No 'git worktree prune': the next run would take a skipped candidate whose
+	# worktree it unregistered for a branch without one, and delete it.
 	if [[ ${mode} != dry-run ]]; then
-		if ! git -C "${repo}" worktree prune; then
-			error_msg "worktree prune failed for ${repo}"
-			count_blocked=$((count_blocked + 1))
-		fi
 		if ! expire_backup_refs "${repo}"; then
 			error_msg "backup ref expiry failed for ${repo}"
 			count_blocked=$((count_blocked + 1))
