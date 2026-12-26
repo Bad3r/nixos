@@ -400,6 +400,8 @@ let
               # in by mv. A file of its own, sorted after the one above: in
               # one file the attribute order would put `A+` ahead of `d`, and
               # tmpfiles skips an ACL on a path that does not exist yet.
+              # The walk skips hard-linked files, with an error line for each,
+              # until fs.protected_hardlinks is on: see boot.kernelParams below.
               # The /data roots need no bind (ProtectSystem=full) and get no `d`
               # rule: /data mounts nofail, so one would create them on the root
               # filesystem on a boot without the volume.
@@ -432,6 +434,11 @@ let
                 };
               };
             };
+
+            # systemd-sysctl.service turns this on too, but nothing orders it
+            # before systemd-tmpfiles-setup.service. The kernel applies the
+            # parameter before it starts init, so neither unit waits.
+            boot.kernelParams = [ "sysctl.fs.protected_hardlinks=1" ];
 
             networking.firewall = {
               interfaces.${_firewallMeshInterface}.allowedTCPPorts = [ webuiPort ];
