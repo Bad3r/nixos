@@ -80,7 +80,7 @@ A small manifest:
 ### Add a target
 
 ```bash
-filter='.targets["<slug>"] = {
+filter='.targets["<target>"] = {
   path: "/abs/path",
   onCalendar: "daily",
   retention: "30D:1D"
@@ -92,10 +92,10 @@ filter='.targets["<slug>"] = {
 Pick one of these, because each replaces the `filter` before it:
 
 ```bash
-filter='.targets["<slug>"].onCalendar = "Mon..Fri 02:00:00"'
-filter='.targets["<slug>"].path = "/new/abs/path"'
-filter='.targets["<slug>"].extraArgs += ["--throttle-upload=10MB"]'
-filter='del(.targets["<slug>"].retention)'
+filter='.targets["<target>"].onCalendar = "Mon..Fri 02:00:00"'
+filter='.targets["<target>"].path = "/new/abs/path"'
+filter='.targets["<target>"].extraArgs += ["--throttle-upload=10MB"]'
+filter='del(.targets["<target>"].retention)'
 ```
 
 Without `retention`, the target keeps every version.
@@ -103,7 +103,7 @@ Without `retention`, the target keeps every version.
 ### Disable a target
 
 ```bash
-filter='.targets["<slug>"].enable = false'
+filter='.targets["<target>"].enable = false'
 ```
 
 The next activation removes the target's backup and verify units.
