@@ -62,6 +62,17 @@ rewrite_hook_command() {
 	printf '%s\n' "${rewritten_cmd}"
 }
 
+publish_fallback() (
+	local source="$1" target="$2" staging_dir
+	staging_dir="$(mktemp -d -- "${target}.XXXXXXXX")"
+	trap 'if [[ -e ${staging_dir}/config ]]; then unlink -- "${staging_dir}/config"; fi; rmdir -- "${staging_dir}"' EXIT
+	cp -- "${source}" "${staging_dir}/config"
+	if [[ -f ${target} ]]; then
+		chmod --reference="${target}" -- "${staging_dir}/config"
+	fi
+	mv -fT -- "${staging_dir}/config" "${target}"
+)
+
 main() {
 	require_cmd git
 	require_cmd grep
@@ -108,7 +119,7 @@ main() {
 	mkdir -p "${hooks_dir}"
 	git config --local core.hooksPath "${hooks_dir}"
 	fallback_config="${hooks_dir}/pre-commit-config.yaml"
-	cp -f "${abs_config}" "${fallback_config}"
+	publish_fallback "${abs_config}" "${fallback_config}"
 
 	scopes=(--local)
 	if [[ "$(git config --bool --get extensions.worktreeConfig 2>/dev/null || echo false)" == "true" ]]; then
