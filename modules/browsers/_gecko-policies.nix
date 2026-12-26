@@ -46,9 +46,11 @@ in
       BaselineExceptions = true;
       ConvenienceExceptions = false;
     };
-    # Kept through the shutdown wipe. The policy also turns the wipe on; the
-    # categories come from privacy.clearOnShutdown_v2.* in _gecko-prefs.nix.
-    ClearOnShutdown.Exceptions = [
+    # Kept through the shutdown wipe. Firefox deprecates this use of Allow in
+    # favor of SanitizeOnShutdown.Exceptions, but that policy and
+    # ClearOnShutdown also turn the wipe on, and the firefoxpwa runtime reads
+    # these policies too (see modules/hosts/common/browser-gateway-doh.nix).
+    Cookies.Allow = [
       "https://github.com"
       "https://kagi.com"
       "https://raindrop.io"
