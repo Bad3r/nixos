@@ -359,7 +359,7 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse(self.calls.exists())
 
     def test_env_file_rejects_non_ascii_key_in_utf8_locale(self) -> None:
-        """Non-ASCII keys and NBSP prefixes are rejected as malformed under en_US.UTF-8."""
+        """Non-ASCII keys and Unicode whitespace are rejected as malformed under en_US.UTF-8."""
         prev = locale.setlocale(locale.LC_ALL)
         try:
             locale.setlocale(locale.LC_ALL, "en_US.UTF-8")
@@ -371,7 +371,13 @@ class RestoreTests(unittest.TestCase):
         orig_env = self.env
         self.env = {**orig_env, "LC_ALL": "en_US.UTF-8"}
         try:
-            for bad_line in ("café=val", "export café=val", "\u00a0# comment"):
+            for bad_line in (
+                "café=val",
+                "export café=val",
+                "\u2000# comment",
+                "\u2000FOO=bar",
+                "export\u2000FOO=bar",
+            ):
                 self.calls.unlink(missing_ok=True)
                 self._write_settings("R2_ACCOUNT_ID=test-account", bad_line)
                 err = self._restore(expected=78)
