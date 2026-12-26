@@ -116,6 +116,20 @@ for run in first second; do
 done
 printf 'PASS a generation whose own path is missing is listed on every run\n'
 
+# Nix keeps a missing path that another one refers to, and names the file instead.
+echo local-only >"$test_root/root$local_only"
+kept=$(add kept)
+nix-instantiate -E "derivation { name = \"keeper\"; system = \"none\"; builder = \"none\"; src = $test_root/paths/kept; }" >/dev/null 2>&1
+rm -f "$profile-3-link" "$test_root/root$kept"
+ln -s "$kept" "$profile-3-link"
+repair 1
+grep -Fxq ':: Corrupted user generations: 3' "$test_root/output" || fail 'a missing path with a referrer was not listed'
+if grep -Fq 'could not be checked' "$test_root/output"; then fail 'a missing path with a referrer counted as unchecked'; fi
+echo kept >"$test_root/root$kept"
+rm -f "$profile-3-link" "$test_root/root$local_only"
+ln -s "$local_only" "$profile-3-link"
+printf 'PASS a missing path that another one refers to is listed\n'
+
 ROOT_REMOTE=$NIX_REMOTE NIX_REMOTE="unix://$test_root/no-daemon" repair 1 --yes
 grep -Fq 'some store paths could not be checked' "$test_root/output" || fail 'an unreachable daemon was not reported'
 if grep -Fq 'Corrupted user generations' "$test_root/output"; then fail 'an unreachable daemon marked generations as corrupted'; fi
@@ -148,3 +162,25 @@ EOF
 	fi
 done
 printf 'PASS broken connections mark no healthy generation\n'
+
+# Stands in for a disk that cannot read a generation, and for a daemon that goes
+# away before the roots are asked for.
+cat >"$test_root/bin/nix-store" <<EOF
+#!$(command -v bash)
+case "\$*" in
+"--verify-path $cached")
+	echo 'error: reading from file "$cached": Input/output error' >&2
+	exit 1
+	;;
+"-q --roots "*)
+	echo 'error: cannot connect to socket' >&2
+	exit 1
+	;;
+esac
+exec $(PATH=${PATH#*:} command -v nix-store) "\$@"
+EOF
+repair 1
+grep -Fq 'Skipping current user generation 4' "$test_root/output" || fail 'an unreadable generation was not listed'
+grep -Fq "Could not ask Nix for the roots of $cached" "$test_root/output" || fail 'the failed roots query was not reported'
+if grep -Fq 'No roots found' "$test_root/output"; then fail 'a failed roots query counted as no roots'; fi
+printf 'PASS an unreadable generation and a failed roots query are reported\n'

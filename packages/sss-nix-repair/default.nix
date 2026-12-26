@@ -206,7 +206,7 @@ writeShellApplication {
                     break
                   fi
                   case "$answer" in
-                    *"path '$damaged' was modified!"* | *"path '$damaged' is not valid"* | *"$damaged\": No such file or directory"*)
+                    *"path '$damaged' was modified!"* | *"path '$damaged' is not valid"* | *"$damaged\": No such file or directory"* | *"$damaged"*"\": Input/output error"*)
                       printf '%s\n' "$damaged"
                       break
                       ;;
@@ -241,7 +241,11 @@ writeShellApplication {
           while IFS= read -r store_path; do
             [ -n "$store_path" ] || continue
             printf '  %s\n' "$store_path"
-            nix-store -q --roots "$store_path" >"$ROOTS_TMP" 2>/dev/null || true
+            roots_known=1
+            if ! nix-store -q --roots "$store_path" >"$ROOTS_TMP"; then
+              roots_known=0
+              warn "Could not ask Nix for the roots of $store_path"
+            fi
             # Nix forgets a missing path that nothing refers to, and then finds no roots.
             for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
               if [ "$(readlink "$link")" = "$store_path" ]; then
@@ -260,7 +264,7 @@ writeShellApplication {
                 printf '%s\n' "''${gen%%-*}" >> "$gens_file"
                 printf '    root: %s\n' "$root"
               done < "$ROOTS_TMP"
-            else
+            elif [ "$roots_known" -eq 1 ]; then
               warn "No roots found for $store_path"
             fi
           done < "$BAD_PATHS"
