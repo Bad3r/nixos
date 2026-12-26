@@ -163,15 +163,18 @@ class _Renderer(HTMLParser):
             url = urls.join(self.base, href.strip())
             parts = urllib.parse.urlsplit(url)
             _ = parts.port
-        except ValueError:
-            return None
-        host = parts.hostname
-        if parts.scheme.lower() not in {"http", "https"} or not host:
-            return None
-        if any(
-            char.isspace() or ord(char) <= LAST_CONTROL_CODE_POINT or ord(char) == DELETE_CODE_POINT
-            for char in host
-        ):
+            host = parts.hostname
+            if parts.scheme.lower() not in {"http", "https"} or not host:
+                return None
+            if any(
+                char.isspace()
+                or ord(char) <= LAST_CONTROL_CODE_POINT
+                or ord(char) == DELETE_CODE_POINT
+                for char in host
+            ):
+                return None
+            urls.request_host(url)
+        except ValueError, urls.UrlError:
             return None
         return url
 

@@ -63,10 +63,24 @@ class RenderTest(unittest.TestCase):
             '<a href="http:// /">Space</a> '
             '<a href="http://\xa0/">Nbsp</a> '
             '<a href="https://example.com\x00/">Nul</a> '
-            '<base href="http:///"><base href="http:// /"><a href="rel">Rel</a>',
+            '<a href="http://\x80/">C1Start</a> '
+            '<a href="https://example.com\x9f/">C1End</a> '
+            '<a href="http://\u200b/">Zwsp</a> '
+            '<a href="http://999.999.999.999/">BadIpv4</a> '
+            '<a href="http://[::1%25eth0]/">ZoneId</a> '
+            '<base href="http:///"><base href="http:// /"><base href="http://\x80/">'
+            '<a href="rel">Rel</a>',
         )
         rendered = render.render(page)
-        self.assertEqual(rendered.lines, ["Broken BadPort Space Nbsp Nul \u30100\u2020Rel\u3011"])
+        self.assertEqual(
+            rendered.lines,
+            [
+                (
+                    "Broken BadPort Space Nbsp Nul C1Start C1End Zwsp BadIpv4 ZoneId "
+                    "\u30100\u2020Rel\u3011"
+                )
+            ],
+        )
         self.assertEqual(rendered.links, ["https://a.org/dir/rel"])
 
     def test_structure(self) -> None:
