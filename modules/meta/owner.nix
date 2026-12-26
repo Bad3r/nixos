@@ -26,7 +26,7 @@
         users.users.${metaOwner.username} = {
           isNormalUser = true; # Changed from isSystemUser - this is an interactive user
           inherit (metaOwner) uid group;
-          initialHashedPassword = "$y$j9T$XpFjwEnrrlkXEQpySrmJf0$Hrzam.8Q.oY2GI16bC8XdONqW.rTjfmhABU2Q.bDSZ1";
+          # No password: this file is public. The onboarding and reinstall runbooks set one with passwd before the host boots this configuration.
           # isNormalUser auto-sets: createHome=true, home="/home/${username}", useDefaultShell=true
 
           extraGroups = lib.mkAfter [
