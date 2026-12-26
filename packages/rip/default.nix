@@ -356,11 +356,13 @@ writeShellApplication {
       unbury_rc=0
       for f in "''${UNBURY_FILES[@]}"; do
         rc=0
-        if ! target="$(realpath -ms -- "$f")" || ! parent="$(realpath -m -- "$(dirname -- "$target")")"; then
+        # NUL separators keep a newline at the end of a name.
+        if ! IFS= read -rd "" target < <(realpath -msz -- "$f") ||
+          ! IFS= read -rd "" parent < <(realpath -mz -- "''${target%/*}/"); then
           unbury_rc=$(( unbury_rc ? unbury_rc : 1 ))
           continue
         fi
-        target="''${parent%/}/$(basename -- "$target")"
+        target="''${parent%/}/''${target##*/}"
         # trash-restore exits 0 when the trash has no such file. It never replaces
         # one that exists, but can restore into a directory.
         occupied=false
