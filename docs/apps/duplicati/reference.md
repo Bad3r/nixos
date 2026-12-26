@@ -85,7 +85,7 @@ The decrypted manifest is plain JSON. Top-level keys:
 | `targets.<target>.onCalendar`  | yes      | Targets without `onCalendar` are skipped with a stderr warning.                   |
 | `targets.<target>.retention`   | no       | Omit (or `null`) for keep-all behavior.                                           |
 | `targets.<target>.extraArgs`   | no       | Defaults to `[]`.                                                                 |
-| `targets.<target>.stateDir`    | no       | Per-target override.                                                              |
+| `targets.<target>.stateDir`    | no       | Defaults to the top-level `stateDir`.                                             |
 | `targets.<target>.destSubpath` | no       | Defaults to the key.                                                              |
 | `verify`                       | no       | Omit to disable verification timers across all targets.                           |
 
@@ -96,7 +96,7 @@ The decrypted manifest is plain JSON. Top-level keys:
 | `/etc/duplicati/r2.env`                                  | root:root 0400 | sops template `duplicati-r2-env`                                                                      | `KEY=value` for every credential in `services.duplicati-r2.credentials`.                                                                                        |
 | `/run/secrets/rendered/duplicati-r2-env-<user>`          | `<user>` 0400  | sops template per listed user                                                                         | [Copy](security.md#state-directory-and-env-file-access) of `r2.env`.                                                                                            |
 | `/run/duplicati-r2/config.json`                          | root:root 0400 | sops template `duplicati-r2-manifest.json` (when `configFile` is set) or generator copy (inline mode) | Plaintext manifest used by every backup and verify run.                                                                                                         |
-| `<stateDir>/duplicati-r2-<slug>.sqlite`                  | root:root 0600 | `duplicati-cli`                                                                                       | Per-target metadata DB (Block, BlocksetEntry, File, Fileset, Remotevolume, ...).                                                                                |
+| `<target stateDir>/duplicati-r2-<slug>.sqlite`           | root:root 0600 | `duplicati-cli`                                                                                       | Per-target metadata DB (Block, BlocksetEntry, File, Fileset, Remotevolume, ...).                                                                                |
 | `/run/duplicati-r2/locks/<slug>.lock`                    | directory 0700 | backup, verify, and the repair and restore scripts                                                    | Lock held while one of them uses the per-target metadata DB.                                                                                                    |
 | `/run/systemd/system/duplicati-r2-backup-<slug>.service` | runtime        | generator                                                                                             | Oneshot calling `duplicati-r2-backup`.                                                                                                                          |
 | `/run/systemd/system/duplicati-r2-backup-<slug>.timer`   | runtime        | generator                                                                                             | `OnCalendar=<schedule>`, `Persistent=true`.                                                                                                                     |
@@ -130,7 +130,7 @@ Inside that prefix duplicati maintains its own object set (`*.dblock.zip.aes`, `
 
 | Attribute                         | Binary                 | Read scope                                                                                                                                                 | Cut |
 | --------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --- |
-| `pkgs.duplicati-r2-tools.list`    | `duplicati-r2-list`    | Per-target SQLite at `<stateDir>/duplicati-r2-<slug>.sqlite`, opened `mode=ro` (concurrent reader; URI percent-encoded).                                   | A   |
+| `pkgs.duplicati-r2-tools.list`    | `duplicati-r2-list`    | Per-target SQLite at `<target stateDir>/duplicati-r2-<slug>.sqlite`, opened `mode=ro` (concurrent reader; URI percent-encoded).                            | A   |
 | `pkgs.duplicati-r2-tools.extract` | `duplicati-r2-extract` | Per-target SQLite (`mode=ro`), R2 GETs (read-only) for the dblocks the requested file needs, AES decrypt in process memory, on-disk encrypted-block cache. | B   |
 
 `duplicati-r2-list` accepts the target key as a positional argument, resolves `<stateDir>` via `/run/duplicati-r2/config.json` (overridable with `--config` or `--db`), and never opens an R2 connection or AES decryption path.
