@@ -226,6 +226,62 @@ test_protects_branch_checked_out_in_primary_worktree() {
 	pass
 }
 
+test_skips_branch_that_a_worktree_is_rebasing() {
+	local out mode wt
+	make_fixture inuse
+	for wt in here gone; do
+		add_worktree_branch "feat/rebase-${wt}" "${root}/proj/${wt}"
+		git -C "${root}/proj/${wt}" -c sequence.editor='sed -i 1ibreak' rebase -q -i --root 2>/dev/null
+		delete_on_origin "feat/rebase-${wt}"
+	done
+	rm -r "${root}/proj/gone"
+
+	out="${tmpdir}/inuse.out"
+	for mode in "" --apply --force; do
+		run_sut "${out}" --repo "${repo}" --root "${root}" ${mode:+"${mode}"}
+		for wt in here gone; do
+			assert_contains "${out}" "branch=feat/rebase-${wt} .*state=skipped reason=in-use" "in-use"
+			assert_branch_exists "feat/rebase-${wt}" "in-use"
+		done
+	done
+	[[ -z $(git -C "${repo}" for-each-ref refs/prune-backup) ]] || fail "in-use: backup ref for a kept branch" "${out}"
+	pass
+}
+
+test_removes_branch_that_shares_its_name_with_a_tag() {
+	local out
+	make_fixture sametag
+	git -C "${repo}" branch feat/tagged
+	git -C "${repo}" push -q -u origin feat/tagged
+	git -C "${repo}" tag feat/tagged
+	delete_on_origin feat/tagged
+
+	out="${tmpdir}/sametag.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "same-tag: expected exit 0, got ${sut_status}" "${out}"
+	assert_branch_absent feat/tagged "same-tag"
+	pass
+}
+
+test_skipped_branches_do_not_query_remotes() {
+	local out
+	make_fixture noquery
+	git -C "${repo}" switch -q -c feat/excluded
+	git -C "${repo}" push -q -u origin feat/excluded
+	git -C "${repo}" commit -q --allow-empty -m "local work"
+	git -C "${repo}" switch -q main
+	# Fetching works, but listing pull requests would fail.
+	git -C "${repo}" remote add broken "${tmpdir}/missing.git"
+	git -C "${repo}" config remote.broken.skipFetchAll true
+	delete_on_origin feat/excluded
+
+	out="${tmpdir}/noquery.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}" --exclude 'feat/*'
+	assert_contains "${out}" "branch=feat/excluded .*state=skipped reason=excluded" "no-query"
+	assert_not_contains "${out}" "cannot list the pull requests" "no-query"
+	pass
+}
+
 test_skips_unpushed_commits_without_force() {
 	local out wt
 	make_fixture unpushed
@@ -814,6 +870,9 @@ test_dry_run_reports_and_preserves
 test_apply_removes_branch_worktree_and_backs_up
 test_protects_master_branch
 test_protects_branch_checked_out_in_primary_worktree
+test_skips_branch_that_a_worktree_is_rebasing
+test_removes_branch_that_shares_its_name_with_a_tag
+test_skipped_branches_do_not_query_remotes
 test_skips_unpushed_commits_without_force
 test_removes_branch_behind_its_upstream
 test_removes_branch_with_pull_request_on_another_remote

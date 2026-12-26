@@ -52,13 +52,18 @@ only surface in the journal, not as a failed unit.
   repository for that run.
 - `main`, `master`, the repository default branch, and the branch checked out
   in the primary worktree are never touched.
+- A branch that a worktree is rebasing or bisecting is skipped as
+  `reason=in-use`, also with `--force`, because Git refuses to delete it. Finish
+  or abort the operation. When the worktree's directory is gone, check the
+  worktree's reflog, then run `git worktree remove --force <path>`.
 - Worktree removal goes through `scripts/git-worktree-remove-safe.sh`, which
   refuses dirty, untracked, non-disposable-ignored, locked, and
   dirty-submodule state. The helper is the final arbiter: a worktree the
   dry-run lists as removable can still be refused at apply time, reported as
   `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.
-- A worktree whose directory is gone still has its submodule repositories in the
+- A worktree whose directory is gone is only unregistered, without the helper. A
+  skipped one stays registered until you clear it by hand. It still has its submodule repositories in the
   main repository, and unregistering it deletes them. When one holds commits or
   stashes that are on no remote, the candidate is skipped as
   `reason=unpushed-submodule`, also with `--force`. A commit amended before its
@@ -70,7 +75,8 @@ only surface in the journal, not as a failed unit.
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
   backup ref instead, and deletion uses `-D` after the backup exists.
-- `pushed=verified` means the remote has the branch tip: the last-seen
+- `pushed=verified` means the remote has the branch tip, or had it when it was
+  last fetched: the last-seen
   upstream commit contains it, a remote branch contains it, or it is the head of
   a pull request on any remote (`refs/pull/<n>/head`, which GitHub keeps after
   the branch is deleted).

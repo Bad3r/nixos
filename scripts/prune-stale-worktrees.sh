@@ -319,6 +319,7 @@ done
 declare -A last_upstream=() # branch -> last-seen commit of its upstream
 declare -A pull_heads=()
 pull_heads_loaded=false
+declare -A branch_in_use=()
 declare -A branch_worktree=()
 declare -A worktree_locked=()
 declare -A worktree_registered=() # resolved path -> path as Git has it
@@ -407,6 +408,21 @@ load_worktree_map() {
 			;;
 		esac
 	done < <(git -C "${repo}" worktree list --porcelain -z)
+	load_branches_in_use "${repo}"
+}
+
+# load_branches_in_use <repo>
+# Git refuses to delete a branch that a worktree is rebasing or bisecting, but
+# lists that worktree as detached.
+load_branches_in_use() {
+	local common_dir file name
+	branch_in_use=()
+	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"
+	for file in "${common_dir}"{,/worktrees/*}/{rebase-merge/head-name,rebase-apply/head-name,BISECT_START}; do
+		[[ -f ${file} ]] || continue
+		name="$(<"${file}")"
+		branch_in_use["${name#refs/heads/}"]=1
+	done
 }
 
 # missing_worktree_history <repo> <registered path>
@@ -566,10 +582,6 @@ process_branch() {
 	else
 		pushed=unverified
 	fi
-	if [[ ${pushed} != verified ]] && is_on_remote "${repo}" "${tip}"; then
-		pushed=verified
-	fi
-
 	if ! branch_matches_filters "${branch}"; then
 		record_branch "${repo}" "${branch}" "${worktree}" skipped excluded "${pushed}" ""
 		return
@@ -583,6 +595,16 @@ process_branch() {
 	if [[ ${branch} == "${main_branch}" || ${worktree} == "${main_worktree}" ]]; then
 		record_branch "${repo}" "${branch}" "${worktree}" skipped checked-out "${pushed}" ""
 		return
+	fi
+
+	if [[ -n ${branch_in_use[${branch}]:-} ]]; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped in-use "${pushed}" ""
+		count_blocked=$((count_blocked + 1))
+		return
+	fi
+
+	if [[ ${pushed} != verified ]] && is_on_remote "${repo}" "${tip}"; then
+		pushed=verified
 	fi
 
 	if [[ ${pushed} != verified && ${mode} != force ]]; then
@@ -725,7 +747,7 @@ process_repo() {
 		fi
 		process_branch "${repo}" "${branch}" "${tip}"
 	done < <(git -C "${repo}" for-each-ref \
-		--format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
+		--format='%(refname:lstrip=2)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
 
 	# No 'git worktree prune': the next run would take a skipped candidate whose
 	# worktree it unregistered for a branch without one, and delete it.
