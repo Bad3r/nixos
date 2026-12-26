@@ -307,6 +307,17 @@
             got=$(env -i PATH="$PATH" CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=0 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 "$bareNixWrappedBin")
             assert_env "callerOverridable bare nix wrapped" $'TEAMMATE=<unset>\nNONESS=<unset>\nTELEM=1\nOBSERVER=0\nCODEMODE=0\nARGS=' "$got"
 
+            # With only settings.json's env, the shell still gets a session TMPDIR and the rm shim.
+            got=$(env -i PATH="$PATH" CLAUDE_CODE_SESSION_ID=0123abcd \
+              TMPDIR=${launcher.sessionEnv.TMPDIR} \
+              ${launcher.sessionEnv.CLAUDE_CODE_SHELL} -c -l 'printf "%s\n%s" "$TMPDIR" "$(type -P rm)"')
+            case "$got" in
+              ./scratch/sessions/0123abcd$'\n'*/rm) ;;
+              *) echo "FAIL (settings env): $got" >&2; exit 1 ;;
+            esac
+            [ -d ./scratch/sessions/0123abcd ]
+            [ "''${got##*$'\n'}" != ${lib.escapeShellArg (lib.getExe' pkgs.coreutils "rm")} ]
+
             # Flag parsing stops at the first non-matching argument.
             got=$(env -i PATH="$PATH" "$claudeBin" -- --no-observer)
             assert_env "claude stops after --" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=1\nCODEMODE=true\nARGS=-- --no-observer' "$got"

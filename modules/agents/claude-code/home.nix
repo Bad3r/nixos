@@ -141,7 +141,7 @@ in
         })
         (import ./_hooks.nix { inherit agents pkgs; })
         {
-          env = builtins.removeAttrs claudeEnv.vars claudeEnv.callerOverridable;
+          env = builtins.removeAttrs claudeEnv.vars claudeEnv.callerOverridable // claudeRuntime.sessionEnv;
         }
       ];
       claudeJson = mergeParts [
@@ -272,7 +272,7 @@ in
         assertions = [
           {
             assertion = !(claudeEnv.vars ? CLAUDE_CODE_SHELL);
-            message = "modules/agents/claude-code/_env.nix sets CLAUDE_CODE_SHELL, which the launcher points at the controlled bash; a settings.json value is applied in-process and would bypass the rm shim.";
+            message = "modules/agents/claude-code/_env.nix sets CLAUDE_CODE_SHELL, which _launcher.nix points at the controlled bash for the launcher and settings.json; another value would bypass the rm shim.";
           }
         ];
 

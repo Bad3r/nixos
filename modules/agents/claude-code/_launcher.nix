@@ -109,6 +109,14 @@ let
     exec "$realBash" "''${originalArgs[@]}"
   '';
 
+  # Also written to settings.json `env`, which reaches sessions that skip this
+  # launcher, such as the desktop app's, which run its own Claude binary.
+  sessionEnv = {
+    # Scratch root for Claude's own temp; its shell tool narrows TMPDIR per session.
+    TMPDIR = scratchDir;
+    CLAUDE_CODE_SHELL = "${claudeBashWrapper}/bin/bash";
+  };
+
   target =
     if installMethods.bun.enable then
       "${bunInstallDir}/bin/claude"
@@ -147,16 +155,14 @@ let
       esac
     done
 
-    # Scratch root for Claude's own temp; its shell tool narrows TMPDIR per session.
-    tmpDir=${lib.escapeShellArg scratchDir}
-    mkdir -p "$tmpDir"
-    export TMPDIR="$tmpDir"
+    export TMPDIR=${lib.escapeShellArg sessionEnv.TMPDIR}
+    mkdir -p "$TMPDIR"
 
     # Covers Claude itself and any fallback shell (if CLAUDE_CODE_SHELL is
     # rejected); the controlled bash re-asserts the same prepend.
     export PATH=${rmShim}/bin''${PATH:+:$PATH}
 
-    export CLAUDE_CODE_SHELL=${lib.escapeShellArg "${claudeBashWrapper}/bin/bash"}
+    export CLAUDE_CODE_SHELL=${lib.escapeShellArg sessionEnv.CLAUDE_CODE_SHELL}
 
     # tmux and iTerm2 teammates start through this launcher instead of the bare
     # binary, which would skip everything above. A manual override is kept.
@@ -179,6 +185,7 @@ in
 {
   inherit
     claudeWrapped
+    sessionEnv
     wrapperBody
     target
     ;
