@@ -8,12 +8,12 @@ import json
 import logging
 import sys
 from pathlib import Path
-from uuid import uuid4
 
 import i3ipc
 from Xlib import Xatom, display, error
 
 LOG = logging.getLogger("i3-process-window-rules")
+MARKER = "__process_window_rule"
 
 
 class WindowRules:
@@ -26,7 +26,6 @@ class WindowRules:
         self.pid_atom = self.x11.intern_atom("_NET_WM_PID")
         # Rules whose process filter matched a container and have not applied yet.
         self.pending: dict[int, list[dict]] = {}
-        self.marker = "__process_window_rule_" + uuid4().hex
 
     def execute(self, con: i3ipc.Con, rule: dict) -> bool:
         """Probe native criteria because i3 reports success even for zero matches.
@@ -34,21 +33,16 @@ class WindowRules:
         Return whether the rule is settled for this container: applied, or rejected
         by i3 so that later events do not repeat the same error.
         """
-        selector = f'[con_id={con.id} con_mark="^{self.marker}$"]'
+        selector = f'[con_id={con.id} con_mark="^{MARKER}$"]'
         try:
-            replies = self.ipc.command(
-                f"[con_id={con.id} {rule['criteria']}] mark --add {self.marker}"
-            )
+            replies = self.ipc.command(f"[con_id={con.id} {rule['criteria']}] mark --add {MARKER}")
             rejected = [reply for reply in replies if reply.ipc_data.get("parse_error")]
             for reply in rejected:
                 LOG.error("Rule %s has invalid criteria: %s", rule["name"], reply.error)
             if rejected:
                 return True
             # i3 refuses to mark when the criteria match no window.
-            if (
-                not all(reply.success for reply in replies)
-                or self.marker not in self.ipc.get_marks()
-            ):
+            if not all(reply.success for reply in replies) or MARKER not in self.ipc.get_marks():
                 return False
             replies = self.ipc.command(f"{selector} {rule['command']}")
             for reply in replies:
@@ -56,7 +50,7 @@ class WindowRules:
                     LOG.error("Rule %s failed: %s", rule["name"], reply.error)
             return True
         finally:
-            self.ipc.command(f"{selector} unmark {self.marker}")
+            self.ipc.command(f"{selector} unmark {MARKER}")
 
     def candidates(self, con: i3ipc.Con) -> list[dict] | None:
         """Read the owner's argv once per container and keep the rules it satisfies."""
@@ -101,6 +95,8 @@ class WindowRules:
     def on_tick(self, _ipc: i3ipc.Connection, event: i3ipc.TickEvent) -> None:
         """Scan after subscribing so windows opened during startup are covered."""
         if event.first:
+            # A watcher stopped in the middle of a rule leaves its mark behind.
+            self.ipc.command(f"unmark {MARKER}")
             for con in self.ipc.get_tree().descendants():
                 self.apply(con)
             LOG.info("Window rules ready")
