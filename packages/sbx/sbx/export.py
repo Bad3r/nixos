@@ -153,6 +153,16 @@ def _matches_source(
     return True
 
 
+def _check_names(version: str, files: list[tuple[int, str]]) -> None:
+    if VERSION_PATTERN.fullmatch(version) is None:
+        msg = f"'{version}' is not an export version"
+        raise ExportError(msg)
+    for _, name in files:
+        if NAME_PATTERN.fullmatch(name) is None:
+            msg = f"'{name}' is not a base file name"
+            raise ExportError(msg)
+
+
 def receive(
     directory: Path,
     version: str,
@@ -161,13 +171,7 @@ def receive(
     min_free: int,
 ) -> Path:
     """Write one export of a base from open golden files, unless the newest matches them."""
-    if VERSION_PATTERN.fullmatch(version) is None:
-        msg = f"'{version}' is not an export version"
-        raise ExportError(msg)
-    for _, name in files:
-        if NAME_PATTERN.fullmatch(name) is None:
-            msg = f"'{name}' is not a base file name"
-            raise ExportError(msg)
+    _check_names(version, files)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     current = sorted(
         entry
@@ -178,6 +182,9 @@ def receive(
         log(f"{current[-1]} matches the golden copy; nothing to export")
         return current[-1]
     target = directory / version
+    if current and version < current[-1].name:
+        msg = f"export time {version} precedes the newest base {current[-1].name}; check the clock"
+        raise ExportError(msg)
     if target.exists():
         msg = f"{target} exists; retry in a second"
         raise ExportError(msg)

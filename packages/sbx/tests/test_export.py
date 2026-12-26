@@ -120,6 +120,17 @@ class ExportTest(unittest.TestCase):
         self.export("20261005T000000Z")
         self.assertFalse((self.directory / "20261005T000000Z").exists())
 
+    def test_clock_rollback_does_not_publish_an_obsolete_version(self) -> None:
+        """A successful changed export must become the newest selectable version."""
+        self.export("20261002T000000Z")
+        (self.golden / "nvram.fd").write_bytes(b"new vars")
+        with self.assertRaises(export.subprocess.CalledProcessError):
+            self.export("20261001T000000Z")
+        self.assertEqual([entry.name for entry in self.directory.iterdir()], ["20261002T000000Z"])
+        self.export("20261003T000000Z")
+        newest = max(self.directory.iterdir())
+        self.assertEqual((newest / "nvram.fd").read_bytes(), b"new vars")
+
     def test_receiver_checks_names(self) -> None:
         """The receiver writes only the base file names, under a valid version."""
         source = json.dumps([])
