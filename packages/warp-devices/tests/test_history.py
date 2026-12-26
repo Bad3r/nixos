@@ -57,6 +57,19 @@ class ResolveTest(unittest.TestCase):
         with self.assertRaisesRegex(LookupFailedError, "no device named"):
             resolve(PHYSICAL, "ghost")
 
+    def test_empty_query_does_not_match_nameless_device(self) -> None:
+        """An empty query never matches devices with missing or empty names."""
+        cases: tuple[list[Json], ...] = (
+            [{"id": "dev-7"}],
+            [{"id": "dev-7"}, {"id": "dev-8", "name": ""}],
+        )
+        for physical in cases:
+            with (
+                self.subTest(physical=physical),
+                self.assertRaisesRegex(LookupFailedError, "no device named ''"),
+            ):
+                resolve(physical, "")
+
 
 class EntriesTest(unittest.TestCase):
     """The filter keeps ends, changes, and gaps, in time order."""
