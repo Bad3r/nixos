@@ -205,13 +205,19 @@ def workspace() -> Generator[Path]:
         os.close(owner)
 
 
-def camoucat(workdir: Path, screenshot: browser.Screenshot | None = None) -> browser.Camoucat:
+def camoucat(
+    workdir: Path,
+    screenshot: browser.Screenshot | None = None,
+    *,
+    jar_wait: float | None = None,
+) -> browser.Camoucat:
     """The fallback browser with its state under XDG_STATE_HOME."""
     return browser.Camoucat(
         browser.Tools(tools.UNSHARE, tools.SESSION, tools.CAMOUCAT_VERSION, tools.PASTA),
         state_dir(),
         workdir,
         screenshot=screenshot,
+        jar_wait=jar_wait,
     )
 
 

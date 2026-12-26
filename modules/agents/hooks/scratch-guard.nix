@@ -49,9 +49,10 @@ let
     };
 in
 {
-  # Follows the reasons with the launcher's TMPDIR and without one, as in Claude
-  # desktop sessions: the dir they name must exist and pass the hook. The generic
-  # cases below run without CLAUDE_PROJECT_DIR, so they never reach the second.
+  # Follows the reasons with Claude's TMPDIR set and without one, as when its
+  # settings.json env was not applied: the dir they name must exist and pass the
+  # hook. The generic cases below run without CLAUDE_PROJECT_DIR, so they never
+  # reach the second.
   perSystem =
     { pkgs, ... }:
     {
