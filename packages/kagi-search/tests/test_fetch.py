@@ -31,6 +31,7 @@ class AddressTest(unittest.TestCase):
             "http://example.com\\@evil.example/",
             "http://[::1/",
             "http://example.com:99999/",
+            "http://256.1.1.1/",
         ]
         with unittest.mock.patch.object(fetch.browser_fetch, "fetch") as request:
             for url in urls:
@@ -44,6 +45,17 @@ class AddressTest(unittest.TestCase):
             fetch.normalize_url("https://example.com/a?p=b\\c#d\\e"),
             "https://example.com/a?p=b%5Cc#d%5Ce",
         )
+
+    def test_a_host_is_named_as_browser_fetch_names_it(self) -> None:
+        """A second reading of the name could reach another site."""
+        for url, expected in {
+            "https://fa\u00df.example/": "https://xn--fa-hia.example/",
+            "https://B\u00fccher.example:8443/a": "https://xn--bcher-kva.example:8443/a",
+            "http://0x7f.1/": "http://127.0.0.1/",
+            "http://[0:0::1]:80/": "http://[::1]:80/",
+        }.items():
+            with self.subTest(url=url):
+                self.assertEqual(fetch.normalize_url(url), expected)
 
 
 TRICKLE_BYTES = 80
