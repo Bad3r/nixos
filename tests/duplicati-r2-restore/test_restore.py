@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import tempfile
@@ -253,11 +254,16 @@ class RestoreTests(unittest.TestCase):
             fcntl.flock(lock, fcntl.LOCK_EX)
             command = ["bash", self.subject, "--dry-run", "photos", ".*"]
             with subprocess.Popen(
-                command, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                command,
+                env=self.env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
             ) as process:
                 assert process.stderr is not None  # noqa: S101
-                # Without this, a failure below would leave the child waiting for the lock.
-                watchdog = threading.Timer(30, process.kill)
+                # Without this, a failure below would leave the script and its flock waiting.
+                watchdog = threading.Timer(30, os.killpg, (process.pid, signal.SIGKILL))
                 watchdog.start()
                 try:
                     self.assertIn("Waiting for another operation", process.stderr.readline())
@@ -268,7 +274,7 @@ class RestoreTests(unittest.TestCase):
                     fcntl.flock(lock, fcntl.LOCK_UN)
                     output, _ = process.communicate()
                 except BaseException:
-                    process.kill()
+                    os.killpg(process.pid, signal.SIGKILL)
                     raise
                 finally:
                     watchdog.cancel()
