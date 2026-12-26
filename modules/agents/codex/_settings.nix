@@ -148,6 +148,8 @@ let
           };
           "/nix/var/nix" = "read";
           "/run/user/1000/bus" = "read";
+          # Nix's GitHub credentials; without them private flake inputs fail with a 404.
+          "${osConfig.nix.settings.netrc-file}" = "read";
           "/data/git" = "read";
           "/data/projects" = "write";
           "${homeDir}/.cache/nix" = "write";

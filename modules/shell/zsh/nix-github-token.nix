@@ -1,36 +1,45 @@
+{ metaOwner, ... }:
 {
-  flake.homeManagerModules.zsh = _: {
-    # Authenticates Nix's GitHub fetches. `gh auth token` costs about 40 ms, so the value is cached
-    # for the login session and revalidated in the background; a rotated token reaches the next shell.
-    programs.zsh.initContent = ''
-      () {
-        emulate -L zsh
-        setopt no_monitor
-        (( $+commands[gh] )) || return 0
+  # Authenticates Nix's GitHub fetches. An `access-tokens` setting would work too, but `nix config
+  # show` prints its value, and through NIX_CONFIG every child process inherits it. Set system-wide,
+  # because the daemon warns about a `netrc-file` that comes from a client.
+  flake.nixosModules.base.nix.settings.netrc-file = "/run/user/${toString metaOwner.uid}/nix-netrc";
 
-        local cache token line
-        # A `su -p` root shell inherits XDG_RUNTIME_DIR; a cache written from there would be unreadable to its owner.
-        [[ -n ''${XDG_RUNTIME_DIR-} && -O $XDG_RUNTIME_DIR ]] && cache=$XDG_RUNTIME_DIR/nix-github-token
-        if [[ -n $cache && -r $cache ]]; then
-          token=$(<$cache)
-          {
+  flake.homeManagerModules.zsh =
+    { lib, osConfig, ... }:
+    {
+      # `gh auth token` costs about 40 ms, so only the first shell of a login session waits for it.
+      # Later shells refresh the file in the background, which is how a rotated token arrives.
+      programs.zsh.initContent = ''
+        () {
+          emulate -L zsh
+          setopt no_monitor
+          (( $+commands[gh] )) || return 0
+
+          local netrc=${lib.escapeShellArg osConfig.nix.settings.netrc-file}
+          # False in a root shell, whose file the owner could not read, and without a login session.
+          [[ -O ''${netrc:h} ]] || return 0
+
+          _nix_netrc_refresh() {
             umask 077
-            if gh auth token >| $cache.$$ 2>/dev/null; then
-              command mv -f -- $cache.$$ $cache
-            else
-              command rm -f -- $cache.$$ $cache
+            local token host
+            # gh would hand back a token from the environment, which may belong to one project only.
+            token=$(env -u GH_TOKEN -u GITHUB_TOKEN gh auth token --hostname github.com 2>/dev/null)
+            if [[ -z $token ]]; then
+              command rm -f -- $1
+              return 0
             fi
-          } &!
-        else
-          token=$(gh auth token 2>/dev/null) || return 0
-          [[ -n $cache ]] && ( umask 077; print -r -- $token >| $cache )
-        fi
-        [[ -n $token ]] || return 0
-
-        line="access-tokens = github.com=$token"
-        [[ ''${NIX_CONFIG-} == *"$line"* ]] && return 0
-        export NIX_CONFIG="''${NIX_CONFIG:+$NIX_CONFIG$'\n'}$line"
-      }
-    '';
-  };
+            for host in github.com api.github.com; do
+              print -r -- "machine $host login x-access-token password $token"
+            done >| $1.$$ && command mv -f -- $1.$$ $1
+          }
+          if [[ -s $netrc ]]; then
+            ( _nix_netrc_refresh $netrc ) &!
+          else
+            ( _nix_netrc_refresh $netrc )
+          fi
+          unfunction _nix_netrc_refresh
+        }
+      '';
+    };
 }
