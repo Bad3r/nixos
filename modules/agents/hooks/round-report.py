@@ -85,21 +85,23 @@ CONDITION = re.compile(r"(?<![^\s;&|(])\[\[\s.*?\s\]\](?![^\s;&|)])", re.DOTALL)
 ENVIRONMENT = re.compile(r"\A(?:\w+=(?:(?!\$_)[^\s)])*[ \t]+)+(?=[^\s)])")
 # An error from the shell itself, such as a failed cd, export or redirection, also exits 1:
 # "bash: line 1: cd: /x: ...", "zsh:cd:1: ...", "(eval):1: ...". So does git diff
-# --no-index when it cannot read a file, or a filter at the end of a pipeline. A shell's
-# error with a line number can follow output that did not end its line.
+# --no-index when it cannot read a file. A shell's error with a line number can follow
+# output that did not end its line.
 COMMAND_ERROR = re.compile(
     r"^(?:(?:\S*/)?(?:ba|da|z)?sh: |(?:\(eval\)|(?:\S*/)?zsh):(?:\w+:)?\d+: "
-    r"|error: Could not access |(?:head|tail|sort|uniq|wc|cat|tee): )"
+    r"|error: Could not access )"
     r"|(?:ba|da|z)?sh: (?:line )?\d+: |(?:\(eval\)|zsh):(?:\w+:)?\d+: ",
     re.MULTILINE,
 )
+# Under pipefail, an error from a filter at the end of a pipeline.
+FILTER_ERROR = re.compile(r"^(?:head|tail|sort|uniq|wc|cat|tee): ", re.MULTILINE)
 ERREXIT = re.compile(
     r"\bset\s+(?:-\w+\s+(?:\w+\s+)?)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b",
     re.IGNORECASE,
 )
 # Only a failed cd ends the command here, and it says so unless its messages are redirected.
 CD_GUARD = re.compile(
-    r"(\b(?:cd|pushd)\s[^;\n|&()<>]*)\|\|\s*(?:exit|return)(?:\s+\d+)?(?=\s*[;\n])"
+    r"((?:\A|[;\n])\s*(?:cd|pushd)\s[^;\n|&()<>]*)\|\|\s*(?:exit|return)(?:\s+\d+)?(?=\s*[;\n])"
 )
 # With one of these, a command can end before its last statement.
 ENDS_EARLY = re.compile(
@@ -719,14 +721,15 @@ def reads_status(command: str, code: str) -> bool:
     """Tell whether a command reads the status of an earlier part, directly or from a flag.
 
     A flag is a variable that the command changes more than once, or only on a condition.
-    Any other earlier use of a status, as in "make || touch failed", can leave one too.
+    Any other use of a status, as in "make || touch failed" or $(make && echo ok), counts too.
     """
     earlier = [text for text in STATEMENT.split(code) if text.strip(") \t")][:-1]
-    for name in VARIABLE_READ.findall(command):
-        for opening in re.finditer(rf'\b{name}="?\$\(', command):
-            earlier += STATEMENT.split(shell_code(command, opening.end(), nested=True)[0])
+    for opening in re.finditer(r"\$\(", command):
+        earlier += STATEMENT.split(shell_code(command, opening.end(), nested=True)[0])
+    for quoted in re.findall(r"`([^`]*)`", command):
+        earlier += STATEMENT.split(shell_code(quoted)[0])
     used = [part.lstrip(" \t(") for text in earlier for part in BRANCH.split(text)[:-1]]
-    if not all(SETUP.match(part) or STATUS_TEST.match(part) for part in used):
+    if not all(SETUP.match(part) or ANSWERED[1].match(part) for part in used):
         return True
     changed = Counter([*CHANGED.findall(code), *INCREMENTED.findall(code)])
     if any(name == "?" or name not in changed for name in STATUS_READ.findall(command)):
@@ -745,10 +748,16 @@ def reads_status(command: str, code: str) -> bool:
     )
 
 
+def shows_error(command: str, error: str) -> bool:
+    """Tell whether the output names an error of the shell or of a filter that decides."""
+    filtered = PIPEFAIL.search(command) and FILTER_ERROR.search(error)
+    return bool(filtered or COMMAND_ERROR.search(error))
+
+
 def is_answer(command: str, status: int | None, error: str) -> bool:
     """Whether an exit status is the documented answer of the command's last statement."""
     answer = ANSWERED.get(status) if status is not None else None
-    if not answer or COMMAND_ERROR.search(error):
+    if not answer or shows_error(command, error):
         return False
     code = flat_code(command, status)
     silent = not error.partition("\n")[2].strip()
