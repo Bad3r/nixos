@@ -72,7 +72,7 @@ pkgs.writeShellApplication {
               printf '%s\0' "$path"
             fi
           done |
-          git -C "$dir" --literal-pathspecs add -f --pathspec-from-file=- --pathspec-file-nul
+          git -C "$dir" update-index --add --replace -z --stdin
       fi
     }
 
@@ -184,14 +184,19 @@ pkgs.writeShellApplication {
       # changes, so it only gets its name once it is complete.
       partial="$GIT_MIRROR_ROOT/.partial-''${dir##*/}"
       downloaded="$partial/.git/git-mirror-downloaded"
+      if [ -e "$downloaded" ]; then
+        # Left by a checkout that was killed. No other sync uses this directory.
+        find "$partial/.git" -name '*.lock' -type f -delete
+        # The downloaded commit may be one that cannot be checked out.
+        retry_git "fetch" git -C "$partial" -c maintenance.auto=false fetch --prune origin || exit 1
+        git -C "$partial" update-ref HEAD '@{upstream}' || rm "$downloaded"
+      fi
       if [ ! -e "$downloaded" ]; then
         retry_git "clone" clone_partial || exit 1
         # A power loss must not keep the mark and lose the download.
         sync -f "$partial" || { log "$spec: flush failed"; exit 1; }
         touch "$downloaded"
       fi
-      # Left by a checkout that was killed. No other sync uses this directory.
-      find "$partial/.git" -name '*.lock' -type f -delete
       # Separate, so that a failed smudge filter does not repeat the download.
       retry_git "checkout" git -C "$partial" reset -q --hard || exit 1
       chmod g+s "$partial" || { log "$spec: chmod failed"; exit 1; }

@@ -284,6 +284,23 @@ sync_ok
 [[ $(git -C "$mirror" stash list | wc -l) == 1 ]] || fail 'the finished update was stashed again'
 printf '%s\n' 'ok: an interrupted update is finished by the next sync'
 
+new_case broken-first-commit
+rm -r "$mirror"
+git config --global filter.missing.clean cat
+printf '*.txt filter=missing\n' >"$upstream/.gitattributes"
+git -C "$upstream" add .gitattributes
+git -C "$upstream" commit -qm attributes
+git config --global filter.missing.required true
+git config --global filter.missing.smudge "grep -v initial"
+if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the broken commit was checked out'; fi
+advance
+sync_ok
+git config --global --remove-section filter.missing
+if grep -Fq 'Cloning into' "$case_root/sync.log"; then fail 'a new upstream commit repeated the download'; fi
+[[ $(<"$mirror/source.txt") == updated ]] || fail 'the fixed commit was not checked out'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a broken commit'
+printf '%s\n' 'ok: a first checkout moves on to the commit that upstream fixed'
+
 new_case failed-checkout
 rm -r "$mirror"
 printf '*.txt filter=flaky\n' >"$upstream/.gitattributes"
@@ -325,6 +342,28 @@ grep -Fq "refusing to overwrite local path 'sub/CLAUDE.md'" "$case_root/sync.log
 [[ $(git -C "$mirror" rev-parse HEAD) == "$before" ]] || fail 'submodule collision changed HEAD'
 [[ $(cat "$mirror/sub/CLAUDE.md") == 'local instructions' ]] || fail 'submodule replacement removed local content'
 printf '%s\n' 'ok: populated submodules survive gitlink bumps and block their replacement'
+
+worker="$test_root/worker"
+new_case interrupted-submodule-directory
+add_gitlink sub
+git -C "$upstream" commit -qm submodule
+sync_ok
+printf '*.slow filter=stall\n' >"$mirror/.git/info/attributes"
+git -C "$upstream" rm -q --cached sub
+mkdir "$upstream/sub"
+printf 'upstream file\n' >"$upstream/sub/README.md"
+printf 'last\n' >"$upstream/sub/zz.slow"
+git -C "$upstream" add sub
+git -C "$upstream" commit -qm 'submodule directory'
+git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
+kill_in_checkout
+git config --global --remove-section filter.stall
+[[ -e $mirror/sub/README.md ]] || fail 'the killed update wrote no file'
+rm "$mirror/.git/index.lock"
+sync_ok
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after the interrupted conversion'
+printf '%s\n' 'ok: an interrupted conversion of a submodule to a directory is finished'
+worker="$real_worker"
 
 for conversion in removal directory; do
 	new_case "submodule-$conversion"
