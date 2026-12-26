@@ -25,6 +25,9 @@ for name in expired .hidden; do
 	sed -i "s/^DeletionDate=.*/DeletionDate=$(date -d '11 days ago' +%FT%T)/" "$trash/info/$name.trashinfo"
 done
 
+mkdir "$trash/files/no-record"
+echo content >"$trash/files/no-record/file"
+
 rip-expire-trash "$trash" >"$test_root/output" 2>&1 || fail "exit $?: $(<"$test_root/output")"
 
 [[ $(<"$trash/files/recent/src/file") == content ]] || fail 'a recently trashed directory lost its old file'
@@ -32,7 +35,7 @@ rip-expire-trash "$trash" >"$test_root/output" 2>&1 || fail "exit $?: $(<"$test_
 printf 'PASS a recently trashed directory keeps its old files\n'
 
 [[ $(ls -A "$trash/files") == recent ]] || fail "expired entries are left: $(ls -A "$trash/files")"
-printf 'PASS expired entries are deleted\n'
+printf 'PASS expired entries and those without a record are deleted\n'
 
 # Needs a mount namespace, which not every build sandbox allows.
 if unshare -rm true 2>/dev/null; then

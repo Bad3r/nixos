@@ -165,11 +165,15 @@ let
             skipped if anything (real directory, file, or stale symlink with
             a different target) already exists at `~/.local/share/Trash`.
             Changing this option will not retarget an existing symlink:
-            remove `~/.local/share/Trash` manually, then rebuild, to pick up
-            the new value.
+            `unlink ~/.local/share/Trash`, then rebuild before trashing
+            anything. `trash-cli` creates a real directory there when the
+            symlink is missing, also after `rip` moved the symlink itself to
+            the trash.
 
             `rip-expire-trash.timer` deletes entries daily, ten days after they
-            were trashed.
+            were trashed. It empties this path only, not a real directory at
+            `~/.local/share/Trash`. Files in the store without a `.trashinfo`
+            record cannot be restored, and it deletes them at any age.
           '';
           example = "/home/alice/.local/share/Trash";
         };
