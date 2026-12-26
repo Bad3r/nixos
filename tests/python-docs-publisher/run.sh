@@ -10,6 +10,7 @@ fi
 tmpdir="$(mktemp -d)"
 cleanup() {
 	if [[ -d ${tmpdir} ]]; then
+		chmod -R u+rwx "${tmpdir}" 2>/dev/null || true
 		rm -r "${tmpdir}"
 	fi
 }
@@ -144,6 +145,31 @@ rev_count="$(find "${output}/revisions" -mindepth 1 -maxdepth 1 -type d | wc -l)
 if [[ ${rev_count} -ne 3 ]]; then
 	printf 'expected 3 revisions after already-current prune, got %s\n' "${rev_count}" >&2
 	exit 1
+fi
+
+# An unreadable revisions directory must fail pruning instead of exiting 0.
+if [[ "$(id -u)" -ne 0 ]]; then
+	chmod 0300 "${output}/revisions"
+	cd "${output}"
+	if PYTHON_DOCS_CURL_MODE=large "${publisher}" >stdout.log 2>stderr.log; then
+		chmod 0700 "${output}/revisions"
+		printf '%s\n' 'publisher exited 0 when revisions directory was unreadable' >&2
+		exit 1
+	else
+		publisher_status=$?
+	fi
+	chmod 0700 "${output}/revisions"
+	if [[ ${publisher_status} -ne 1 ]]; then
+		printf 'publisher returned %s when revisions directory was unreadable\n' "${publisher_status}" >&2
+		cat stderr.log >&2
+		exit 1
+	fi
+	if ! grep -Fq 'Permission denied' stderr.log; then
+		printf '%s\n' 'find permission error was not reported' >&2
+		cat stderr.log >&2
+		exit 1
+	fi
+	cd "${tmpdir}"
 fi
 
 printf '%s\n' 'ok: curl failures propagate and large buffered pages publish successfully'

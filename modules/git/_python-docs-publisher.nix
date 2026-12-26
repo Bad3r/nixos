@@ -46,15 +46,29 @@ pkgs.writeShellApplication {
     }
 
     prune_revisions() {
+      local keep_revision entries_fd entries_pid kept entry old_path
+      local -a entries=()
+
       keep_revision="''${1:-}"
       [ -d "$output_root/revisions" ] || return 0
+
+      # Use an explicit FD and wait so find/sort failures propagate under
+      # pipefail before any revision directory is deleted.
+      exec {entries_fd}< <(
+        find "$output_root/revisions" -mindepth 1 -maxdepth 1 -type d ! -name '.tmp-*' -printf '%T@ %p\0' |
+          sort -z -nr
+      )
+      entries_pid=$!
+      mapfile -d "" -t -u "$entries_fd" entries
+      exec {entries_fd}<&-
+      wait "$entries_pid"
 
       kept=0
       if [ -n "$keep_revision" ] && [ -d "$keep_revision" ]; then
         kept=1
       fi
 
-      while IFS= read -r -d "" entry; do
+      for entry in "''${entries[@]}"; do
         old_path=''${entry#* }
         if [ -n "$keep_revision" ] && [ "$old_path" = "$keep_revision" ]; then
           continue
@@ -66,10 +80,7 @@ pkgs.writeShellApplication {
         log "pruning old Python docs revision: $old_path"
         find "$old_path" -depth -mindepth 1 -delete
         rmdir "$old_path"
-      done < <(
-        find "$output_root/revisions" -mindepth 1 -maxdepth 1 -type d ! -name '.tmp-*' -printf '%T@ %p\0' |
-          sort -z -nr
-      )
+      done
     }
 
     resolve_stable_branch() {
