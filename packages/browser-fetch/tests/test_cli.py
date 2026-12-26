@@ -161,6 +161,7 @@ class MainTest(unittest.TestCase):
         self.fake.serve(
             {
                 "https://example.org": {"status": 200, "headers": {"Content-Type": "text/plain"}},
+                "https://example.org/": {"status": 200, "headers": {"Content-Type": "text/plain"}},
                 "https://example.org/old": {"status": 301, "headers": {"Location": "/new"}},
                 "https://example.org/new": {"status": 404},
                 "https://example.org/a%2Fb": {"status": 301, "headers": {"Location": "/a/b"}},
@@ -171,13 +172,27 @@ class MainTest(unittest.TestCase):
                 "https://example.org/?q=a&b": {"status": 404},
             }
         )
-        _, out, _ = self.run_main("--json", "https://Example.org")
-        self.assertNotIn("finalUrl", json.loads(out))
+        for spelled in (
+            "https://Example.org",
+            "https://example.org/x/%2e%2e",
+            r"https://example.org\.",
+        ):
+            _, out, _ = self.run_main("--json", spelled)
+            self.assertNotIn("finalUrl", json.loads(out))
         _, out, _ = self.run_main("--json", "https://example.org/old")
         self.assertEqual(json.loads(out)["finalUrl"], "https://example.org/new")
         for escaped, plain in (("a%2Fb", "a/b"), ("a%2Fb/c", "a/b%2Fc"), ("?q=a%26b", "?q=a&b")):
             _, out, _ = self.run_main("--json", f"https://example.org/{escaped}")
             self.assertEqual(json.loads(out)["finalUrl"], f"https://example.org/{plain}")
+
+    def test_firefoxs_escaped_apostrophe_is_no_redirect(self) -> None:
+        """Firefox writes an apostrophe in a query as %27, which is the URL asked for."""
+        url = "https://example.org/?q=it's"
+        rendered = url.replace("'", "%27")
+        self.browser.rendered = browser.Rendered(rendered, 200, "text/html", "<p>hi</p>")
+        _, out, _ = self.run_main("--json", "--browser", "always", url)
+        self.assertEqual(json.loads(out)["via"], "browser")
+        self.assertNotIn("finalUrl", json.loads(out))
 
     def test_raw_failure_still_prints_the_warnings(self) -> None:
         """A page that failed under --raw keeps the warnings of its fetch."""

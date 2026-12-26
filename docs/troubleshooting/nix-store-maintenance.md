@@ -32,8 +32,8 @@ sss-nix-repair
 What it does:
 
 1. Runs `nh clean all --keep-since 14d --keep 3`
-2. Runs `sudo nix store verify --all --repair --no-trust`
-3. Maps corrupted paths to user/system generations
+2. Runs `sudo nix-store --verify --check-contents --repair`, which downloads or rebuilds damaged paths
+3. Maps paths it could not repair to user/system generations
 4. Lists all user/system generations
 5. Prompts before deleting non-current corrupted generations
 6. Runs `sudo nix store gc` when deletions were performed
@@ -49,18 +49,25 @@ sss-nix-repair --no-clean --no-verify
 sss-nix-repair --help # or -h
 ```
 
+`--trust` also reports paths without a trusted signature.
+It never deletes generations for them.
+
 ## Manual Fallback Commands
 
 If the helper command is unavailable, use:
 
 ```sh
 nh clean all --keep-since 14d --keep 3
-sudo nix store verify --all --repair --no-trust
+sudo nix-store --verify --check-contents --repair
 ```
 
-Then inspect roots for any reported corrupted path and handle impacted generations manually:
+Nix does not report a failed rebuild.
+Check every path reported as `was modified` or `disappeared` again, then find the generations that use a path that still fails and handle them manually.
+A path removed from the database has no roots; compare it with `readlink` of the profile links instead.
+Nix reports such a path only once, so also run `nix-store --verify-path` on the `readlink` target of every generation link:
 
 ```sh
+nix-store --verify-path /nix/store/<path>
 nix-store -q --roots /nix/store/<path>
 nix-env -p ~/.local/state/nix/profiles/profile --list-generations
 sudo nix-env -p /nix/var/nix/profiles/system --list-generations

@@ -41,6 +41,9 @@ _: {
           package = null;
           profiles.default.userSettings = {
             "workbench.colorTheme" = "Dark 2026";
+            # Also stops crash reports and A/B experiments.
+            "telemetry.telemetryLevel" = "off";
+            "telemetry.feedback.enabled" = false;
           };
         };
       };

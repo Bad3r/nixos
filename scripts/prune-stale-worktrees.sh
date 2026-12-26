@@ -25,10 +25,10 @@ scanned roots and deletes the local branch. Dry-run unless --apply.
 
 options:
   --apply                     perform safe deletions (default: dry-run)
-  --force                     also prune candidates with unpushed commits or a
-                              dirty worktree; unpushed tips are kept as backup
-                              refs and dirty state is stashed first (implies
-                              --apply)
+  --force                     also prune candidates whose commits are not known
+                              to be on the remote, or with a dirty worktree;
+                              tips are kept as backup refs and dirty state is
+                              stashed first (implies --apply)
   --root DIR                  worktree root to scan (repeatable,
                               default: \$HOME/trees)
   --repo DIR                  repository to scan even when it has no worktree
@@ -316,19 +316,64 @@ for extra in ${extra_repos[@]+"${extra_repos[@]}"}; do
 done
 
 # Per-repo working state, populated by load_repo_state.
-declare -A pre_fetch_sha=()
+declare -A last_upstream=() # branch -> last-seen commit of its upstream
+declare -A pull_heads=()
+pull_heads_loaded=false
+declare -A branch_in_use=() # branch -> worktree that rebases or bisects it
 declare -A branch_worktree=()
 declare -A worktree_locked=()
+declare -A worktree_registered=() # resolved path -> path as Git has it
 main_worktree=""
 main_branch=""
 
-snapshot_remote_refs() {
-	local repo line
-	pre_fetch_sha=()
-	while IFS= read -r line; do
-		[[ -n ${line} ]] || continue
-		pre_fetch_sha["${line%% *}"]="${line#* }"
-	done < <(git -C "$1" for-each-ref --format='%(refname:short) %(objectname)' refs/remotes)
+# Fetching with --prune deletes the tracking refs of the candidates, in a dry run
+# too. refs/prune-upstream keeps their commits for the runs that follow.
+remember_upstreams() {
+	local repo branch tracking_ref sha
+	repo="$1"
+	# First, because a leftover "a" would block recording "a/b".
+	while IFS= read -r branch; do
+		git -C "${repo}" show-ref --verify --quiet "refs/heads/${branch}" ||
+			git -C "${repo}" update-ref -d "refs/prune-upstream/${branch}" || return 1
+	done < <(git -C "${repo}" for-each-ref --format='%(refname:lstrip=2)' refs/prune-upstream)
+
+	while read -r branch tracking_ref; do
+		[[ ${tracking_ref} == refs/remotes/* ]] || continue
+		if sha="$(git -C "${repo}" rev-parse --verify --quiet "${tracking_ref}")"; then
+			printf 'update refs/prune-upstream/%s %s\n' "${branch}" "${sha}"
+		fi
+	done < <(git -C "${repo}" for-each-ref --format='%(refname:lstrip=2) %(upstream)' refs/heads) |
+		git -C "${repo}" update-ref --stdin || return 1
+
+	last_upstream=()
+	while read -r branch sha; do
+		last_upstream["${branch}"]="${sha}"
+	done < <(git -C "${repo}" for-each-ref --format='%(refname:lstrip=2) %(objectname)' refs/prune-upstream)
+}
+
+# is_on_remote <repo> <tip>
+# True when a remote branch contains the tip or a pull request has it as its
+# head. GitHub keeps refs/pull/<n>/head after the branch is deleted, in the
+# repository that the pull request was opened against.
+is_on_remote() {
+	local repo remote tip containing heads sha
+	repo="$1"
+	tip="$2"
+	containing="$(git -C "${repo}" for-each-ref --count=1 --contains "${tip}" refs/remotes)" || return 1
+	[[ -z ${containing} ]] || return 0
+	if [[ ${pull_heads_loaded} == false ]]; then
+		pull_heads_loaded=true
+		while IFS= read -r remote; do
+			if ! heads="$(git -C "${repo}" ls-remote "${remote}" 'refs/pull/*/head')"; then
+				error_msg "cannot list the pull requests of ${remote} for ${repo}"
+				continue
+			fi
+			while IFS=$'\t' read -r sha _; do
+				[[ -z ${sha} ]] || pull_heads["${sha}"]=1
+			done <<<"${heads}"
+		done < <(git -C "${repo}" remote)
+	fi
+	[[ -n ${pull_heads["${tip}"]:-} ]]
 }
 
 load_worktree_map() {
@@ -336,6 +381,7 @@ load_worktree_map() {
 	repo="$1"
 	branch_worktree=()
 	worktree_locked=()
+	worktree_registered=()
 	main_worktree=""
 	main_branch=""
 	current_path=""
@@ -343,7 +389,9 @@ load_worktree_map() {
 	while IFS= read -r -d '' entry; do
 		case "${entry}" in
 		worktree\ *)
-			current_path="$(canonical "${entry#worktree }")"
+			# -m: the worktree and its parent directories can be gone.
+			current_path="$(readlink -m -- "${entry#worktree }")"
+			worktree_registered["${current_path}"]="${entry#worktree }"
 			if ${first}; then
 				main_worktree="${current_path}"
 				first=false
@@ -360,7 +408,109 @@ load_worktree_map() {
 			;;
 		esac
 	done < <(git -C "${repo}" worktree list --porcelain -z)
+	load_branches_in_use "${repo}"
 }
+
+# load_branches_in_use <repo>
+# Git refuses to delete a branch that a worktree is rebasing or bisecting, but
+# lists that worktree as detached.
+load_branches_in_use() {
+	local common_dir admin_dir file name worktree
+	branch_in_use=()
+	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"
+	for admin_dir in "${common_dir}/" "${common_dir}"/worktrees/*/; do
+		worktree="${main_worktree}"
+		[[ ${admin_dir} == "${common_dir}/" ]] || worktree="$(linked_worktree_path "${admin_dir}")" || continue
+		for file in rebase-merge/head-name rebase-apply/head-name rebase-merge/update-refs BISECT_START; do
+			[[ -f ${admin_dir}${file} ]] || continue
+			while IFS= read -r name; do
+				# update-refs also lists two commits for each ref.
+				[[ ${file} != */update-refs || ${name} == refs/heads/* ]] || continue
+				name="${name#refs/heads/}"
+				[[ -z ${name} ]] || branch_in_use["${name}"]="${worktree}"
+			done <"${admin_dir}${file}"
+		done
+	done
+}
+
+# linked_worktree_path <admin dir with a trailing slash>
+linked_worktree_path() {
+	local link
+	link="$(cat "$1gitdir" 2>/dev/null)" || return 1
+	# worktree.useRelativePaths stores the link relative to its directory.
+	[[ ${link} == /* ]] || link="$1${link}"
+	readlink -m -- "${link%/.git}"
+}
+
+# missing_worktree_history <repo> <registered path>
+# What Git keeps for a missing worktree and deletes when it is unregistered: the
+# autostash of a rebase or merge, and submodule commits and stashes that are on no remote.
+missing_worktree_history() {
+	local common_dir admin_dir worktree git_dir name
+	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 1
+	for admin_dir in "${common_dir}"/worktrees/*/; do
+		worktree="$(linked_worktree_path "${admin_dir}")" || continue
+		[[ ${worktree} == "$(readlink -m -- "$2")" ]] || continue
+		set_aside_changes "${admin_dir%/}" ""
+		[[ -d ${admin_dir}modules ]] || return 0
+		while IFS= read -r -d '' git_dir; do
+			git_dir="${git_dir%/HEAD}"
+			[[ -d ${git_dir}/objects ]] || continue
+			name="${git_dir#"${admin_dir}modules/"}"
+			set_aside_changes "${git_dir}" " in ${name}"
+			submodule_history "${git_dir}" "${name}" ||
+				printf 'unreadable history in %s\n' "${git_dir}"
+		done < <(find "${admin_dir}modules" -name HEAD -print0)
+		wait "$!"
+		return
+	done
+	return 1
+}
+
+# set_aside_changes <git dir> <suffix for the message>
+# Only these files name what a rebase or merge with autostash set aside.
+set_aside_changes() {
+	local file
+	for file in "$1"/rebase-{merge,apply}/autostash "$1/MERGE_AUTOSTASH"; do
+		[[ ! -s ${file} ]] || printf 'uncommitted changes set aside%s: %s\n' "$2" "$(<"${file}")"
+	done
+}
+
+# submodule_history <git dir> <name>
+submodule_history() (
+	# core.worktree names the missing directory.
+	export GIT_DIR="$1" GIT_WORK_TREE=/
+	# Git cannot list the reflog of an unborn HEAD, which may still name commits.
+	git rev-parse --verify --quiet HEAD >/dev/null || return 1
+	# Git ignores a reflog that it cannot open.
+	[[ ! -e $1/logs || (-d $1/logs && -x $1/logs) ]] || return 1
+	[[ ! -e $1/logs/HEAD || (-f $1/logs/HEAD && -r $1/logs/HEAD) ]] || return 1
+	# The reflog has the commits that a detached HEAD has moved away from.
+	reflog="$(git reflog show --format=%H HEAD --)" || return 1
+	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
+	# Tags of a remote can be on none of its branches. Without an answer from it,
+	# its tags count as local.
+	pushed_tags=()
+	if [[ -n $(git tag) ]]; then
+		# Without these, git and ssh can open the SSH_ASKPASS dialog.
+		export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS='' SSH_ASKPASS_REQUIRE=never
+		mapfile -t pushed_tags < <(git remote | while IFS= read -r remote; do
+			git ls-remote --tags --refs "${remote}" </dev/null || true
+		done |
+			cut -f1 | git cat-file --batch-check='%(objectname)' | sed '/ missing$/d')
+	fi
+	git log --format="unpushed commit in $2: %h %s" \
+		--exclude=refs/stash --exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes "${pushed_tags[@]}" -- || return 1
+	stashes="$(git stash list --format="stash in $2: %gs")" || return 1
+	# The list comes from the reflog, which can be gone while the stash is not.
+	# A broken ref reads like a missing one.
+	if [[ -z ${stashes} ]] && git show-ref --verify --quiet refs/stash; then
+		stashes="$(git log -1 --format="stash in $2: %s" refs/stash --)" || return 1
+	elif [[ -z ${stashes} && (-e $1/refs/stash || -e $1/logs/refs/stash) ]]; then
+		return 1
+	fi
+	[[ -z ${stashes} ]] || printf '%s\n' "${stashes}"
+)
 
 default_branch_of() {
 	local repo head_ref
@@ -458,21 +608,37 @@ delete_branch() {
 	# The explicit return keeps the backup mandatory even when this function
 	# runs in an if-condition context where errexit is suspended.
 	create_backup_ref "${repo}" "${branch}" "${tip}" || return 1
-	git -C "${repo}" branch -q -D "${branch}"
+	git -C "${repo}" branch -q -D "${branch}" || return 1
+	git -C "${repo}" update-ref -d "refs/prune-upstream/${branch}"
 }
 
 process_branch() {
-	local repo branch upstream tip worktree pushed drift reason status_class
+	local repo branch tip worktree missing_path missing_history pushed drift reason status_class
 	repo="$1"
 	branch="$2"
-	upstream="$3"
-	tip="$4"
+	tip="$3"
 
 	worktree="${branch_worktree[${branch}]:-none}"
 	drift=""
 
-	if [[ -n ${upstream} && -n ${pre_fetch_sha[${upstream}]:-} ]]; then
-		if [[ ${pre_fetch_sha[${upstream}]} == "${tip}" ]]; then
+	if ! branch_matches_filters "${branch}"; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped excluded "" ""
+		return
+	fi
+
+	if [[ ${branch} == main || ${branch} == master || ${branch} == "${repo_default_branch}" ]]; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped protected "" ""
+		return
+	fi
+
+	if [[ ${branch} == "${main_branch}" || ${worktree} == "${main_worktree}" ]]; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped checked-out "" ""
+		return
+	fi
+
+	if [[ -n ${last_upstream[${branch}]:-} ]]; then
+		# A branch behind its upstream has nothing of its own.
+		if git -C "${repo}" merge-base --is-ancestor "${tip}" "${last_upstream[${branch}]}" 2>/dev/null; then
 			pushed=verified
 		else
 			pushed=unpushed
@@ -480,24 +646,25 @@ process_branch() {
 	else
 		pushed=unverified
 	fi
+	if [[ ${pushed} != verified ]] && is_on_remote "${repo}" "${tip}"; then
+		pushed=verified
+	fi
 
-	if ! branch_matches_filters "${branch}"; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped excluded "${pushed}" ""
+	if [[ -n ${branch_in_use[${branch}]:-} ]]; then
+		worktree="${branch_in_use[${branch}]}"
+		if [[ ! -d ${worktree} ]]; then
+			if ! missing_history="$(missing_worktree_history "${repo}" "${worktree}")"; then
+				missing_history+="${missing_history:+$'\n'}unreadable submodule history"
+			fi
+			[[ -z ${missing_history} ]] || error_msg "missing worktree ${worktree}: ${missing_history}"
+		fi
+		record_branch "${repo}" "${branch}" "${worktree}" skipped in-use "${pushed}" ""
+		count_blocked=$((count_blocked + 1))
 		return
 	fi
 
-	if [[ ${branch} == main || ${branch} == master || ${branch} == "${repo_default_branch}" ]]; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped protected "${pushed}" ""
-		return
-	fi
-
-	if [[ ${branch} == "${main_branch}" || ${worktree} == "${main_worktree}" ]]; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped checked-out "${pushed}" ""
-		return
-	fi
-
-	if [[ ${pushed} == unpushed && ${mode} != force ]]; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped unpushed "${pushed}" ""
+	if [[ ${pushed} != verified && ${mode} != force ]]; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped "${pushed}" "${pushed}" ""
 		count_blocked=$((count_blocked + 1))
 		return
 	fi
@@ -514,9 +681,17 @@ process_branch() {
 			return
 		fi
 		if [[ ! -d ${worktree} ]]; then
-			# Registration survives but the directory is gone; branch-only cleanup,
-			# 'git worktree prune' clears the stale registration afterwards.
+			missing_path="${worktree}"
 			worktree=missing
+			if ! missing_history="$(missing_worktree_history "${repo}" "${worktree_registered[${missing_path}]}")"; then
+				missing_history+="${missing_history:+$'\n'}unreadable submodule history"
+			fi
+			if [[ -n ${missing_history} ]]; then
+				error_msg "keeping missing worktree ${missing_path}: ${missing_history}"
+				record_branch "${repo}" "${branch}" "${worktree}" skipped unpushed-submodule "${pushed}" ""
+				count_blocked=$((count_blocked + 1))
+				return
+			fi
 		fi
 	fi
 
@@ -569,6 +744,16 @@ process_branch() {
 		return
 	fi
 
+	# Git refuses to delete a branch while its missing worktree is registered.
+	if [[ ${worktree} == missing ]]; then
+		if ! git -C "${repo}" worktree remove "${worktree_registered[${missing_path}]}"; then
+			record_branch "${repo}" "${branch}" "${worktree}" skipped worktree-remove-failed "${pushed}" ""
+			count_blocked=$((count_blocked + 1))
+			return
+		fi
+		remove_empty_container "${missing_path}"
+	fi
+
 	if ! delete_branch "${repo}" "${branch}" "${tip}"; then
 		record_branch "${repo}" "${branch}" "${worktree}" skipped branch-delete-failed "${pushed}" "${drift}"
 		count_blocked=$((count_blocked + 1))
@@ -579,13 +764,21 @@ process_branch() {
 }
 
 process_repo() {
-	local repo line branch upstream track tip
+	local repo branch upstream track tip
 	repo="$1"
+	pull_heads=()
+	pull_heads_loaded=false
 
-	snapshot_remote_refs "${repo}"
+	if ! remember_upstreams "${repo}"; then
+		error_msg "cannot record the upstream commits of ${repo}"
+		record_repo "${repo}" failed
+		count_blocked=$((count_blocked + 1))
+		return
+	fi
 
 	local fetch_err
-	if ! fetch_err="$(git -C "${repo}" fetch --all --prune --quiet 2>&1)"; then
+	# Automatic maintenance unregisters missing worktrees without a check.
+	if ! fetch_err="$(git -C "${repo}" -c maintenance.auto=false fetch --all --prune --quiet 2>&1)"; then
 		error_msg "fetch failed for ${repo}: ${fetch_err}"
 		record_repo "${repo}" failed
 		count_blocked=$((count_blocked + 1))
@@ -608,15 +801,13 @@ process_repo() {
 			fi
 			continue
 		fi
-		process_branch "${repo}" "${branch}" "${upstream}" "${tip}"
+		process_branch "${repo}" "${branch}" "${tip}"
 	done < <(git -C "${repo}" for-each-ref \
-		--format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
+		--format='%(refname:lstrip=2)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
 
+	# No 'git worktree prune': the next run would take a skipped candidate whose
+	# worktree it unregistered for a branch without one, and delete it.
 	if [[ ${mode} != dry-run ]]; then
-		if ! git -C "${repo}" worktree prune; then
-			error_msg "worktree prune failed for ${repo}"
-			count_blocked=$((count_blocked + 1))
-		fi
 		if ! expire_backup_refs "${repo}"; then
 			error_msg "backup ref expiry failed for ${repo}"
 			count_blocked=$((count_blocked + 1))

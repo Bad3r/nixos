@@ -15,7 +15,7 @@ from kagi_search import cli, client, fetch, webrun
 from kagi_search.page import Hit
 
 from tests.captured import CAPTURED
-from tests.test_webrun import FakeFetch, FakeRender, FakeSearch, run_main
+from tests.test_webrun import FakeConvert, FakeFetch, FakeRender, FakeSearch, run_main
 
 SESSION = "parity-session"
 EXAMPLE = "https://example.com/"
@@ -47,6 +47,7 @@ class Replay:
         self.search = FakeSearch([])
         self.fetch = FakeFetch(PAGES)
         self.render = FakeRender(ARXIV_PAGES)
+        self.convert = FakeConvert()
         self.logged: list[str] = []
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{webrun.state_name(SESSION)}.json"
@@ -62,6 +63,7 @@ class Replay:
             search=self.search,
             fetch=self.fetch,
             render=self.render,
+            convert=self.convert,
             images=True,
             directory=self.directory,
             now=lambda: stamp,
@@ -230,6 +232,7 @@ class CaptureTest(ParityTestCase):
             search=search,
             fetch=replay.fetch,
             render=replay.render,
+            convert=replay.convert,
             images=True,
             directory=self.directory,
             now=lambda: at(22, 0, 0),
@@ -283,7 +286,8 @@ class DeadlineTest(ParityTestCase):
         with unittest.mock.patch.object(webrun, "CALL_DEADLINE_SECONDS", TEST_MARGIN_SECONDS):
             response = replay.call({"search_query": [{"q": "a"}]})
         self.assertEqual(replay.search.calls, [])
-        self.assertEqual(response["output"], webrun.EMPTY_SEARCH)
+        self.assertIn(webrun.SEARCH_NOT_RUN, cast("str", response["output"]))
+        self.assertIsNone(FORBIDDEN.search(cast("str", response["output"])))
 
 
 SLOW_FETCH_SECONDS = 0.15

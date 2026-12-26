@@ -4,13 +4,15 @@
 
 Subcommands, each reading its hook payload on stdin:
   log-failure  PostToolUseFailure: append the failed call to the session log.
+  log-edit     PostToolUse of an edit tool: record the state it left each file in.
   round-start  UserPromptSubmit: snapshot the git working tree.
   round-end    Stop: show the files changed and calls failed this round, and
                send the agent back once to account for them.
 
-Antigravity runs log-failure on every PostToolUse, round-start on each
-PreInvocation, and round-end on Stop; from_antigravity maps its payloads onto
-the Claude Code fields the handlers read, and to_antigravity maps the reply.
+Antigravity runs log-failure on every PostToolUse, log-edit after its edit
+tools, round-start on each PreInvocation, and round-end on Stop;
+from_antigravity maps its payloads onto the Claude Code fields the handlers
+read, and to_antigravity maps the reply.
 """
 
 from __future__ import annotations
@@ -20,12 +22,13 @@ import json
 import os
 import re
 import selectors
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import IO, cast
+from typing import IO, NamedTuple, cast
 
 type Json = dict[str, object]
 
@@ -39,12 +42,182 @@ HASH_COUNT_CAP = 200
 UNTRACKED_DIR_CAP = 200
 UNTRACKED_CAP = 500
 PORCELAIN_PREFIX = 3
-# Exit 1 from these as the last command means "no match" or "differs".
-NO_MATCH = re.compile(
-    r"(?:^|[|;&]\s*)(?:grep|rg|egrep|fgrep|diff|test|\[|git\s+(?:diff|grep))(?:\s|$)[^|;&]*$",
+GIT = r"git(?:\s+(?:-[Cc]\s+\S+|-(?![Cc]\s)\S+))*\s+"
+# Exit statuses that are these commands' documented answer, not an error: no
+# match, differs, not found, checks pending. systemctl's are left out, since a
+# failed unit or an unreachable manager can exit with the same status.
+ANSWERS = {
+    1: (
+        r"grep|rg|egrep|fgrep|diff|cmp|test|\[\[?|which|command\s+-v"
+        rf"|{GIT}(?:diff|grep|check-ignore|merge-base\s+--is-ancestor)"
+        # With a pid file, status 1 can also mean that the file is unreadable.
+        r"|pgrep(?!\s[^|;&]*(?<=\s)(?:-\w*F|--pidfile))"
+    ),
+    # Pending checks. git push and sleep are often joined to them and never exit 8 themselves.
+    8: rf"gh\s+pr\s+checks|{GIT}push|sleep",
+}
+ANSWERED = {
+    status: re.compile(rf"(?:{commands})(?:[\s)]|$)") for status, commands in ANSWERS.items()
+}
+# Setup says why it failed, unless its messages are redirected.
+SETUP = re.compile(
+    r"(?!.*2>)(?:(?:cd|pushd|echo|printf|export|set|true|exit|return)(?:[\s)]|$)"
+    r"|\w+=(?:(?!\$_)[^\s)])*[\s)]*$)"
 )
-REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+|&>")
+EXIT = re.compile(r"\b(?:exit|return)\s+(\d+)(?=[\s;)]|$)")
+# An "exit 1" that ends a command on purpose. After "||" it passes on a failed check.
+DELIBERATE = re.compile(r"(?:^|[;\n&(){]|\b(?:then|else|do)\s)\s*(?:exit|return)\s+[^\s;)]")
+STATUS_TEST = re.compile(r"(?:test|\[\[?)(?:[\s)]|$)")
+KEYWORDS = re.compile(
+    r"\A(?:[\s()!]|[012]?>{1,2}(?:\s*[^\s;&|()<>]+)?|(?:if|elif|then|else|do|while|until)(?!\S)|(?:fi|done)\b)*"
+)
+# Commands that only read, without the options that change something or give a verdict.
+READER = re.compile(
+    r"(?!find\s.*-(?:exec|ok|delete)|awk\s(?:.*\s)?-(?:f|-file)"
+    r"|sed\s(?:.*\s)?-(?:\w*i|-in-place)|sort\s(?:.*\s)?-(?:\w*[cCo]|-check|-output)"
+    r"|jq\s(?:.*\s)?-\w*e|gh\s+api\s(?!graphql\s|(?:.*\s)?(?:-X|--method)[\s=]*GET\b)"
+    r"(?:.*\s)?-(?:\w*[XfF]|-method|-field|-raw|-input)"
+    r"|gh\s.*(?:2>\s*[^\s)]|>.*2>)|.*--exit-status)"
+    r"(?:awk|basename|cat|cut|date|dirname|du|file|find|head|hostname|id|jq|ls|mktemp|nproc|ps|pwd"
+    r"|readlink|realpath|sed|seq|sort|stat|tail|tr|uname|uniq|wc|whoami|gh\s+(?:api|\w+\s+(?:list|view))"
+    rf"|{GIT}(?:branch\s+--show-current|describe|log|ls-files|remote\s+(?:-v|get-url)"
+    r"|rev-list|rev-parse|show|status))(?:[\s)]|$)"
+)
+# Reads that print an error when they fail, and that error. It can follow output that did
+# not end its line.
+LOUD_READER = re.compile(r"(?:cat|ls|pwd)\b|git\s(?!.*\s-(?:q|-quiet)\b)")
+LOUD_ERROR = re.compile(r"(?:cat|error|fatal|ls|pwd): |\(os error \d+\)$", re.MULTILINE)
+# Commands whose failure a later test cannot stand for.
+HARMLESS = re.compile(
+    r"(?:(?:cd|pushd|popd|echo|printf|export|set|shopt|unset|true|false|:|let|read|shift|sleep"
+    r"|exit|return|break|continue|exec\s+\d*[<>]\S*)(?:[\s)]|$)"
+    r"|(?:(?:local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?\w+(?:\+?=(?:\([^()]*\)|[^\s()]*)|\+\+|--)[\s)]*$)"
+)
+# Between these brackets, "&&" and "||" belong to the test.
+CONDITION = re.compile(r"(?<![^\s;&|(])\[\[\s.*?\s\]\](?![^\s;&|)])", re.DOTALL)
+# Variables set for one command only.
+ENVIRONMENT = re.compile(r"\A(?:\w+=(?!\()(?:(?!\$_)[^\s)])*[ \t]+)+(?=[^\s)])")
+# An error from the shell itself, such as a failed cd, export or redirection, also exits 1:
+# "bash: line 1: cd: /x: ...", "zsh:cd:1: ...", "(eval):1: ...". So does git diff
+# --no-index when it cannot read a file. A shell's error with a line number can follow
+# output that did not end its line.
+COMMAND_ERROR = re.compile(
+    r"^(?:(?:\S*/)?(?:ba|da|z)?sh: |(?:\(eval\)|(?:\S*/)?zsh):(?:\w+:)?\d+: "
+    r"|error: Could not access )"
+    r"|(?:ba|da|z)?sh: (?:line )?\d+: |(?:\(eval\)|zsh):(?:\w+:)?\d+: ",
+    re.MULTILINE,
+)
+# Under pipefail, an error from a filter at the end of a pipeline.
+FILTER_ERROR = re.compile(r"^(?:head|tail|sort|uniq|wc|cat|tee): ", re.MULTILINE)
+# When a test decides, an error from a command that only reads. `ls` can be eza, which puts the
+# path first.
+READER_ERROR = re.compile(
+    r"^(?:(?:awk|cat|cut|error|fatal|gh|GraphQL|HTTP \d+|jq|ls|sed|stat|wc): "
+    r"|(?:date|find|head|sort|tail): (?:cannot|invalid|unknown|unrecognized|option|missing)\b"
+    r"|(?:grep|rg|diff|pgrep): (?!(?:.*: )?warning: |.*: binary file matches$)"
+    r"|no pull requests found |failed to |could not "
+    r"|error connecting to |[Uu]nknown (?:JSON field|flag|command)|(?:Get|Post) \"https?:"
+    r"|\w+: .*: (?:No such file|Permission denied|Is a directory|Not a directory)\b"
+    r"|\"[^\"\n]*\": .*\(os error \d+\)$)",
+    re.MULTILINE,
+)
+# awk with a status of its own.
+AWK_EXIT = re.compile(
+    r"\bawk\b(?:[^\n;|&'\"]|'[^']*'|\"[^\"]*\")*(?:'[^']*|\"[^\"]*)\bexit\b\s*(?!0\s*[;}'\"])[^\s;}'\"]"
+)
+ERREXIT = re.compile(
+    r"\bset\s+(?:-\w*o\s+\w+\s+|-\w+\s+)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b",
+    re.IGNORECASE,
+)
+# Only a failed cd ends the command here, and it says so unless its messages are redirected.
+CD_GUARD = re.compile(
+    r"((?:\A|[;\n])\s*(?:cd|pushd)\s[^;\n|&()<>]*)\|\|\s*(?:exit|return)(?:\s+\d+)?(?=\s*[;\n])"
+)
+# With one of these, a command can end before its last statement.
+ENDS_EARLY = re.compile(
+    ERREXIT.pattern + r"|(?:^|[;\n|&({]|\b(?:then|else|do)\s)\s*"
+    r"(?:(?:exit|return)(?![\w-])|exec\s+(?!\d*[<>])[-\w./$])",
+    re.IGNORECASE,
+)
+PIPEFAIL = re.compile(r"\b(?:set|setopt|shopt)\s[^;\n|&]*\bpipe_?fail\b", re.IGNORECASE)
+# A group whose output is piped on. Its commands do not decide the status one by one.
+PIPED_GROUP = re.compile(r"\([^()]*\)\s*(?:\d?[<>][^|;&()\n]*)?(?=\|(?!\|))")
+LOOP = re.compile(
+    r"\b(?:for\s[^;\n()]*[;\n]|(?:while|until)\s([^;\n()]*[;\n]))\s*do\s((?:(?!\bdo\s|\bdone\b).)*)(?<=[;\n\s])done\b",
+    re.DOTALL,
+)
+# Input for a loop or output of a group. Error output stays, since setup must not hide it.
+GROUP_INPUT = re.compile(r"\)[ \t]*0?<[ \t]*[^\s|;&()<>]+")
+GROUP_OUTPUT = re.compile(r"(?:\)|\b(?:fi|done|esac))[ \t]*[012]?>|\bexec\s+[1&]?>>?\s*[\w./~$]")
+# Under pipefail, a block that feeds a pipeline.
+BLOCK_PIPED = re.compile(r"\b(?:fi|done|esac)[ \t]*\|(?!\|)")
+GROUP_REDIRECT = re.compile(r"\)[ \t]*[01]?[<>][ \t]*[^\s|;&()<>]+")
+# A guard that says why it ends the command.
+LOUD_EXIT = re.compile(r"\|\|\s*\(\s*(?:echo|printf)\s+[^\s;&|()>][^;&|()>]*;[^()]*\)")
+BRACE = re.compile(r"(?<![^\s;&|(])\{(?=\s)|(?<=[;\n\s])\}(?![^\s;&|)])")
+# Under pipefail these pass on the status of the command that feeds them.
+FILTER = re.compile(r"(?:head|tail|sort|uniq|wc|cat|tee)(?:[\s)]|$)")
+STATEMENT_END = re.compile(r"[;\n]|\|\||(?<![&|])&(?!&)")
+# A variable set to one substitution, as shell_code shows it.
+ASSIGNMENT = re.compile(r"(\w+=)\$_[\s)]*")
+PIPE = re.compile(r"\|&?")
+# A line that ends in one of these goes on in the next line.
+CONTINUED = re.compile(r"(&&|\|)\s*\n\s*")
+# One piece of shell code. An unclosed quote runs to the end, as in bash.
+SHELL_TOKEN = re.compile(
+    r"""
+    (?P<dropped>\\\n | (?<![^\s;&|()])\#[^\n]*)
+    | (?P<masked>\\. | \$'(?:\\.|[^'\\])*+(?:'|\Z) | '[^']*(?:'|\Z) | `(?:\\.|[^`\\])*+(?:`|\Z))
+    | (?P<heredoc>(?<!<)<<(?P<tabs>-?)[ \t]*\\?(?P<quote>['"]?)(?P<tag>[A-Za-z_][\w.-]*)(?P=quote))
+    | (?P<quoted>")
+    | (?P<substitution>[$<>]\()
+    | (?P<newline>\n)
+    | (?P<code>.)
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+# The rest of a double-quoted string, up to its end or its next command substitution.
+QUOTED_TEXT = re.compile(
+    r'(?:\\.|\$(?!\()|[^"\\$`])*+'
+    r'(?:(?P<substitution>\$\()|(?P<backticks>`(?:\\.|[^`\\])*+(?:`|\Z))|"|\\?\Z)',
+    re.DOTALL,
+)
+# Error output that goes elsewhere.
+ERRORS_AWAY = re.compile(r"2>|&>")
+BACKTICKS = re.compile(r"`((?:\\.|[^`\\])*)`", re.DOTALL)
+SUBSTITUTED = re.compile(r"(?<!\\)(?:\$\(|`)")
+REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+")
+ERROR_REDIRECT = re.compile(r"(?<!\d)2>&\d+|&>")
+ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
+# A line that says what went wrong: "error: ...", "ValueError: ...".
+ERROR_LINE = re.compile(
+    r"(?:^|[\s:\]])[\w.]*(?:error|exception|fatal|panic)(?:\[\w+\])?:\s*\S"
+    r"|^failed (?:to\b|\S.*? - \S)|\bpanicked at\b"
+    r"|\bsyntax error\b|\b(?:unrecognized|unknown|invalid|illegal) option\b",
+    re.IGNORECASE,
+)
+# A summary, or npm's report of one error over several lines. The first one counts, and
+# only when no line above it names the error.
+WEAK_ERROR_LINE = re.compile(r"^(?:failed\b|npm (?:error|err!) )", re.IGNORECASE)
+# What cargo, rustc and nix add after the error itself, or nix for each dependent.
+ERROR_SUMMARY = re.compile(
+    r"^(?:error: (?:could not (?:compile|build wheels)|test failed, to rerun|\d+ targets? failed"
+    r"|aborting due to|cannot build|metadata-generation-failed|failed-wheel-build-for-install"
+    r"|recipe `[^`]*` failed)|(?:error: )?failed (?:to build|building wheel))\b",
+    re.IGNORECASE,
+)
+# A warning, or a line of a diff, can quote an error.
+QUOTED_ERROR = re.compile(r"^(?:warning:|[+-] )")
+TRACEBACK = "Traceback (most recent call last):"
+# Dirty submodules and nested repositories whose own state is recorded at round start.
+NESTED_CAP = 20
+NESTED_COMMIT_CAP = 200
+COMMIT_HASH = re.compile(r"\b[0-9a-f]{7,64}\b")
 INPUT_KEYS = ("command", "cmd", "file_path", "path", "url", "pattern", "code")
+EDIT_PATH_KEYS = ("file_path", "notebook_path", "path")
+PATCH_PATH = re.compile(
+    r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE
+)
 SHELL_TOOLS = frozenset({"Bash", "run_command"})
 # Antigravity reports a command's exit status only in the result text.
 AGY_EXIT = re.compile(r"^Command exited with code (\d+)\.$", re.MULTILINE)
@@ -77,6 +250,18 @@ def state_dir(payload: Json) -> Path:
     path = Path(target)
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+class Changes(NamedTuple):
+    """What changed in the working tree during a round."""
+
+    # Changed paths this session has to account for.
+    files: list[str]
+    # Changed paths another session's edit tools left as they are.
+    elsewhere: list[str]
+    # Files and commits that changed inside each submodule or nested repository, and
+    # whether files are missing from the list.
+    nested: dict[str, tuple[list[str], list[str], bool]]
 
 
 GIT_TIMEOUT_S = 15
@@ -223,7 +408,7 @@ def repo_path(top: Path, rel: str) -> Path:
 
 
 def path_state(path: Path, *, hash_content: bool = True) -> str:
-    """Fingerprint one dirty path: content hash, size and mtime, link target, or nested repo."""
+    """Fingerprint one dirty path: mode and content, size and mtime, link target, or nested repo."""
     try:
         if path.is_symlink():
             return "link:" + str(path.readlink())
@@ -234,9 +419,11 @@ def path_state(path: Path, *, hash_content: bool = True) -> str:
             return "dir:" + digest
         if path.is_file():
             info = path.stat()
+            # The owner's execute bit is the only permission git tracks.
+            mode = "exec:" if info.st_mode & stat.S_IXUSR else ""
             if not hash_content or info.st_size > HASH_MAX_BYTES:
-                return f"stat:{info.st_size}:{info.st_mtime_ns}"
-            return hashlib.sha256(path.read_bytes()).hexdigest()
+                return f"{mode}stat:{info.st_size}:{info.st_mtime_ns}"
+            return mode + hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError as error:
         return f"unreadable:{error.errno}"
     return "absent"
@@ -396,6 +583,48 @@ def first_line(text: object, limit: int = 200) -> str:
     return ""
 
 
+def error_line(output: str, limit: int = 200) -> str:
+    """The line of a failed command's output that names the error, or its last line."""
+    last = named = ""
+    traceback_indent: int | None = None
+    panicked = caused = poisoned = False
+    for line in ANSI_STYLE.sub("", output).splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        # The notice of a timeout comes before the output so far.
+        if not last and text.startswith("Command timed out"):
+            return text[:limit]
+        last = text
+        indent = len(line) - len(line.lstrip())
+        if panicked:
+            panicked = False
+            caused = poisoned = True
+            named = text
+        elif text == TRACEBACK:
+            traceback_indent = indent
+        elif traceback_indent is not None:
+            # The exception follows the deeper frames, whatever its name.
+            if indent <= traceback_indent:
+                traceback_indent = None
+                caused = True
+                named = text
+        elif ERROR_LINE.search(text) and not (
+            ERROR_SUMMARY.match(text)
+            or QUOTED_ERROR.match(text)
+            # A tool's own "error: ..." only sums up the exception or panic above it.
+            or (caused and text.lower().startswith("error: "))
+            # The first panic often sets off others.
+            or (poisoned and "panicked at" in text)
+        ):
+            named = text
+            # Rust puts the reason on the line after "thread 'main' panicked at src/main.rs:2:5:".
+            panicked = "panicked at" in text and text.endswith(":")
+        elif not named and (WEAK_ERROR_LINE.search(text) or ERROR_SUMMARY.match(text)):
+            named = text
+    return (named or last)[:limit]
+
+
 def span(text: object, limit: int = 160) -> str:
     """First and last non-blank lines of text; the last one decides a script's exit."""
     lines = [line.strip() for line in str(text).splitlines() if line.strip()]
@@ -421,6 +650,316 @@ def tool_command(tool_input: object) -> str:
     return ""
 
 
+def add_backticks(text: str, bodies: list[str] | None) -> None:
+    """Add the code inside each `...` of some text, and inside its own substitutions."""
+    if bodies is not None:
+        for escaped in BACKTICKS.findall(text):
+            body = re.sub(r"\\([\\`$])", r"\1", escaped)
+            bodies.append(body)
+            shell_code(body, bodies=bodies)
+
+
+def is_arithmetic(text: str, start: int, end: int) -> bool:
+    """Tell $((...)) from a substitution that opens with a subshell."""
+    depth = 0
+    for bracket in re.compile(r"[()]").finditer(text, start + 2, end):
+        depth += 1 if bracket[0] == "(" else -1
+        if depth == 0:
+            return text.startswith("$((", start) and bracket.end() == end - 1
+    return False
+
+
+def substitution_end(text: str, opening: re.Match[str], bodies: list[str] | None) -> int:
+    """The position after a substitution. Adds the code inside it to bodies."""
+    end = shell_code(text, opening.end(), nested=True, bodies=bodies)[1]
+    # Arithmetic runs no command itself.
+    if bodies is not None and not is_arithmetic(text, opening.start("substitution"), end):
+        bodies.append(text[opening.end() : end - 1])
+    return end
+
+
+def quoted_end(text: str, pos: int, bodies: list[str] | None) -> int:
+    """The position after the double-quoted string whose text starts at pos."""
+    while match := QUOTED_TEXT.match(text, pos):
+        pos = match.end()
+        if match["substitution"]:
+            pos = substitution_end(text, match, bodies)
+        elif match["backticks"]:
+            add_backticks(match["backticks"], bodies)
+        else:
+            break
+    return pos
+
+
+def heredoc_end(text: str, pos: int, heredoc: re.Match[str], bodies: list[str] | None) -> int:
+    """The position after a heredoc body that starts at pos, or pos when nothing ends it.
+
+    Substitutions in the body run, unless its tag is quoted.
+    """
+    indent = r"\t*" if heredoc["tabs"] else ""
+    end = re.compile(rf"^{indent}{re.escape(heredoc['tag'])}$", re.MULTILINE).search(text, pos)
+    if not end:
+        return pos
+    if not heredoc["quote"] and "\\" not in heredoc[0]:
+        body = text[pos : end.start()]
+        read = 0
+        while read < len(body):
+            read = quoted_end(body, read, bodies)
+    return end.end()
+
+
+def shell_code(
+    text: str, pos: int = 0, *, nested: bool = False, bodies: list[str] | None = None
+) -> tuple[str, int]:
+    """The shell code from pos, and where it ends: at its closing parenthesis when nested.
+
+    Quoted text and process substitutions become "_", and command substitutions,
+    quoted or not, "$_"; comments and heredoc bodies are dropped, so any operator left
+    belongs to the code itself. Code quoted for another program, such as an ssh host's
+    shell, is not read. The code inside each command substitution goes to bodies.
+    """
+    code: list[str] = []
+    heredocs: list[re.Match[str]] = []
+    depth = 0
+    while match := SHELL_TOKEN.match(text, pos):
+        pos = match.end()
+        piece = match[0]
+        if match["code"]:
+            depth += (piece == "(") - (piece == ")")
+            if nested and depth < 0:
+                break
+        elif match["newline"]:
+            for heredoc in heredocs:
+                pos = heredoc_end(text, pos, heredoc, bodies)
+            heredocs.clear()
+        else:
+            piece = "" if match["dropped"] else "$_" if piece.startswith(("$(", "`")) else "_"
+            if piece == "$_" and match["masked"]:
+                add_backticks(match[0], bodies)
+            if match["heredoc"]:
+                heredocs.append(match)
+            elif match["quoted"]:
+                start, pos = pos, quoted_end(text, pos, bodies)
+                piece = "$_" if SUBSTITUTED.search(text, start, pos) else "_"
+            elif match["substitution"]:
+                start, pos = match.start(), substitution_end(text, match, bodies)
+                runs = SUBSTITUTED.search(text, start + 2, pos)
+                piece = "_" if is_arithmetic(text, start, pos) and not runs else piece
+        code.append(piece)
+    return "".join(code), pos
+
+
+def assigned_code(command: str, name: str) -> str:
+    """The code inside a command's final name=$(...), or "" when it does not end that way."""
+    for opening in re.finditer(rf'\b{name}("?)\$\(', command):
+        end = shell_code(command, opening.end(), nested=True)[1]
+        rest = command[end:].removeprefix(opening[1])
+        if not shell_code(rest)[0].strip("); \t\n"):
+            return command[opening.end() : end - 1]
+    return ""
+
+
+def last_statement(code: str) -> str:
+    """The statement whose status is the code's, with each group reduced to its last one.
+
+    "make && (cd x; rg y)" gives "make && ( rg y)".
+    """
+    kept: list[str] = []
+    depth = 0
+    # The group whose earlier statements are being left out.
+    skipped: int | None = None
+    pos = len(code)
+    ends = {match.start(): match.end() for match in STATEMENT_END.finditer(code)}
+    starts = {end: start for start, end in ends.items()}
+    while pos > 0:
+        if pos in starts:
+            pos = starts[pos]
+            if skipped is None and "".join(kept).strip(") \t"):
+                if depth <= 0:
+                    break
+                skipped = depth
+            continue
+        pos -= 1
+        char = code[pos]
+        depth += char == ")"
+        if char == "(":
+            if skipped == depth:
+                skipped = None
+            depth -= 1
+        if skipped is None:
+            kept.append(char)
+    return "".join(reversed(kept))
+
+
+type Statements = list[list[list[str]]]
+
+
+def flat_code(command: str, status: int | None, *, whole: bool = False) -> str:
+    """A command's own code, with loops and brace groups as "(...)" and piped groups as "_".
+
+    An exit with a number other than status did not end it, so that becomes "true".
+    The whole code also has the commands that end loops, and output redirections of groups.
+    """
+    code = CONTINUED.sub(r"\1 ", shell_code(command)[0].strip())
+    code = CONDITION.sub("[[ _ ]]", REDIRECT.sub("", ERROR_REDIRECT.sub("2>", code)))
+    code = CD_GUARD.sub(r"\1", code)
+    code = EXIT.sub(lambda end: end[0] if end[1] == str(status) else "true", code)
+    loops = 1
+    while loops:
+        code, loops = LOOP.subn(r"(\1\2)" if whole else r"(\2)", code)
+    code = BRACE.sub(lambda brace: "(" if brace[0] == "{" else ")", code)
+    redirect = GROUP_INPUT if whole else GROUP_REDIRECT
+    return redirect.sub(")", PIPED_GROUP.sub("_ ", code))
+
+
+def split_statements(code: str) -> Statements:
+    """Each statement's stages by "&&" and "|", followed by the statement that decides."""
+    statements = [
+        [
+            [ENVIRONMENT.sub("", stage.lstrip(" \t(")) for stage in PIPE.split(part)]
+            for part in text.split("&&")
+        ]
+        for text in [*STATEMENT_END.split(code), last_statement(code)]
+    ]
+    if PIPEFAIL.search(code):
+        # A filter at the end of a pipeline passes on an earlier status.
+        for part in (part for parts in statements for part in parts):
+            while len(part) > 1 and FILTER.match(part[-1]):
+                part.pop()
+    return statements
+
+
+def commands(code: str) -> list[str]:
+    """Each command of some shell code, without keywords and variables set for it."""
+    stages = [
+        ENVIRONMENT.sub("", KEYWORDS.sub("", stage)).strip()
+        for text in STATEMENT_END.split(code)
+        for part in text.split("&&")
+        for stage in PIPE.split(part)
+    ]
+    return [stage for stage in stages if stage.strip(") ")]
+
+
+def substituted(command: str, status: int | None) -> list[str]:
+    """Each command inside the substitutions of a command, such as $(...) and <(...)."""
+    bodies: list[str] = []
+    shell_code(command, bodies=bodies)
+    return [stage for body in bodies for stage in commands(flat_code(body, status, whole=True))]
+
+
+def only_reads(command: str, status: int | None, error: str) -> bool:
+    """Tell whether the substitutions of a command only read, and none of them failed."""
+    if LOUD_ERROR.search(error) or ERRORS_AWAY.search(command):
+        return False
+    return all(
+        READER.match(stage) and LOUD_READER.match(stage) for stage in substituted(command, status)
+    )
+
+
+def stands_for_failure(command: str, status: int, error: str, deciding: Statements) -> bool:
+    """Tell whether a deciding test can stand for a failure of another command.
+
+    It can for any command before it, through a variable, a file or its output.
+    """
+    if not any(STATUS_TEST.match(part[-1]) for parts in deciding for part in parts):
+        return False
+    if READER_ERROR.search(error) or AWK_EXIT.search(command):
+        return True
+    code = flat_code(command, status, whole=True)
+    return not all(
+        HARMLESS.match(stage) or READER.match(stage) or ANSWERED[1].match(stage)
+        for stage in [*commands(code), *substituted(command, status)]
+    )
+
+
+def hides_failure(command: str, status: int | None) -> bool:
+    """Tell whether a command that printed nothing can have ended early on a failure.
+
+    A failure leaves a message, unless that went to a file, a pipe or a variable.
+    """
+    code = flat_code(command, status, whole=True)
+    early = ENDS_EARLY.search(code)
+    pipefail = PIPEFAIL.search(code)
+    if not early and not pipefail:
+        return False
+    if AWK_EXIT.search(command):
+        return True
+    block = (early and GROUP_OUTPUT.search(code)) or (pipefail and BLOCK_PIPED.search(code))
+    answer = ANSWERED[status or 0]
+    hidden = [
+        stage
+        for text in (STATEMENT_END.split(code) if early or block else [last_statement(code)])
+        for part in text.split("&&")
+        if block or ">" in part or PIPE.search(part)
+        for stage in commands(part)[0 if pipefail else -1 :]
+    ]
+    if early or "$_" in last_statement(code):
+        hidden += substituted(command, status)
+    return not all(
+        SETUP.match(stage)
+        or answer.match(stage)
+        or ((READER.match(stage) or HARMLESS.match(stage)) and "2>" not in stage)
+        for stage in hidden
+    )
+
+
+def shows_error(command: str, error: str) -> bool:
+    """Tell whether the output names an error of the shell or of a filter that decides."""
+    filtered = PIPEFAIL.search(command) and FILTER_ERROR.search(error)
+    return bool(filtered or COMMAND_ERROR.search(error))
+
+
+def is_answer(command: str, status: int | None, error: str) -> bool:
+    """Whether an exit status is the documented answer of the command's last statement."""
+    answer = ANSWERED.get(status or 0)
+    if not answer or shows_error(command, error):
+        return False
+    code = flat_code(command, status)
+    silent = not error.partition("\n")[2].strip()
+    if silent:
+        code = LOUD_EXIT.sub("", code)
+    if DELIBERATE.search(code):
+        return False
+    statements = split_statements(code)
+    last = statements[-1]
+    deciding = statements if ENDS_EARLY.search(code) else [last]
+    pipefail = PIPEFAIL.search(code)
+    if stands_for_failure(command, status or 0, error, deciding) or (
+        silent and hides_failure(command, status)
+    ):
+        return False
+    # The status of name=$(...) is that of the code inside.
+    if assignment := ASSIGNMENT.fullmatch(last[-1][-1]):
+        inner = assigned_code(command, assignment[1])
+        if pipefail:
+            inner = f"set -o pipefail; {inner}"
+        # zsh and bash's POSIX mode pass this on to the code inside.
+        if ERREXIT.search(code):
+            inner = f"set -e; {inner}"
+        if not is_answer(inner, status, error):
+            return False
+        # The same assignment also ends the split statements, before any empty ones.
+        split = next(parts for parts in reversed(statements[:-1]) if parts != [[""]])
+        last[-1][-1] = split[-1][-1] = "true"
+    elif not any(answer.match(part[-1]) for part in last):
+        return False
+    # The status can also be another command's: any joined with "&&", with pipefail any of
+    # a pipeline, and any earlier statement's if that can end the command. All of those
+    # must be setup or an answer too. A failure in the last two cases also leaves a message.
+    first = 0 if pipefail and not silent else -1
+    checked = [last] if silent else deciding
+    reads = only_reads(command, status, error)
+    return all(
+        not stage
+        or SETUP.match(stage)
+        or answer.match(stage)
+        or (reads and ASSIGNMENT.fullmatch(stage))
+        for statement in checked
+        for part in statement
+        for stage in part[first:]
+    )
+
+
 def log_failure(payload: Json) -> Json | None:
     """Append one failed tool call to the session log."""
     agent = str(payload.get("agent_type") or "main")
@@ -429,26 +968,96 @@ def log_failure(payload: Json) -> Json | None:
     error = str(payload.get("error") or "")
     tool_input: object = payload.get("tool_input")
     command = tool_command(tool_input)
-    last_command = REDIRECT.sub("", (command.strip().splitlines() or [""])[-1])
     exit_match = re.match(r"Exit code (\d+)", error)
-    detail = error.split("\n", 1)[-1] if exit_match else error
+    status = int(exit_match.group(1)) if exit_match else None
+    # A command's error follows its other output; any other tool leads with it.
+    detail = error_line(error.partition("\n")[2]) if exit_match else first_line(error)
     entry = {
         "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "agent": agent,
         "tool": payload.get("tool_name"),
         "input": describe_input(tool_input),
-        "error": first_line(detail) or first_line(error),
-        "exit": int(exit_match.group(1)) if exit_match else None,
-        "benign": bool(
-            payload.get("tool_name") in SHELL_TOOLS
-            and exit_match
-            and exit_match.group(1) == "1"
-            and NO_MATCH.search(last_command.strip()),
-        ),
+        "error": detail or first_line(error),
+        "exit": status,
+        "benign": payload.get("tool_name") in SHELL_TOOLS and is_answer(command, status, error),
     }
     with (state_dir(payload) / "failures.jsonl").open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
     return None
+
+
+def edited_paths(payload: Json) -> list[Path]:
+    """The files an edit tool call changes: a symlink it names stands for its target."""
+    tool_input = payload.get("tool_input")
+    if payload.get("tool_name") == "apply_patch":
+        names = [name.strip() for name in PATCH_PATH.findall(tool_command(tool_input))]
+    elif isinstance(tool_input, dict):
+        fields = cast("Json", tool_input)
+        names = [str(fields[key]) for key in EDIT_PATH_KEYS if fields.get(key)][:1]
+    else:
+        names = []
+    paths = [Path(str(payload.get("cwd") or Path.cwd())) / name for name in names]
+    return list(dict.fromkeys(path.resolve() for path in paths))
+
+
+def log_edit(payload: Json) -> Json | None:
+    """Record the state an edit tool call left each of its files in."""
+    if in_codex_home(Path(str(payload.get("cwd") or Path.cwd()))):
+        return None
+    now = time.time()
+    lines = [
+        json.dumps({"time": now, "path": str(path), "state": path_state(path)}) + "\n"
+        for path in edited_paths(payload)
+    ]
+    if lines:
+        with (state_dir(payload) / "edits.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write("".join(lines))
+    return None
+
+
+def logged_edits(log_path: Path, since: float) -> dict[str, str]:
+    """The last recorded state of each path a session's edit tools touched since a time."""
+    try:
+        # File times can lag the clock that entries use by a few milliseconds.
+        if log_path.stat().st_mtime < since - 1:
+            return {}
+        lines = log_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    edits: dict[str, str] = {}
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("time", 0) >= since:
+            edits[str(entry.get("path"))] = str(entry.get("state"))
+    return edits
+
+
+def edited_elsewhere(directory: Path, files: list[str], start: Json | None) -> set[str]:
+    """Changed files that are as another session's edit tool left them during this round.
+
+    A file this session's own edit tools touched is never one of them.
+    """
+    since = start.get("time") if start else None
+    if start is None or not files or not isinstance(since, float):
+        return set()
+    top = Path(str(start["top"]))
+    own_log = directory / "edits.jsonl"
+    own = logged_edits(own_log, since)
+    others = [
+        logged_edits(log, since)
+        for log in (SCRATCH / "sessions").glob("*/hooks/round-report/edits.jsonl")
+        if log != own_log
+    ]
+    elsewhere: set[str] = set()
+    for name in files:
+        path = str(top / name)
+        states = {edits[path] for edits in others if path in edits}
+        if states and path not in own and path_state(Path(path)) in states:
+            elsewhere.add(name)
+    return elsewhere
 
 
 def log_line_count(log_path: Path) -> int:
@@ -457,6 +1066,30 @@ def log_line_count(log_path: Path) -> int:
         return len(log_path.read_text(encoding="utf-8").splitlines())
     except OSError:
         return 0
+
+
+def pins(top: Path, name: str, head: str) -> list[str | None]:
+    """The commits that head, if there is one, and the index record for a submodule."""
+    path = name.rstrip("/")
+    return [
+        git(top, "rev-parse", "-q", "--verify", f"{ref}:{path}") if ref is not None else None
+        for ref in (head or None, "")
+    ]
+
+
+def nested_snapshots(start: Json) -> dict[str, Json | None]:
+    """Snapshot the dirty submodules and nested repositories a snapshot lists."""
+    top = Path(str(start["top"]))
+    names = [
+        name
+        for name in cast("dict[str, str]", start["files"])
+        if (repo_path(top, name) / ".git").exists()
+    ]
+    snapshots = {name: snapshot(repo_path(top, name)) for name in names[:NESTED_CAP]}
+    for name, inner in snapshots.items():
+        if inner:
+            inner["pins"] = pins(top, name, str(start["head"]))
+    return snapshots
 
 
 def round_start(payload: Json) -> Json | None:
@@ -468,8 +1101,16 @@ def round_start(payload: Json) -> Json | None:
     state_path = directory / "state.json"
     state = read_state(state_path)
     state["cursor"] = log_line_count(directory / "failures.jsonl")
-    state["starts"] = {round_key(payload): snapshot(cwd)}
+    started = time.time()
+    start = snapshot(cwd)
+    if start:
+        start["time"] = started
+    state["starts"] = {round_key(payload): start}
     write_state(state_path, state)
+    # Slow nested repositories can run into the hook's timeout, so the rest is saved first.
+    if start and (nested := nested_snapshots(start)):
+        start["nested"] = nested
+        write_state(state_path, state)
     return None
 
 
@@ -523,6 +1164,19 @@ def block_reason(unmentioned: list[str], failure_lines: list[str]) -> str:
     return "\n".join(reason)
 
 
+def end_snapshot(start: Json) -> Json | None:
+    """Snapshot start's repository again, re-checking every path start recorded."""
+    files = cast("dict[str, str]", start["files"])
+    trees = {name for name, state in files.items() if state.startswith("tree:")}
+    return snapshot(
+        Path(str(start["top"])),
+        hash_content=bool(start.get("hashed", True)),
+        known=files.keys() - trees,
+        known_trees=trees,
+        untracked_end=cast("str | None", start.get("untracked_end")),
+    )
+
+
 def round_end(payload: Json) -> Json | None:
     """Report the round's changed files and failures; block once if unaccounted."""
     if in_codex_home(Path(str(payload.get("cwd") or Path.cwd()))):
@@ -534,31 +1188,8 @@ def round_end(payload: Json) -> Json | None:
     failures, cursor = new_failures(log_path, int(cast("int", state.get("cursor", 0))))
     starts = cast("dict[str, Json | None]", state.get("starts") or {})
     start = starts.get(round_key(payload))
-    start_files = cast("dict[str, str]", start["files"]) if start else {}
-    end = (
-        snapshot(
-            Path(str(start["top"])),
-            hash_content=bool(start.get("hashed", True)),
-            known={
-                name
-                for name, entry_state in start_files.items()
-                if not entry_state.startswith("tree:")
-            },
-            known_trees={
-                name for name, entry_state in start_files.items() if entry_state.startswith("tree:")
-            },
-            untracked_end=cast("str | None", start.get("untracked_end")),
-        )
-        if start
-        else None
-    )
-    output = round_output(
-        payload,
-        changed_files(start, end),
-        failures,
-        log_path,
-        top=str(start["top"]) if start else None,
-    )
+    changes = round_changes(directory, start) if start else Changes([], [], {})
+    output = round_output(payload, changes, failures, log_path, start=start)
     state["cursor"] = cursor
     if output is None or "decision" not in output:
         starts.pop(round_key(payload), None)
@@ -568,7 +1199,10 @@ def round_end(payload: Json) -> Json | None:
 
 
 def path_mentioned(path: str, message: str, top: str | None = None) -> bool:
-    """Tell whether path appears as a complete relative or repo-rooted path token."""
+    """Tell whether path appears as a complete relative or repo-rooted path token.
+
+    A submodule or nested repository is one entry to git, so a path inside it counts too.
+    """
     prefixes = [r"\./"]
     if top:
         clean_top = top.rstrip("/")
@@ -580,11 +1214,98 @@ def path_mentioned(path: str, message: str, top: str | None = None) -> bool:
             prefixes.append(rf"~/{re.escape(clean_top.removeprefix(home + '/'))}/")
     prefix = f"(?:{'|'.join(prefixes)})?"
     target = rf"{re.escape(path.rstrip('/'))}/?" if path.endswith("/") else re.escape(path)
-    return bool(
-        re.search(
-            rf"(?<![A-Za-z0-9_./~-]){prefix}{target}(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_-])",
-            message,
-        ),
+    end = r"(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_-])"
+    if top and (Path(top) / path / ".git").exists():
+        target, end = re.escape(path.rstrip("/")), rf"(?:/|{end})"
+    return bool(re.search(rf"(?<![A-Za-z0-9_./~-]){prefix}{target}{end}", message))
+
+
+def nested_start(start: Json, name: str) -> Json | None:
+    """A nested repository's state at round start; None when it was not recorded."""
+    recorded = cast("dict[str, Json | None]", start.get("nested") or {})
+    if name in cast("dict[str, str]", start["files"]):
+        return recorded.get(name)
+    # Staging an untracked repository drops the slash from its name.
+    if f"{name}/" in recorded:
+        return recorded[f"{name}/"]
+    # A submodule clean at round start had its pinned commit checked out.
+    top = Path(str(start["top"]))
+    pinned = pins(top, name, str(start["head"]))[0]
+    head = (pinned or "").strip()
+    return {"top": str(repo_path(top, name)), "head": head, "files": {}, "pins": [pinned, pinned]}
+
+
+def nested_changes(start: Json, name: str) -> tuple[list[str], list[str], bool]:
+    """Files and commits that changed inside a submodule or nested repository this round.
+
+    Also tells whether files are missing from the list, because there are too many.
+    """
+    repo = repo_path(Path(str(start["top"])), name)
+    before = nested_start(start, name) if (repo / ".git").exists() else None
+    if before is None:
+        return [], [], False
+    # A repository without a commit at round start got all of its commits this round.
+    revisions = f"{before['head']}..HEAD" if before["head"] else "HEAD"
+    commits = git(repo, "rev-list", f"--max-count={NESTED_COMMIT_CAP}", revisions)
+    after = end_snapshot(before)
+    partial = any(
+        state.get("untracked_end")
+        or any(
+            entry.startswith("tree:") for entry in cast("dict[str, str]", state["files"]).values()
+        )
+        for state in (before, after)
+        if state
+    )
+    return changed_files(before, after), (commits or "").split(), partial
+
+
+def round_changes(directory: Path, start: Json) -> Changes:
+    """Everything that changed since start, split by the session that has to account for it."""
+    changed = set(changed_files(start, end_snapshot(start)))
+    # git's status stays the same when a dirty file inside a nested repository changes
+    # again, so those recorded at round start are compared file by file.
+    recorded = cast("dict[str, Json | None]", start.get("nested") or {})
+    nested = {
+        name: inner
+        for name in changed | recorded.keys()
+        if any((inner := nested_changes(start, name))[:2])
+    }
+    changed |= nested.keys()
+    elsewhere = edited_elsewhere(directory, sorted(changed), start)
+    top = Path(str(start["top"]))
+    for name, (files, _, partial) in nested.items():
+        before = nested_start(start, name) or {}
+        inside: Json = {"top": str(repo_path(top, name)), "time": start.get("time")}
+        # No edit tool moves the submodule's own commit or the one its parent records.
+        moved = (
+            git(repo_path(top, name), "rev-parse", "-q", "--verify", "HEAD") or ""
+        ).strip() != before.get("head") or pins(top, name, "HEAD") != before.get("pins")
+        if not (moved or partial) and edited_elsewhere(directory, files, inside) == set(files):
+            elsewhere.add(name)
+    return Changes(sorted(changed - elsewhere), sorted(elsewhere), nested)
+
+
+def nested_mentioned(start: Json, name: str, message: str, changes: Changes) -> bool:
+    """Tell whether message names a file or commit that changed inside a nested repository.
+
+    A file name that also changed in the outer or another nested repository could mean
+    either, so it does not count.
+    """
+    changed, commits, _ = changes.nested.get(name, ([], [], False))
+    taken = {*changes.files, *changes.elsewhere}
+    # Staging an untracked repository lists it a second time, without the slash.
+    taken.update(
+        *(
+            files
+            for other, (files, *_) in changes.nested.items()
+            if other.rstrip("/") != name.rstrip("/")
+        )
+    )
+    files = [path for path in changed if path not in taken]
+    repo = display_path(str(Path(str(start["top"])) / name))
+    hashes = tuple(COMMIT_HASH.findall(message))
+    return any(path_mentioned(display_path(path), message, repo) for path in files) or any(
+        commit.startswith(hashes) for commit in commits
     )
 
 
@@ -595,18 +1316,20 @@ def display_path(path: str) -> str:
 
 def round_output(
     payload: Json,
-    files: list[str],
+    changes: Changes,
     failures: list[Json],
     log_path: Path,
     *,
-    top: str | None = None,
+    start: Json | None = None,
 ) -> Json | None:
     """The round report, with a block when files or failures are unaccounted for."""
-    if not files and not failures:
+    files, elsewhere = changes.files, changes.elsewhere
+    if not files and not elsewhere and not failures:
         return None
 
     display_files = [display_path(f) for f in files]
-    display_top = display_path(top) if top else None
+    elsewhere_files = [display_path(f) for f in elsewhere]
+    display_top = display_path(str(start["top"])) if start else None
     failure_lines = [
         f"{e.get('agent')} {e.get('tool')}: {e.get('input')} -> {e.get('error') or 'failed'}"
         for e in failures
@@ -615,6 +1338,9 @@ def round_output(
     if display_files:
         shown.append(f"Files changed this round ({len(display_files)}):")
         shown += [f"  {f}" for f in capped(display_files)]
+    if elsewhere_files:
+        shown.append(f"Files another session edited this round ({len(elsewhere_files)}):")
+        shown += [f"  {f}" for f in capped(elsewhere_files)]
     if failures:
         shown.append(
             f"Failed tool calls this round ({len(failures)}), log {display_path(str(log_path))}:",
@@ -623,7 +1349,12 @@ def round_output(
     output: Json = {"systemMessage": "Round report\n" + "\n".join(shown)}
 
     message = str(payload.get("last_assistant_message") or "")
-    unmentioned = [f for f in display_files if not path_mentioned(f, message, display_top)]
+    unmentioned = [
+        shown_name
+        for name, shown_name in zip(files, display_files, strict=True)
+        if not path_mentioned(shown_name, message, display_top)
+        and not (start and nested_mentioned(start, name, message, changes))
+    ]
     if not payload.get("stop_hook_active") and (unmentioned or failures):
         output["decision"] = "block"
         output["reason"] = block_reason(unmentioned, failure_lines)
@@ -709,7 +1440,8 @@ def from_antigravity(command: str, payload: Json) -> Json | None:
         return None
     call_fields = cast("Json", call)
     error = agy_failure(call_fields, payload)
-    if error is None:
+    # log-failure records failed calls, log-edit completed ones.
+    if (error is None) == (command == "log-failure"):
         return None
     args = call_fields.get("args")
     tool_input = (
@@ -727,7 +1459,12 @@ def to_antigravity(output: Json | None) -> Json | None:
     return {"decision": "continue", "reason": f"{output['systemMessage']}\n\n{output['reason']}"}
 
 
-HANDLERS = {"log-failure": log_failure, "round-start": round_start, "round-end": round_end}
+HANDLERS = {
+    "log-failure": log_failure,
+    "log-edit": log_edit,
+    "round-start": round_start,
+    "round-end": round_end,
+}
 
 
 def main() -> None:

@@ -42,6 +42,13 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ cfg.package ];
+
+        # The IDE keeps VS Code's Linux policy path. vscode-fhs cannot see this
+        # file from its sandbox, so its settings carry the same values.
+        environment.etc."vscode/policy.json".text = builtins.toJSON {
+          TelemetryLevel = "off";
+          EnableFeedback = false;
+        };
       };
     };
 in

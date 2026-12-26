@@ -72,6 +72,16 @@ class CliTest(unittest.TestCase):
             out, "1. NixOS\nhttps://nixos.org/\nDeclarative.\n\n2. Wiki\nhttps://wiki.nixos.org/\n"
         )
 
+    def test_a_search_waits_for_the_jar(self) -> None:
+        """Another fetch's render holds the jar longer than a page fetch waits for it."""
+        camoucat = cli.fetch_cli.camoucat
+        with (
+            unittest.mock.patch.object(client, "search", return_value=HITS),
+            unittest.mock.patch.object(cli.fetch_cli, "camoucat", side_effect=camoucat) as made,
+        ):
+            self.assertEqual(cli.run("nix"), HITS)
+        self.assertEqual(made.call_args.kwargs, {"jar_wait": client.JAR_WAIT_SECONDS})
+
     def test_arguments_reach_the_search(self) -> None:
         """Flags reach run, and -- lets a query start with a dash."""
         target = unittest.mock.Mock(return_value=[])

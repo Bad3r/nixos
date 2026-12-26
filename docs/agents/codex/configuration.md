@@ -95,9 +95,9 @@ The launcher passes `--no-daemon` so each terminal session uses the selected pac
 
 ## Approval defaults and runtime overrides
 
-The [site policy](../../../modules/agents/codex/_settings.nix) selects the approval categories and default reviewer.
-Enabled approval categories send requests to the selected reviewer; disabled categories reject requests before review.
-The automatic reviewer evaluates requests for additional permissions and commands that execution rules mark for review.
+The [site policy](../../../modules/agents/codex/_settings.nix) selects the approval policy and the default reviewer.
+By default, the automatic reviewer handles requests for extra sandbox permissions, requests to run outside the sandbox, and commands flagged by execution rules.
+Codex must request approval before retrying a blocked command outside the sandbox.
 
 To use human approval by default, create or edit `$CODEX_HOME/overrides.toml` (normally `~/.config/codex/overrides.toml`):
 

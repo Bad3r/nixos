@@ -102,13 +102,22 @@ jobs:
             | .modelUsage // {} | to_entries | max_by(.value.costUSD // 0)
             | .key // "unknown"' "$EXECUTION_FILE")
           echo "model: $model"
+          # /code-review runs as a subagent task. When a usage limit stops that
+          # task, the result still says success and holds the limit message, so
+          # only the task's own status tells a finished review from a stopped
+          # one.
+          status=$(jq -r '[.[] | select(.subtype == "task_notification"
+              and .summary == "/code-review")] | last
+            | .status // "missing"' "$EXECUTION_FILE")
+          echo "review task: $status"
           summary=$(jq -r '[.[] | select(.type == "result")] | last
             | select(.subtype == "success" and (.is_error | not))
             | .result // empty' "$EXECUTION_FILE")
-          if [ -z "$summary" ]; then
-            jq -r '[.[] | select(.type == "result")] | last
-              | "::error::Claude Code returned no summary"
-                + " (subtype=\(.subtype // "none"),"
+          if [ "$status" != completed ] || [ -z "$summary" ]; then
+            jq -r --arg status "$status" '[.[] | select(.type == "result")] | last
+              | "::error::Claude did not finish this review: "
+                + (.result // "no reply" | gsub("\\s+"; " ") | .[0:300])
+                + " (review task \($status), subtype=\(.subtype // "none"),"
                 + " is_error=\(.is_error | tostring))"' \
               "$EXECUTION_FILE"
             exit 1

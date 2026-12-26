@@ -75,7 +75,7 @@ run_subject() {
 	local status=0
 	env -i PATH="$test_root/bin:$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
 		TEST_CALLS="$test_root/calls" TEST_LIST_STATUS="${list_status:-0}" TEST_PURGE_STATUS="${purge_status:-0}" \
-		DUPLICATI_R2_CONFIG="$test_root/config.json" \
+		DUPLICATI_R2_CONFIG="$test_root/config.json" DUPLICATI_R2_LOCK_DIR="$test_root/lock" \
 		bash "$test_root/repair.sh" "$@" >"$test_root/stdout" 2>"$test_root/stderr" || status=$?
 	if [[ $status != "$expected" ]]; then
 		cat "$test_root/stdout" "$test_root/stderr" >&2
@@ -122,6 +122,21 @@ for target in '{}' '{"extraArgs":null}' '{"extraArgs":[]}'; do
 	assert_calls '.[0] | length == 3'
 done
 printf 'PASS extraArgs defaults and account endpoint\n'
+
+exec 8>"$test_root/lock/photos.lock"
+flock 8
+run_subject 0 photos &
+waiting=$!
+for _ in {1..300}; do
+	grep -Fq 'Waiting for another operation on photos' "$test_root/stderr" && break
+	sleep 0.1
+done
+grep -Fq 'Waiting for another operation on photos' "$test_root/stderr" || fail 'repair did not wait'
+[[ ! -s $test_root/calls ]] || fail 'repair ran while a unit held the database'
+flock -u 8
+wait "$waiting"
+exec 8>&-
+printf 'PASS repair waits for a running unit\n'
 
 for value in false true '"string"' '{}' 42 '[false]' '[null]' '[{}]' '[1]' '["ok",false]' '["nul\u0000value"]'; do
 	write_manifest "{\"extraArgs\":$value}"
@@ -183,6 +198,7 @@ for env_case in account account-url explicit-all; do
 		env -i PATH="$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
 			TEST_CALLS="$test_root/calls" DUPLICATI_R2_TEST_CLI="$test_root/bin/duplicati-cli" \
 			DUPLICATI_R2_CONFIG="$test_root/config.json" DUPLICATI_R2_TARGET=photos \
+			DUPLICATI_R2_LOCK_DIR="$test_root/lock" \
 			bash "$test_root/backup.sh" >"$test_root/stdout" 2>"$test_root/stderr" || {
 				cat "$test_root/stdout" "$test_root/stderr" >&2
 				fail 'producer fixture failed'

@@ -196,7 +196,7 @@ A `read(offset, length)` for a file backed by `n` blocks at default settings (`B
 
 ### 3.1 Tables required
 
-Schema source: `Duplicati/Library/Main/Database/Database schema/Schema.sql` (current version `19`). Relevant tables and the path-to-bytes responsibility of each:
+Schema source: `Duplicati/Library/Main/Database/Database schema/Schema.sql` (version `22` in Duplicati 2.4.1.0). Relevant tables and the path-to-bytes responsibility of each:
 
 | Table                                               | Role                                                                                                                                                                      |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -332,7 +332,7 @@ The maintainer gets read access to the SQLite file and to the WAL/SHM sidecar fi
 
 ### 4.1 Credential sourcing
 
-Reuse `/etc/duplicati/r2.env` (the existing rendered dotenv, base mode 0400 root:root). The env file already carries `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `R2_S3_ENDPOINT_URL`, `R2_REGION`, `R2_BUCKET`, `DUPLICATI_PASSPHRASE`. Cut B reads the env file directly (no `sudo -E`): the same `services.duplicati-r2.stateDirReadableBy` ACL that grants read on the state dir also grants `u:<user>:r--` on this file via a `systemd.tmpfiles` `A+` rule (see §9.6). Operator workflows on this repo's hosts therefore just run `duplicati-r2-extract <slug> ...`. Tests and offline forensics use `--source file:///mirror` plus `--passphrase-env <VAR>`, which skips the env file entirely.
+Reuse `/etc/duplicati/r2.env` (the existing rendered dotenv, base mode 0400 root:root). The env file already carries `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `R2_S3_ENDPOINT_URL`, `R2_REGION`, `R2_BUCKET`, `DUPLICATI_PASSPHRASE`. Cut B needs no `sudo -E`: each user in `services.duplicati-r2.stateDirReadableBy` gets their own copy of this file, a second `sops.templates` entry that they own. Operator workflows on this repo's hosts therefore just run `duplicati-r2-extract <slug> ...`. Tests and offline forensics use `--source file:///mirror` plus `--passphrase-env <VAR>`, which skips the env file entirely.
 
 Reasons not to issue a separate read-only Cloudflare key pair:
 
@@ -357,7 +357,7 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 ### 4.4 Zip-entry seek
 
 - After AES decryption, the inner bytes are a standard zip archive. Cut B opens it with `zipfile.ZipFile(io.BytesIO(...))` and reads each block via `.open(name).read()`. The first read of any volume parses and validates the `manifest` JSON entry; Cut C can cache central-directory byte ranges to avoid re-parsing on every block read.
-- Block-entry names are base64url of the block hash. The implementation in `duplicati_r2_extract.py:base64url_name` does `base64.urlsafe_b64encode(hash_bytes).rstrip(b'=').decode('ascii')`; the rstrip is required because Duplicati omits zip-name padding.
+- Block-entry names are base64url of the block hash. The implementation in `duplicati_r2_extract.py:base64url_name` does `base64.urlsafe_b64encode(hash_bytes).decode('ascii')`; Duplicati keeps the `=` padding in the zip names. The `manifest` entry starts with a UTF-8 byte-order mark.
 
 ### 4.5 FUSE mount runtime (Cut C only)
 
@@ -382,7 +382,7 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 - `services.duplicati-r2.mount.allowOther` defaults to `false`. Only when `cfg.mount.enable && cfg.mount.allowOther` should the service module set `programs.fuse.userAllowOther = true;` and pass `--allow-other` to the mount command.
 - The service passes `--debug` only when `services.duplicati-r2.mount.debug = true`. Debug mode improves busy-unmount and dead-mount diagnostics, but still redacts credentials and passphrases.
 - The managed mount unit sets `restartIfChanged = false;`, `stopIfChanged = false;`, and `serviceConfig.Restart = "on-failure";`. The switch flags prevent rebuilds from tearing down or restarting a live mount during activation; `Restart=on-failure` restarts only after unexpected process failure, not after an operator-initiated stop/unmount.
-- Add an assertion that `services.duplicati-r2.mount.user` is listed in `services.duplicati-r2.stateDirReadableBy`; the mounting user must already have read ACLs for the SQLite state and env file. Normal mount use should not require sudo.
+- Add an assertion that `services.duplicati-r2.mount.user` is listed in `services.duplicati-r2.stateDirReadableBy`; the mounting user must already have a read ACL for the SQLite state and a copy of the env file. Normal mount use should not require sudo.
 - Create the mountpoint with `systemd.tmpfiles` using the configured user/group and restrictive mode. The service should stop via `duplicati-r2-mount unmount <mountpoint>` or `fusermount3 -u`, and should avoid leaving stale mountpoints or confusing dead mounts after stop/restart.
 - Enable the managed mount service on `songbird` only.
 
@@ -394,7 +394,7 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 
 ### 4.8 Per-invocation lifecycle (Cut B)
 
-- `duplicati-r2-extract <slug> <path> --output <dest>`: opens the SQLite DB (`mode=ro`), checks `Configuration.Version` is in the supported set, reads `Configuration.blockhash` / `Configuration.filehash` for the BlockHash and FileHash algorithms, sources `/etc/duplicati/r2.env` (or the file specified by `--env-file`) for credentials and the passphrase, then plans + fetches + decrypts + writes in one pass and exits. No background daemon, no mount, no FUSE.
+- `duplicati-r2-extract <slug> <path> --output <dest>`: opens the SQLite DB (`mode=ro`), checks that the version in the `Version` table is supported (19 or 22), reads `Configuration.blockhash` / `Configuration.filehash` for the BlockHash and FileHash algorithms, sources `/etc/duplicati/r2.env` (or the file specified by `--env-file`) for credentials and the passphrase, then plans + fetches + decrypts + writes in one pass and exits. No background daemon, no mount, no FUSE.
 - The encrypted-dblock cache persists between invocations under `$XDG_CACHE_HOME/duplicati-r2-tools/<host>/<slug>/`. Move that directory aside with `rip` to drop it; subsequent runs re-fetch.
 - Cut C lifecycle is the foreground `duplicati-r2-mount mount ...` process plus `duplicati-r2-mount unmount <mountpoint>`, optionally supervised by the NixOS systemd service described above. The managed service keeps existing mounts across activation with `restartIfChanged=false` and `stopIfChanged=false`, and restarts after unexpected failures with `Restart=on-failure`. If `--allow-other` is passed, it must be visible in the CLI invocation and backed by the NixOS `services.duplicati-r2.mount.allowOther` gate.
 
@@ -422,7 +422,7 @@ duplicati-r2-list grep     <slug> <pattern>           # path-glob, not content
 
 ### 5.2 Cut B: single-file extract CLI (decrypts on demand)
 
-**Status**: implemented in this branch as `pkgs.duplicati-r2-tools.extract` (binary `duplicati-r2-extract`). Operator workflow: [`../apps/duplicati/operations.md`](../apps/duplicati/operations.md#extract-a-single-file-from-r2-cut-b).
+**Status**: implemented in this branch as `pkgs.duplicati-r2-tools.extract` (binary `duplicati-r2-extract`). Operator workflow: [`../apps/duplicati/extract.md`](../apps/duplicati/extract.md).
 
 **Scope**: extract one file (or a glob) from a chosen snapshot to stdout, a path, or `-`. Downloads only the dblocks needed.
 
@@ -459,7 +459,7 @@ duplicati-r2-extract <slug> ... --json                    # JSON summary on stde
 - Implement `duplicati-r2-mount unmount <mountpoint>` and shell out to `${pkgs.fuse3}/bin/fusermount3 -u <mountpoint>` when that is the required unmount primitive.
 - Implement `--debug` for lifecycle/read/cache/unmount diagnostics, with mandatory redaction for tokens, API keys, passphrases, env-file values, and signed request material.
 - Implement `--allow-other` as a CLI opt-in. The NixOS service passes it only when `services.duplicati-r2.mount.allowOther = true`, and that same option is the only path that sets `programs.fuse.userAllowOther = true;`.
-- Add `services.duplicati-r2.mount.{enable,user,group,mountPoint,allowOther,debug}` and a `systemd` service in `modules/services/duplicati-r2.nix`. Assert the mount user is included in `stateDirReadableBy`, create the mountpoint via `systemd.tmpfiles`, set `restartIfChanged = false;`, `stopIfChanged = false;`, and `serviceConfig.Restart = "on-failure";`, and keep sudo out of normal operation by using the existing SQLite/env-file ACLs.
+- Add `services.duplicati-r2.mount.{enable,user,group,mountPoint,allowOther,debug}` and a `systemd` service in `modules/services/duplicati-r2.nix`. Assert the mount user is included in `stateDirReadableBy`, create the mountpoint via `systemd.tmpfiles`, set `restartIfChanged = false;`, `stopIfChanged = false;`, and `serviceConfig.Restart = "on-failure";`, and keep sudo out of normal operation by using the existing SQLite ACLs and per-user env file.
 - Add `pkgs.duplicati-r2-tools.mount` to the app module's default package list and expose flake output `.#duplicati-r2-mount`.
 - Gate the managed mount service in `modules/hosts/common/duplicati.nix` on per-host registry data; enable it only for `songbird`.
 
@@ -484,16 +484,16 @@ duplicati-r2-extract <slug> ... --json                    # JSON summary on stde
 
 ## 6. Decision criteria
 
-| Criterion              | Weight | Cut A (shipped)                  | Cut B (shipped)                                  | Cut C (next)                                          |
-| ---------------------- | ------ | -------------------------------- | ------------------------------------------------ | ----------------------------------------------------- |
-| Build cost (actual)    | high   | ~1 day                           | ~1 day on top of Cut A                           | est. 7..14 days additional                            |
-| Format-drift risk      | high   | nil (no crypto/zip)              | low (AES v2->v3 only)                            | medium (zip + FS)                                     |
-| Maintenance over years | high   | trivial                          | small                                            | recurring                                             |
-| Crypto risk            | high   | nil                              | low (PyPI pyAesCrypt 6.1.1, HMAC-verified)       | low (same as B)                                       |
-| Operator value         | high   | medium (browse/grep)             | high (recover one file or glob)                  | high (browse/cat transparently)                       |
-| Packaging              | med    | Python + Nix (stdenvNoCC)        | Python + Nix (stdenvNoCC + python3.withPackages) | Python + `pyfuse3` + Nix; Linux-only                  |
-| ACL interaction        | med    | uses `stateDirReadableBy` only   | extends `stateDirReadableBy` to env-file read    | uses state/env-file ACLs; explicit `allow_other` gate |
-| Bus-factor protection  | med    | high (works without crypto code) | high (synthetic-fixture test gates regressions)  | medium (FUSE expertise needed)                        |
+| Criterion              | Weight | Cut A (shipped)                  | Cut B (shipped)                                  | Cut C (next)                                      |
+| ---------------------- | ------ | -------------------------------- | ------------------------------------------------ | ------------------------------------------------- |
+| Build cost (actual)    | high   | ~1 day                           | ~1 day on top of Cut A                           | est. 7..14 days additional                        |
+| Format-drift risk      | high   | nil (no crypto/zip)              | low (AES v2->v3 only)                            | medium (zip + FS)                                 |
+| Maintenance over years | high   | trivial                          | small                                            | recurring                                         |
+| Crypto risk            | high   | nil                              | low (PyPI pyAesCrypt 6.1.1, HMAC-verified)       | low (same as B)                                   |
+| Operator value         | high   | medium (browse/grep)             | high (recover one file or glob)                  | high (browse/cat transparently)                   |
+| Packaging              | med    | Python + Nix (stdenvNoCC)        | Python + Nix (stdenvNoCC + python3.withPackages) | Python + `pyfuse3` + Nix; Linux-only              |
+| ACL interaction        | med    | uses `stateDirReadableBy` only   | adds a per-user env file                         | state ACLs, per-user env file; `allow_other` gate |
+| Bus-factor protection  | med    | high (works without crypto code) | high (synthetic-fixture test gates regressions)  | medium (FUSE expertise needed)                    |
 
 Hard constraints from issue #204 carried through:
 
@@ -506,7 +506,7 @@ Hard constraints from issue #204 carried through:
 
 **Cut A is shipped** as `pkgs.duplicati-r2-tools.list`. Single-file Python implementation, no R2 access, no AES code. Auto-installed on every host where `services.duplicati-r2.stateDirReadableBy` is non-empty.
 
-**Cut B is shipped** as `pkgs.duplicati-r2-tools.extract`. Reuses Cut A's resolver via the shared `duplicati_r2_common.py` module. Adds a local `pyAesCrypt` derivation, `boto3` for the R2 transport, an `EncryptedCache` LRU on disk, a `BlockResolver` that handles both `BlocksetEntry`-backed and `BlocklistHash`-chain-backed files, and pluggable `S3Source`/`FileSource` transports (the latter enables offline/mirror operation and underpins the synthetic-fixture test). The `installCheckPhase` exercises single-block, multi-block-without-blocklist, single-blocklist, and multi-blocklist code paths plus HMAC-corruption, missing-path, wrong-passphrase, include-glob, env-file, cache, invalid DB hash, manifest-validation, segment-aware streaming path globbing, and SQLite variable-limit contracts. The env-file ACL was widened in the same change so users in `stateDirReadableBy` can read `/etc/duplicati/r2.env` without sudo; the CLI opens that env file with `O_NOFOLLOW` and validates mode/owner via `fstat` on the opened descriptor.
+**Cut B is shipped** as `pkgs.duplicati-r2-tools.extract`. Reuses Cut A's resolver via the shared `duplicati_r2_common.py` module. Adds a local `pyAesCrypt` derivation, `boto3` for the R2 transport, an `EncryptedCache` LRU on disk, a `BlockResolver` that handles both `BlocksetEntry`-backed and `BlocklistHash`-chain-backed files, and pluggable `S3Source`/`FileSource` transports (the latter enables offline/mirror operation and underpins the synthetic-fixture test). The `installCheckPhase` exercises single-block, multi-block-without-blocklist, single-blocklist, and multi-blocklist code paths plus HMAC-corruption, missing-path, wrong-passphrase, include-glob, env-file, cache, invalid DB hash, manifest-validation, segment-aware streaming path globbing, and SQLite variable-limit contracts. Users in `stateDirReadableBy` have their own copy of `/etc/duplicati/r2.env`, so they need no sudo; the CLI opens the env file with `O_NOFOLLOW` and validates mode/owner via `fstat` on the opened descriptor.
 
 **Cut C is the next planned cut and is not yet implemented**. It should reuse the Cut B resolver, R2/file source abstraction, AES decryption boundary, block verifier, and encrypted-dblock cache, then add the read-only `pyfuse3` surface on top. The key implementation risk is not backup-format parsing anymore; it is mount correctness under filesystem access patterns: lifecycle, stale handles, symlink/readlink behavior, partial reads, cache eviction, safe unmount recovery, and keeping cross-user mount exposure behind an explicit `allow_other` opt-in.
 
@@ -523,7 +523,7 @@ Cut C's implementation should keep FUSE permissions private by default. Add `dup
 
 - **Write paths**: forbidden by the issue and by `docs/apps/duplicati/security.md`.
 - **Re-encryption / passphrase rotation**: forbidden by `docs/apps/duplicati/security.md`.
-- **Replacing `duplicati-cli restore`**: a mount or extract tool and a full restore are complementary. Bulk restore stays as documented in `docs/apps/duplicati/operations.md`.
+- **Replacing `duplicati-cli restore`**: a mount or extract tool and a full restore are complementary. Bulk restore stays as documented in `docs/apps/duplicati/restore.md`.
 - **GPG-encrypted archives**: not in production; the design above is AES-only by intent.
 - **Cross-platform**: not relevant; this repo manages NixOS hosts only.
 
@@ -643,7 +643,7 @@ A 44-path `*.torrent` restore from `bankdata` (~10 MiB plaintext) was performed 
 
 - The fetch list resolved to 8 unique dblocks (~400 MiB encrypted), matching the `(unique dblocks touched) * dblock_size` figure derived from the §3 SQL: every torrent file's content blocks lived inside one of those 8 dblocks. This is the same `Block.VolumeID -> Remotevolume` join Cut A and Cut B will use.
 - The run executed fully in-memory: `find /tmp /var/tmp -name '*.dblock.zip*'` returned nothing during the restore, confirming `duplicati-cli` does not stage encrypted dblocks to disk under default `--restore-volume-cache-hint`. This validates §4's design assumption that the future tools' on-disk cache is an optimisation, not a requirement.
-- Default `duplicati-cli restore` concurrency was the dominant bottleneck. Six downloaders / six decryptors / six decompressors / channel buffer 12 produced a single TCP connection to R2 and ~130 KiB/s sustained throughput, putting the ~425 MiB fetch on a 30-minute path. Setting `--restore-volume-downloaders=8`, `--restore-volume-decryptors=8`, `--restore-volume-decompressors=8`, and `--restore-channel-buffer-size=32` is needed to saturate R2's per-bucket concurrent-request envelope. Full recipe: [`../apps/duplicati/operations.md`](../apps/duplicati/operations.md#concurrency-tuning-for-r2).
+- Default `duplicati-cli restore` concurrency was the dominant bottleneck. Six downloaders / six decryptors / six decompressors / channel buffer 12 produced a single TCP connection to R2 and ~130 KiB/s sustained throughput, putting the ~425 MiB fetch on a 30-minute path. Setting `--restore-volume-downloaders=8`, `--restore-volume-decryptors=8`, `--restore-volume-decompressors=8`, and `--restore-channel-buffer-size=32` is needed to saturate R2's per-bucket concurrent-request envelope. Full recipe: [`../apps/duplicati/restore.md`](../apps/duplicati/restore.md#speed).
 - `duplicati-cli restore` reads each dblock as a single object: it does not issue HTTP range requests into the inner zip to fetch only the needed entries. The shipped Cut B implementation follows the same whole-dblock fetch model, but narrows the workflow to one file or a glob set, keeps encrypted cache usage bounded, and never stages plaintext outside the chosen sink. HTTP range reads remain a possible Cut C or later Cut B optimisation, not a property of the current implementation.
 
 ## 10. References
@@ -659,7 +659,7 @@ A 44-path `*.torrent` restore from `bankdata` (~10 MiB plaintext) was performed 
 
 ### Upstream Duplicati (cited by file + symbol)
 
-- `Duplicati/Library/Main/Database/Database schema/Schema.sql` (current schema, version 19).
+- `Duplicati/Library/Main/Database/Database schema/Schema.sql` (current schema, version 22 in Duplicati 2.4.1.0).
 - `Duplicati/Library/Main/Database/Database schema/9. Refactor Paths.sql` (path-prefix optimisation).
 - `Duplicati/Library/Main/Volumes/VolumeBase.cs:ParseFilename` (filename grammar).
 - `Duplicati/Library/Main/Volumes/{BlockVolumeReader,IndexVolumeReader,FilesetVolumeReader}.cs` (zip-entry layout).

@@ -271,6 +271,18 @@ class LoginCliTest(unittest.TestCase):
         self.assertEqual(out, f"2 cookies for kagi.com are in {database}\n")
         self.assertIn("browser-fetch: warning: the browser did not close cleanly\n", err)
 
+    def test_it_counts_cookies_under_the_browsers_spelling(self) -> None:
+        """The jar has the host in A-labels and the path with the browser's escapes."""
+        later = jar.now_us() // 1000 + 86_400_000
+        host = "xn--bcher-kva.example"
+        self.fake.cookies = [
+            jar.Cookie("a", "1", host, "/", later, secure=True, created=1),
+            jar.Cookie("b", "2", host, "/a%20b[c]", later, secure=True, created=2),
+        ]
+        for scheme in ("https", "http"):
+            out = self.run_main("login", f"{scheme}://bücher.example/a b[c]")[1]
+            self.assertTrue(out.startswith("2 cookies for bücher.example are in "), out)
+
     def test_an_unusable_jar_still_reports_the_logins_warnings(self) -> None:
         """A jar that cannot be read back exits 3 after the login's own warnings."""
         self.fake.warnings = ["the browser did not close cleanly"]

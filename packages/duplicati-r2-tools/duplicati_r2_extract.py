@@ -23,11 +23,14 @@ import hashlib
 import io
 import json
 import os
+import pwd
 import re
+import signal
 import sqlite3
 import stat
 import struct
 import sys
+import tempfile
 import time
 import urllib.parse
 import zipfile
@@ -58,6 +61,8 @@ from duplicati_r2_common import (  # noqa: E402
 )
 
 DEFAULT_ENV_FILE = "/etc/duplicati/r2.env"
+# Prefix of the copies that the duplicati-r2 module renders for stateDirReadableBy.
+USER_ENV_FILE_PREFIX = "/run/secrets/rendered/duplicati-r2-env-"
 DEFAULT_CACHE_BYTES = 1 * 1024 * 1024 * 1024  # 1 GiB
 DEFAULT_CACHE_DIR = (
     os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")) + "/duplicati-r2-tools"
@@ -193,17 +198,28 @@ def _env_file_insecure_access_reason(fd: int, path: str, st_mode: int) -> str | 
     return _posix_acl_insecure_access_reason(acl_data, path)
 
 
+def default_env_file() -> str:
+    """Return the invoking user's own credentials file, else the host's.
+
+    sops-nix puts a symlink at ``DEFAULT_ENV_FILE``, which ``load_env_file``
+    refuses, so the host's file is resolved here. Only root can change that link.
+    """
+    try:
+        user_file = USER_ENV_FILE_PREFIX + pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return os.path.realpath(DEFAULT_ENV_FILE)
+    if os.path.exists(user_file):
+        return user_file
+    return os.path.realpath(DEFAULT_ENV_FILE)
+
+
 def load_env_file(path: str) -> dict[str, str]:
     """Parse a dotenv file produced by sops-nix.
 
     Refuses to read a file whose mode grants any group or world bits, or
-    whose owner is neither root nor the invoking user. The Cut B tool is
-    meant to be run by an operator listed in
-    ``services.duplicati-r2.stateDirReadableBy``; that ACL grants
-    ``u:<user>:r--`` on top of the underlying mode-0400 file. A base mode
-    widened beyond 0400 (group/world bits set) indicates manual tampering
-    and is refused loudly rather than silently sourced; the named-user grant
-    travels through the ACL, not through the group class.
+    whose owner is neither root nor the invoking user. An ACL entry that
+    lets a named user read is accepted. A base mode wider than 0400 is
+    refused loudly rather than silently sourced.
     """
     if not path:
         fail(f"env file not found: {path}", EXIT_OPEN_ERR)
@@ -399,17 +415,13 @@ def _short_hostname() -> str:
 
 
 def _resolve_endpoint_url(env: dict[str, str]) -> str | None:
-    """Match the backup script's R2_S3_ENDPOINT_URL fallback chain.
+    """Return the endpoint that the backup units write to.
 
-    Priority: ``R2_S3_ENDPOINT_URL`` (full URL with scheme) -> bare
-    ``R2_S3_ENDPOINT`` hostname (prepend ``https://``) -> derive
-    ``https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com``. Returns None only
-    when none of the three are set, in which case the caller surfaces a
-    missing-credential error.
+    Priority: ``R2_S3_ENDPOINT`` hostname -> the host derived from
+    ``R2_ACCOUNT_ID`` -> ``R2_S3_ENDPOINT_URL``. Returns None only when none of
+    the three are set, in which case the caller surfaces a missing-credential
+    error.
     """
-    url = env.get("R2_S3_ENDPOINT_URL")
-    if url:
-        return url
     host = env.get("R2_S3_ENDPOINT")
     if host:
         host = re.sub(r"^https?://", "", host.strip(), flags=re.IGNORECASE).rstrip("/")
@@ -417,7 +429,7 @@ def _resolve_endpoint_url(env: dict[str, str]) -> str | None:
     account = env.get("R2_ACCOUNT_ID")
     if account:
         return f"https://{account}.r2.cloudflarestorage.com"
-    return None
+    return env.get("R2_S3_ENDPOINT_URL") or None
 
 
 def resolve_bucket_layout(
@@ -747,7 +759,7 @@ _HASH_BYTES_BY_NAME = {
 
 
 def base64url_name(hash_bytes: bytes) -> str:
-    return base64.urlsafe_b64encode(hash_bytes).rstrip(b"=").decode("ascii")
+    return base64.urlsafe_b64encode(hash_bytes).decode("ascii")
 
 
 def decode_db_hash(value: str | None, field: str) -> bytes:
@@ -781,10 +793,10 @@ class OpenedVolume:
             fail(f"{name}: not a zip after decrypt: {exc}", EXIT_DATA_ERR)
         try:
             with self._zip.open("manifest") as fh:
-                self.manifest = json.loads(fh.read().decode("utf-8"))
+                self.manifest = json.loads(fh.read().decode("utf-8-sig"))
         except KeyError:
             fail(f"{name}: missing manifest entry inside zip", EXIT_DATA_ERR)
-        except json.JSONDecodeError as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             fail(f"{name}: manifest is not valid JSON: {exc}", EXIT_DATA_ERR)
         self._validate_manifest(
             expected_blocksize,
@@ -1146,10 +1158,6 @@ class Extractor:
     ) -> None:
         entry = self.resolver.lookup_file(snapshot_id, abs_path)
         refs = self.resolver.block_refs(entry.blockset_id, entry.full_size)
-        if not refs:
-            # Zero-byte file: opener still needs to create the destination,
-            # but there is nothing to fetch, decrypt, hash, or write.
-            return
         digest = hashlib.new(self.file_hash_algo) if self.file_hash_algo else None
         bytes_written = 0
         for ref in refs:
@@ -1228,29 +1236,17 @@ def _ensure_private_dir(path: Path) -> None:
 def _atomic_writer(dest: Path):
     """Yield a writer for ``dest``; commit-on-success, unlink-on-failure.
 
-    Stages bytes through a sibling ``<dest>.partial`` file (mode 0600) and
+    Stages bytes through a unique sibling file (mode 0600) and
     atomically renames into place only after the body completes without
     raising. If the body raises (including ``SystemExit`` from ``fail()``),
     the partial file is closed and unlinked so a glob-mode operator does
     not have to clean up after a mid-batch failure.
     """
     _ensure_private_dir(dest.parent)
-    tmp = dest.with_suffix(dest.suffix + ".partial")
     try:
-        tmp.unlink()
-    except FileNotFoundError:
-        pass
+        fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".duplicati-", suffix=".partial")
     except OSError as exc:
-        fail(f"failed to remove stale output partial {tmp}: {exc}", EXIT_OPEN_ERR)
-    # Atomic creation at mode 0600. O_EXCL and O_NOFOLLOW refuse planted
-    # partials and final-component symlinks instead of truncating through them.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(str(tmp), flags, 0o600)
-    except FileExistsError:
-        fail(f"temporary output path already exists: {tmp}", EXIT_OPEN_ERR)
-    except OSError as exc:
-        fail(f"failed to create temporary output path {tmp}: {exc}", EXIT_OPEN_ERR)
+        fail(f"failed to create temporary output for {dest}: {exc}", EXIT_OPEN_ERR)
     fh = os.fdopen(fd, "wb")
     committed = False
     try:
@@ -1277,8 +1273,10 @@ def _stdout_writer():
     out = sys.stdout.buffer
     try:
         yield out.write
-    finally:
         out.flush()
+    except BrokenPipeError:
+        # The reader, such as head, has read enough. Exit so that the caller cleans up.
+        sys.exit(128 + signal.SIGPIPE)
 
 
 def _validate_output_dir_target(output_dir: Path, src_path: str) -> Path:
@@ -1399,8 +1397,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--env-file",
-        default=DEFAULT_ENV_FILE,
-        help=f"Dotenv file with R2 credentials and DUPLICATI_PASSPHRASE (default: {DEFAULT_ENV_FILE}).",
+        help=(
+            "Dotenv file with R2 credentials and DUPLICATI_PASSPHRASE (default: "
+            f"{USER_ENV_FILE_PREFIX}<user> if it exists, else {DEFAULT_ENV_FILE})."
+        ),
     )
     parser.add_argument(
         "--passphrase-env",
@@ -1489,6 +1489,17 @@ def _load_manifest_for_layout(args: argparse.Namespace) -> dict | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Exit through SystemExit, so that an interrupted restore removes its plaintext partial file.
+    # Later signals are ignored, so that they cannot interrupt that cleanup.
+    def terminate(received: int, _frame: object) -> None:
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(signum, signal.SIG_IGN)
+        sys.exit(128 + received)
+
+    # An ignored signal stays ignored: nohup relies on it.
+    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(signum) != signal.SIG_IGN:
+            signal.signal(signum, terminate)
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -1510,6 +1521,8 @@ def main(argv: list[str] | None = None) -> int:
             fail("missing --output (use '-' for stdout)", EXIT_USAGE)
         if args.output_dir:
             fail("--output-dir is only valid with --include", EXIT_USAGE)
+        if args.output != "-" and os.path.isdir(args.output):
+            fail(f"--output {args.output} is a directory", EXIT_USAGE)
 
     # Database open (Cut A semantics).
     conn = open_db(resolve_db_path(args))
@@ -1529,7 +1542,7 @@ def main(argv: list[str] | None = None) -> int:
     # Credentials and source.
     env: dict[str, str] = {}
     if _need_credentials(args):
-        env = load_env_file(args.env_file)
+        env = load_env_file(default_env_file() if args.env_file is None else args.env_file)
     passphrase = _resolve_passphrase(args, env)
     manifest = _load_manifest_for_layout(args)
     layout = resolve_bucket_layout(args, env, manifest)
@@ -1686,4 +1699,13 @@ def _normalize_include_pattern(pattern: str) -> str:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except SystemExit as exc:
+        if exc.code in (128 + signal.SIGINT, 128 + signal.SIGPIPE):
+            # A shell stops its loop or script only when SIGINT ended the tool.
+            # SIGPIPE also skips Python's last flush, which would fail again.
+            signum = exc.code - 128
+            signal.signal(signum, signal.SIG_DFL)
+            signal.raise_signal(signum)
+        raise

@@ -56,15 +56,37 @@ pkgs.writeShellApplication {
       git -C "$dir" -c maintenance.commit-graph.auto=1 maintenance run --auto || { log "$spec: maintenance failed"; exit 1; }
     }
 
+    clone_partial() {
+      rm -rf "$partial"
+      git clone --no-checkout "$url" "$partial"
+    }
+
     clear_stale_locks() {
       # A run killed mid-fetch or mid-reset leaves ref and index locks that git
-      # never clears. A ref lock fails every later prune of its ref, and the
-      # index lock fails every later stash and reset. A live lock exists for
-      # seconds at most.
-      stale="$(find "$dir/.git" \( -path "$dir/.git/refs/*" -o -path "$dir/.git/index.lock" \) \
-        -name '*.lock' -type f -mmin +60 -print -delete)"
+      # never clears. A ref lock fails every later prune of its ref, the
+      # packed-refs lock every later prune, and the HEAD and index locks every
+      # later stash and reset. A leftover packed-refs.new blocks the prune like
+      # its lock, and the two object locks fail every later maintenance run. A
+      # reflog lock fails the expiry in it, or every later stash drop.
+      # A live lock exists for seconds at most.
+      stale="$(find "$dir/.git" \( -path "$dir/.git/refs/*.lock" \
+        -o -path "$dir/.git/packed-refs.lock" -o -path "$dir/.git/packed-refs.new" \
+        -o -path "$dir/.git/logs/*.lock" \
+        -o -path "$dir/.git/HEAD.lock" -o -path "$dir/.git/index.lock" \
+        -o -path "$dir/.git/objects/info/commit-graphs/commit-graph-chain.lock" \
+        -o -path "$dir/.git/objects/pack/multi-pack-index.lock" \) \
+        -type f -mmin +60 -print -delete)"
       if [ -n "$stale" ]; then
         log "$spec: removed stale locks: $stale"
+      fi
+    }
+
+    clear_stale_packs() {
+      # A killed fetch leaves its partial pack, which a geometric repack never
+      # deletes. A day is longer than any live fetch.
+      stale="$(find "$dir/.git/objects/pack" -name 'tmp_*' -type f -mmin +1440 -print -delete)"
+      if [ -n "$stale" ]; then
+        log "$spec: removed partial packs: $stale"
       fi
     }
 
@@ -143,8 +165,38 @@ pkgs.writeShellApplication {
 
     # Clone if missing
     if [ ! -d "$dir" ]; then
-      retry_git "clone" git clone "$url" "$dir" || exit 1
-      chmod g+s "$dir" || { log "$spec: chmod failed"; exit 1; }
+      # A clone killed during checkout would look like a mirror full of local
+      # changes, so it only gets its name once it is complete.
+      partial="$GIT_MIRROR_ROOT/.partial-''${dir##*/}"
+      downloaded="$partial/.git/git-mirror-downloaded"
+      if [ -e "$downloaded" ]; then
+        # Left by a checkout that was killed. No other sync uses this directory.
+        find "$partial/.git" \( -name '*.lock' -o -name packed-refs.new \) -type f -delete
+        # A power loss can leave an empty index, which git refuses to read.
+        rm -f "$partial/.git/index"
+        # The downloaded commit may be one that cannot be checked out.
+        # Git flushes a fetched pack to the disk, but not loose objects.
+        retry_git "fetch" git -C "$partial" -c maintenance.auto=false -c fetch.unpackLimit=1 fetch --prune origin || exit 1
+        if git -C "$partial" update-ref HEAD '@{upstream}'; then
+          # Without an index, the reset would keep files that upstream deleted since.
+          git -C "$partial" clean -ffdxq || { log "$spec: clean failed"; exit 1; }
+        else
+          rm "$downloaded"
+        fi
+      fi
+      if [ ! -e "$downloaded" ]; then
+        retry_git "clone" clone_partial || exit 1
+        # A power loss must not keep the mark and lose the download.
+        sync -f "$partial" || { log "$spec: flush failed"; exit 1; }
+        touch "$downloaded"
+      fi
+      # Separate, so that a failed smudge filter does not repeat the download.
+      retry_git "checkout" git -C "$partial" reset -q --hard || exit 1
+      chmod g+s "$partial" || { log "$spec: chmod failed"; exit 1; }
+      # A power loss must not keep the new name and lose the files.
+      sync -f "$partial" || { log "$spec: flush failed"; exit 1; }
+      rm "$downloaded"
+      mv -T "$partial" "$dir" || { log "$spec: rename failed"; exit 1; }
       run_maintenance
       log "$spec: cloned"
       exit 0
@@ -153,15 +205,32 @@ pkgs.writeShellApplication {
     [ -d "$dir/.git" ] || { log "$spec: not a git repo"; exit 1; }
 
     clear_stale_locks
+    clear_stale_packs
 
     # Fetch's auto-maintenance detaches.
-    retry_git "fetch" git -C "$dir" -c maintenance.auto=false remote update --prune || exit 1
+    # Git flushes a fetched pack to the disk, but not loose objects.
+    retry_git "fetch" git -C "$dir" -c maintenance.auto=false -c fetch.unpackLimit=1 remote update --prune || exit 1
 
     tracking=$(git -C "$dir" rev-parse --abbrev-ref '@{u}' 2>/dev/null) || \
       tracking="origin/$(git -C "$dir" remote show origin | awk '/HEAD branch/ {print $3}')"
 
     local_sha=$(git -C "$dir" rev-parse HEAD)
     remote_sha=$(git -C "$dir" rev-parse "$tracking")
+
+    update_mark="$dir/.git/git-mirror-update"
+    if [ -e "$update_mark" ]; then
+      target="$(cat "$update_mark")"
+      if ! git -C "$dir" cat-file -e "$target^{commit}"; then
+        :
+      elif git -C "$dir" diff-index --cached --quiet --ignore-submodules=none "$target" --; then
+        # The reset wrote every file and the index, but did not move the branch.
+        git -C "$dir" update-ref HEAD "$target" || { log "$spec: cannot finish an unfinished update"; exit 1; }
+        local_sha="$target"
+      else
+        # A killed or failed reset has changed files, but not the index.
+        env -C "$dir" python3 ${./_mirror-undo-update.py} "$target" || { log "$spec: cannot undo an unfinished update"; exit 1; }
+      fi
+    fi
 
     dirty=$(git -C "$dir" status --porcelain --untracked-files=no)
 
@@ -178,8 +247,11 @@ pkgs.writeShellApplication {
     fi
 
     if [ "$local_sha" != "$remote_sha" ]; then
-      # Backup diverging history
-      if ! git -C "$dir" merge-base --is-ancestor HEAD "$tracking"; then
+      # Backup diverging history. An update that keeps failing needs only one.
+      # The reset moves the branch that is checked out, so that one is no backup.
+      checked_out="$(git -C "$dir" symbolic-ref -q HEAD || echo HEAD)"
+      if ! git -C "$dir" merge-base --is-ancestor HEAD "$tracking" &&
+        [ -z "$(git -C "$dir" for-each-ref --points-at HEAD --exclude="$checked_out" 'refs/heads/git-mirror/backup-*')" ]; then
         backup="git-mirror/backup-$(date -u +%Y%m%dT%H%M%SZ)"
         git -C "$dir" branch "$backup" || { log "$spec: backup branch failed"; exit 1; }
         # A clock that stepped back would sort the new backup oldest.
@@ -187,8 +259,12 @@ pkgs.writeShellApplication {
           refs/heads/git-mirror/backup-* | tail -n +"$max_backups" | \
           xargs -r -I{} git -C "$dir" branch -D {} 2>/dev/null || true
       fi
-      git -C "$dir" -c submodule.recurse=false reset --keep "$remote_sha" || { log "$spec: update failed"; exit 1; }
+      printf '%s\n' "$remote_sha" > "$update_mark"
+      # A power loss must not keep the updated files and lose the mark.
+      sync "$update_mark" "$dir/.git" || { log "$spec: flush failed"; exit 1; }
+      git -C "$dir" -c submodule.recurse=false -c core.fsync=added reset --keep "$remote_sha" || { log "$spec: update failed"; exit 1; }
     fi
+    rm -f "$update_mark"
 
     run_maintenance
     log "$spec: up to date"

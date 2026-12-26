@@ -2127,6 +2127,27 @@ class SandboxesTest(Fixture):
         self.assertEqual(root.find("devices/interface/source").get("bridge"), "vn-sbx")  # pyright: ignore[reportOptionalMemberAccess]
         self.assertIsNotNone(root.find("devices/disk[@device='cdrom']"))
 
+    def test_prepare_keeps_base_on_publication_failure(self) -> None:
+        """A failed final rename leaves the previous disk usable and a retry can replace it."""
+        self.prepare_egress()
+        disk = self.prepared()
+        disk.write_bytes(b"previous base")
+        owner = self.sandboxes(session=None)
+        rename = os.rename
+
+        def fail_publication(source: Path, target: Path) -> None:
+            if target in (disk.parent, disk):
+                msg = "base publication failed"
+                raise OSError(msg)
+            rename(source, target)
+
+        with mock.patch("os.rename", side_effect=fail_publication), self.assertRaises(OSError):
+            owner.base_prepare("debian-13")
+        self.assertEqual(owner.base_image("debian-13").read_bytes(), b"previous base")
+        (self.scratch / "poweroff").unlink()
+        owner.base_prepare("debian-13")
+        self.assertEqual(owner.base_image("debian-13").read_bytes(), b"")
+
     def test_prepare_refusals(self) -> None:
         """Agents, unknown images, bases in use, and failed provisioning publish nothing."""
         with self.assertRaises(SbxError) as refused:
@@ -2142,6 +2163,13 @@ class SandboxesTest(Fixture):
             owner.base_prepare("debian-13")
         self.assertEqual(refused.exception.code, "base-in-use")
         self.backend.remove("sbx-user")
+        link = self.paths.bases / "debian-13"
+        link.symlink_to(self.scratch, target_is_directory=True)
+        with self.assertRaises(SbxError) as refused:
+            owner.base_prepare("debian-13")
+        self.assertEqual(refused.exception.code, "base-invalid")
+        self.assertFalse((self.scratch / "nix.log").exists(), "refused before the download")
+        link.unlink()
         with (
             mock.patch.dict(os.environ, {"SBX_TEST_PROVISION_EXIT": "3"}),
             self.assertRaises(SbxError) as refused,

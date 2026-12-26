@@ -44,8 +44,8 @@ writeShellApplication {
       --keep-since <duration>  Retention window for nh clean (default: 14d)
       --keep <count>           Minimum generations kept by nh clean (default: 3)
       --no-clean               Skip nh clean phase
-      --no-verify              Skip nix store verify phase
-      --trust                  Include trust/signature checks in verify
+      --no-verify              Skip store verification and repair
+      --trust                  Also report store paths without a trusted signature
       --yes                    Auto-approve generation deletion prompts
       --dry-run                Print mutating commands without executing them
       -h, --help               Show this help
@@ -132,6 +132,7 @@ writeShellApplication {
 
         VERIFY_LOG="$TMP_DIR/verify.log"
         BAD_PATHS="$TMP_DIR/bad-paths.txt"
+        STORE_LOST="$TMP_DIR/store-lost"
         USER_GENS="$TMP_DIR/user-generations.txt"
         SYSTEM_GENS="$TMP_DIR/system-generations.txt"
         ALL_USER_GENS="$TMP_DIR/all-user-generations.txt"
@@ -142,11 +143,13 @@ writeShellApplication {
 
         # shellcheck disable=SC2329
         cleanup() {
-          rm -f "$VERIFY_LOG" "$BAD_PATHS" "$USER_GENS" "$SYSTEM_GENS" "$ALL_USER_GENS" "$ALL_SYSTEM_GENS" "$USER_DELETE_FILE" "$SYSTEM_DELETE_FILE" "$ROOTS_TMP"
+          rm -f "$VERIFY_LOG" "$BAD_PATHS" "$STORE_LOST" "$USER_GENS" "$SYSTEM_GENS" "$ALL_USER_GENS" "$ALL_SYSTEM_GENS" "$USER_DELETE_FILE" "$SYSTEM_DELETE_FILE" "$ROOTS_TMP"
           rmdir "$TMP_DIR" 2>/dev/null || true
         }
 
-        trap cleanup EXIT INT TERM HUP
+        trap cleanup EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM HUP
 
         : > "$BAD_PATHS"
         : > "$USER_GENS"
@@ -154,8 +157,12 @@ writeShellApplication {
         : > "$USER_DELETE_FILE"
         : > "$SYSTEM_DELETE_FILE"
 
+        USER_PROFILE="$HOME/.local/state/nix/profiles/profile"
+        SYSTEM_PROFILE=/nix/var/nix/profiles/system
+
         OVERALL_RC=0
         VERIFY_RC=0
+        TRUST_RC=0
         DELETED_ANY=0
 
         if [ "$RUN_CLEAN" -eq 1 ]; then
@@ -172,61 +179,87 @@ writeShellApplication {
         fi
 
         if [ "$RUN_VERIFY" -eq 1 ]; then
-          log ":: Running nix store verify"
+          log ":: Verifying and repairing the Nix store"
+          # nix store verify only reports: its --repair applies to evaluation and builds.
           if [ "$DRY_RUN" -eq 1 ]; then
-            if [ "$TRUST_VERIFY" -eq 1 ]; then
-              run_cmd sudo nix store verify --all --repair
-            else
-              run_cmd sudo nix store verify --all --repair --no-trust
-            fi
+            run_cmd sudo nix-store --verify --check-contents --repair
           else
-            # verify exits non-zero exactly when it finds bad paths; disable
-            # errexit so the triage below still runs on that outcome.
-            set +e
-            if [ "$TRUST_VERIFY" -eq 1 ]; then
-              # shellcheck disable=SC2024
-              sudo nix store verify --all --repair >"$VERIFY_LOG" 2>&1
-            else
-              # shellcheck disable=SC2024
-              sudo nix store verify --all --repair --no-trust >"$VERIFY_LOG" 2>&1
+            sudo nix-store --verify --check-contents --repair 2>&1 | tee "$VERIFY_LOG" || VERIFY_RC=$?
+            # Nix reports neither a failed rebuild nor its exit status, so check
+            # every path that it found damaged again.
+            # Nix reports a path that it drops from its database only once, so
+            # check the generations' own paths every time.
+            {
+              sed -nE "s/.*path '([^']*)' (was modified|disappeared).*/\\1/p" "$VERIFY_LOG"
+              for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
+                readlink "$link" || true
+              done
+            } | sort -u |
+              while IFS= read -r damaged; do
+                # Without sudo: a failed password prompt must not count as damage.
+                # These checks go through the Nix daemon, unlike the repair, and
+                # fail for healthy paths while it is away. So only a second failure
+                # counts, and none does when the store could not be reached.
+                nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 && continue
+                nix store info </dev/null >/dev/null 2>&1 || : > "$STORE_LOST"
+                nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 || printf '%s\n' "$damaged"
+              done > "$BAD_PATHS"
+            if [ -e "$STORE_LOST" ] || ! nix store info >/dev/null 2>&1; then
+              warn "the Nix store cannot be reached without sudo; repaired paths were not checked"
+              : > "$BAD_PATHS"
+              if [ "$VERIFY_RC" -eq 0 ]; then
+                VERIFY_RC=1
+              fi
             fi
-            VERIFY_RC=$?
-            set -e
-            cat "$VERIFY_LOG"
+            if [ -s "$BAD_PATHS" ] && [ "$VERIFY_RC" -eq 0 ]; then
+              VERIFY_RC=1
+            fi
+          fi
+
+          if [ "$TRUST_VERIFY" -eq 1 ]; then
+            log ":: Checking store path signatures"
+            run_cmd sudo nix store verify --all --no-contents || TRUST_RC=$?
           fi
         else
-          log ":: Skipping nix store verify (--no-verify)"
-        fi
-
-        if [ "$RUN_VERIFY" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ -s "$VERIFY_LOG" ]; then
-          sed -n "s/.*path '\\([^']*\\)'.*/\\1/p" "$VERIFY_LOG" | sort -u > "$BAD_PATHS"
+          log ":: Skipping store verification (--no-verify)"
         fi
 
         if [ -s "$BAD_PATHS" ]; then
-          log ":: Corrupted store paths"
+          log ":: Store paths that could not be repaired"
           while IFS= read -r store_path; do
             [ -n "$store_path" ] || continue
             printf '  %s\n' "$store_path"
             nix-store -q --roots "$store_path" >"$ROOTS_TMP" 2>/dev/null || true
+            # Nix forgets a missing path that nothing refers to, and then finds no roots.
+            for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
+              if [ "$(readlink "$link")" = "$store_path" ]; then
+                printf '%s -> %s\n' "$link" "$store_path" >> "$ROOTS_TMP"
+              fi
+            done
+            sort -u -o "$ROOTS_TMP" "$ROOTS_TMP"
 
             if [ -s "$ROOTS_TMP" ]; then
-              sed -n 's/.*profile-\([0-9][0-9]*\)-link.*/\1/p' "$ROOTS_TMP" >> "$USER_GENS"
-              sed -n 's/.*system-\([0-9][0-9]*\)-link.*/\1/p' "$ROOTS_TMP" >> "$SYSTEM_GENS"
-              grep -E 'profile-[0-9]+-link|system-[0-9]+-link' "$ROOTS_TMP" | sed 's/^/    root: /' || true
+              while IFS= read -r root; do
+                case "$root" in
+                  "$USER_PROFILE"-[0-9]*-link\ *) gens_file="$USER_GENS" gen="''${root#"$USER_PROFILE"-}" ;;
+                  "$SYSTEM_PROFILE"-[0-9]*-link\ *) gens_file="$SYSTEM_GENS" gen="''${root#"$SYSTEM_PROFILE"-}" ;;
+                  *) continue ;;
+                esac
+                printf '%s\n' "''${gen%%-*}" >> "$gens_file"
+                printf '    root: %s\n' "$root"
+              done < "$ROOTS_TMP"
             else
               warn "No roots found for $store_path"
             fi
           done < "$BAD_PATHS"
           sort -u -o "$USER_GENS" "$USER_GENS"
           sort -u -o "$SYSTEM_GENS" "$SYSTEM_GENS"
-        else
-          log ":: No corrupted paths detected in verify output"
+        elif [ "$RUN_VERIFY" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$VERIFY_RC" -eq 0 ]; then
+          log ":: No unrepaired store paths"
         fi
 
-        USER_PROFILE="$HOME/.local/state/nix/profiles/profile"
-
         log ":: User profile generations"
-        if [ -e "$USER_PROFILE" ]; then
+        if [ -L "$USER_PROFILE" ]; then
           if nix-env -p "$USER_PROFILE" --list-generations >"$ALL_USER_GENS" 2>/dev/null; then
             cat "$ALL_USER_GENS"
           else
@@ -315,7 +348,18 @@ writeShellApplication {
 
         if [ "$VERIFY_RC" -ne 0 ]; then
           OVERALL_RC="$VERIFY_RC"
-          warn "nix store verify returned non-zero exit code: $VERIFY_RC"
+          warn "store verification returned non-zero exit code: $VERIFY_RC"
+        fi
+
+        if [ "$TRUST_RC" -ne 0 ]; then
+          if [ "$OVERALL_RC" -eq 0 ]; then
+            OVERALL_RC="$TRUST_RC"
+          fi
+          if [ "$TRUST_RC" -lt 128 ] && [ $((TRUST_RC & 2)) -ne 0 ]; then
+            warn "some store paths have no trusted signature"
+          else
+            warn "signature check failed with exit code $TRUST_RC"
+          fi
         fi
 
         if [ "$OVERALL_RC" -eq 0 ]; then

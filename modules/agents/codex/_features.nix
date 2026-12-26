@@ -198,6 +198,7 @@
   enable_request_compression = false; # Stable; upstream: true
 
   # Allow exec tools to request additional permissions while staying sandboxed.
+  # Codex rejects such a request unless approval_policy is on-request.
   exec_permission_approvals = true; # UnderDevelopment; upstream: false
 
   # Record model-attempted tool calls in internal Responses metadata.

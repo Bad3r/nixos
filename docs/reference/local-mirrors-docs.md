@@ -47,3 +47,27 @@ When the Python project promotes a new stable version, the next run moves `curre
 
 A tree missing any of `conf.py`, `contents.rst`, or `library/` is never published.
 An incomplete revision directory is deleted and extracted again.
+
+## Failures
+
+### Published docs stop updating
+
+The docs services start only after a successful sync, so one failing spec freezes `current` in both trees.
+Fix the sync, or start a docs service by hand to publish from its mirror as it stands.
+
+### `refusing to build from a dirty Firefox checkout`
+
+The Firefox mirror has tracked edits; untracked local files do not trigger this.
+The next sync stashes those edits.
+Start a sync, which starts the docs service when it succeeds.
+
+### `failed to resolve current stable Python branch`
+
+The `versionUrl` page loaded, but no line on it holds the `Python 3.<minor> documentation` phrase the publisher parses.
+An unreachable page fails the service with curl's own error instead, and a later run tries again.
+
+```sh
+curl -fsSL https://docs.python.org/3/ | grep -oE 'Python 3\.[0-9]+(\.[0-9]+)? [Dd]ocumentation'
+```
+
+A changed page needs the pattern in `modules/git/_python-docs-publisher.nix` updated.

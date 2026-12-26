@@ -196,14 +196,260 @@ git -C "$mirror" fetch -q origin
 git -C "$upstream" branch -D -q topic
 touch -d '2 hours ago' "$mirror/.git/refs/remotes/origin/topic.lock"
 touch "$mirror/.git/refs/remotes/origin/live.lock"
-touch -d '2 hours ago' "$mirror/.git/index.lock"
+touch -d '2 hours ago' "$mirror/.git/logs/HEAD.lock"
+touch -d '2 hours ago' "$mirror/.git/index.lock" "$mirror/.git/HEAD.lock" "$mirror/.git/packed-refs.lock" "$mirror/.git/packed-refs.new"
+mkdir -p "$mirror/.git/objects/info/commit-graphs"
+touch -d '2 hours ago' "$mirror/.git/objects/info/commit-graphs/commit-graph-chain.lock" "$mirror/.git/objects/pack/multi-pack-index.lock"
 sync_ok
 [[ ! -e $mirror/.git/refs/remotes/origin/topic.lock ]] || fail 'stale ref lock survived'
+[[ ! -e $mirror/.git/logs/HEAD.lock ]] || fail 'stale reflog lock survived'
 [[ ! -e $mirror/.git/index.lock ]] || fail 'stale index lock survived'
+[[ ! -e $mirror/.git/HEAD.lock && ! -e $mirror/.git/packed-refs.lock ]] || fail 'stale HEAD or packed-refs lock survived'
+[[ ! -e $mirror/.git/packed-refs.new ]] || fail 'stale packed-refs.new survived'
+[[ -z $(find "$mirror/.git/objects" -name '*.lock') ]] || fail 'stale object lock survived'
 [[ -e $mirror/.git/refs/remotes/origin/live.lock ]] || fail 'fresh ref lock removed'
 git -C "$mirror" rev-parse --verify -q refs/remotes/origin/topic >/dev/null && fail 'pruned branch survived'
 grep -Fq 'removed stale locks' "$case_root/sync.log" || fail 'stale lock removal not logged'
 printf '%s\n' 'ok: stale ref and index locks are cleared and a fresh ref lock is kept'
+
+new_case partial-packs
+touch -d '2 days ago' "$mirror/.git/objects/pack/tmp_pack_stale" "$mirror/.git/objects/pack/tmp_idx_stale"
+touch "$mirror/.git/objects/pack/tmp_pack_live"
+sync_ok
+[[ ! -e $mirror/.git/objects/pack/tmp_pack_stale && ! -e $mirror/.git/objects/pack/tmp_idx_stale ]] || fail 'partial pack survived'
+[[ -e $mirror/.git/objects/pack/tmp_pack_live ]] || fail 'fresh partial pack removed'
+grep -Fq 'removed partial packs' "$case_root/sync.log" || fail 'partial pack removal not logged'
+printf '%s\n' 'ok: old partial packs are cleared and a fresh one is kept'
+
+# The Nix sandbox refuses setgid bits.
+sed 's/chmod g+s/true/; s/delay=15/delay=0/' "$worker" >"$test_root/worker"
+chmod +x "$test_root/worker"
+real_worker="$worker"
+worker="$test_root/worker"
+kill_in_checkout() {
+	set -m
+	"$worker" "$spec" >"$case_root/sync.log" 2>&1 &
+	local pid=$!
+	set +m
+	for _ in {1..100}; do
+		[[ ! -e $case_root/stalled ]] || break
+		sleep 0.1
+	done
+	[[ -e $case_root/stalled ]] || fail 'the sync did not reach its checkout'
+	kill -KILL -- "-$pid"
+	wait "$pid" 2>/dev/null || true
+}
+
+new_case interrupted-clone
+rm -r "$mirror"
+printf '*.txt filter=stall\n' >"$upstream/.gitattributes"
+printf 'last\n' >"$upstream/zz-last"
+git -C "$upstream" add .gitattributes zz-last
+git -C "$upstream" commit -qm attributes
+git -C "$upstream" branch gone
+git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
+kill_in_checkout
+git config --global --remove-section filter.stall
+partial="$GIT_MIRROR_ROOT/.partial-${mirror##*/}"
+: >"$partial/.git/index"
+touch "$partial/.git/HEAD.lock" "$partial/.git/refs/heads/main.lock" "$partial/.git/packed-refs.new"
+git -C "$upstream" branch -qD gone
+sync_ok
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after an interrupted clone'
+[[ $(ls -A "$GIT_MIRROR_ROOT") == "$GIT_MIRROR_STAMP_NAME"$'\n'"${mirror##*/}" ]] || fail 'a partial clone was left behind'
+if grep -Fq 'Cloning into' "$case_root/sync.log"; then fail 'an interrupted checkout repeated the download'; fi
+[[ ! -e $mirror/.git/git-mirror-downloaded ]] || fail 'the download mark was left behind'
+sync_ok
+printf '%s\n' 'ok: an interrupted first checkout is resumed'
+
+new_case interrupted-update
+printf '*.slow filter=stall\n' >"$mirror/.git/info/attributes"
+printf 'local instructions\n' >"$mirror/CLAUDE.md"
+mkdir "$upstream/added"
+printf 'added\n' >"$upstream/added/a[1].txt"
+printf 'last\n' >"$upstream/zz.slow"
+git -C "$upstream" add added zz.slow
+advance
+git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
+kill_in_checkout
+git config --global --remove-section filter.stall
+[[ -e "$mirror/added/a[1].txt" ]] || fail 'the killed update wrote no file'
+rm "$mirror/.git/index.lock"
+printf 'edited since\n' >"$mirror/added/a[1].txt"
+printf 'moved on\n' >"$upstream/added/a[1].txt"
+git -C "$upstream" commit -qam 'move on'
+sync_ok
+[[ $(<"$mirror/added/a[1].txt") == 'moved on' ]] || fail 'the interrupted update was not finished'
+[[ $(git -C "$mirror" show 'stash:added/a[1].txt') == 'edited since' ]] || fail 'an edit made after the interruption was lost'
+[[ $(<"$mirror/CLAUDE.md") == 'local instructions' ]] || fail 'the interrupted update removed instructions'
+[[ ! -e $mirror/.git/git-mirror-update ]] || fail 'the update mark was left behind'
+sync_ok
+[[ $(git -C "$mirror" stash list | wc -l) == 1 ]] || fail 'the finished update was stashed again'
+printf '%s\n' 'ok: an interrupted update is finished by the next sync'
+
+new_case broken-first-commit
+rm -r "$mirror"
+git config --global filter.missing.clean cat
+printf '*.txt filter=missing\n' >"$upstream/.gitattributes"
+printf 'renamed later\n' >"$upstream/aaa"
+git -C "$upstream" add .gitattributes aaa
+git -C "$upstream" commit -qm attributes
+git config --global filter.missing.required true
+git config --global filter.missing.smudge "grep -v initial"
+if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the broken commit was checked out'; fi
+[[ -e $GIT_MIRROR_ROOT/.partial-${mirror##*/}/aaa ]] || fail 'the broken commit wrote no file'
+git -C "$upstream" mv aaa bbb
+advance
+sync_ok
+git config --global --remove-section filter.missing
+if grep -Fq 'Cloning into' "$case_root/sync.log"; then fail 'a new upstream commit repeated the download'; fi
+[[ $(<"$mirror/source.txt") == updated ]] || fail 'the fixed commit was not checked out'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a broken commit'
+printf '%s\n' 'ok: a first checkout moves on to the commit that upstream fixed'
+
+new_case stopped-before-first-write
+mkdir "$upstream/real"
+printf 'behind the link\n' >"$upstream/real/file"
+ln -s real "$upstream/linked"
+printf 'named like a revision\n' >"$upstream/HEAD"
+git -C "$upstream" add real linked HEAD
+git -C "$upstream" commit -qm link
+sync_ok
+rm "$upstream/linked"
+mkdir "$upstream/linked"
+printf 'upstream file\n' >"$upstream/linked/file"
+printf 'upstream file\n' >"$upstream/added"
+git -C "$upstream" add linked added
+git -C "$upstream" commit -qm 'link to directory'
+git -C "$upstream" rev-parse HEAD >"$mirror/.git/git-mirror-update"
+printf 'staged\n' >"$mirror/added"
+git -C "$mirror" add added
+printf 'edited since\n' >"$mirror/added"
+sync_ok
+[[ $(<"$mirror/linked/file") == 'upstream file' ]] || fail 'the link was not replaced'
+[[ $(git -C "$mirror" show 'stash^2:added') == staged ]] || fail 'a staged version was lost'
+[[ $(git -C "$mirror" show stash:added) == 'edited since' ]] || fail 'an unstaged edit was lost'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after an early stop'
+printf '%s\n' 'ok: an update stopped before its first write is finished'
+
+new_case failing-update
+printf 'file\n' >"$upstream/swapped"
+git -C "$upstream" add swapped
+git -C "$upstream" commit -qm swapped
+printf 'tracked edit\n' >"$mirror/source.txt"
+sync_ok
+git -C "$mirror" commit -q --allow-empty -m 'local commit'
+printf '*.bad filter=broken\n' >"$mirror/.git/info/attributes"
+printf 'added\n' >"$upstream/added"
+printf 'broken\n' >"$upstream/zz.bad"
+printf 'changed\n' >"$upstream/source.txt"
+# The update replaces a file with a directory that stays empty.
+rm "$upstream/swapped"
+mkdir "$upstream/swapped"
+printf 'broken\n' >"$upstream/swapped/zz.bad"
+# Cut-off files are compared as the update's own .gitattributes writes them.
+printf 'added eol=crlf\n' >"$upstream/.gitattributes"
+git -C "$upstream" add .
+git -C "$upstream" commit -qm broken
+git config --global filter.broken.required true
+git config --global filter.broken.smudge false
+for run in {1..5}; do
+	[[ $run != 2 ]] || printf 'later edit\n' >"$mirror/source.txt"
+	# A full disk cuts off the file that git writes.
+	[[ $run == 1 ]] || printf 'added\r' >"$mirror/added"
+	# Names and equal stashes of one second are the same.
+	sleep 1
+	if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the broken update succeeded'; fi
+	grep -Fq 'update failed' "$case_root/sync.log" || fail "$(<"$case_root/sync.log")"
+done
+[[ $(<"$mirror/added") == $'added\r' ]] || fail 'the broken update wrote no file'
+git config --global --remove-section filter.broken
+[[ $(git -C "$mirror" stash list | wc -l) == 2 ]] || fail 'failing updates were stashed'
+[[ $(git -C "$mirror" show stash@{0}:source.txt) == 'later edit' ]] || fail 'an edit made between failing updates was lost'
+[[ $(git -C "$mirror" show stash@{1}:source.txt) == 'tracked edit' ]] || fail 'failing updates pushed out a tracked edit'
+[[ $(git -C "$mirror" for-each-ref 'refs/heads/git-mirror/backup-*' | wc -l) == 1 ]] || fail 'failing updates repeated the backup branch'
+sync_ok
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after failing updates'
+printf '%s\n' 'ok: an update that keeps failing keeps earlier stashes and backups'
+
+new_case locked-branch
+printf 'file\n' >"$upstream/aa"
+git -C "$upstream" add aa
+git -C "$upstream" commit -qm file
+sync_ok
+rm "$upstream/aa"
+mkdir "$upstream/aa"
+printf 'nested\n' >"$upstream/aa/file"
+git -C "$upstream" add -A
+git -C "$upstream" commit -qm directory
+touch "$mirror/.git/refs/heads/main.lock"
+if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the branch moved despite its lock'; fi
+[[ -f $mirror/aa/file ]] || fail 'the locked branch stopped the update early'
+rm "$mirror/.git/refs/heads/main.lock"
+sync_ok
+[[ -z $(git -C "$mirror" stash list) ]] || fail 'an update that only lacked its branch was stashed'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a locked branch'
+printf '%s\n' 'ok: an update that did not move its branch is finished'
+
+new_case checked-out-backup
+git -C "$mirror" commit -q --allow-empty -m 'local commit'
+advance
+sync_ok
+backup="$(git -C "$mirror" for-each-ref --format='%(refname:short)' 'refs/heads/git-mirror/backup-*')"
+git -C "$mirror" checkout -q "$backup"
+saved="$(git -C "$mirror" rev-parse HEAD)"
+# Backups of one second have the same name.
+sleep 1
+sync_ok
+[[ -n $(git -C "$mirror" for-each-ref --points-at "$saved" 'refs/heads/git-mirror/backup-*') ]] || fail 'the commits of a checked-out backup are on no branch'
+printf '%s\n' 'ok: the commits of a checked-out backup branch are backed up again'
+
+new_case interrupted-file-directory
+printf 'file\n' >"$upstream/aa"
+printf 'file\n' >"$upstream/bb"
+ln -s source.txt "$upstream/cc"
+mkdir "$upstream/dd"
+printf 'nested\n' >"$upstream/dd/file"
+git -C "$upstream" add .
+git -C "$upstream" commit -qm files
+sync_ok
+printf '*.slow filter=stall\n' >"$mirror/.git/info/attributes"
+rm -r "$upstream"/{aa,bb,cc,dd}
+mkdir "$upstream"/{aa,bb,cc}
+printf 'nested\n' | tee "$upstream"/{aa,bb,cc}/file >/dev/null
+printf 'file\n' >"$upstream/dd"
+printf 'last\n' >"$upstream/zz.slow"
+git -C "$upstream" add -A
+git -C "$upstream" commit -qm 'swap files and directories'
+git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
+kill_in_checkout
+git config --global --remove-section filter.stall
+[[ -f $mirror/aa/file && -f $mirror/dd ]] || fail 'the killed update wrote no file'
+rm "$mirror/.git/index.lock"
+printf 'edited since\n' >"$mirror/bb/file"
+printf 'nes' >"$mirror/aa/file"
+if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'an edited file in a new directory was replaced'; fi
+grep -Fq "refusing to overwrite local path 'bb/file'" "$case_root/sync.log" || fail "$(<"$case_root/sync.log")"
+[[ $(<"$mirror/bb/file") == 'edited since' ]] || fail 'an edited file in a new directory was lost'
+rm -r "$mirror/bb"
+sync_ok
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after swapped files and directories'
+printf '%s\n' 'ok: an interrupted swap of files and directories is finished'
+
+new_case failed-checkout
+rm -r "$mirror"
+printf '*.txt filter=flaky\n' >"$upstream/.gitattributes"
+git -C "$upstream" add .gitattributes
+git -C "$upstream" commit -qm attributes
+git config --global filter.flaky.required true
+git config --global filter.flaky.smudge "test -e '$case_root/failed' || { touch '$case_root/failed'; exit 1; }; cat"
+sync_ok
+git config --global --remove-section filter.flaky
+grep -Fq 'checkout failed (attempt 1/3)' "$case_root/sync.log" || fail 'the first checkout did not fail'
+[[ $(grep -Fc 'Cloning into' "$case_root/sync.log") == 1 ]] || fail 'a failed checkout repeated the download'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a failed checkout'
+printf '%s\n' 'ok: a failed first checkout is repeated without a second download'
+worker="$real_worker"
 
 add_gitlink() {
 	git -C "$upstream" update-index --add --cacheinfo "160000,$(git -C "$upstream" rev-parse HEAD),$1"
@@ -231,6 +477,28 @@ grep -Fq "refusing to overwrite local path 'sub/CLAUDE.md'" "$case_root/sync.log
 [[ $(git -C "$mirror" rev-parse HEAD) == "$before" ]] || fail 'submodule collision changed HEAD'
 [[ $(cat "$mirror/sub/CLAUDE.md") == 'local instructions' ]] || fail 'submodule replacement removed local content'
 printf '%s\n' 'ok: populated submodules survive gitlink bumps and block their replacement'
+
+worker="$test_root/worker"
+new_case interrupted-submodule-directory
+add_gitlink sub
+git -C "$upstream" commit -qm submodule
+sync_ok
+printf '*.slow filter=stall\n' >"$mirror/.git/info/attributes"
+git -C "$upstream" rm -q --cached sub
+mkdir "$upstream/sub"
+printf 'upstream file\n' >"$upstream/sub/README.md"
+printf 'last\n' >"$upstream/sub/zz.slow"
+git -C "$upstream" add sub
+git -C "$upstream" commit -qm 'submodule directory'
+git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
+kill_in_checkout
+git config --global --remove-section filter.stall
+[[ -e $mirror/sub/README.md ]] || fail 'the killed update wrote no file'
+rm "$mirror/.git/index.lock"
+sync_ok
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after the interrupted conversion'
+printf '%s\n' 'ok: an interrupted conversion of a submodule to a directory is finished'
+worker="$real_worker"
 
 for conversion in removal directory; do
 	new_case "submodule-$conversion"

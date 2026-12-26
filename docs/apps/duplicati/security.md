@@ -1,16 +1,17 @@
 # Duplicati R2 Security
 
-Threat model, secret layout, state-directory access controls, credential rotation, and the bucket lifecycle posture. This page is the reference for "is it safe to do X" questions about the duplicati pipeline.
+Threat model, secret layout, state-directory access, credential rotation and the bucket's lifecycle rules.
 
 ## Threat model
 
-| Concern                                               | Mitigation                                                                                                                                                                                                                                                                                                                                               |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Plaintext credentials at rest in Git                  | All credentials are encrypted under SOPS with the host age key (`secrets/duplicati-r2.yaml`). Plaintext only materializes at runtime under `/etc/duplicati/r2.env` (mode 0400).                                                                                                                                                                          |
-| Manifest exposes paths and schedules                  | Encrypted with SOPS in binary mode (`secrets/duplicati-config.json`). Plaintext only at runtime under `/run/duplicati-r2/config.json` (mode 0400, on tmpfs).                                                                                                                                                                                             |
-| Backup contents readable to anyone with R2 keys       | Duplicati encrypts every volume client-side with AES-256-CBC + HMAC-SHA256 (Encrypt-then-MAC, AES Crypt File Format v2; v3 with PBKDF2-HMAC-SHA512 KDF is opt-in via `DUPLICATI__AES_VERSION=3` on Duplicati 2.3.0.101+) keyed off `DUPLICATI_PASSPHRASE`. R2 only ever holds ciphertext.                                                                |
-| Local DB metadata exposes file layout                 | `services.duplicati-r2.stateDir` defaults to `/var/lib/duplicati-r2`, mode 0700 root:root. Reader access is opt-in via `stateDirReadableBy` (POSIX ACLs, not mode broadening); the same listed users also receive `u:<user>:r--` on `/etc/duplicati/r2.env` so `duplicati-r2-extract` can source R2 credentials and `DUPLICATI_PASSPHRASE` without sudo. |
-| In-flight uploads orphaned by a crash get auto-pruned | The bucket-default lifecycle rule (abort-incomplete-multipart) is removed. See [Bucket lifecycle caveat](#bucket-lifecycle-caveat).                                                                                                                                                                                                                      |
+- **Credentials in Git.** `secrets/duplicati-r2.yaml` is encrypted with SOPS for the host's age key.
+  The plaintext exists only at runtime, in `/etc/duplicati/r2.env`, the [per-user copies](#state-directory-and-env-file-access) and `/run/secrets/duplicati-r2/`.
+- **Paths and schedules in the manifest.** `secrets/duplicati-config.json` is encrypted the same way.
+  The plaintext exists only at runtime, in `/run/duplicati-r2/config.json` and `/run/secrets/duplicati-r2/manifest`, both readable by root.
+- **Backup contents in the bucket.** Duplicati encrypts every volume with AES-256 and an HMAC before the upload, keyed by `DUPLICATI_PASSPHRASE`.
+  R2 holds only ciphertext, so its keys alone don't open a backup.
+- **File names in the local database.** The state directory is closed to all but root and the users in `stateDirReadableBy`.
+- **Uploads that a crash cut off.** R2's default rule would delete their parts, so the bucket has no such rule: [Bucket lifecycle caveat](#bucket-lifecycle-caveat).
 
 ## SOPS layout
 
@@ -29,7 +30,9 @@ duplicati-r2:
   DUPLICATI_PASSPHRASE: ...
 ```
 
-The module declares one `sops.secrets."duplicati-r2/<NAME>"` per credential, sourced from this file. A single `sops.templates."duplicati-r2-env"` concatenates them into `/etc/duplicati/r2.env`. The template carries `restartUnits = [ "duplicati-r2-generate-units.service" ]`, so any credential change automatically regenerates the env file and re-emits the units.
+The module declares one `sops.secrets."duplicati-r2/<NAME>"` for each credential in it.
+`sops.templates."duplicati-r2-env"` joins them into `/etc/duplicati/r2.env`.
+A changed credential restarts `duplicati-r2-generate-units.service`, which writes the units again.
 
 `secrets/duplicati-config.json` is encrypted in SOPS binary mode. The module declares it as `sops.secrets."duplicati-r2/manifest"` with `format = "binary"`, then `sops.templates."duplicati-r2-manifest.json"` writes the decrypted bytes to `/run/duplicati-r2/config.json` with the same `restartUnits`. Binary mode requires `--input-type binary --output-type binary` for inspection (see [operations.md](operations.md#manifest)).
 
@@ -37,47 +40,36 @@ The `.sops.yaml` rule that selects the host age key keys off the secrets path. U
 
 ## State directory and env-file access
 
-The default mode for `services.duplicati-r2.stateDir` is 0700 root:root and `services.duplicati-r2.environmentFile` (`/etc/duplicati/r2.env` by default) is 0400 root:root. The systemd-tmpfiles rules that create them do not relax the base modes. Maintainer access is granted through `stateDirReadableBy`, which appends four POSIX ACL rules per listed user (three for the state directory at varying depths because the inline-mode layout nests SQLite databases at `<stateDir>/<target>/duplicati-r2-<slug>.sqlite`, plus one for the env file so Cut B can source credentials without sudo):
+The state directory and the env file are readable by root alone.
+`services.duplicati-r2.stateDirReadableBy` gives a user read access to both without `sudo`.
 
-| Rule                                                                | Effect                                                                                                                                                                   |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `A+ <stateDir> - - - - u:<user>:rX,m::r-x,d:u:<user>:rX,d:m::r-x`   | Grants `<user>` read+traverse on the state directory itself, and sets a default ACL (with mask) so files and subdirectories created directly inside inherit read access. |
-| `A+ <stateDir>/* - - - - u:<user>:rX,m::r-x,d:u:<user>:rX,d:m::r-x` | Applies the same access ACL plus default ACL to existing per-target subdirectories so SQLite files duplicati creates inside them inherit read access.                    |
-| `A+ <stateDir>/*/* - - - - u:<user>:rX,m::r-x`                      | Applies the access ACL plus mask to SQLite files already present in per-target subdirectories at activation time.                                                        |
-| `A+ <environmentFile> - - - - u:<user>:r--,m::r--`                  | Grants `<user>` read on the env file (`AWS_*`, `R2_*`, `DUPLICATI_PASSPHRASE`) so `duplicati-r2-extract` can source it. Other users still see `permission denied`.       |
-
-Result: with the `m::r-x` mask applied, `ls -l` displays the directory as `drwxr-x---+` (POSIX-ACL semantics keep the file mode's group bits in sync with the ACL mask). The actual file group is still `root`, so unprivileged accounts not in `root` still cannot read backup metadata through the group class. Duplicati continues to create the SQLite files as root, but listed users can `cat` them and open them read-only with `sqlite3 'file:<path>?mode=ro'`. The env file picks up `mask::r--` instead of `r-x` (no traverse bit on a regular file).
-
-The explicit `m::r-x` / `m::r--` (and `d:m::r-x` on the access rules that also seed a default ACL) is required, not cosmetic. Without it, the kernel computes the mask from the empty group-class bits on a 0700 directory or 0400 file, the mask collapses to `---`, and every named-user grant is filtered out (an earlier revision of this module shipped without the explicit mask and the named user could not read the SQLite databases despite the ACL appearing in `getfacl`). Verify after deploy:
+**State directory.** Each user gets POSIX ACL entries on the directory and what it holds, and default entries for new files.
+The base mode stays 0700, so other accounts are still refused.
+Every entry sets the ACL mask too: without it the kernel derives an empty mask from the 0700 mode, and the user's entry has no effect.
 
 ```bash
 getfacl /var/lib/duplicati-r2/ | grep -E '^(user|mask)'
-# Expect: mask::r-x, and named-user effective r-x (no `#effective:---`).
-
-getfacl /etc/duplicati/r2.env | grep -E '^(user|mask)'
-# Expect: mask::r--, and named-user effective r-- (no `#effective:---`).
+# Expect mask::r-x, and no `#effective:---` on the user's line.
 ```
 
-If a state directory predates the explicit-mask rules and the verification still shows `mask::---` (e.g., the existing entries on disk diverged enough that the additive `A+` rule did not converge them), refresh the ACL in place without changing the 0700 mode bits:
+Taking a user out of the list leaves their entries in place.
+Remove them after the deploy with `sudo setfacl -R -x u:<user>,d:u:<user> /var/lib/duplicati-r2`.
+
+A directory that still shows `mask::---` needs its mask set again:
 
 ```bash
-sudo setfacl -m m::r-x /var/lib/duplicati-r2/
-sudo setfacl -d -m m::r-x /var/lib/duplicati-r2/
-sudo find /var/lib/duplicati-r2 -exec setfacl -m m::r-x {} +
-sudo find /var/lib/duplicati-r2 -type d -exec setfacl -d -m m::r-x {} +
+sudo setfacl -R -m m::rX,d:m::rX /var/lib/duplicati-r2
 ```
 
-Re-run the verification snippet above; `mask::r-x` and a non-`---` named-user effective should appear on the directory and every descendant.
+**Env file.** Each user gets a copy at `/run/secrets/rendered/duplicati-r2-env-<user>`, owned by them with mode 0400.
+`/etc/duplicati/r2.env` is a symlink to a file that sops-nix renders anew on each activation, so an ACL entry there would be lost.
 
-Reasons not to broaden the base mode:
+`duplicati-r2-extract` prefers the user's copy over the host's file.
+It refuses a file that a group or other accounts can read, or that belongs to neither root nor the user.
+It also refuses a symlink that `--env-file` names.
 
-- The default permission is what stops other unprivileged accounts on the host from reading backup metadata or env-file credentials.
-- ACLs survive `tmpfiles` re-runs because the rule is `A+` (additive) rather than `A` (replace).
-- Using a group like `wheel` would also work but grants access to anyone with sudo. The ACL-by-username path is least-privilege.
-
-Implication for `stateDirReadableBy`: every name listed receives the same trust. A user in the list can read the SQLite metadata, the encrypted dblock files (after they fetch them via `duplicati-r2-extract`), and the R2 credentials + duplicati passphrase. That covers everything needed to enumerate or recover any path in the archive. Treat membership as the same trust boundary as full backup-operator access.
-
-`duplicati-r2-extract` treats the env-file path as hostile even after the ACL grants access: it opens the file with `O_NOFOLLOW`, validates the opened file descriptor with `fstat`, refuses non-regular files, and rejects group/world mode bits or an owner outside root/the invoking user before parsing any dotenv content. This closes the symlink-swap window between permission check and file read.
+A user in the list can read every backup: the metadata, the R2 keys and the passphrase.
+Treat membership as full backup-operator access.
 
 ## Credential rotation
 
@@ -102,7 +94,12 @@ Do not rotate. The passphrase is per-archive: changing it strands every existing
 
 Cloudflare R2 attaches a default lifecycle rule to new buckets: `AbortIncompleteMultipartUpload` after seven days. The rule sweeps multipart upload sessions that were started but never finalized, freeing the per-part storage. Completed objects are never affected.
 
-This is a real data-loss vector in this pipeline. Duplicati uploads volumes larger than the multipart threshold via S3 multipart. If the duplicati process is interrupted between the final `UploadPart` and `CompleteMultipartUpload`, the parts sit in the multipart-upload state. The local DB still tracks the volume in `Remotevolume.State='Uploaded'` (never advanced to `Verified`), so duplicati expects the volume to be present on the next run. After seven days the lifecycle sweeps the parts, the volume never becomes a completed object, and any blocks contained in that volume become unrecoverable if the source data is no longer available.
+That rule can lose backup data.
+Duplicati uploads large volumes in parts, and an interrupted upload leaves the parts without a completed object.
+The local database keeps the volume as `Uploaded`, so Duplicati expects it on the next run.
+
+After seven days the rule deletes the parts.
+The blocks in that volume are then lost, unless the source files still exist.
 
 The rule is removed on the duplicati R2 bucket. Confirm at any time:
 
@@ -146,8 +143,8 @@ Treat aborts as final: the part data is gone after `AbortMultipartUpload`. Cross
 A quarterly audit covers everything noted above:
 
 1. Confirm `secrets/duplicati-r2.yaml` and `secrets/duplicati-config.json` decrypt under the current age key.
-2. Verify `services.duplicati-r2.stateDirReadableBy` matches the maintainer set; remove stale entries.
+2. Verify `services.duplicati-r2.stateDirReadableBy` matches the maintainer set; remove stale names and [their ACL entries](#state-directory-and-env-file-access).
 3. Inspect bucket lifecycle (`GET ?lifecycle`) and confirm no abort-multipart rule has been re-attached.
 4. List in-progress multipart uploads; abort anything older than the longest expected backup.
-5. Run `duplicati-cli test <dest> 200` against each active target (the sample count is positional; `--samples` is not a recognized option), or rely on the verify timer's logs.
+5. Run `duplicati-cli test <dest> 200 --dbpath=<db>` against each active target, or rely on the verify timer's logs. Run a direct call under `sudo flock /run/duplicati-r2/locks/<slug>.lock` so that it does not overlap a backup.
 6. Confirm the duplicati passphrase has not changed since the last audit by decrypting `secrets/duplicati-r2.yaml` and diffing against the previous known-good value.
