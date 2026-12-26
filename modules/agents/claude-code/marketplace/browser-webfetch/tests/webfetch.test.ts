@@ -580,6 +580,29 @@ test(
 	},
 );
 
+for (const [host, decision] of [
+	["127.0.0.1", "allow"],
+	["[::1]", "allow"],
+	["router", "allow"],
+	["activitywatch.internal", "allow"],
+	["docs.example.org", "ask"],
+	["localhost.example.org", "ask"],
+	["1.example", "ask"],
+] as const) {
+	test(
+		`a rule for ${host} at a local address: ${decision}`,
+		OPTIONS,
+		async ($, on) => {
+			engine(on, ok(page({})), ANSWER, ["127.0.0.1"]);
+			const rule = `WebFetch(domain:${host})`;
+			on("tool.check", () => ({ decision: "allow", rule }));
+			const input = { url: `http://${host}/`, prompt: "q" };
+			const verdict = await $.tool.check({ tool: "WebFetch", input });
+			expect(verdict.decision).toBe(decision);
+		},
+	);
+}
+
 test("a public host keeps the verdict it had", OPTIONS, async ($, on) => {
 	engine(on, ok(page({})));
 	on("tool.check", () => ({ decision: "ask", reason: "core" }));

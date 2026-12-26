@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from browser_fetch import cookies as jar
-from browser_fetch import curl, display
+from browser_fetch import curl, display, network
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -63,10 +63,16 @@ PASTA_ARGS = (
 )  # fmt: skip
 # A loopback port the host listens on is forwarded to the host's (rescanned each second).
 PASTA_LOOPBACK = ("--tcp-ns", "auto", "--udp-ns", "auto")
-# For public_only: no loopback port, and the host's resolver at an address of
-# the namespace's own, since the resolver's may be a local one.
+# For public_only: no loopback port, no IPv6, whose routes pasta copies from the
+# host, and the host's resolver at an address of the namespace's own, since the
+# resolver's may be a local one.
 RESOLVER = "192.0.0.3"
-PASTA_PUBLIC = ("--tcp-ns", "none", "--udp-ns", "none", "--dns-forward", RESOLVER)
+PASTA_PUBLIC = (
+    "--ipv4-only",
+    "--tcp-ns", "none",
+    "--udp-ns", "none",
+    "--dns-forward", RESOLVER,
+)  # fmt: skip
 
 
 class BrowserError(Exception):
@@ -401,6 +407,8 @@ class Camoucat:
         if seconds <= 1:
             msg = "no time was left for the browser"
             raise BrowserError(msg)
+        # The IPv4 networks the namespace may not reach: only the host sees its interfaces.
+        blocked = [str(n) for n in network.local() if n.version == 4] if self.public_only else []  # noqa: PLR2004
         request_path = self.workdir / "session.json"
         result_path = self.workdir / "result.json"
         for stale in (result_path, self.workdir / NETNS_READY, self.workdir / NETWORK_READY):
@@ -411,7 +419,7 @@ class Camoucat:
                 {
                     **request,
                     "mode": mode,
-                    "public_only": self.public_only,
+                    "blocked": blocked,
                     "state": str(self.state),
                     "workdir": str(self.workdir),
                     "seconds": seconds,

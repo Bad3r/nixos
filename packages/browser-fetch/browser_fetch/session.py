@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, override
 from urllib.parse import unquote, urlsplit
 
-from browser_fetch import browser, challenge, curl, network, tools, urls
+from browser_fetch import browser, challenge, curl, tools, urls
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -286,18 +286,15 @@ def loopback_up() -> None:
     _ip(["link", "set", "lo", "up"])
 
 
-def block_local(workdir: Path) -> None:
-    """Leave the namespace no way to a local address, for a browser that is public_only.
+def block_local(workdir: Path, networks: list[str]) -> None:
+    """Leave the namespace no way to the local networks, for a browser that is public_only.
 
     The kernel refuses them, so a redirect, a script or a name that changes
     its address gets no further than the URL itself. Names are asked of the
     address pasta forwards to the host's resolver.
     """
-    for family, networks in (("-4", network.LOCAL_IPV4), ("-6", network.LOCAL_IPV6)):
-        if family == "-6" and not Path("/proc/net/if_inet6").exists():
-            continue
-        routes = "".join(f"route add unreachable {n}\n" for n in networks)
-        _ip([family, "-batch", "-"], stdin=routes)
+    # Replaced, not added: a host's interface may be on a network listed already.
+    _ip(["-batch", "-"], stdin="".join(f"route replace unreachable {n}\n" for n in networks))
     resolver = Path("/etc/resolv.conf")
     if not resolver.exists():
         return
@@ -886,8 +883,8 @@ def main(argv: list[str] | None = None) -> int:
         private_tmp([workdir, state], [Path(str(request["socket"]))] if login else [])
         await_network(workdir, until)
         loopback_up()
-        if request["public_only"]:
-            block_local(workdir)
+        if request["blocked"]:
+            block_local(workdir, [str(n) for n in cast("list[Any]", request["blocked"])])
         drop_capabilities()
         if login:
             display = str(request["display"])

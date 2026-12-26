@@ -11,16 +11,17 @@ An http URL is requested over http, where the built-in upgrades every URL to htt
 It answers the call once Claude Code allows it, so WebFetch permission rules, the auto-mode classifier and PreToolUse hooks apply.
 It fetches with `--public-only`.
 A host with a local address always asks the user, who allows it for that call at the addresses the prompt shows.
-A rule for the exact host, such as `WebFetch(domain:localhost)`, allows it without asking; broader rules and permission modes do not.
+A rule for the exact host, such as `WebFetch(domain:localhost)`, allows it without asking when the name can only be local: a numeric address, a name without a dot, or one under `.localhost`, `.local`, `.internal` or `.home.arpa`.
+Any other name at a local address asks despite its rule, since its owner can move it; broader rules and permission modes never allow a local address.
 Where nobody can be asked, the call is refused.
 A failed fetch puts its reason in the status line and refuses the call with the built-in tool's failure text, never falling back to it.
 Each of `browser-fetch`'s warnings follows the result, or that refusal, as a `[WebFetch warning: …]` note for the model.
 
 ## Refuse local addresses
 
-`--public-only` refuses every address that is not public, such as this machine's, the local network's and Tailscale's ([network.py](../../../packages/browser-fetch/browser_fetch/network.py)).
+`--public-only` refuses every address that is not public, such as Tailscale's and any on a network this machine has an interface on, global ones included ([network.py](../../../packages/browser-fetch/browser_fetch/network.py)).
 Each hop's host is resolved first, and curl connects only to the addresses that were checked.
-Camoucat's namespace then has no route to a local address and forwards no loopback port, so page scripts are held to the same rule.
+Camoucat's namespace then has no route to a local address, no IPv6 and no forwarded loopback port, so page scripts are held to the same rule.
 Behind a proxy, which resolves names itself, the fetch is refused.
 
 `--allow-address ADDRESS` takes one local address all the same, for curl alone: Camoucat stays off.

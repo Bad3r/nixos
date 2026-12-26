@@ -401,8 +401,9 @@ def local_addresses(argv: list[str]) -> int:
         return _fail(str(error), USAGE_EXIT)
     except OSError:
         return _fail("the host name did not resolve", FETCH_EXIT)
+    local = network.local()
     for address in found:
-        if not network.is_public(address):
+        if network.is_local(address, local):
             print(address)
     return 0
 

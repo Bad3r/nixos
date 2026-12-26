@@ -234,8 +234,9 @@ class _Fetch:
         except OSError:
             msg = f"request to {url} failed: the host name did not resolve"
             raise FetchError(msg) from None
+        local = network.local()
         for address in found:
-            if address not in self.settings.allowed and not network.is_public(address):
+            if address not in self.settings.allowed and network.is_local(address, local):
                 msg = f"{host} is at the local address {address}, which was not approved"
                 raise FetchError(msg)
         return found

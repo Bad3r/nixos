@@ -53,22 +53,31 @@ def resolving() -> Any:  # noqa: ANN401
     return unittest.mock.patch.object(network.socket, "getaddrinfo", side_effect=resolve)
 
 
+def on_networks(*networks: str) -> Any:  # noqa: ANN401
+    """Put this machine's interfaces on networks."""
+    found = [ipaddress.ip_network(n) for n in networks]
+    return unittest.mock.patch.object(network, "_interfaces", return_value=found)
+
+
 class AddressTest(unittest.TestCase):
     """Which addresses are public."""
 
     def test_ranges(self) -> None:
         """Each local range is refused, and the public addresses beside them are not."""
+        with on_networks("93.184.216.0/24"):
+            networks = network.local()
         for address in (
             *("0.0.0.0", "10.1.2.3", "100.64.0.1", "127.0.0.1", "169.254.169.254"),  # noqa: S104
             *("172.16.0.1", "172.31.255.255", "192.168.1.1", "224.0.0.251", "255.255.255.255"),
             *("::", "::1", "::ffff:127.0.0.1", "64:ff9b::a00:1", "fc00::1", "fd12::1"),
+            "93.184.216.9",
             *("fe80::1", "fec0::1", "ff02::1", "2002:a00:1::1", "2001::1"),
         ):
             with self.subTest(address=address):
-                self.assertFalse(network.is_public(address))
+                self.assertTrue(network.is_local(address, networks))
         for address in ("9.9.9.9", "100.128.0.1", "172.32.0.1", PUBLIC, "2606:4700::1111"):
             with self.subTest(address=address):
-                self.assertTrue(network.is_public(address))
+                self.assertFalse(network.is_local(address, networks))
 
 
 class FetchTest(unittest.TestCase):
@@ -88,7 +97,7 @@ class FetchTest(unittest.TestCase):
             save_dir=self.tmp / "saved",
             public_only=True,
         )
-        for patch in (resolving(), unittest.mock.patch.dict(os.environ, DIRECT)):
+        for patch in (resolving(), on_networks(), unittest.mock.patch.dict(os.environ, DIRECT)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -108,6 +117,15 @@ class FetchTest(unittest.TestCase):
                     with self.assertRaisesRegex(fetch.FetchError, "local address"):
                         fetch.fetch(url, settings)
         self.assertEqual((self.requested(), self.browser.calls), ([], None))
+
+    def test_a_global_address_of_this_machines_network_is_local(self) -> None:
+        """A public range that an interface is on leads to this machine or its neighbours."""
+        with (
+            on_networks(f"{PUBLIC}/32"),
+            self.assertRaisesRegex(fetch.FetchError, "local address"),
+        ):
+            fetch.fetch("https://a.example/", self.settings)
+        self.assertEqual(self.requested(), [])
 
     def test_a_public_host_is_requested_at_its_checked_addresses(self) -> None:
         """Curl gets the addresses that were checked."""
@@ -198,13 +216,23 @@ class PinTest(unittest.TestCase):
         self.assertEqual(hosts, [])
 
 
+class InterfaceTest(unittest.TestCase):
+    """The interfaces ip reports."""
+
+    def test_this_machines_loopback_is_found(self) -> None:
+        """The real ip lists the loopback network."""
+        if not Path(tools.IP).exists():
+            self.skipTest("no ip")
+        self.assertIn(ipaddress.ip_network("127.0.0.0/8"), network._interfaces())  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+
 class CommandLineTest(unittest.TestCase):
     """The options and the lookup the plugin runs."""
 
     def run_main(self, *argv: str) -> tuple[int, str]:
         """Run main with the fake resolver."""
         out = io.StringIO()
-        with redirect_stdout(out), redirect_stderr(io.StringIO()), resolving():
+        with redirect_stdout(out), redirect_stderr(io.StringIO()), resolving(), on_networks():
             return cli.main(list(argv)), out.getvalue()
 
     def test_local_addresses(self) -> None:
@@ -247,7 +275,7 @@ work = Path(sys.argv[1])
 session.private_tmp([work])
 session.await_network(work, time.monotonic() + 20)
 session.loopback_up()
-session.block_local(work)
+session.block_local(work, BLOCKED)
 session.drop_capabilities()
 
 def connect(address):
@@ -278,8 +306,12 @@ class NamespaceTest(unittest.TestCase):
 
     def test_the_kernel_refuses_local_addresses(self) -> None:
         """A public address lacks only a route here; a local one is refused by its own."""
-        local = ["10.0.0.1", "100.96.0.9", "169.254.169.254", LAN]
+        own = "93.184.216.9"
+        local = ["10.0.0.1", "100.96.0.9", "169.254.169.254", LAN, own]
+        with on_networks("93.184.216.0/24", "10.0.0.0/8"):
+            blocked = [str(n) for n in network.local() if n.version == 4]  # noqa: PLR2004
         code = CONFINED.replace("ADDRESSES", repr([*local, PUBLIC]))
+        code = code.replace("BLOCKED", repr(blocked))
         with tempfile.TemporaryDirectory(prefix="browser-fetch-test-") as work:
             ran = run_in_namespace(code, Path(work))
         self.assertEqual(ran.returncode, 0, ran.stderr)

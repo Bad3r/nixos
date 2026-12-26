@@ -25,6 +25,12 @@ const BUILTIN_REASONS = new Set([
 // (PROXY_TRANSPORT); every other failure reads as this.
 const FETCH_FAILED = "Request to the WebFetch proxy failed (transport error).";
 
+// The hosts whose name nobody can point elsewhere: numeric addresses, names
+// without a dot, and the suffixes reserved for local use. The owner of any
+// other name can move it to a local address after a rule allowed it.
+const LOCAL_NAME =
+	/^(?:\[.*\]|[\d.]+|[^.]+|.+\.(?:localhost|local|internal|home\.arpa))$/;
+
 type Page = {
 	outcome: "ok" | "redirect" | "http_error";
 	status: number;
@@ -173,7 +179,7 @@ export const register: Register = (on, options) => {
 	const allowed = new Map<string, string[]>();
 
 	// Has the user decide about a host on this machine or a local network, unless
-	// a rule names that very host. A lookup that fails is left to the fetch,
+	// a rule names that very host and its name is a local one. A lookup that fails is left to the fetch,
 	// which refuses every local address it was not given.
 	on("tool.check", { tool: "WebFetch" }, async ($, e, next) => {
 		const verdict = await next(e);
@@ -191,7 +197,8 @@ export const register: Register = (on, options) => {
 		const { hostname } = new URL(url);
 		if (
 			verdict.decision === "allow" &&
-			verdict.rule === `WebFetch(domain:${hostname})`
+			verdict.rule === `WebFetch(domain:${hostname})` &&
+			LOCAL_NAME.test(hostname)
 		) {
 			return verdict;
 		}

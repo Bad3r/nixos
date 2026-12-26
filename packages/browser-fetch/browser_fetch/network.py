@@ -4,11 +4,17 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import socket
+import subprocess
+
+from browser_fetch import tools
+
+type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 # What the IANA special-purpose registries set aside, and multicast: this
 # machine, private and link-local networks, carrier-grade NAT, documentation.
-LOCAL_IPV4 = (
+_IPV4 = (
     "0.0.0.0/8",
     "10.0.0.0/8",
     "100.64.0.0/10",
@@ -26,7 +32,7 @@ LOCAL_IPV4 = (
 # All but the global unicast 2000::/3, which leaves out ::1, unique local and
 # link-local addresses, and IPv4 ones written as IPv6; then the parts of
 # 2000::/3 that are tunnels, which embed an IPv4 address, or documentation.
-LOCAL_IPV6 = (
+_IPV6 = (
     "::/3",
     "4000::/2",
     "8000::/1",
@@ -35,13 +41,31 @@ LOCAL_IPV6 = (
     "2002::/16",
     "3fff::/20",
 )
-_LOCAL = tuple(ipaddress.ip_network(network) for network in (*LOCAL_IPV4, *LOCAL_IPV6))
+_RESERVED: tuple[Network, ...] = tuple(ipaddress.ip_network(n) for n in (*_IPV4, *_IPV6))
 
 
-def is_public(address: str) -> bool:
-    """Whether a numeric address is a public host's."""
+def _interfaces() -> list[Network]:
+    """The networks this machine's interfaces are on, which may use global addresses."""
+    ran = subprocess.run(
+        [tools.IP, "-json", "address", "show"], capture_output=True, timeout=10, check=True
+    )
+    return [
+        ipaddress.ip_network(f"{info['local']}/{info['prefixlen']}", strict=False)
+        for link in json.loads(ran.stdout)
+        for info in link.get("addr_info", [])
+        if "local" in info
+    ]
+
+
+def local() -> list[Network]:
+    """Every network that is not public, as this machine sees it now."""
+    return [*_RESERVED, *_interfaces()]
+
+
+def is_local(address: str, networks: list[Network]) -> bool:
+    """Whether a numeric address is in one of the networks."""
     parsed = ipaddress.ip_address(address)
-    return not any(parsed in network for network in _LOCAL)
+    return any(parsed in network for network in networks)
 
 
 def addresses(host: str, port: int) -> list[str]:
