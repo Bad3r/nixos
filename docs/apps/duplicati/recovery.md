@@ -113,7 +113,8 @@ At 200 samples, a few runs find corruption in 0.5% of the volumes with high prob
 ## When the local DB is the problem
 
 A database that is damaged, lost or out of step after a crash can be rebuilt from R2 alone.
-Run these from the repository root:
+Run these from the repository root.
+A target key that is not in [slug form](reference.md#slug-normalization) needs its slug in the unit, lock and file names:
 
 ```bash
 slug=<slug>
@@ -134,7 +135,7 @@ sudo scripts/duplicati-r2-repair.sh "$slug" &&
 ```
 
 If the repair fails, the timers stay stopped until the next reboot or deploy.
-Repeat the repair before that, because a backup must not start on a partial database.
+Run the whole block again before that: it moves the partial database aside, and a backup must not start on it.
 
 Without verification in the manifest, `systemctl` reports that the verify units do not exist.
 Users in `stateDirReadableBy` can read the new database after the next backup.
