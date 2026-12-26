@@ -176,7 +176,8 @@ in
               "1 git -C sub --no-pager diff --quiet" "1 git merge-base --is-ancestor a b" "1 git check-ignore -q f" \
               "1 cd sub && rg foo" "1 make; cd sub && echo x && rg foo" "1 rg foo && git diff --quiet" "1 make || rg foo" \
               "1 cat log | rg foo" "1 cd sub && cat log | rg foo" "1 (cd sub && rg foo)" "1 (cd sub; rg foo)" "1 diff <(sort a | uniq) <(sort b)" "1 rg \`ls | head -1\` x" "1 cd sub &&\n rg foo" \
-              "1 hits=\$(git ls-files | rg foo)" "1 cd sub && hits=\\\"\$(rg foo)\\\""; do
+              "1 hits=\$(git ls-files | rg foo)" "1 cd sub && hits=\\\"\$(rg foo)\\\"" \
+              "1 test -f x && echo yes" "1 set -eu; cd sub; cmp a b" "1 [ -d x ] || exit 1; cmp a b"; do
               fail "''${call#* }" "''${call%% *}"
             done
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cat log | rg foo"}, error: "Exit code 1"}' | hook log-failure
@@ -186,7 +187,8 @@ in
               "1 pgrep -F /no/pid x" "1 pgrep -f --pidfile=/no/pid x" "1 make && rg foo" "1 cd sub && make && git diff --stat" "1 cd sub && make" \
               "1 make && cat log | rg foo" "1 make &&\n rg foo" "1 (make && rg foo)" "1 make && (cd sub; rg foo)" "1 make && (cd sub\n rg foo)" \
               "1 set -o pipefail; cat /nope | cmp - b" "1 make > >(tee log | rg foo)" "1 make \`x; rg foo\`" \
-              "1 out=\$(make)" "1 set -o pipefail; out=\$(cat /nope | cmp - b)" "1 set -o pipefail; cat /nope | out=\$(cmp a b)" "1 make && hits=\$(rg foo)" "1 out=\\\"\$(rg foo)\$(make)\\\""; do
+              "1 out=\$(make)" "1 set -o pipefail; out=\$(cat /nope | cmp - b)" "1 set -o pipefail; cat /nope | out=\$(cmp a b)" "1 make && hits=\$(rg foo)" "1 out=\\\"\$(rg foo)\$(make)\\\"" \
+              "1 set -euo pipefail; make; cmp a b" "1 set -o errexit\nmake\ncmp a b" "1 make || exit 1; cmp a b" "1 make && echo ok" "1 cd sub && echo ok"; do
               fail "''${call#* }" "''${call%% *}"
             done
             # Setup that fails also exits 1, but then the search never ran.
@@ -194,7 +196,7 @@ in
               "/bin/bash: line 1: /nope/f: No such file or directory" "(eval):1: no such file or directory: /nope/f"; do
               payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && echo x > /nope/f && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
             done
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (32)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (37)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }

@@ -58,12 +58,14 @@ ANSWERS = {
 ANSWERED = {
     status: re.compile(rf"(?:{commands})(?:[\s)]|$)") for status, commands in ANSWERS.items()
 }
-SETUP = re.compile(r"(?:cd|pushd|echo|printf|export|set|true)(?:[\s)]|$)")
+SETUP = re.compile(r"(?:cd|pushd|echo|printf|export|set|true|exit|return)(?:[\s)]|$)")
 # An error from the shell itself, such as a failed cd, export or redirection, also exits 1:
 # "bash: line 1: cd: /x: ...", "zsh:cd:1: ...", "(eval):1: ...".
 SHELL_ERROR = re.compile(
     r"^(?:(?:\S*/)?(?:ba|da|z)?sh: |(?:\(eval\)|(?:\S*/)?zsh):(?:\w+:)?\d+: )", re.MULTILINE
 )
+# With one of these, a command can end before its last statement.
+ENDS_EARLY = re.compile(r"\bset\s+(?:-\w+\s+)*-\w*e|\berrexit\b|\b(?:exit|return)\b")
 STATEMENT_END = re.compile(r";|\|\||(?<![&|])&(?!&)")
 # A variable set to one substitution, as shell_code shows it.
 ASSIGNMENT = re.compile(r"(\w+=)_[\s)]*")
@@ -584,32 +586,39 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     if not answer or SHELL_ERROR.search(error):
         return False
     code = CONTINUED.sub(r"\1 ", shell_code(command)[0].strip())
-    last_line = REDIRECT.sub("", (code.splitlines() or [""])[-1])
-    statement = STATEMENT_END.split(last_line)[-1]
-    # In "make && (cd x; rg y)" the last statement ends a group that may never have run.
-    if statement.count(")") > statement.count("(") and GUARDED_GROUP.search(code):
-        return False
-    pipelines = [
-        [stage.lstrip(" \t(") for stage in PIPE.split(part)] for part in statement.split("&&")
+    statements = [
+        [[stage.lstrip(" \t(") for stage in PIPE.split(part)] for part in text.split("&&")]
+        for line in code.splitlines()
+        for text in STATEMENT_END.split(REDIRECT.sub("", line))
     ]
+    if not statements:
+        return False
+    last = statements[-1]
+    closing = "".join(stage for part in last for stage in part)
+    # In "make && (cd x; rg y)" the last statement ends a group that may never have run.
+    if closing.count(")") > closing.count("(") and GUARDED_GROUP.search(code):
+        return False
     # The status of name=$(...) is that of the code inside.
-    if assignment := ASSIGNMENT.fullmatch(pipelines[-1][-1]):
+    if assignment := ASSIGNMENT.fullmatch(last[-1][-1]):
         inner = assigned_code(command, assignment[1])
         if "pipefail" in code:
             inner = f"set -o pipefail; {inner}"
         if not is_answer(inner, status, error):
             return False
-        pipelines[-1][-1] = "true"
-    elif not answer.match(pipelines[-1][-1]):
+        last[-1][-1] = "true"
+    elif not any(answer.match(part[-1]) for part in last):
         return False
-    # A pipeline's status is its last command's, or with pipefail any command's: then a
-    # message may explain an earlier command's failure, so only a silent exit is an answer.
-    if "pipefail" not in code or not error.partition("\n")[2].strip():
-        pipelines = [stages[-1:] for stages in pipelines]
-    # After "&&" the status may be an earlier command's, so everything joined that way
-    # must be setup or an answer too.
+    # The status can also be another command's: any joined with "&&", with pipefail any of
+    # a pipeline, and any earlier statement's if that can end the command. All of those
+    # must be setup or an answer too. A failure in the last two cases also leaves a message.
+    silent = not error.partition("\n")[2].strip()
+    first = 0 if "pipefail" in code and not silent else -1
+    checked = statements if ENDS_EARLY.search(code) and not silent else [last]
     return all(
-        SETUP.match(stage) or answer.match(stage) for stages in pipelines for stage in stages
+        not stage or SETUP.match(stage) or answer.match(stage)
+        for statement in checked
+        for part in statement
+        for stage in part[first:]
     )
 
 
