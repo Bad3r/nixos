@@ -278,6 +278,30 @@ let
         pkgs.diffutils
       ];
     };
+    update-gecko-userscripts = {
+      dir = ../../tests/update-gecko-userscripts;
+      subjects =
+        map
+          (dest: {
+            inherit dest;
+            src = ../.. + "/${dest}";
+          })
+          [
+            "flake.nix"
+            "scripts/update-gecko-userscripts.py"
+            "modules/browsers/_gecko-nixpkgs-review-gha.user.js"
+            "modules/browsers/_gecko-userscripts.json"
+            "scripts/updater/__init__.py"
+            "scripts/updater/deps.py"
+            "scripts/updater/hash.py"
+            "scripts/updater/hashes_file.py"
+            "scripts/updater/http.py"
+            "scripts/updater/nix.py"
+            "scripts/updater/platforms.py"
+            "scripts/updater/version.py"
+          ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     run-packages-updaters = {
       dir = ../../tests/run-packages-updaters;
       subjects = [
