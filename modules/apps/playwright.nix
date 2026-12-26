@@ -67,13 +67,13 @@ let
             return 1
           }
 
-          # --channel=chrome looks only in /opt/google/chrome.
-          export PWTEST_CLI_EXECUTABLE_PATH="${browserExecutable}"
-
           case "$command_name" in
             open|codegen|pdf|screenshot)
-              if ! has_flag "--browser" && ! has_flag "-b"; then
+              # Playwright uses this path for any browser, so an explicit choice goes
+              # without it. --channel=chrome looks only in /opt/google/chrome.
+              if ! has_flag "--browser" && ! has_flag "-b" && ! has_flag "--channel"; then
                 extra_args+=("--browser=chromium")
+                export PWTEST_CLI_EXECUTABLE_PATH="${browserExecutable}"
               fi
 
               ${lib.optionalString cfg.useDedicatedProfile ''
