@@ -76,6 +76,7 @@ VARIABLE_READ = re.compile(r"\$\{?[#!]?([A-Za-z_]\w*)")
 CHANGED = re.compile(r"(?<![\w$])([A-Za-z_]\w*)(?=(?:\[[^\]]*\])?(?:[-+*/%|&^]?=(?!=)|\+\+|--))")
 ASSIGNED = re.compile(r"\s*(?:(?:export|local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?(\w+)=")
 INCREMENTED = re.compile(r"(?:\+\+|--)([A-Za-z_]\w*)")
+BRANCH = re.compile(r"&&|\|\||\bif\s")
 GROUP = re.compile(r"\([^()]*\)")
 BRANCHES = re.compile(r"\b(?:if|case)\s.*\b(?:fi|esac)\b", re.DOTALL)
 # Between these brackets, "&&" and "||" belong to the test.
@@ -93,7 +94,12 @@ COMMAND_ERROR = re.compile(
     re.MULTILINE,
 )
 ERREXIT = re.compile(
-    r"\bset\s+(?:-\w+\s+)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b", re.IGNORECASE
+    r"\bset\s+(?:-\w+\s+(?:\w+\s+)?)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b",
+    re.IGNORECASE,
+)
+# Only a failed cd ends the command here, and it says so unless its messages are redirected.
+CD_GUARD = re.compile(
+    r"(\b(?:cd|pushd)\s[^;\n|&()<>]*)\|\|\s*(?:exit|return)(?:\s+\d+)?(?=\s*[;\n])"
 )
 # With one of these, a command can end before its last statement.
 ENDS_EARLY = re.compile(
@@ -683,6 +689,7 @@ def flat_code(command: str, status: int | None) -> str:
     """
     code = CONTINUED.sub(r"\1 ", shell_code(command)[0].strip())
     code = CONDITION.sub("[[ _ ]]", REDIRECT.sub("", ERROR_REDIRECT.sub("2>", code)))
+    code = CD_GUARD.sub(r"\1", code)
     code = EXIT.sub(lambda end: end[0] if end[1] == str(status) else "true", code)
     loops = 1
     while loops:
@@ -712,7 +719,15 @@ def reads_status(command: str, code: str) -> bool:
     """Tell whether a command reads the status of an earlier part, directly or from a flag.
 
     A flag is a variable that the command changes more than once, or only on a condition.
+    Any other earlier use of a status, as in "make || touch failed", can leave one too.
     """
+    earlier = [text for text in STATEMENT.split(code) if text.strip(") \t")][:-1]
+    for name in VARIABLE_READ.findall(command):
+        for opening in re.finditer(rf'\b{name}="?\$\(', command):
+            earlier += STATEMENT.split(shell_code(command, opening.end(), nested=True)[0])
+    used = [part.lstrip(" \t(") for text in earlier for part in BRANCH.split(text)[:-1]]
+    if not all(SETUP.match(part) or STATUS_TEST.match(part) for part in used):
+        return True
     changed = Counter([*CHANGED.findall(code), *INCREMENTED.findall(code)])
     if any(name == "?" or name not in changed for name in STATUS_READ.findall(command)):
         return True
