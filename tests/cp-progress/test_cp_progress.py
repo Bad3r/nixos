@@ -7,6 +7,8 @@ the test writes to it.
 
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import os
 import pty
 import re
@@ -20,6 +22,7 @@ import unittest
 from pathlib import Path
 
 SUBJECT = shutil.which("cp-progress") or "cp-progress"
+LOADER = importlib.machinery.SourceFileLoader("cp_progress", SUBJECT)
 MIB = 1024 * 1024
 TIMEOUT = 20.0
 
@@ -112,6 +115,9 @@ class CpProgressTest(unittest.TestCase):
         }.items():
             (root / file).write_text(content)
         (root / "link").symlink_to("target")
+        (root / "loop").mkdir()
+        (root / "loop/one").symlink_to(".")
+        (root / "loop/two").symlink_to("../loop")
         (root / "tree/dangling").symlink_to("nowhere")
         (root / "tree/hard").hardlink_to(root / "tree/one")
         os.utime(root / "new", (1, 1))
@@ -140,6 +146,7 @@ class CpProgressTest(unittest.TestCase):
             ["-a", "--update=none-fail", "new", "dir"],
             ["-al", "tree", "copy"],
             ["-as", "new", "copy"],
+            ["-aL", "loop", "copy"],
             ["-a", "--parents", "tree/sub/two", "dir"],
             ["-a", "--remove-destination", "new", "link"],
             ["-a", "sparse", "copy"],
@@ -227,6 +234,48 @@ class CpProgressTest(unittest.TestCase):
         (root / "fifo").write_text("")
         self.assertEqual(terminal.finish(), 0)
         self.assertRegex(terminal.output, r"cp: 5 files in 0:0\d\r\n$")
+
+    def test_replaced_files_count_once(self) -> None:
+        """The lines about removed files aren't counted."""
+        root = self.slow_job([b""] * 3)
+        for number in range(3):
+            (root / "dir" / str(number)).write_text("old")
+        command = [SUBJECT, "--remove-destination", "0", "1", "2", "fifo", "dir"]
+        terminal = Terminal(command, root)
+        terminal.read("of 4 files")
+        (root / "fifo").write_text("")
+        self.assertEqual(terminal.finish(), 0)
+        self.assertRegex(terminal.output, r"cp: 4 files in 0:0\d\r\n$")
+
+    def test_links_to_parent_folders(self) -> None:
+        """Counting with -L ends, and counts each folder once."""
+        root = self.slow_job([b"x" * MIB])
+        (root / "loop").mkdir()
+        (root / "0").rename(root / "loop/0")
+        for name in ("one", "two", "three"):
+            (root / "loop" / name).symlink_to(".")
+        terminal = Terminal([SUBJECT, "-rL", "--copy-contents", "loop", "fifo", "dir"], root)
+        terminal.read(r"cp  99%  1\.0 MiB of 1\.0 MiB")
+        (root / "fifo").write_text("")
+        self.assertEqual(terminal.finish(), 1)
+
+    def test_clone_is_not_copied_data(self) -> None:
+        """A complete output with its offset at 0 is a clone, a partial one isn't."""
+        spec = importlib.util.spec_from_loader(LOADER.name, LOADER)
+        assert spec is not None  # noqa: S101
+        module = importlib.util.module_from_spec(spec)
+        LOADER.exec_module(module)
+        (self.root / "source").write_bytes(b"x" * 4 * MIB)
+        with (
+            (self.root / "source").open("rb") as source,
+            (self.root / "copy").open("wb") as output,
+            subprocess.Popen(["sleep", "60"], stdin=source, stdout=output) as process,
+        ):
+            copied = module.CopiedBytes(process.pid)
+            for size, expected in ((4 * MIB, 0), (3 * MIB, 3 * MIB)):
+                output.truncate(size)
+                self.assertAlmostEqual(copied.read(), expected, delta=MIB / 2)
+            process.kill()
 
     def test_no_percentage_when_unknown(self) -> None:
         """With -u the files cp will skip aren't known, so no total is shown."""

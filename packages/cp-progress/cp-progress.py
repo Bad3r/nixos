@@ -30,6 +30,10 @@ RATE_WINDOW_SECONDS = 10.0
 # data, because the filesystem shares the blocks or the files are empty.
 MIN_COPIED_BYTES = 1024 * 1024
 
+# The device and inode of a file, and a folder with those of its parents.
+type Identity = tuple[int, int]
+type Folder = tuple[str, frozenset[Identity]]
+
 SHORT_OPTIONS = "abdfiHlLnprst:uvxPRS:TZ"
 LONG_OPTIONS = [
     "archive",
@@ -112,33 +116,37 @@ class Sources:
         self.bytes = 0
         self.files = 0
         self.counted = False
-        self._hard_links: set[tuple[int, int]] = set()
+        self._hard_links: set[Identity] = set()
         if names.isdisjoint(UNKNOWN_TOTAL_OPTIONS):
             threading.Thread(target=self._count, daemon=True).start()
 
     def _count(self) -> None:
-        pending: list[str] = []
+        pending: list[Folder] = []
         for path in self.paths:
-            self._add(path, pending, follow=self.follow_operands)
+            self._add(path, frozenset(), pending, follow=self.follow_operands)
         while pending:
+            folder, parents = pending.pop()
             # cp reports what it can't read.
-            with contextlib.suppress(OSError), os.scandir(pending.pop()) as entries:
+            with contextlib.suppress(OSError), os.scandir(folder) as entries:
                 for entry in entries:
-                    self._add(entry.path, pending, follow=self.follow_nested)
+                    self._add(entry.path, parents, pending, follow=self.follow_nested)
         self.counted = True
 
-    def _add(self, path: str, pending: list[str], *, follow: bool) -> None:
+    def _add(
+        self, path: str, parents: frozenset[Identity], pending: list[Folder], *, follow: bool
+    ) -> None:
         try:
             info = os.stat(path, follow_symlinks=follow)  # noqa: PTH116
         except OSError:
             return
+        identity = (info.st_dev, info.st_ino)
         if stat.S_ISDIR(info.st_mode):
-            if not self.recursive:
+            # Like cp, don't follow a link back into a parent folder.
+            if not self.recursive or identity in parents:
                 return
-            pending.append(path)
+            pending.append((path, parents | {identity} if self.follow_nested else parents))
         elif info.st_nlink > 1:
             # cp -a copies the data of hard links once.
-            identity = (info.st_dev, info.st_ino)
             if identity in self._hard_links:
                 self.files += 1
                 return
@@ -155,32 +163,53 @@ class CopiedBytes:
     def __init__(self, pid: int) -> None:
         """Open the counters of a process that has just started."""
         self.pid = pid
-        # Once the process exits, only root could still open this file.
-        self._io = os.open(f"/proc/{pid}/io", os.O_RDONLY)
+        self._io: int | None = None
+        # Once the process exits, only root could still open this file. A quick
+        # copy can be over by now, and then there is nothing to show.
+        with contextlib.suppress(OSError):
+            self._io = os.open(f"/proc/{pid}/io", os.O_RDONLY)
 
     def read(self) -> int:
         """Return the bytes copied so far; works until the process is waited for."""
-        copied = 0
-        with contextlib.suppress(OSError):
-            copied = int(os.pread(self._io, 64, 0).split()[1])
-            copied += self._unfinished()
-        return copied
+        if self._io is None:
+            return 0
+        counted = self._counted(self._io)
+        for _ in range(3):
+            unfinished = self._unfinished()
+            before, counted = counted, self._counted(self._io)
+            # Otherwise a call finished in between and may be in both numbers.
+            if counted == before:
+                return counted + unfinished
+        return counted
+
+    @staticmethod
+    def _counted(io: int) -> int:
+        return int(os.pread(io, 64, 0).split()[1])
 
     def _unfinished(self) -> int:
         # One copy_file_range call covers up to 2 GiB and counts only once it
         # returns. Until then the output file is longer than its offset.
-        copied = 0
+        source_sizes: set[int] = set()
+        outputs: list[tuple[int, int]] = []
         # The file can be closed at any moment.
         with contextlib.suppress(OSError):
             for fd in os.listdir(f"/proc/{self.pid}/fd"):  # noqa: PTH208
                 with open(f"/proc/{self.pid}/fdinfo/{fd}", encoding="ascii") as fdinfo:  # noqa: PTH123
                     position = int(fdinfo.readline().split()[1])
                     flags = int(fdinfo.readline().split()[1], 8)
-                if flags & os.O_ACCMODE != os.O_RDONLY:
-                    info = os.stat(f"/proc/{self.pid}/fd/{fd}")  # noqa: PTH116
-                    if stat.S_ISREG(info.st_mode):
-                        copied += max(0, info.st_size - position)
-        return copied
+                info = os.stat(f"/proc/{self.pid}/fd/{fd}")  # noqa: PTH116
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                if flags & os.O_ACCMODE == os.O_RDONLY:
+                    source_sizes.add(info.st_size)
+                else:
+                    outputs.append((info.st_size, position))
+        # A clone is complete at once, with its offset still at the start.
+        return sum(
+            max(0, size - position)
+            for size, position in outputs
+            if position or size not in source_sizes
+        )
 
 
 def format_size(size: float) -> str:
@@ -212,6 +241,7 @@ class ProgressLine:
         self.shown = False
         self.visible = False
         self.at_line_start = True
+        self._partial_line = b""
         self._samples: deque[tuple[float, int]] = deque([(self.started, 0)])
 
     @staticmethod
@@ -240,7 +270,7 @@ class ProgressLine:
 
         then, before = self._samples[0]
         now, _ = self._samples[-1]
-        rate = (self.copied - before) / (now - then) if now > then else 0.0
+        rate = max(0, self.copied - before) / (now - then) if now > then else 0.0
         speed = f"{format_size(rate)}/s"
         if not sources.counted or not sources.bytes:
             return f"{format_size(self.copied)}  {speed}"
@@ -251,9 +281,15 @@ class ProgressLine:
             text += f"  {format_time((sources.bytes - copied) / rate)} left"
         return text
 
+    def count_files(self, output: bytes) -> None:
+        """Count the files named in cp's -v output."""
+        *lines, self._partial_line = (self._partial_line + output).split(b"\n")
+        # Other lines say that cp removed an existing file first.
+        self.files_started += sum(b" -> " in line for line in lines)
+
     def measure(self) -> None:
         """Take the number of bytes copied so far."""
-        self.copied = max(self.copied, self._copied_bytes.read())
+        self.copied = self._copied_bytes.read()
 
     def update(self) -> None:
         """Measure, and draw once the job has run long enough."""
@@ -309,7 +345,7 @@ def watch(cp: subprocess.Popen[bytes], line: ProgressLine) -> None:
                 if not data:
                     selector.unregister(key.fileobj)
                 elif key.fileobj is cp.stdout:
-                    line.files_started += data.count(b"\n")
+                    line.count_files(data)
                 else:
                     line.pass_on(data)
             if time.monotonic() >= next_update:
