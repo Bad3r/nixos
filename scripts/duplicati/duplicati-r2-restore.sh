@@ -428,14 +428,14 @@ _duplicati_trim_ws() {
 	printf '%s' "$raw"
 }
 
-if [[ -n ${R2_S3_ENDPOINT_URL:-} ]]; then
-	trimmed_endpoint_url=$(_duplicati_trim_ws "$R2_S3_ENDPOINT_URL")
+trimmed_endpoint_url=$(_duplicati_trim_ws "${R2_S3_ENDPOINT_URL:-}")
+if [[ -n $trimmed_endpoint_url ]]; then
 	export AWS_ENDPOINT_URL="$trimmed_endpoint_url"
 elif [[ -n $endpoint_host ]]; then
 	export AWS_ENDPOINT_URL="https://${endpoint_host}"
 elif [[ -n ${AWS_ENDPOINT_URL:-} ]]; then
-	trimmed_endpoint_url=$(_duplicati_trim_ws "$AWS_ENDPOINT_URL")
-	export AWS_ENDPOINT_URL="$trimmed_endpoint_url"
+	trimmed_aws_endpoint_url=$(_duplicati_trim_ws "$AWS_ENDPOINT_URL")
+	export AWS_ENDPOINT_URL="$trimmed_aws_endpoint_url"
 fi
 
 if [[ -z ${AWS_REGION:-} && -z ${AWS_DEFAULT_REGION:-} ]]; then
@@ -466,7 +466,7 @@ _duplicati_extract_endpoint_host() {
 server_name="$endpoint_host"
 # Match the backup producer before applying the URL-only fallbacks.
 if [[ -z $server_name ]]; then
-	server_name=$(_duplicati_extract_endpoint_host "${R2_S3_ENDPOINT_URL:-${AWS_ENDPOINT_URL:-}}")
+	server_name=$(_duplicati_extract_endpoint_host "${trimmed_endpoint_url:-${AWS_ENDPOINT_URL:-}}")
 fi
 if [[ -z $server_name ]]; then
 	echo "could not resolve R2 endpoint hostname (set R2_S3_ENDPOINT, R2_S3_ENDPOINT_URL, AWS_ENDPOINT_URL, or R2_ACCOUNT_ID)" >&2

@@ -412,6 +412,25 @@ class RestoreTests(unittest.TestCase):
             if expected_endpoint is not None:
                 self.assertEqual(call["endpoint"], expected_endpoint)
 
+        for fallback_line, expected_host, expected_endpoint in (
+            (
+                "R2_ACCOUNT_ID=test-account",
+                "test-account.r2.cloudflarestorage.com",
+                "https://test-account.r2.cloudflarestorage.com",
+            ),
+            ("R2_S3_ENDPOINT=host.example", "host.example", "https://host.example"),
+            (
+                "export AWS_ENDPOINT_URL=   https://aws.example   ",
+                "aws.example",
+                "https://aws.example",
+            ),
+        ):
+            self._write_settings("R2_S3_ENDPOINT_URL=   ", fallback_line)
+            self._restore()
+            call = self._last_call()
+            self.assertIn(f"&s3-server-name={expected_host}&", call["argv"][1])
+            self.assertEqual(call["endpoint"], expected_endpoint)
+
         for bad_line in (
             "R2_S3_ENDPOINT_URL=https://",
             "R2_S3_ENDPOINT_URL=https:///onlypath",

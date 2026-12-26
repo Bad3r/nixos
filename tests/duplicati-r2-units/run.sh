@@ -266,6 +266,28 @@ for operation in backup verify; do
 	jq -e '.AWS_ENDPOINT_URL == "https://aws.example"' "$test_root/env.json" >/dev/null ||
 		fail "$operation did not trim inherited AWS_ENDPOINT_URL: $(cat "$test_root/env.json")"
 done
+# Whitespace-only R2_S3_ENDPOINT_URL falls back instead of exporting an empty endpoint.
+for fallback in \
+	'R2_ACCOUNT_ID=test-account|test-account.r2.cloudflarestorage.com|https://test-account.r2.cloudflarestorage.com' \
+	'R2_S3_ENDPOINT=host.example|host.example|https://host.example' \
+	'export AWS_ENDPOINT_URL=   https://aws.example   |aws.example|https://aws.example'; do
+	IFS='|' read -r fallback_line expected_host expected_endpoint <<<"$fallback"
+	cat >"$test_root/credentials" <<ENV
+AWS_ACCESS_KEY_ID=synthetic-key
+AWS_SECRET_ACCESS_KEY=synthetic-secret
+DUPLICATI_PASSPHRASE=synthetic-passphrase
+R2_S3_ENDPOINT_URL=   
+$fallback_line
+ENV
+	for operation in backup verify; do
+		: >"$test_root/env.json"
+		TEST_ENV_OUT="$test_root/env.json" run_unit 100 "$operation"
+		dest=$(jq -r '.[1]' "$test_root/calls")
+		[[ $dest == *"&s3-server-name=$expected_host" ]] || fail "$operation omitted fallback s3-server-name=$expected_host: $dest"
+		jq -e --arg ep "$expected_endpoint" '.AWS_ENDPOINT_URL == $ep' "$test_root/env.json" >/dev/null ||
+			fail "$operation did not fall back on blank R2_S3_ENDPOINT_URL: $(cat "$test_root/env.json")"
+	done
+done
 for bad_endpoint in \
 	'' \
 	'R2_S3_ENDPOINT_URL=https://' \

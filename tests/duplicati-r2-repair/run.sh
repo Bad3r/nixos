@@ -211,6 +211,19 @@ TEST_AWS_ENDPOINT_URL=$'\thttps://aws.example   ' TEST_ENV_OUT="$test_root/env.j
 assert_destination aws.example
 jq -e '.AWS_ENDPOINT_URL == "https://aws.example"' "$test_root/env.json" >/dev/null ||
 	fail "repair did not trim inherited AWS_ENDPOINT_URL: $(cat "$test_root/env.json")"
+# Whitespace-only R2_S3_ENDPOINT_URL falls back instead of exporting an empty endpoint.
+for fallback in \
+	'R2_ACCOUNT_ID=test-account|test-account.r2.cloudflarestorage.com|https://test-account.r2.cloudflarestorage.com' \
+	'R2_S3_ENDPOINT=host.example|host.example|https://host.example' \
+	'export AWS_ENDPOINT_URL=   https://aws.example   |aws.example|https://aws.example'; do
+	IFS='|' read -r fallback_line expected_host expected_endpoint <<<"$fallback"
+	write_env 'R2_S3_ENDPOINT_URL=   ' "$fallback_line"
+	: >"$test_root/env.json"
+	TEST_ENV_OUT="$test_root/env.json" run_subject 0 photos
+	assert_destination "$expected_host"
+	jq -e --arg ep "$expected_endpoint" '.AWS_ENDPOINT_URL == $ep' "$test_root/env.json" >/dev/null ||
+		fail "repair did not fall back on blank R2_S3_ENDPOINT_URL: $(cat "$test_root/env.json")"
+done
 write_env
 run_subject 78 photos
 [[ ! -s $test_root/calls ]] || fail 'CLI invoked without endpoint'
