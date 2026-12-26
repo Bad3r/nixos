@@ -13,7 +13,7 @@ journalctl --user -u git-mirror.service -n 50 --no-pager
 
 ## Steps per mirror
 
-A spec without a directory is cloned, gets the [maintenance](#maintenance) run, and is finished.
+A spec without a directory is cloned into `.partial-<directory>`, renamed when the clone is complete, gets the [maintenance](#maintenance) run, and is finished.
 An existing mirror goes through these steps:
 
 1. Fetch every remote, pruning deleted branches.
