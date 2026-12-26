@@ -16,7 +16,6 @@ import socket
 import struct
 import sys
 import time
-from pathlib import Path
 from typing import Any
 
 COOKIE = b"\x63\x82\x53\x63"
@@ -92,11 +91,9 @@ def main() -> None:
     """Send the request the command line describes."""
     spec: dict[str, Any] = json.loads(sys.argv[1])
     xid = os.urandom(4)
-    own = bytes.fromhex(
-        Path(f"/sys/class/net/{spec['iface']}/address").read_text().strip().replace(":", "")
-    )
     with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0800)) as link:
         link.bind((spec["iface"], 0x0800))
+        own: bytes = link.getsockname()[4]
         for packet in packets(spec["source"], datagram(spec, xid), spec.get("fragment")):
             link.send(b"\xff" * 6 + own + b"\x08\x00" + packet)
         if spec.get("wait") and not acknowledged(link, xid):

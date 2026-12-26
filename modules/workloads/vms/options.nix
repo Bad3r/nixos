@@ -77,8 +77,9 @@ let
               network's DHCP server leased to that MAC. DHCP to the gateway
               passes only when it names that MAC as the client, and the
               server ignores client identifiers, so a port holds one lease
-              at a time. ARP probes pass, other frame types are dropped, and
-              the bridge learns no address from link-local frames.
+              at a time; that caps `dhcp.leaseMinutes` at 60. ARP probes
+              pass, other frame types are dropped, and the bridge learns no
+              address from link-local frames.
             '';
           };
         };

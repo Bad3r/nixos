@@ -130,6 +130,19 @@ let
         })
 
         (lib.mkIf (networks != { }) {
+          # A pin lapses after an hour of silence, so with a longer lease a guest
+          # could switch MACs and hold two.
+          assertions = lib.mapAttrsToList (
+            name: network:
+            let
+              minutes = network.libvirt.dhcp.leaseMinutes;
+            in
+            {
+              assertion = minutes == null || minutes <= 60;
+              message = "workloads.networks.${name}: bindLeases needs dhcp.leaseMinutes of at most 60";
+            }
+          ) networks;
+
           # A flushing reload would empty the port pins, and a guest could pin a peer's MAC before the refill.
           workloads.nftables.serviceTables = [ "bridge workload-leases" ];
 

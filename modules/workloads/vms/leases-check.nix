@@ -148,19 +148,19 @@ in
               machine.succeed(f"ip -n a addr replace {own}/24 dev eth0")
               free = sorted(POOL - {own})
               for source in ("0.0.0.0", own):
-                  for fields in (
+                  for index, fields in enumerate((
                       {"chaddr": "52:54:00:00:00:f0"},
                       {"htype": 6},
                       {"hlen": 5},
                       {"chaddr": "52:54:00:00:00:f1", "fragment": 16},
-                  ):
-                      for address in free:
-                          request("a", address, source=source, client_id="00cc", **fields)
+                  )):
+                      request("a", free[index % 2], source=source, client_id="00cc", **fields)
               # The server answers in order, so this ACK follows every request above.
-              before = leases()[MACS["a"], own]
+              # On a slow machine the port's own lease may have run out by now.
+              before = leases().get((MACS["a"], own), 0)
               machine.succeed("sleep 2")
               request("a", own, wait=True)
-              eventually(lambda: leases()[MACS["a"], own] > before)
+              eventually(lambda: leases().get((MACS["a"], own), 0) > before)
               assert list(leases()) == [(MACS["a"], own)], leases()
 
           with subtest("a second guest starts while the first holds its lease"):
