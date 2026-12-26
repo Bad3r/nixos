@@ -472,7 +472,12 @@ prune_repo() {
 		fi
 		# Last check before the destructive step: the archive above is keyed by sha
 		# and costs nothing if this fails, but the drop is keyed by index.
-		current=$(git -C "$repo" rev-parse --verify --quiet "stash@{${idx}}") || current=""
+		if ! current=$(git -C "$repo" rev-parse --verify --quiet "stash@{${idx}}"); then
+			echo "  ERROR: cannot verify stash@{${idx}}; skipping its drop (archive ref ${ref} kept)" >&2
+			failures=$((failures + 1))
+			listing_unusable=true
+			continue
+		fi
 		if [[ $current != "$sha" ]]; then
 			echo "  ERROR: stash@{${idx}} no longer resolves to ${sha}; skipping its drop (archive ref ${ref} kept)" >&2
 			failures=$((failures + 1))
