@@ -227,22 +227,42 @@ test_protects_branch_checked_out_in_primary_worktree() {
 }
 
 test_skips_branch_that_a_worktree_is_rebasing() {
-	local out mode wt
+	local out mode wt branch
 	make_fixture inuse
+	git init -q -b main "${tmpdir}/inuse-source"
+	init_repo_config "${tmpdir}/inuse-source"
+	git -C "${tmpdir}/inuse-source" commit -q --allow-empty -m "initial submodule"
+	git -C "${repo}" -c protocol.file.allow=always submodule add -q "${tmpdir}/inuse-source" sub
+	git -C "${repo}" commit -q -m "add submodule"
+	git -C "${repo}" push -q origin main
 	for wt in here gone; do
 		add_worktree_branch "feat/rebase-${wt}" "${root}/proj/${wt}"
-		git -C "${root}/proj/${wt}" -c sequence.editor='sed -i 1ibreak' rebase -q -i --root 2>/dev/null
+		git -C "${root}/proj/${wt}" branch "feat/stacked-${wt}"
+		git -C "${root}/proj/${wt}" push -q -u origin "feat/stacked-${wt}"
+		git -C "${root}/proj/${wt}" commit -q --allow-empty -m "top"
+		git -C "${root}/proj/${wt}" push -q
+		git -C "${root}/proj/${wt}" -c protocol.file.allow=always submodule update -q --init
+		git -C "${root}/proj/${wt}" -c sequence.editor='sed -i 1ibreak' \
+			rebase -q -i --update-refs HEAD~2 2>/dev/null
 		delete_on_origin "feat/rebase-${wt}"
+		delete_on_origin "feat/stacked-${wt}"
 	done
+	init_repo_config "${root}/proj/gone/sub"
+	git -C "${root}/proj/gone/sub" commit -q --allow-empty -m "only copy"
 	rm -r "${root}/proj/gone"
+	# A crash can leave an empty state file.
+	: >"${repo}/.git/BISECT_START"
 
 	out="${tmpdir}/inuse.out"
 	for mode in "" --apply --force; do
 		run_sut "${out}" --repo "${repo}" --root "${root}" ${mode:+"${mode}"}
 		for wt in here gone; do
-			assert_contains "${out}" "branch=feat/rebase-${wt} .*state=skipped reason=in-use" "in-use"
-			assert_branch_exists "feat/rebase-${wt}" "in-use"
+			for branch in "feat/rebase-${wt}" "feat/stacked-${wt}"; do
+				assert_contains "${out}" "branch=${branch} .*worktree=${root}/proj/${wt} .*state=skipped reason=in-use" "in-use"
+				assert_branch_exists "${branch}" "in-use"
+			done
 		done
+		assert_contains "${out}" "missing worktree ${root}/proj/gone: unpushed commit in sub: .* only copy" "in-use"
 	done
 	[[ -z $(git -C "${repo}" for-each-ref refs/prune-backup) ]] || fail "in-use: backup ref for a kept branch" "${out}"
 	pass

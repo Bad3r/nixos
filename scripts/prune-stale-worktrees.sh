@@ -319,7 +319,7 @@ done
 declare -A last_upstream=() # branch -> last-seen commit of its upstream
 declare -A pull_heads=()
 pull_heads_loaded=false
-declare -A branch_in_use=()
+declare -A branch_in_use=() # branch -> worktree that rebases or bisects it
 declare -A branch_worktree=()
 declare -A worktree_locked=()
 declare -A worktree_registered=() # resolved path -> path as Git has it
@@ -415,27 +415,42 @@ load_worktree_map() {
 # Git refuses to delete a branch that a worktree is rebasing or bisecting, but
 # lists that worktree as detached.
 load_branches_in_use() {
-	local common_dir file name
+	local common_dir admin_dir file name worktree
 	branch_in_use=()
 	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"
-	for file in "${common_dir}"{,/worktrees/*}/{rebase-merge/head-name,rebase-apply/head-name,BISECT_START}; do
-		[[ -f ${file} ]] || continue
-		name="$(<"${file}")"
-		branch_in_use["${name#refs/heads/}"]=1
+	for admin_dir in "${common_dir}/" "${common_dir}"/worktrees/*/; do
+		worktree="${main_worktree}"
+		[[ ${admin_dir} == "${common_dir}/" ]] || worktree="$(linked_worktree_path "${admin_dir}")" || continue
+		for file in rebase-merge/head-name rebase-apply/head-name rebase-merge/update-refs BISECT_START; do
+			[[ -f ${admin_dir}${file} ]] || continue
+			while IFS= read -r name; do
+				# update-refs also lists two commits for each ref.
+				[[ ${file} != */update-refs || ${name} == refs/heads/* ]] || continue
+				name="${name#refs/heads/}"
+				[[ -z ${name} ]] || branch_in_use["${name}"]="${worktree}"
+			done <"${admin_dir}${file}"
+		done
 	done
+}
+
+# linked_worktree_path <admin dir with a trailing slash>
+linked_worktree_path() {
+	local link
+	link="$(cat "$1gitdir" 2>/dev/null)" || return 1
+	# worktree.useRelativePaths stores the link relative to its directory.
+	[[ ${link} == /* ]] || link="$1${link}"
+	readlink -m -- "${link%/.git}"
 }
 
 # missing_worktree_history <repo> <registered path>
 # Commits and stashes that are on no remote, in the submodule repositories that
 # Git keeps for a missing worktree and deletes when it is unregistered.
 missing_worktree_history() {
-	local common_dir admin_dir link git_dir
+	local common_dir admin_dir worktree git_dir
 	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 1
 	for admin_dir in "${common_dir}"/worktrees/*/; do
-		link="$(cat "${admin_dir}gitdir" 2>/dev/null)" || continue
-		# worktree.useRelativePaths stores the link relative to its directory.
-		[[ ${link} == /* ]] || link="${admin_dir}${link}"
-		[[ $(readlink -m -- "${link%/.git}") == "$(readlink -m -- "$2")" ]] || continue
+		worktree="$(linked_worktree_path "${admin_dir}")" || continue
+		[[ ${worktree} == "$(readlink -m -- "$2")" ]] || continue
 		[[ -d ${admin_dir}modules ]] || return 0
 		while IFS= read -r -d '' git_dir; do
 			git_dir="${git_dir%/HEAD}"
@@ -572,6 +587,21 @@ process_branch() {
 	worktree="${branch_worktree[${branch}]:-none}"
 	drift=""
 
+	if ! branch_matches_filters "${branch}"; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped excluded "" ""
+		return
+	fi
+
+	if [[ ${branch} == main || ${branch} == master || ${branch} == "${repo_default_branch}" ]]; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped protected "" ""
+		return
+	fi
+
+	if [[ ${branch} == "${main_branch}" || ${worktree} == "${main_worktree}" ]]; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped checked-out "" ""
+		return
+	fi
+
 	if [[ -n ${last_upstream[${branch}]:-} ]]; then
 		# A branch behind its upstream has nothing of its own.
 		if git -C "${repo}" merge-base --is-ancestor "${tip}" "${last_upstream[${branch}]}" 2>/dev/null; then
@@ -582,29 +612,21 @@ process_branch() {
 	else
 		pushed=unverified
 	fi
-	if ! branch_matches_filters "${branch}"; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped excluded "${pushed}" ""
-		return
-	fi
-
-	if [[ ${branch} == main || ${branch} == master || ${branch} == "${repo_default_branch}" ]]; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped protected "${pushed}" ""
-		return
-	fi
-
-	if [[ ${branch} == "${main_branch}" || ${worktree} == "${main_worktree}" ]]; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped checked-out "${pushed}" ""
-		return
+	if [[ ${pushed} != verified ]] && is_on_remote "${repo}" "${tip}"; then
+		pushed=verified
 	fi
 
 	if [[ -n ${branch_in_use[${branch}]:-} ]]; then
+		worktree="${branch_in_use[${branch}]}"
+		if [[ ! -d ${worktree} ]]; then
+			if ! missing_history="$(missing_worktree_history "${repo}" "${worktree}")"; then
+				missing_history+="${missing_history:+$'\n'}unreadable submodule history"
+			fi
+			[[ -z ${missing_history} ]] || error_msg "missing worktree ${worktree}: ${missing_history}"
+		fi
 		record_branch "${repo}" "${branch}" "${worktree}" skipped in-use "${pushed}" ""
 		count_blocked=$((count_blocked + 1))
 		return
-	fi
-
-	if [[ ${pushed} != verified ]] && is_on_remote "${repo}" "${tip}"; then
-		pushed=verified
 	fi
 
 	if [[ ${pushed} != verified && ${mode} != force ]]; then
