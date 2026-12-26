@@ -4,6 +4,7 @@ Use qBittorrent through a host's Web UI instead of its desktop client.
 Songbird is the example host: [qbittorrent.nix](../../modules/hosts/songbird/qbittorrent.nix) runs the service inside the `torrent` network namespace behind Proton VPN.
 The `qbittorrent-webui` handler opens each magnet link or `.torrent` file in the add dialog of Songbird's Web UI.
 The dialog is where the category and save path are chosen before the torrent is added.
+Songbird itself opens the Web UI over loopback without a login, while LAN and Mesh devices sign in as `admin`.
 
 ## Optional: import torrents from the desktop profile
 
@@ -12,10 +13,10 @@ On Songbird, each path must sit under `saveRoots` in [qbittorrent.nix](../../mod
 Songbird reads resume data from `torrents.db`, so copying `BT_backup` into its service profile imports nothing.
 
 Set `webui` to the qBittorrent Web API base URL.
-The Songbird example needs no login:
+The Songbird example runs on Songbird, where loopback needs no login:
 
 ```sh
-webui=http://$(systemctl show -P Listen qbittorrent-webui.socket | cut -d' ' -f1)
+webui=http://$(systemctl show -P Listen qbittorrent-webui-local.socket | cut -d' ' -f1)
 ```
 
 1. In the `BT_backup` directory, list each torrent's hash, save path, category, and skipped file indexes:
@@ -53,6 +54,27 @@ webui=http://$(systemctl show -P Listen qbittorrent-webui.socket | cut -d' ' -f1
    ```
 
 Verification: `curl -fsS "$webui/api/v2/torrents/info?filter=stopped" | jq -r '.[] | "\(.progress) \(.save_path) \(.name)"'` lists each added torrent at its save path with the progress the other profile recorded.
+
+## Songbird: set or change the Web UI password
+
+Precondition: the `secrets/` submodule is initialized.
+
+1. Put a non-empty password under `webui_password`:
+
+   ```sh
+   sops secrets/qbittorrent.yaml
+   ```
+
+2. Commit the secrets repository and the gitlink, then switch.
+   The switch restarts qBittorrent, which signs every device out.
+
+Verification: another LAN or Mesh device opens the Web UI port on Songbird (`webuiPort` in [qbittorrent.nix](../../modules/hosts/songbird/qbittorrent.nix)), gets the login page, and signs in as `admin` with the new password.
+
+A device stays signed in until it logs out, sends no request for the module's `SessionTimeout`, or qBittorrent restarts.
+Without `secrets/qbittorrent.yaml`, no LAN or Mesh device can sign in, and Songbird itself is unaffected.
+A password changed under Options lasts only until the next restart.
+
+Repeated wrong passwords block sign-in from every LAN and Mesh device for a while, because the proxy gives them all one address; `sudo systemctl restart qbittorrent.service` lifts the block.
 
 ## Songbird: save torrents under a save root
 

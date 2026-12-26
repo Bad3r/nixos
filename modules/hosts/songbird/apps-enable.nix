@@ -16,7 +16,6 @@
 let
   appEnable = {
     "antigravity-acp" = true;
-    typora = true;
     "antigravity-ide" = true;
     mitmproxy = true;
     "cloudflare-warp" = true;
@@ -86,6 +85,8 @@ let
     malimite = true;
     mono = true;
     "pentesting-devshell" = true;
+    # Professional covers it: the burpsuitepro row stays on from the baseline.
+    burpsuite = false;
     radare2 = true;
     rizin = true;
     pwntools = true;
