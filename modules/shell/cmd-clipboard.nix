@@ -55,7 +55,7 @@ let
       # The subshell keeps the traps and pipefail setting local to ccp.
       (
         _ccp_out=$(mktemp -t ccp.XXXXXX) || exit 1
-        trap 'rm -f -- "$_ccp_out"' EXIT
+        trap 'command rm -f -- "$_ccp_out"' EXIT
         trap 'exit 130' INT TERM
         _ccp_had_pipefail=false
         if [[ -o pipefail ]]; then _ccp_had_pipefail=true; fi
@@ -65,7 +65,8 @@ let
           printf '$ %s\n' "$_ccp_quoted"
           "$@"
         } 2>&1 | {
-          tee "$_ccp_out" || { printf 'ccp: capture failed\n' >&2; exit 1; }
+          # A reader such as head can close the pipe early, which ends tee with 141.
+          tee "$_ccp_out" || [ "$?" -eq 141 ] || { printf 'ccp: capture failed\n' >&2; exit 1; }
           xsel -ib <"$_ccp_out" >/dev/null || { printf 'ccp: clipboard write failed\n' >&2; exit 1; }
         }
       )
@@ -129,6 +130,8 @@ in
               "$shell_bin" <<EOF
             set -u
             $extra_init
+            # Zsh puts aliases into the text of a trap.
+            alias rm=false
             source ${ccpScript}
 
             ccp printf 'ok\n' >out-$shell_bin.txt
@@ -142,6 +145,9 @@ in
             [ "\$rc" -eq 42 ] || { echo "$shell_bin: expected 42, got \$rc" >&2; exit 1; }
             grep -qxF 'stdout-line' "$CLIPBOARD_FILE" || { echo "$shell_bin: missing stdout in clipboard" >&2; exit 1; }
             grep -qxF 'stderr-line' "$CLIPBOARD_FILE" || { echo "$shell_bin: missing stderr in clipboard" >&2; exit 1; }
+
+            ccp seq 200000 | head -n 1 >/dev/null
+            grep -qxF '1' "$CLIPBOARD_FILE" || { echo "$shell_bin: a closed reader left the clipboard as it was" >&2; exit 1; }
 
             XSEL_FAIL=1 ccp true 2>xsel-$shell_bin.err
             rc=\$?
