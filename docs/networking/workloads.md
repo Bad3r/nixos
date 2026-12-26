@@ -59,8 +59,8 @@ A libvirt network with `libvirt.bindLeases` closes that gap in `bridge workload-
 
 - Each guest port sends from the first MAC it uses, and no other port may use that MAC; a pin lapses after an hour of silence.
 - That MAC sends IPv4 and ARP only from an address its DHCP server leased to it, until the lease expires.
-- DHCP to the gateway and ARP probes pass, every other frame type is dropped, and no libvirt bridge learns an address from link-local frames.
-- DHCP messages may still name any client MAC, so a guest can use up the pool or release a lease whose MAC it guesses, but it cannot send from another guest's address.
+- DHCP to the gateway passes only when it names that MAC, and the server ignores client identifiers, so a port holds one lease and cannot release another guest's.
+- ARP probes pass, every other frame type is dropped, and no libvirt bridge learns an address from link-local frames.
 
 `workload-leases.service` owns the table, so a ruleset reload leaves the port pins in place.
 It watches libvirt's lease file and reloads the leased pairs on every change and every 30 seconds, dropping the pins of ports that are gone.

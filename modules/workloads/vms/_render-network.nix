@@ -33,7 +33,8 @@ let
       + "\n  </dns>";
   # no-hosts keeps the host's /etc/hosts, Mesh names included, from guests;
   # local=/vm/ answers unknown .vm names instead of forwarding them;
-  # filter-AAAA drops answers no guest can use, since no network has IPv6.
+  # filter-AAAA drops answers no guest can use, since no network has IPv6;
+  # dhcp-ignore-clid keys leases on the MAC alone, which bindLeases pins.
 in
 ''
   <network xmlns:dnsmasq="http://libvirt.org/schemas/network/dnsmasq/1.0">
@@ -65,6 +66,7 @@ in
       ${lib.optionalString (
         !libvirt.dhcp.clientNames
       ) ''<dnsmasq:option value="dhcp-ignore-names"/>''}
+      ${lib.optionalString libvirt.bindLeases ''<dnsmasq:option value="dhcp-ignore-clid"/>''}
       ${lib.optionalString (network.egress != "none") ''<dnsmasq:option value="local=/vm/"/>''}
     </dnsmasq:options>
   </network>

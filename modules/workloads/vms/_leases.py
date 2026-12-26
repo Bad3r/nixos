@@ -20,9 +20,15 @@ TABLE = "workload-leases"
 TABLE_REF = f"{FAMILY} {TABLE}"
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 IPV4 = re.compile(r"[0-9]{1,3}(\.[0-9]{1,3}){3}")
+# dnsmasq keys a lease on the hardware type, length, and address a DHCP message
+# names. nft only matches those as raw bits past the UDP header, and only
+# against a set keyed on raw bits, hence the raw spelling of `ether saddr`.
+SOURCE_MAC = "@ll,48,48"
+ETHERNET_CLIENT = "@th,64,24 0x010106"
+CLIENT_MAC = "@th,288,48"
 # nft prints an ifindex no interface holds as bare digits.
 GONE = re.compile(r"[0-9]+")
-OBJECT = re.compile(r"(guest|pinned|ports|seen|macs|leases)-(.+)")
+OBJECT = re.compile(r"(guest|pinned|ports|clients|seen|macs|leases)-(.+)")
 
 
 def nft(batch: str) -> None:
@@ -75,26 +81,30 @@ def values(objects: list[dict[str, Any]], name: str) -> list[Any]:
 
 def dynamic(key: str) -> str:
     """Return the spec of a set the packet path fills."""
-    return f"{{ type {key}; flags dynamic, timeout; timeout 1h; }}"
+    return f"{{ {key}; flags dynamic, timeout; timeout 1h; }}"
 
 
 def network_batch(network: dict[str, str], objects: list[dict[str, Any]], now: int) -> list[str]:
     """Return the commands for one network."""
     name, gateway, subnet = network["name"], network["gateway"], network["subnet"]
     guest, pinned = f"{TABLE_REF} guest-{name}", f"{TABLE_REF} pinned-{name}"
-    ports, seen, macs, leases = (f"{kind}-{name}" for kind in ("ports", "seen", "macs", "leases"))
+    ports, clients, seen, macs, leases = (
+        f"{kind}-{name}" for kind in ("ports", "clients", "seen", "macs", "leases")
+    )
     pin = (
         f"update @{ports} {{ meta iif . ether saddr }} "
+        f"update @{clients} {{ meta iif . {SOURCE_MAC} }} "
         f"update @{seen} {{ meta iif }} update @{macs} {{ ether saddr }}"
     )
     dhcp = (
         f"ip saddr {{ 0.0.0.0, {subnet} }} ip daddr {{ {gateway}, 255.255.255.255 }} "
-        "udp sport 68 udp dport 67"
+        f"udp sport 68 udp dport 67 {ETHERNET_CLIENT} meta iif . {CLIENT_MAC} @{clients}"
     )
     lines = [
-        f"add set {TABLE_REF} {ports} {dynamic('iface_index . ether_addr')}",
-        f"add set {TABLE_REF} {seen} {dynamic('iface_index')}",
-        f"add set {TABLE_REF} {macs} {dynamic('ether_addr')}",
+        f"add set {TABLE_REF} {ports} {dynamic('type iface_index . ether_addr')}",
+        f"add set {TABLE_REF} {clients} {dynamic(f'typeof meta iif . {SOURCE_MAC}')}",
+        f"add set {TABLE_REF} {seen} {dynamic('type iface_index')}",
+        f"add set {TABLE_REF} {macs} {dynamic('type ether_addr')}",
         f"add set {TABLE_REF} {leases} {{ type ether_addr . ipv4_addr; flags timeout; }}",
         f"add chain {guest}",
         f"add chain {pinned}",
@@ -110,6 +120,8 @@ def network_batch(network: dict[str, str], objects: list[dict[str, Any]], now: i
         f"add rule {pinned} ether type != {{ ip, arp }} drop",
         # A guest whose pair is missing can still renew and so restore it.
         f"add rule {pinned} {dhcp} accept",
+        # A leased address must not carry another client's DHCP past the rule above.
+        f"add rule {pinned} udp dport 67 drop",
         f"add rule {pinned} ether type ip ether saddr . ip saddr != @{leases} drop",
         f"add rule {pinned} ether type arp meta iif . arp saddr ether != @{ports} drop",
         # ARP probes announce no address yet.
@@ -125,6 +137,7 @@ def network_batch(network: dict[str, str], objects: list[dict[str, Any]], now: i
         if GONE.fullmatch(str(port)):
             lines += [
                 f"destroy element {TABLE_REF} {ports} {{ {port} . {mac} }}",
+                f"destroy element {TABLE_REF} {clients} {{ {port} . 0x{mac.replace(':', '')} }}",
                 f"destroy element {TABLE_REF} {seen} {{ {port} }}",
                 f"destroy element {TABLE_REF} {macs} {{ {mac} }}",
             ]
