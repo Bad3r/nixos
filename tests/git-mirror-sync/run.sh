@@ -213,7 +213,7 @@ grep -Fq 'removed stale locks' "$case_root/sync.log" || fail 'stale lock removal
 printf '%s\n' 'ok: stale ref and index locks are cleared and a fresh ref lock is kept'
 
 # The Nix sandbox refuses setgid bits.
-sed 's/chmod g+s/true/' "$worker" >"$test_root/worker"
+sed 's/chmod g+s/true/; s/delay=15/delay=0/' "$worker" >"$test_root/worker"
 chmod +x "$test_root/worker"
 real_worker="$worker"
 worker="$test_root/worker"
@@ -241,6 +241,20 @@ sync_ok
 [[ $(ls -A "$GIT_MIRROR_ROOT") == "$GIT_MIRROR_STAMP_NAME"$'\n'"${mirror##*/}" ]] || fail 'a partial clone was left behind'
 sync_ok
 printf '%s\n' 'ok: an interrupted first clone is repeated'
+
+new_case failed-checkout
+rm -r "$mirror"
+printf '*.txt filter=flaky\n' >"$upstream/.gitattributes"
+git -C "$upstream" add .gitattributes
+git -C "$upstream" commit -qm attributes
+git config --global filter.flaky.required true
+git config --global filter.flaky.smudge "test -e '$case_root/failed' || { touch '$case_root/failed'; exit 1; }; cat"
+sync_ok
+git config --global --remove-section filter.flaky
+grep -Fq 'checkout failed (attempt 1/3)' "$case_root/sync.log" || fail 'the first checkout did not fail'
+[[ $(grep -Fc 'Cloning into' "$case_root/sync.log") == 1 ]] || fail 'a failed checkout repeated the download'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a failed checkout'
+printf '%s\n' 'ok: a failed first checkout is repeated without a second download'
 worker="$real_worker"
 
 add_gitlink() {
