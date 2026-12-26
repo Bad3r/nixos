@@ -106,7 +106,9 @@ class RestoreTests(unittest.TestCase):
     def test_disabled(self) -> None:
         """Explicit false blocks the restore before it touches the destination."""
         self._write_target({"enable": False})
-        self.assertIn("target 'photos' is disabled", self._restore(expected=66))
+        output = self._restore(expected=66)
+        self.assertIn("target 'photos' is disabled", output)
+        self.assertIn("Do not enable the deployed target first", output)
         self.assertFalse(self.calls.exists())
         self.assertFalse(self.destination.exists())
         enabled_targets: list[dict[str, object]] = [{}, {"enable": None}, {"enable": True}]

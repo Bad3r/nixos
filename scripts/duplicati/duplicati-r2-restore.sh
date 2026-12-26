@@ -310,7 +310,9 @@ fi
 target_enabled=$(jq -r --arg slug "$slug" '.targets[$slug].enable | if . == null then true else . end' "$config_path")
 if [[ $target_enabled != "true" ]]; then
 	echo "target '$slug' is disabled (enable: $target_enabled). Refusing to restore." >&2
-	echo "  To restore it, set enable: true and redeploy, or point DUPLICATI_R2_CONFIG at a copy of the manifest with the target enabled." >&2
+	echo "  To restore it, copy the manifest to a root-only file, set enable: true there, and run:" >&2
+	echo "    sudo env DUPLICATI_R2_CONFIG=<copy> $0 $slug ..." >&2
+	echo "  Do not enable the deployed target first: that starts its backup timer, and a backup can delete old versions under the target's retention rule." >&2
 	exit 66
 fi
 
