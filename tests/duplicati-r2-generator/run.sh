@@ -137,3 +137,28 @@ for backslash_case in \
 	IFS='|' read -r bs_name bs_manifest bs_diag <<<"$backslash_case"
 	run_case "backslash-$bs_name" "$bs_manifest" 1 0 "$bs_diag"
 done
+
+# Colliding enabled targets fail closed instead of overwriting each other.
+run_case slug-collision \
+	'{"targets":{"archive.2026":{"onCalendar":"daily"},"archive-2026":{"onCalendar":"weekly"}}}' \
+	1 0 'collide on unit slug'
+grep -Fq 'archive.2026' "$test_root/slug-collision/stderr"
+grep -Fq 'archive-2026' "$test_root/slug-collision/stderr"
+
+# Disabled targets do not collide with an enabled target on the same slug.
+disabled_collision_dir="$test_root/disabled-collision"
+mkdir -p "$disabled_collision_dir/units"
+: >"$disabled_collision_dir/systemctl.log"
+printf '%s' '{"targets":{"active.old":{"enable":false,"onCalendar":"daily"},"active-old":{"onCalendar":"daily"}}}' \
+	>"$disabled_collision_dir/manifest.json"
+DUPLICATI_R2_CONFIG_SOURCE="$disabled_collision_dir/manifest.json" \
+	DUPLICATI_R2_CONFIG_DEST="$disabled_collision_dir/manifest.json" \
+	DUPLICATI_R2_BACKUP_EXEC=/bin/false \
+	DUPLICATI_R2_VERIFY_EXEC=/bin/false \
+	DUPLICATI_R2_DEFAULT_STATE_DIR="$disabled_collision_dir/state" \
+	DUPLICATI_R2_TEST_UNIT_DIR="$disabled_collision_dir/units" \
+	DUPLICATI_R2_TEST_SYSTEMCTL_LOG="$disabled_collision_dir/systemctl.log" \
+	bash "$test_root/generator.sh" >"$disabled_collision_dir/stdout" 2>"$disabled_collision_dir/stderr"
+[[ -e $disabled_collision_dir/units/duplicati-r2-backup-active-old.timer ]]
+grep -Fxq 'enable --runtime duplicati-r2-backup-active-old.timer' "$disabled_collision_dir/systemctl.log"
+printf 'PASS disabled target does not block enabled target on same slug\n'

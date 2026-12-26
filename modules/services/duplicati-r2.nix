@@ -567,6 +567,7 @@ let
 
                     mkdir -p "$state_dir"
 
+                    declare -A seen_slugs=()
                     backup_timers=()
                     verify_timers=()
 
@@ -595,6 +596,11 @@ let
             if [ -z "$slug_safe" ]; then
               slug_safe="target"
             fi
+            if [ -n "''${seen_slugs[$slug_safe]+x}" ]; then
+              prev_slug="''${seen_slugs[$slug_safe]}"
+              fail_generation "duplicati-r2 generator: targets '$prev_slug' and '$slug' collide on unit slug '$slug_safe'"
+            fi
+            seen_slugs[$slug_safe]="$slug"
 
             slug_desc=$(escape_systemd_specifiers "$slug")
             service="duplicati-r2-backup-$slug_safe.service"
