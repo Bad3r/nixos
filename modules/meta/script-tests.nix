@@ -32,6 +32,15 @@ let
       packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
       extraInputs = pkgs: [ pkgs.nixVersions.latest ];
     };
+    rip = {
+      dir = ../../tests/rip;
+      subjects = [ ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/rip { }) ];
+      extraInputs = pkgs: [
+        pkgs.trash-cli
+        pkgs.gnugrep
+      ];
+    };
     rip-expire-trash = {
       dir = ../../tests/rip-expire-trash;
       subjects = [ ];
@@ -136,6 +145,25 @@ let
         '')
       ];
     };
+    duplicati-r2-restore = {
+      dir = ../../tests/duplicati-r2-restore;
+      subjects = [
+        {
+          src = ../../scripts/duplicati/duplicati-r2-restore.sh;
+          dest = "scripts/duplicati/duplicati-r2-restore.sh";
+        }
+      ];
+      extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.gawk
+        pkgs.gnugrep
+        pkgs.hostname
+        pkgs.jq
+        pkgs.python3
+        pkgs.sqlite
+        pkgs.util-linux
+      ];
+    };
     duplicati-r2-generator = {
       dir = ../../tests/duplicati-r2-generator;
       subjects = [ ];
@@ -173,6 +201,16 @@ let
             cp ${cfg.verifyPackage}/bin/duplicati-r2-verify "$out/bin/duplicati-r2-verify-test-subject"
           '')
         ];
+    };
+    install-fork-sync-workflow = {
+      dir = ../../tests/install-fork-sync-workflow;
+      subjects = [
+        {
+          src = ../../scripts/install-fork-sync-workflow.sh;
+          dest = "scripts/install-fork-sync-workflow.sh";
+        }
+      ];
+      extraInputs = _: [ ];
     };
     prune-old-stashes = {
       dir = ../../tests/prune-old-stashes;

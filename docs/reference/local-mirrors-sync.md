@@ -23,8 +23,13 @@ An existing mirror goes through these steps:
 5. Update to the tracking branch, or to the remote's default branch when `HEAD` tracks none.
 6. Run [maintenance](#maintenance).
 
-A failed clone or fetch is retried with a growing delay before the spec fails.
+A failed clone, first checkout, or fetch is retried with a growing delay before the spec fails.
+A first checkout that failed or was interrupted is repeated by the next sync without a second download.
 Any failed spec fails the whole run once the other specs finish.
+
+The next sync first undoes an update that failed or was interrupted, or finishes one that only lacked its new `HEAD`.
+It restores a file only while that has upstream's content or just the beginning of it, so an edit made since goes into the usual stash.
+After a power loss or `SIGKILL`, a lock that git left behind can delay this until the lock is an hour old.
 
 ## Local work
 

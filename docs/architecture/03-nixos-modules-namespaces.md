@@ -15,7 +15,7 @@ Both sit beside the `flake.nixosModules` aggregator described in [NixOS Modules]
 - `flake.lib.homeManager`: helpers and metadata used by Home Manager modules.
 - `flake.lib.security`: shared SOPS helpers, such as `sopsInstallSecretsService`.
 - `flake.lib.nixvim`: helpers for NixVim integrations and the shared module shape.
-- `flake.lib.xdg`: desktop file mappings and MIME helpers, consumed by `modules/meta/ci.nix`.
+- `flake.lib.xdg`: desktop file mappings and MIME helpers, consumed by `modules/hosts/common/default-apps.nix` and `modules/apps/i3wm/services.nix`.
 - `flake.lib.agents`: the registry and compiled outputs for MCP servers and skills, from `modules/agents/*.nix`.
 - `flake.lib.checks`: lightweight evaluation-only checks that build no derivations.
 

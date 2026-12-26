@@ -5,8 +5,8 @@
 # $scratch, and new top-level dirs without a task-like name are denied. The
 # shell wrappers point $TMPDIR at $scratch/sessions/<root session id>; named
 # work lives in $scratch/<topic>/. Reads from /tmp stay allowed. A Claude session
-# that skipped the launcher, as the desktop app's do, has no $TMPDIR, so there
-# the reasons name the session dir and an expanded "$TMPDIR/x" is denied.
+# that got no $TMPDIR from the launcher or settings.json has none in its shell,
+# so there the reasons name the session dir and an expanded "$TMPDIR/x" is denied.
 #
 # Bash detection is a heuristic over the command text that errs toward allowing:
 # it cannot see paths built at runtime or written by interpreters, and a /tmp
@@ -41,8 +41,8 @@ case "$sessionId" in
 *) sessionDir="$scratch/sessions/$sessionId" ;;
 esac
 
-# Claude's hooks and shell inherit the launcher's TMPDIR, so an empty one here is
-# empty in the shell too. Codex and agy set it in their shells either way.
+# Claude's hooks and shell inherit its TMPDIR, set by the launcher or settings.json,
+# so an empty one here is empty in the shell too. Codex and agy set it in their shells either way.
 hasTmpdir=1
 if [ -n "${CLAUDE_PROJECT_DIR-}" ]; then
 	case "${TMPDIR-}" in

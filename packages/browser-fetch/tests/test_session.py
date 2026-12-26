@@ -344,6 +344,7 @@ class DriveTest(unittest.TestCase):
                 self.assertEqual((result["url"], result["status"]), (TARGET, 200))
                 self.assertIn(reason, result["warnings"][0])
                 self.assertFalse(result["screenshot"])
+                self.assertEqual(list(self.work.glob("*.png")), [])
 
     def test_navigation_blocked_during_the_screenshot_is_reported(self) -> None:
         """A page that leaves the host while it is captured is a redirect, not a page."""
@@ -353,6 +354,7 @@ class DriveTest(unittest.TestCase):
         page.during_shot = lambda: self.policy.check("navigate", TARGET, leave, 0)
         result = self.drive(page, "window")
         self.assertEqual(result["blocked"], {"origin": TARGET, "target": leave, "status": 200})
+        self.assertEqual(list(self.work.glob("*.png")), [])
 
     def test_unguarded_cross_host_redirect_is_blocked_afterwards(self) -> None:
         """A hop the guard never saw is still refused from the redirect chain."""

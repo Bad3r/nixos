@@ -181,7 +181,9 @@ in
               "1 test -f x && echo yes" "1 set -eu; cd sub; cmp a b" "1 [ -d x ] || exit 1; cmp a b" \
               "1 f=src/a && rg foo \\\"\$f\\\"" "1 cd sub && (cd x; rg foo)" "1 (make; rg foo) && cd x" "1 hits=\$(rg foo) # comment" \
               "1 [[ -f x ]] && echo yes" "1 [[ -f x && -f y ]]" "1 LC_ALL=C grep foo f" "1 [ -d x ] && exit 0; cmp a b" \
-              "1 git add -N .; git diff --exit-code" "1 ls; cat f | rg pipefail" "1 set -e; echo start; hits=\$(rg foo);" \
+              "1 git add -N .; git diff --exit-code" "1 ls; cat f | rg pipefail" "1 set -e; echo start; hits=\$(rg foo);" "1 exec 2>&1; ls; cmp a b" "1 cd sub || exit 1; git log -3; rg foo" "1 if [ -d a ]; then ls a; fi; [ -f y ]" "1 cat log | LC_ALL=C grep -q foo && echo hit; [ -f y ]" "1 n=\$(git log | grep -c x); [ \$n -gt 3 ]" "1 cd sub && ls; [ -f x ]" "1 if [ -d a ]\nthen\n  ls a\nfi\n[ -f y ]" \
+              "1 [ \\\"\$(id -u)\\\" -eq 0 ]" "1 files=(*.log); [ -e \\\"\''${files[0]}\\\" ]" "1 n=\$(gh api graphql -f query=q); [ \$n -gt 0 ]" "1 gh api -X GET x -f q=a; [ -f y ]" "1 n=\$((n+1)) && rg foo" "1 awk '{print \$2}' f; cd sub || exit 1; [ -f y ]" \
+              "1 i=0; for f in a b; do i=\$((i+1)); echo \$i; done; [ -f y ]" "1 rg foo; echo \$?; [ -f y ]" "1 ls -la; git status --short; test -f y" "1 while read -r f; do echo \$f; done < list; [ -f y ]" "1 (cd x; ls) > log 2>&1; [ -f y ]" "1 f=a && ls; [ -f \$f ]" "1 grep -q foo x && echo hit; [ -f y ]" \
               "1 (git log && git status) | rg foo" "1 (make && ls) 2>&1 | rg foo" \
               "1 for f in a b; do rg foo \$f; done" "1 { cd sub; rg foo; }" "1 while read -r f; do rg foo \$f; done < list" "1 n=\$(rg -c x f); [ \$n -gt 3 ] && echo many" "1 set -o pipefail; rg foo | head" "8 set -o pipefail; gh pr checks 12 | tail -20" \
               "1 STATUS=\$(gh pr view 12); [ \\\"\$STATUS\\\" = MERGED ]" "1 status=x; [ \$status = y ]" "1 cd x && f=a && [ -f \$f ]" \
@@ -190,6 +192,13 @@ in
             done
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cat log | rg foo"}, error: "Exit code 1"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "[ -d x ] || { echo missing; exit 1; }; rg foo"}, error: "Exit code 1"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "set -euo pipefail; d=$(mktemp -d); git log | rg foo"}, error: "Exit code 1"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; v=$(curl -s x); rg foo"}, error: "Exit code 1"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "cat post.md; [ -f y ]"}, error: "Exit code 1\nhead: main\ndate: 2026-01-01"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; git fetch -q; (cd x; ls) > files.log; rg foo"}, error: "Exit code 1"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "set -e; cd sub; make 2>&1 | rg warning"}, error: "Exit code 1"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "set -e; pushd sub >/dev/null; popd >/dev/null; rg foo"}, error: "Exit code 1"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "cat config.yml; rg foo"}, error: "Exit code 1\nhead: main"}' | hook log-failure
             [ -z "$(stop done)" ]
             for call in "1 gh pr checks 12" "8 gh pr view 12" "8 gh pr checks 12; make" "2 cmp a b" "128 git merge-base --is-ancestor a b" \
               "1 git merge-base a b" "1 git -C sub push" "1 command tool" "3 systemctl is-active u" "1 systemctl is-failed u" \
@@ -201,7 +210,17 @@ in
               "1 f=\$(make) && rg foo" "1 f=\\\"x \$(make)\\\" && rg foo" "1 cd /nope 2>/dev/null && rg foo" "1 cd /nope &>/dev/null && rg foo" \
               "1 cd /nope >/dev/null 2>&1 && rg foo" "1 make && cat log | (cd sub; cmp a b)" "1 (rg foo; make) && rg foo" \
               "1 out=\$(make) # out=\$(rg foo)" "1 LC_ALL=C make" \
-              "1 set -o pipefail; (rg foo && make) | cmp - b" "1 make && (cd x && ls) | rg foo" "1 set -e; out=\$(make); out=\$(rg foo)" \
+              "1 set -o pipefail; (rg foo && make) | cmp - b" "1 make && (cd x && ls) | rg foo" "1 set -e; out=\$(make); out=\$(rg foo)" "1 set -e -o posix; out=\$(make; cmp a b)" "1 exec make; cmp a b" "1 set -o pipefail -e; make; cmp a b" \
+              "1 bad=\$(for t in a b; do make \$t >/dev/null 2>&1 || echo \$t; done); [ -z \\\"\$bad\\\" ] && echo PASS" "1 r=\$(make 2>&1 >/dev/null && echo ok); [ \\\"\$r\\\" = ok ] && echo PASS" \
+              "1 make || touch failed; [ ! -e failed ] && echo PASS" "1 ok=1; make || unset ok; [ -n \\\"\$ok\\\" ] && echo PASS" "1 if make; then touch ok; fi; [ -e ok ]" \
+              "1 cd sub 2>/dev/null || exit 1; ls; cmp a b" "1 mkdir -p x && cd x || exit 1; cmp a b" \
+              "1 [ \\\"\$(make 2>&1 >/dev/null && echo ok)\\\" = ok ] && echo PASS" "1 n=\$(pytest -q 2>&1 | grep -c FAILED); [ \$n -eq 0 ] && echo PASS" "1 [ -z \\\"\$(make 2>&1 | grep error)\\\" ]" \
+              "1 make | grep -q ok && touch ok; [ -e ok ]" "1 bad=\$(for t in a b; do if ! make \$t >/dev/null 2>&1; then echo \$t; fi; done); [ -z \\\"\$bad\\\" ] && echo PASS" \
+              "1 if [ -d x ]; then if make; then touch ok; fi; fi; [ -e ok ] && echo PASS" \
+              "1 errors=\$(ruff check . 2>&1); [ -z \\\"\$errors\\\" ] && echo PASS" "1 gh pr checks 12; [ \$? -eq 0 ] && echo green" \
+              "1 jq -e .x f; [ \$? = 0 ]" "1 mkdir /srv/x || failed=1; [ -z \\\"\$failed\\\" ] && echo PASS" "1 sed -i s/a/b/ x; [ \$? -eq 0 ] && echo PASS" "1 awk '\$3 > 80 {bad=1} END {exit bad}' f; [ \$? -eq 0 ] && echo PASS" "1 gh api -X PUT x >/dev/null 2>&1 && ok=1; [ -n \\\"\$ok\\\" ] && echo merged" "1 sort --check=quiet f; [ \$? -eq 0 ] && echo PASS" "1 awk 'END {exit(bad)}' f; [ \$? -eq 0 ] && echo PASS" "1 gh pr view 12 >/dev/null 2>&1 && ok=1; [ -n \\\"\$ok\\\" ] && echo PASS" "1 git branch -d x; [ \$? -eq 0 ] && echo PASS" \
+              "1 n=0; until curl -sf localhost >/dev/null; do n=\$((n+1)); [ \$n -ge 30 ] && break; done; [ \$n -lt 30 ]" \
+              "1 read -r n < <(pytest -q 2>&1 | grep -c FAILED); [ \$n -eq 0 ]" "1 if make | grep -q ok; then touch ok; fi; [ -e ok ]" "1 if ! make; then touch bad; fi; [ ! -e bad ]" "1 r=\`make && echo ok\`; [ \\\"\$r\\\" = ok ]" "1 [ -z \\\"\$(for t in a b; do make \$t || echo \$t; done)\\\" ]" \
               "1 make; if true; then exit 1; fi; cmp a b" \
               "1 bad=(); for t in a b; do make \$t || bad+=(\\\"\$t\\\"); done; [ \''${#bad[@]} -eq 0 ] && echo PASS" "1 make || let n+=1; [ \$n = 0 ]" \
               "1 n=0; for t in a b; do make \$t || { echo x; ((n++)); }; done; [ \$n -eq 0 ] && echo PASS" "1 if make; then echo built; ok=1; fi; [ -n \\\"\$ok\\\" ] && echo PASS" \
@@ -216,11 +235,31 @@ in
             done
             # Setup that fails also exits 1, but then the search never ran.
             for message in "bash: line 1: cd: /missing: No such file or directory" "zsh:cd:1: no such file or directory: /missing" \
-              "error: Could not access '/nope/f'" "/bin/bash: line 1: /nope/f: No such file or directory" "(eval):1: no such file or directory: /nope/f"; do
+              "error: Could not access '/nope/f'" "/bin/bash: line 1: /nope/f: No such file or directory" "(eval):1: no such file or directory: /nope/f" \
+              "checking bash: line 1: cd: /missing: No such file or directory"; do
               payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && echo x > /nope/f && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
             done
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cmp a b | head /nope"}, error: "Exit code 1\nhead: cannot open /nope for reading: No such file or directory"}' | hook log-failure
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (74)"))' > /dev/null
+            payload '{tool_name: "Bash", tool_input: {command: "[ \"$(gh pr view 12 -q .state)\" = MERGED ] && echo merged"}, error: "Exit code 1\nerror connecting to api.github.com"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "[ \"$(gh pr view 12 -q .state)\" = MERGED ] && echo merged"}, error: "Exit code 1\nno pull requests found for branch \"x\""}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "[ \"$(gh pr view 12 -q .state)\" = MERGED ] && echo merged"}, error: "Exit code 1\nPost \"https://api.github.com/graphql\": i/o timeout"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "n=$(cat missing.txt | wc -l); [ $n -gt 0 ] && echo ok"}, error: "Exit code 1\ncat: missing.txt: No such file or directory"}' | hook log-failure
+            # Nothing was printed, because the failure went to a file, a pipe or a variable.
+            for command in "make >build.log 2>&1 || exit 1; cmp a b" \
+              "set -e; make >build.log 2>&1; grep -q ready build.log && echo ok" \
+              "set -o pipefail; pytest -q 2>&1 | grep -q passed && echo PASS" \
+              "set -e; pytest -q > test.log; grep -q passed test.log && echo ok" \
+              "tsc > tsc.log || exit 1; cmp a b" \
+              "gh pr checks 12 > checks.log || exit 1; cmp a b" \
+              "set -euo pipefail; pytest -q | tail -1 > summary.txt; grep -q passed summary.txt && echo ok" \
+              "set -e; exec > test.log; pytest -q; cmp a b" "awk 'END {exit bad}' f > o || exit 1; cmp a b" \
+              "set -euo pipefail; if [ -d tests ]; then pytest -q; fi | tail -1 > summary.txt; grep -q passed summary.txt && echo ok" \
+              "set -e; if [ -d tests ]; then pytest -q tests; fi > test.log; grep -q passed test.log && echo ok" \
+              "set -e; { ruff check .; pytest -q; } > checks.log; grep -q passed checks.log && echo ok" \
+              "out=\$(pytest -q 2>&1) || exit 1; cmp a b"; do
+              payload "{tool_name: \"Bash\", tool_input: {command: \"$command\"}, error: \"Exit code 1\"}" | hook log-failure
+            done
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (125)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }

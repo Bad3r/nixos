@@ -129,7 +129,7 @@
             stampRef = "$GIT_MIRROR_STAMP_NAME";
           }}
 
-          # A worker deletes the partial clone it finds, so runs must not overlap.
+          # A worker resumes or deletes the partial clone it finds, so runs must not overlap.
           exec 9<"$GIT_MIRROR_ROOT"
           if ! flock --nonblock 9; then
             log "waiting for another run"

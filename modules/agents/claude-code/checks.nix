@@ -307,6 +307,18 @@
             got=$(env -i PATH="$PATH" CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=0 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 "$bareNixWrappedBin")
             assert_env "callerOverridable bare nix wrapped" $'TEAMMATE=<unset>\nNONESS=<unset>\nTELEM=1\nOBSERVER=0\nCODEMODE=0\nARGS=' "$got"
 
+            # With only settings.json's env, the shell still gets a session TMPDIR and,
+            # after Claude restores a PATH without the shim, the rm function.
+            got=$(env -i PATH="$PATH" CLAUDE_CODE_SESSION_ID=0123abcd \
+              TMPDIR=${launcher.sessionEnv.TMPDIR} \
+              ${launcher.sessionEnv.CLAUDE_CODE_SHELL} -c -l 'PATH=${pkgs.coreutils}/bin; printf "%s %s" "$TMPDIR" "$(type -t rm)"')
+            assert_env "settings env" "./scratch/sessions/0123abcd function" "$got"
+            [ -d ./scratch/sessions/0123abcd ]
+
+            # Without a session ID nothing creates the root, so the shell falls back.
+            got=$(env -i PATH="$PATH" TMPDIR=./unmounted ${launcher.sessionEnv.CLAUDE_CODE_SHELL} -c -l 'echo "$TMPDIR"')
+            assert_env "missing scratch root" /tmp "$got"
+
             # Flag parsing stops at the first non-matching argument.
             got=$(env -i PATH="$PATH" "$claudeBin" -- --no-observer)
             assert_env "claude stops after --" $'TEAMMATE=/home/test/.local/bin/claude\nNONESS=<unset>\nTELEM=1\nOBSERVER=1\nCODEMODE=true\nARGS=-- --no-observer' "$got"

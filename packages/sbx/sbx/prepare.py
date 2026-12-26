@@ -40,7 +40,7 @@ class Prepare(Lifecycle):
         self.check_disk()
         self._check_egress()
         with self.locked():
-            self._check_unused(image, name)
+            self._check_replaceable(image, name)
         journal.record(f"preparing base {image} from {pinned.url}", verb="base-prepare", base=image)
         fetched = run(
             [
@@ -106,7 +106,11 @@ class Prepare(Lifecycle):
             msg = f"{path} names {', '.join(problems)}; sbx boots only self-contained qcow2 images"
             raise SbxError(msg, code="image-unsafe")
 
-    def _check_unused(self, image: str, prepare: str) -> None:
+    def _check_replaceable(self, image: str, prepare: str) -> None:
+        target = self.paths.bases / image
+        if target.is_symlink():
+            msg = f"cloud base directory {target} is a symbolic link"
+            raise SbxError(msg, code="base-invalid")
         users = [
             sandbox.name
             for sandbox in self.owned()
@@ -152,12 +156,11 @@ class Prepare(Lifecycle):
             overlay.unlink()
             flat.chmod(0o400)
             with self.locked():
-                self._check_unused(image, name)
-                if target.exists():
-                    old = bases / f".{image}-{secrets.token_hex(4)}"
-                    target.rename(old)
-                    shutil.rmtree(old)
-                staged.rename(target)
+                self._check_replaceable(image, name)
+                if target.is_dir():
+                    flat.rename(target / cloud.DISK)
+                else:
+                    staged.rename(target)
         finally:
             if staged.exists():
                 shutil.rmtree(staged)

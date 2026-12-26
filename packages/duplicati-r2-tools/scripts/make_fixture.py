@@ -67,7 +67,7 @@ def b64(raw: bytes) -> str:
 
 
 def base64url_name(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+    return base64.urlsafe_b64encode(raw).decode("ascii")
 
 
 def manifest_dict() -> dict:
@@ -232,7 +232,7 @@ def main() -> int:
     passphrase = args.passphrase
     for idx, vol in enumerate(dblock_volumes):
         entries: list[tuple[str, bytes]] = [
-            ("manifest", json.dumps(manifest_dict()).encode("utf-8")),
+            ("manifest", json.dumps(manifest_dict()).encode("utf-8-sig")),
         ]
         for b in vol:
             entries.append((base64url_name(b.raw_hash), b.payload))
@@ -326,7 +326,8 @@ def main() -> int:
     cur = conn.cursor()
     cur.executescript(
         """
-        PRAGMA user_version = 19;
+        CREATE TABLE Version (ID INTEGER PRIMARY KEY, Version INTEGER NOT NULL);
+        INSERT INTO Version VALUES (1, 22);
         CREATE TABLE Configuration (Key TEXT PRIMARY KEY, Value TEXT);
         CREATE TABLE PathPrefix (ID INTEGER PRIMARY KEY, Prefix TEXT NOT NULL UNIQUE);
         CREATE TABLE FileLookup (
@@ -392,7 +393,6 @@ def main() -> int:
             ("blocksize", str(BLOCK_SIZE)),
             ("blockhash", HASH_NAME),
             ("filehash", HASH_NAME),
-            ("Version", "19"),
         ],
     )
     cur.execute("INSERT INTO PathPrefix VALUES (1, '/')")
@@ -405,7 +405,7 @@ def main() -> int:
             "INSERT INTO FileLookup VALUES (?, 1, ?, ?, ?)",
             (file_id_seq, rel_name, spec.blockset_id, file_id_seq + 1000),
         )
-        fileset_entries.append((1, file_id_seq, SNAPSHOT_TS))
+        fileset_entries.append((1, file_id_seq, 621_355_968_000_000_000 + SNAPSHOT_TS * 10_000_000))
         file_id_seq += 1
 
     for spec in files:

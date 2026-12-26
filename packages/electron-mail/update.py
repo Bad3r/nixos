@@ -33,7 +33,7 @@ FLAKE_ROOT, PACKAGE_DIR = bootstrap(__file__, PACKAGE_NAME)
 PACKAGE_FILE = PACKAGE_DIR / "default.nix"
 sys.path.insert(0, str(FLAKE_ROOT / "scripts"))
 
-from updater import calculate_platform_hashes, fetch_json  # noqa: E402
+from updater import calculate_platform_hashes, fetch_json, replace_text  # noqa: E402
 
 
 def latest_release() -> tuple[str, set[str]]:
@@ -123,7 +123,7 @@ def update_package_file(version: str, hashes: dict[str, str]) -> bool:
     if updated == text:
         return False
 
-    PACKAGE_FILE.write_text(updated, encoding="utf-8")
+    replace_text(PACKAGE_FILE, updated)
     return True
 
 

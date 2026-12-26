@@ -30,6 +30,7 @@ Every phase exits 1 on any failure; the hook decides what a failure means.
 - `pause` suspends every running sandbox and records its name.
   A sandbox already paused stays paused and is not recorded.
 - `resume` resumes the recorded sandboxes that are still paused, then sets each one's clock to the host's through qemu-ga, as `virsh domtime --now` does.
+  One whose resume fails, or that is still in a managed save, stays in the record.
 - A sandbox past its TTL is resumed too; `sbx gc` removes it once the host clock is synced.
 
 ## Hibernate
@@ -86,11 +87,13 @@ journalctl -b -u workloads-vm-wake.service | grep -E 'warning|error'
 cat "$XDG_RUNTIME_DIR/sbx/paused" "$XDG_RUNTIME_DIR/sbx/saved"
 ```
 
-Fix: a name left in a record is retried by running its phase again; `resume` drops its record even after a failed resume.
+Fix: a name left in a record is retried by running its phase again.
+After resuming a recorded sandbox by hand, run `sbx sleep resume` once to clear its name; a later wake otherwise resumes it even if it was paused on purpose.
 A sandbox no record names is brought back by hand, which restores a managed save on `start`:
 
 ```sh
 sbx sleep restore
+sbx sleep resume
 virsh -c qemu:///session resume sbx-<name>
 virsh -c qemu:///session start sbx-<name>
 ```
