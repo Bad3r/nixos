@@ -54,15 +54,15 @@ ANSWERS = {
         # With a pid file, status 1 can also mean that the file is unreadable.
         r"|pgrep(?!\s[^|;&]*(?<=\s)(?:-\w*F|--pidfile))"
     ),
-    # Pending checks. git push is often joined to them and never exits 8 itself.
-    8: rf"gh\s+pr\s+checks|{GIT}push",
+    # Pending checks. git push and sleep are often joined to them and never exit 8 themselves.
+    8: rf"gh\s+pr\s+checks|{GIT}push|sleep",
 }
 ANSWERED = {
     status: re.compile(rf"(?:{commands})(?:[\s)]|$)") for status, commands in ANSWERS.items()
 }
 # Setup says why it failed, unless its messages are redirected.
 SETUP = re.compile(
-    r"(?!.*2>)(?:(?:cd|pushd|echo|printf|export|set|sleep|true|exit|return)(?:[\s)]|$)"
+    r"(?!.*2>)(?:(?:cd|pushd|echo|printf|export|set|true|exit|return)(?:[\s)]|$)"
     r"|\w+=(?:(?!\$_)[^\s)])*[\s)]*$)"
 )
 EXIT = re.compile(r"\b(?:exit|return)\s+(\d+)(?=[\s;)]|$)")
@@ -79,10 +79,10 @@ CONDITION = re.compile(r"(?<![^\s;&|(])\[\[\s.*?\s\]\](?![^\s;&|)])", re.DOTALL)
 ENVIRONMENT = re.compile(r"\A(?:\w+=(?:(?!\$_)[^\s)])*[ \t]+)+(?=[^\s)])")
 # An error from the shell itself, such as a failed cd, export or redirection, also exits 1:
 # "bash: line 1: cd: /x: ...", "zsh:cd:1: ...", "(eval):1: ...". So does git diff
-# --no-index when it cannot read a file.
+# --no-index when it cannot read a file, or a filter at the end of a pipeline.
 COMMAND_ERROR = re.compile(
     r"^(?:(?:\S*/)?(?:ba|da|z)?sh: |(?:\(eval\)|(?:\S*/)?zsh):(?:\w+:)?\d+: "
-    r"|error: Could not access )",
+    r"|error: Could not access |(?:head|tail|sort|uniq|wc|cat|tee): )",
     re.MULTILINE,
 )
 # With one of these, a command can end before its last statement.

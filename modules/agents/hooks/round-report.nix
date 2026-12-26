@@ -206,7 +206,7 @@ in
               "1 make; [ \$? -eq 0 ] || exit 1; cmp a b" "1 grep -q FAIL log && echo failed && exit 1" "1 [ -s errors.txt ] && exit 1; cmp a b" \
               "1 failed=0; make || failed=1; [ \$failed -eq 0 ] && echo PASS" "1 make && ok=1; [ -n \\\"\$ok\\\" ] && echo PASS" \
               "1 n=0; for t in a b; do make \$t || { echo x; n=1; }; done; [ \$n = 0 ]" "1 if make; then ok=1; fi; [ -n \\\"\$ok\\\" ]" \
-              "1 make && { cat a; cat b; } | rg foo" "1 make && for f in *.log; do cat \$f; done | rg foo" "1 set -o pipefail; make | tail" \
+              "1 make && { cat a; cat b; } | rg foo" "1 make && for f in *.log; do cat \$f; done | rg foo" "1 set -o pipefail; make | tail" "1 sleep x && cmp a b" \
               "1 echo failed; exit 1; cmp a b" "1 if [ -s errors.txt ]; then exit 1; fi; cmp a b"; do
               fail "''${call#* }" "''${call%% *}"
             done
@@ -215,7 +215,8 @@ in
               "error: Could not access '/nope/f'" "/bin/bash: line 1: /nope/f: No such file or directory" "(eval):1: no such file or directory: /nope/f"; do
               payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && echo x > /nope/f && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
             done
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (66)"))' > /dev/null
+            payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cmp a b | head /nope"}, error: "Exit code 1\nhead: cannot open /nope for reading: No such file or directory"}' | hook log-failure
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (68)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }
