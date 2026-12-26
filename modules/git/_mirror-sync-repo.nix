@@ -190,8 +190,8 @@ pkgs.writeShellApplication {
         sync -f "$partial" || { log "$spec: flush failed"; exit 1; }
         touch "$downloaded"
       fi
-      # Left by a checkout that was killed.
-      rm -f "$partial/.git/index.lock"
+      # Left by a checkout that was killed. No other sync uses this directory.
+      find "$partial/.git" -name '*.lock' -type f -delete
       # Separate, so that a failed smudge filter does not repeat the download.
       retry_git "checkout" git -C "$partial" reset -q --hard || exit 1
       chmod g+s "$partial" || { log "$spec: chmod failed"; exit 1; }

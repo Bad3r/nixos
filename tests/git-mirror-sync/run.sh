@@ -249,6 +249,8 @@ git -C "$upstream" commit -qm attributes
 git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
 kill_in_checkout
 git config --global --remove-section filter.stall
+partial="$GIT_MIRROR_ROOT/.partial-${mirror##*/}"
+touch "$partial/.git/HEAD.lock" "$partial/.git/refs/heads/main.lock"
 sync_ok
 [[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after an interrupted clone'
 [[ $(ls -A "$GIT_MIRROR_ROOT") == "$GIT_MIRROR_STAMP_NAME"$'\n'"${mirror##*/}" ]] || fail 'a partial clone was left behind'
