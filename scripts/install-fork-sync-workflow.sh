@@ -32,55 +32,8 @@ die() {
 workflow_rel_path=".github/workflows/sync-upstream.yml"
 workflow_file_name="sync-upstream.yml"
 
-if [[ $# -ne 1 ]]; then
-	usage >&2
-	exit 2
-fi
-
-case "$1" in
--h | --help)
-	usage
-	exit 0
-	;;
-esac
-
-clone_path="$1"
-
-command -v gh >/dev/null 2>&1 || die 'gh is required'
-
-git -C "${clone_path}" rev-parse --show-toplevel >/dev/null 2>&1 ||
-	die "not a git worktree: ${clone_path}"
-branch="$(git -C "${clone_path}" symbolic-ref --quiet --short HEAD)" ||
-	die 'not on a branch'
-origin_url="$(git -C "${clone_path}" remote get-url origin 2>/dev/null)" ||
-	die 'no origin remote found'
-
-repo="${origin_url%.git}"
-repo="${repo#https://github.com/}"
-repo="${repo#ssh://git@github.com/}"
-repo="${repo#git@github.com:}"
-if [[ ${repo} == *://* || ${repo} == *@* || ${repo} != */* ]]; then
-	die "origin is not a GitHub repository: ${origin_url}"
-fi
-
-parent="$(gh api "repos/${repo}" --jq '.parent.full_name // empty')"
-[[ -n ${parent} ]] || die "${repo} has no fork parent, so the merge-upstream API cannot work"
-
-default_branch="$(gh api "repos/${repo}" --jq .default_branch)"
-if [[ ${branch} != "${default_branch}" ]]; then
-	die "current branch ${branch} is not the default branch ${default_branch}; scheduled workflows fire only from the default branch"
-fi
-
-if [[ "$(gh api "repos/${repo}/actions/permissions" --jq .enabled)" != "true" ]]; then
-	gh api --method PUT "repos/${repo}/actions/permissions" \
-		-F enabled=true -f allowed_actions=all >/dev/null
-	printf 'Enabled GitHub Actions on %s\n' "${repo}"
-fi
-
-git -C "${clone_path}" pull --ff-only origin "${branch}"
-
-mkdir -p "${clone_path}/.github/workflows"
-cat >"${clone_path}/${workflow_rel_path}" <<'EOF'
+canonical_workflow() {
+	cat <<'EOF'
 ---
 name: Sync Fork With Upstream
 "on":
@@ -121,6 +74,82 @@ jobs:
             echo "- after: ${after}"
           } >>"$GITHUB_STEP_SUMMARY"
 EOF
+}
+
+if [[ $# -ne 1 ]]; then
+	usage >&2
+	exit 2
+fi
+
+case "$1" in
+-h | --help)
+	usage
+	exit 0
+	;;
+esac
+
+clone_path="$1"
+
+command -v gh >/dev/null 2>&1 || die 'gh is required'
+
+git -C "${clone_path}" rev-parse --show-toplevel >/dev/null 2>&1 ||
+	die "not a git worktree: ${clone_path}"
+branch="$(git -C "${clone_path}" symbolic-ref --quiet --short HEAD)" ||
+	die 'not on a branch'
+origin_url="$(git -C "${clone_path}" remote get-url origin 2>/dev/null)" ||
+	die 'no origin remote found'
+
+repo="${origin_url%.git}"
+repo="${repo#https://github.com/}"
+repo="${repo#ssh://git@github.com/}"
+repo="${repo#git@github.com:}"
+if [[ ${repo} == *://* || ${repo} == *@* || ${repo} != */* ]]; then
+	die "origin is not a GitHub repository: ${origin_url}"
+fi
+
+parent="$(gh api "repos/${repo}" --jq '.parent.full_name // empty')"
+[[ -n ${parent} ]] || die "${repo} has no fork parent, so the merge-upstream API cannot work"
+
+default_branch="$(gh api "repos/${repo}" --jq .default_branch)"
+if [[ ${branch} != "${default_branch}" ]]; then
+	die "current branch ${branch} is not the default branch ${default_branch}; scheduled workflows fire only from the default branch"
+fi
+
+# A clone of a single other branch has no tracking ref of this one.
+origin_ref="refs/remotes/origin/${branch}"
+git -C "${clone_path}" fetch origin "+refs/heads/${branch}:${origin_ref}"
+
+# Pushing the workflow sends the whole branch. Commits that hold nothing but the
+# workflow are from an earlier run that could not push.
+canonical_blob="$(canonical_workflow | git -C "${clone_path}" hash-object --stdin)"
+origin_blob="$(git -C "${clone_path}" rev-parse --verify --quiet "${origin_ref}:${workflow_rel_path}" || true)"
+if [[ ${origin_blob} != "${canonical_blob}" ]]; then
+	unpushed="$(git -C "${clone_path}" rev-list --first-parent "${origin_ref}..HEAD")"
+	unrelated=()
+	while read -r commit; do
+		[[ -n ${commit} ]] || continue
+		files="$(git -C "${clone_path}" diff-tree --no-commit-id --name-only -r "${commit}")"
+		if [[ ${files} != "${workflow_rel_path}" ]]; then
+			unrelated+=("${commit}")
+		fi
+	done <<<"${unpushed}"
+	if [[ ${#unrelated[@]} -gt 0 ]]; then
+		error_msg "${branch} has other commits that are not on origin (${#unrelated[@]}), and pushing the workflow would publish them:"
+		git -C "${clone_path}" log --no-walk=unsorted --format='  %h %s' "${unrelated[@]:0:10}" >&2
+		die 'push them or move them to another branch, then run this again'
+	fi
+fi
+
+git -C "${clone_path}" merge --ff-only "${origin_ref}"
+
+if [[ "$(gh api "repos/${repo}/actions/permissions" --jq .enabled)" != "true" ]]; then
+	gh api --method PUT "repos/${repo}/actions/permissions" \
+		-F enabled=true -f allowed_actions=all >/dev/null
+	printf 'Enabled GitHub Actions on %s\n' "${repo}"
+fi
+
+mkdir -p "${clone_path}/.github/workflows"
+canonical_workflow >"${clone_path}/${workflow_rel_path}"
 
 tracked=false
 if git -C "${clone_path}" ls-files --error-unmatch "${workflow_rel_path}" >/dev/null 2>&1; then
@@ -145,7 +174,7 @@ Validation: nix run nixpkgs#actionlint -- .github/workflows/sync-upstream.yml' \
 		-- "${workflow_rel_path}"
 fi
 # An earlier run can have committed the workflow and failed to push it.
-if ! git -C "${clone_path}" diff --quiet "refs/remotes/origin/${branch}" HEAD -- "${workflow_rel_path}"; then
+if [[ ${origin_blob} != "${canonical_blob}" ]]; then
 	git -C "${clone_path}" push origin "${branch}"
 fi
 

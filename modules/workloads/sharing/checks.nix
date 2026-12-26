@@ -14,101 +14,104 @@ in
   perSystem =
     { pkgs, ... }:
     let
-      failuresWith =
+      evalWith =
         {
           trust ? "trusted",
           links ? [ ],
           grants ? [ ],
           bindLeases ? true,
+          withObjects ? true,
         }:
-        let
-          system = inputs.nixpkgs.lib.nixosSystem {
-            modules = [
-              (nixosAppHelpers.getApp "libvirt")
-              (nixosAppHelpers.getApp "podman")
-              (nixosAppHelpers.getApp "docker-compose")
-              (nixosAppHelpers.getApp "workloads")
-              flakeModules."workloads-networks"
-              flakeModules."workloads-vms"
-              flakeModules."workloads-services"
-              flakeModules."workloads-sharing"
-              flakeModules."workloads-names"
-              (
-                { lib, ... }:
-                {
-                  options.programs.cloudflare-warp.extended.enable = lib.mkEnableOption "WARP";
+        (inputs.nixpkgs.lib.nixosSystem {
+          modules = [
+            (nixosAppHelpers.getApp "libvirt")
+            (nixosAppHelpers.getApp "podman")
+            (nixosAppHelpers.getApp "docker-compose")
+            (nixosAppHelpers.getApp "workloads")
+            flakeModules."workloads-networks"
+            flakeModules."workloads-vms"
+            flakeModules."workloads-services"
+            flakeModules."workloads-sharing"
+            flakeModules."workloads-names"
+            (
+              { lib, ... }:
+              {
+                options.programs.cloudflare-warp.extended.enable = lib.mkEnableOption "WARP";
 
-                  config = {
-                    _module.args = {
-                      hostName = "machine";
-                      inherit metaOwner;
+                config = {
+                  _module.args = {
+                    hostName = "machine";
+                    inherit metaOwner;
+                  };
+                  nixpkgs.pkgs = pkgs;
+                  boot.isContainer = true;
+                  system.stateVersion = "26.05";
+                  networking.nftables.enable = true;
+                  users.users.${metaOwner.username}.isNormalUser = true;
+
+                  workloads = {
+                    networks = lib.mkIf withObjects {
+                      lan = {
+                        id = 1;
+                        resolve = [ "web" ];
+                        libvirt = {
+                          enable = true;
+                          uuid = "00000000-0000-4000-8000-000000000101";
+                          dhcp = {
+                            start = 100;
+                            end = 200;
+                          };
+                        };
+                      };
+                      svc = {
+                        id = 2;
+                        podman.enable = true;
+                      };
+                      sbx = {
+                        id = 3;
+                        isolatePeers = true;
+                        libvirt = {
+                          enable = true;
+                          uuid = "00000000-0000-4000-8000-000000000103";
+                          dhcp = {
+                            start = 2;
+                            end = 254;
+                          };
+                          sessionAttach = true;
+                          inherit bindLeases;
+                        };
+                      };
                     };
-                    nixpkgs.pkgs = pkgs;
-                    boot.isContainer = true;
-                    system.stateVersion = "26.05";
-                    networking.nftables.enable = true;
-                    users.users.${metaOwner.username}.isNormalUser = true;
 
-                    workloads = {
-                      networks = {
-                        lan = {
-                          id = 1;
-                          resolve = [ "web" ];
-                          libvirt = {
-                            enable = true;
-                            uuid = "00000000-0000-4000-8000-000000000101";
-                            dhcp = {
-                              start = 100;
-                              end = 200;
-                            };
-                          };
-                        };
-                        svc = {
-                          id = 2;
-                          podman.enable = true;
-                        };
-                        sbx = {
-                          id = 3;
-                          isolatePeers = true;
-                          libvirt = {
-                            enable = true;
-                            uuid = "00000000-0000-4000-8000-000000000103";
-                            dhcp = {
-                              start = 2;
-                              end = 254;
-                            };
-                            sessionAttach = true;
-                            inherit bindLeases;
-                          };
-                        };
+                    host.services = {
+                      api = {
+                        ports = [ 7000 ];
+                        bind = "loopback";
                       };
-
-                      host.services = {
-                        api = {
-                          ports = [ 7000 ];
-                          bind = "loopback";
-                        };
-                        dev = {
-                          ports = [
-                            {
-                              from = 8000;
-                              to = 8999;
-                            }
-                          ];
-                          bind = "any";
-                          grantable = true;
-                        };
+                      dev = {
+                        ports = [
+                          {
+                            from = 8000;
+                            to = 8999;
+                          }
+                        ];
+                        bind = "any";
+                        grantable = true;
                       };
+                    };
 
-                      grants.allow = grants;
+                    grants.allow = grants;
 
-                      services.web = {
+                    services = lib.mkIf withObjects {
+                      web = {
                         image = "web";
                         network = "svc";
                         address = 10;
                       };
+                    };
 
-                      guests.client = {
+                    guests = lib.mkIf withObjects {
+                      client = {
                         uuid = "00000000-0000-4000-8000-000000000102";
                         kind = "linux";
                         inherit trust;
@@ -122,13 +125,16 @@ in
                       };
                     };
                   };
-                }
-              )
-            ];
-          };
-        in
+                };
+              }
+            )
+          ];
+        }).config;
+
+      failuresWith =
+        args:
         map (assertion: assertion.message) (
-          lib.filter (assertion: !assertion.assertion) system.config.assertions
+          lib.filter (assertion: !assertion.assertion) (evalWith args).assertions
         );
 
       failuresAs = trust: links: failuresWith { inherit trust links; };
@@ -153,10 +159,73 @@ in
 
       linked = failures [ "service:web:80" ];
       unlinked = failures [ ];
+      guestWithoutGrants = evalWith {
+        grants = [ ];
+        links = [ "service:web:80" ];
+      };
+      emptyWithoutGrants = evalWith {
+        grants = [ ];
+        withObjects = false;
+      };
+      withActiveGrant = evalWith {
+        links = [ "service:web:80" ];
+        grants = [
+          {
+            from = [ "sbx-*" ];
+            to = [ "host:dev" ];
+          }
+        ];
+      };
+      clearPre = guestWithoutGrants.systemd.services.workload-grants.serviceConfig.ExecStartPre or "";
+      clearEmpty = emptyWithoutGrants.systemd.services.workload-grants.serviceConfig.ExecStart or "";
+      scriptText = script: if builtins.isAttrs script && script ? text then script.text else "";
+      clearPreText = scriptText clearPre;
+      clearEmptyText = scriptText clearEmpty;
+      hasClearCommands =
+        text:
+        lib.all (needle: lib.hasInfix needle text) [
+          "rm -f /run/workloads/vsock-grants.json"
+          "nft flush set inet workload_grants grants"
+          "nft flush set inet workload_grants sources"
+          "ip -j -4 rule show pref 30900"
+          "flock 9"
+        ];
     in
     {
       checks.workloads-sharing-eval =
+        assert lib.assertMsg (lib.all (cfg: lib.all (a: a.assertion) cfg.assertions) [
+          guestWithoutGrants
+          emptyWithoutGrants
+          withActiveGrant
+        ]) "grant lifecycle fixtures must satisfy the workload assertions";
         assert lib.assertMsg (linked == [ ]) "a linked service in resolve fails: ${toString linked}";
+        assert lib.assertMsg (
+          !(lib.hasInfix "0x00100000" guestWithoutGrants.workloads.nftables.inputRules)
+        ) "inputRules still accepts marked grants with no allow rules";
+        assert lib.assertMsg (
+          !(lib.hasInfix "0x00100000" guestWithoutGrants.workloads.nftables.forwardRules)
+        ) "forwardRules still accepts marked grants with no allow rules";
+        assert lib.assertMsg (
+          !(lib.hasInfix "0x00100000" guestWithoutGrants.networking.firewall.extraInputRules)
+        ) "firewall extraInputRules still accepts marked grants with no allow rules";
+        assert lib.assertMsg (
+          guestWithoutGrants.systemd.services.workload-grants.serviceConfig ? ExecStartPre
+          && hasClearCommands clearPreText
+          && !(lib.hasInfix "conntrack -D" clearPreText)
+        ) "workload-grants ExecStartPre does not clear live grants when allow is empty";
+        assert lib.assertMsg (
+          !guestWithoutGrants.systemd.services.workload-grants.stopIfChanged
+        ) "a helper request during a switch can start the old workload-grants unit";
+        assert lib.assertMsg (
+          hasClearCommands clearEmptyText
+          && lib.hasInfix "conntrack -D -f ipv4 -m" clearEmptyText
+          && lib.hasInfix "nft destroy table inet workload_grants" clearEmptyText
+        ) "workload-grants teardown skips cleanup when networks and guests are empty";
+        assert lib.assertMsg (lib.hasInfix "0x00100000" withActiveGrant.workloads.nftables.inputRules)
+          "inputRules dropped marked grant rule while allow is non-empty";
+        assert lib.assertMsg (
+          !(withActiveGrant.systemd.services.workload-grants.serviceConfig ? ExecStartPre)
+        ) "workload-grants unexpectedly sets ExecStartPre while allow is non-empty";
         assert lib.assertMsg (lib.any (lib.hasInfix "web is a service") unlinked)
           "an unlinked service in resolve passes: ${toString unlinked}";
         assert lib.assertMsg (

@@ -363,8 +363,9 @@ class NftKernel:
             rules = cast("list[Record]", json.loads(output or "[]"))
             routes: set[Route] = set()
             for rule in rules:
+                # ip adds iif_detached once the bridge is gone; the route is still a grant's.
                 if (
-                    set(rule) != {"priority", "iif", "src", "dst", "table"}
+                    set(rule) - {"iif_detached"} != {"priority", "iif", "src", "dst", "table"}
                     or rule["table"] != "main"
                 ):
                     msg = (
@@ -586,12 +587,12 @@ class Service:
                 for key in ("verb", "source", "target", "id", "guest", "share")
                 if key in request
             }
+            if request["verb"] == "grant":
+                if "token" in request:
+                    return self._grant_vsock(request, record)
+                return self._grant(request, record)
             policy = self.load_policy()
             match request["verb"]:
-                case "grant" if "token" in request:
-                    return self._grant_vsock(policy, request, record)
-                case "grant":
-                    return self._grant(policy, request, record)
                 case "revoke":
                     return self._revoke(policy, request, record)
                 case "share-attach" | "share-detach":
@@ -645,21 +646,24 @@ class Service:
             raise GrantError(msg, code="invalid-request")
         return request
 
-    def _grant(self, policy: Policy, request: Record, record: Callable[..., None]) -> Record:
-        source, ttl = _string(request, "source"), cast("int", request["ttl"])
-        target = Target.parse(_string(request, "target"))
-        address = _optional_string(request, "address")
-        interfaces = (
-            policy.resolve_source(source, address)
-            if self.read_text is None
-            else policy.resolve_source(source, address, self.read_text)
-        )
-        max_ttl = policy.max_ttl(source, target)
-        if ttl > max_ttl:
-            msg = f"a TTL of {ttl}s exceeds the {max_ttl}s the policy allows {source} to {target}"
-            raise GrantError(msg, code="ttl")
-        paths = policy.paths(interfaces, target)
+    def _grant(self, request: Record, record: Callable[..., None]) -> Record:
         with self.lock():
+            policy = self.load_policy()
+            source, ttl = _string(request, "source"), cast("int", request["ttl"])
+            target = Target.parse(_string(request, "target"))
+            address = _optional_string(request, "address")
+            interfaces = (
+                policy.resolve_source(source, address)
+                if self.read_text is None
+                else policy.resolve_source(source, address, self.read_text)
+            )
+            max_ttl = policy.max_ttl(source, target)
+            if ttl > max_ttl:
+                msg = (
+                    f"a TTL of {ttl}s exceeds the {max_ttl}s the policy allows {source} to {target}"
+                )
+                raise GrantError(msg, code="ttl")
+            paths = policy.paths(interfaces, target)
             live = self.kernel.elements()
             for element in live:
                 if any(element.path.conflicts(path) for path in paths):
@@ -722,27 +726,30 @@ class Service:
     def _live_vsock(self, now: float) -> list[VsockGrant]:
         return [grant for grant in self.vsock.grants() if grant.deadline > now]
 
-    def _grant_vsock(self, policy: Policy, request: Record, record: Callable[..., None]) -> Record:
+    def _grant_vsock(self, request: Record, record: Callable[..., None]) -> Record:
         """A grant for a sandbox without an address, keyed on its name and creation token."""
-        source, ttl = _string(request, "source"), cast("int", request["ttl"])
-        token = _string(request, "token")
-        if SANDBOX_PATTERN.fullmatch(source) is None:
-            msg = f"'{source}': only sandboxes take vsock grants"
-            raise GrantError(msg, code="invalid-source")
-        if TOKEN_PATTERN.fullmatch(token) is None:
-            msg = f"'{token}' is no sandbox creation token"
-            raise GrantError(msg, code="invalid-request")
-        target = Target.parse(_string(request, "target"))
-        if target.kind != "host":
-            msg = f"{target}: a sandbox without an address reaches host services only"
-            raise GrantError(msg, code="not-grantable")
-        max_ttl = policy.max_ttl(source, target)
-        if ttl > max_ttl:
-            msg = f"a TTL of {ttl}s exceeds the {max_ttl}s the policy allows {source} to {target}"
-            raise GrantError(msg, code="ttl")
-        ports = stream_ports(str(target), policy.ports(target))
-        bind = policy.bind(target)
         with self.lock():
+            policy = self.load_policy()
+            source, ttl = _string(request, "source"), cast("int", request["ttl"])
+            token = _string(request, "token")
+            if SANDBOX_PATTERN.fullmatch(source) is None:
+                msg = f"'{source}': only sandboxes take vsock grants"
+                raise GrantError(msg, code="invalid-source")
+            if TOKEN_PATTERN.fullmatch(token) is None:
+                msg = f"'{token}' is no sandbox creation token"
+                raise GrantError(msg, code="invalid-request")
+            target = Target.parse(_string(request, "target"))
+            if target.kind != "host":
+                msg = f"{target}: a sandbox without an address reaches host services only"
+                raise GrantError(msg, code="not-grantable")
+            max_ttl = policy.max_ttl(source, target)
+            if ttl > max_ttl:
+                msg = (
+                    f"a TTL of {ttl}s exceeds the {max_ttl}s the policy allows {source} to {target}"
+                )
+                raise GrantError(msg, code="ttl")
+            ports = stream_ports(str(target), policy.ports(target))
+            bind = policy.bind(target)
             now = self.now()
             live = self._live_vsock(now)
             for held in live:

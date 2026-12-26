@@ -220,6 +220,13 @@ in
             User = owner;
             Group = "users";
             ExecStart = lib.getExe sweep;
+          }
+          # The symlink checks run once, and a sandboxed agent could swap a folder
+          # after them. The whole volume stays writable: its trash is outside the
+          # scratch root, and a mount of its own there would turn moves into copies.
+          // lib.optionalAttrs (mountGate.unitConfig ? ConditionPathIsMountPoint) {
+            ProtectSystem = "strict";
+            ReadWritePaths = [ mountGate.unitConfig.ConditionPathIsMountPoint ];
           };
         };
         timers.agents-scratch-sweep = {

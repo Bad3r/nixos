@@ -416,11 +416,13 @@ let
             # Without an IPv6 stack, warp-svc retries its IPv6 fwmark rule every
             # 30 s and logs three lines per attempt while the IPv4 tunnel is fine.
             # The patterns match the uncolored text that logLevel turns on.
-            serviceConfig.LogFilterPatterns = lib.mkIf (config.services.cloudflare-warp.logLevel != null) [
-              "~WARN warp_connection::platform::desktop::linux: Reinstalling missing WARP fwmark policy rule family=IPv6$"
-              "~INFO warp_tun::linux: IPv6 disabled, ignoring netlink rejection .* ipv6_disabled_source=BootCommandLine$"
-              "~WARN actor_connection::network: Reinstalled missing WARP fwmark policy rules observed=Ipv4Only$"
-            ];
+            serviceConfig.LogFilterPatterns =
+              lib.mkIf (config.services.cloudflare-warp.logLevel != null && !config.networking.enableIPv6)
+                [
+                  "~WARN warp_connection::platform::desktop::linux: Reinstalling missing WARP fwmark policy rule family=IPv6$"
+                  "~INFO warp_tun::linux: IPv6 disabled, ignoring netlink rejection .* ipv6_disabled_source=BootCommandLine$"
+                  "~WARN actor_connection::network: Reinstalled missing WARP fwmark policy rules observed=Ipv4Only$"
+                ];
           };
 
           systemd.services.cloudflare-warp-excludes = {

@@ -578,7 +578,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	git -C "${repo}" commit -q -m "add submodule"
 	git -C "${repo}" push -q origin main
 
-	for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash sub-autostash staged sub-staged staged-lock pushed; do
+	for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash sub-autostash staged sub-staged new-lock staged-lock intent-to-add pushed; do
 		wt="${root}/proj/feat-sub-${kind}"
 		add_worktree_branch "feat/sub-${kind}" "${wt}"
 		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
@@ -633,6 +633,18 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			printf '%s\n' only-copy >"${sub}/file"
 			git -C "${sub}" add file
 			;;
+		new-lock)
+			# The branch has no flake.lock, so the staged one is no drift.
+			git -C "${wt}" rm -q flake.lock
+			git -C "${wt}" commit -q -m "remove lock"
+			git -C "${wt}" push -q
+			printf '%s\n' only-copy >"${wt}/flake.lock"
+			git -C "${wt}" add flake.lock
+			;;
+		intent-to-add)
+			printf '%s\n' lost >"${wt}/file"
+			git -C "${wt}" add -N file
+			;;
 		staged-lock)
 			printf '%s\n' '{}' >"${wt}/flake.lock"
 			git -C "${wt}" add flake.lock
@@ -650,7 +662,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
 			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
 		fi
-		for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash sub-autostash staged sub-staged; do
+		for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash sub-autostash staged sub-staged new-lock; do
 			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
 			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
 		done
@@ -662,10 +674,12 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 		assert_contains "${out}" "feat-sub-merge-autostash: uncommitted changes set aside: [0-9a-f]{40}" "missing-sub ${mode}"
 		assert_contains "${out}" "feat-sub-sub-autostash: uncommitted changes set aside in deps/sub: [0-9a-f]{40}" "missing-sub ${mode}"
 		assert_contains "${out}" "feat-sub-staged: staged changes: new file" "missing-sub ${mode}"
+		assert_contains "${out}" "feat-sub-new-lock: staged changes: flake.lock" "missing-sub ${mode}"
 		assert_contains "${out}" "feat-sub-sub-staged: staged changes in deps/sub: file" "missing-sub ${mode}"
 	done
 	assert_branch_absent feat/sub-pushed "missing-sub"
 	assert_branch_absent feat/sub-staged-lock "missing-sub"
+	assert_branch_absent feat/sub-intent-to-add "missing-sub"
 	pass
 }
 
