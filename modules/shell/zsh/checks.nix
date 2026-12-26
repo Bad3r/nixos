@@ -135,6 +135,26 @@
             start_shell
             wait_for netrc_gone
 
+            HOME=${homeDirectory} NIX_PROFILES="$profile" LC_ALL=C.UTF-8 zsh <<'ZEOF'
+            set -eu
+            fpath=("$NIX_PROFILES/share/zsh/site-functions" $fpath)
+            autoload -Uz urldecode
+            [[ $(urldecode '%2Dn') == '-n' ]]
+            [[ $(urldecode '100%') == '100%' ]]
+            pct=$(urldecode '100%')
+            [[ ''${#pct} -eq 4 ]]
+            [[ $(urldecode '100%done') == '100%done' ]]
+            [[ $(urldecode 'hello%0A'; print -n X) == $'hello\n\nX' ]]
+            [[ $(urldecode 'a%2520b') == 'a%20b' ]]
+            [[ $(urldecode 'a\nb') == 'a\nb' ]]
+            [[ $(urldecode 'a\%20b') == 'a\ b' ]]
+            [[ $(urldecode 'r%C3%A9sum%C3%A9') == 'résumé' ]]
+            [[ $(urldecode 'a%0Ab%09c') == $'a\nb\tc' ]]
+            match=(saved) mbegin=(3) mend=(7)
+            urldecode '%41' >/dev/null
+            [[ $match[1] == saved && $mbegin[1] == 3 && $mend[1] == 7 ]]
+            ZEOF
+
             touch "$out"
           '';
     };
