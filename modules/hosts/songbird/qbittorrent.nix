@@ -6,6 +6,7 @@
 # off the nixos-songbird profile's exclude list.
 {
   config,
+  inputs,
   secretsRoot,
   ...
 }:
@@ -40,9 +41,8 @@ let
   webuiUrl = "http://127.0.0.1:${toString webuiPort}";
   ssSocket = "/run/${netns}-ss.sock";
   inherit (config.flake.lib.nixos) _firewallLocalNetworkCidrs _firewallMeshInterface;
-in
-{
-  configurations.nixos.songbird.module =
+  songbirdModule =
+    ready:
     {
       config,
       lib,
@@ -105,7 +105,7 @@ in
     in
     {
       imports =
-        lib.optionals secretsReady [
+        lib.optionals ready [
           {
             sops.secrets.${privateKeySecret} = {
               sopsFile = secretFile;
@@ -234,8 +234,13 @@ in
                 qbittorrent = {
                   requires = [ netnsUnit ];
                   wants = [ "wireguard-${tunnel}.target" ];
+                  # wireguard-${tunnel}.target has no PartOf=, so a tunnel or
+                  # namespace restart omits it from the transaction; order
+                  # against the interface and peer units directly.
                   after = [
                     netnsUnit
+                    tunnelUnit
+                    "${tunnelPeerUnitName}.service"
                     "wireguard-${tunnel}.target"
                   ];
                   # Also tied to the tunnel service itself: libtorrent pins
@@ -434,7 +439,7 @@ in
             };
           }
         ]
-        ++ lib.optionals (!secretsReady) [
+        ++ lib.optionals (!ready) [
           {
             warnings = [
               (
@@ -446,5 +451,43 @@ in
             ];
           }
         ];
+    };
+
+in
+{
+  configurations.nixos.songbird.module = songbirdModule secretsReady;
+
+  perSystem =
+    { lib, pkgs, ... }:
+    let
+      # CI has no VPN profile. Evaluate the enabled module with an inert secret option.
+      songbirdCfg =
+        (inputs.nixpkgs.lib.nixosSystem {
+          modules = [
+            (songbirdModule true)
+            {
+              options.sops.secrets = lib.mkOption { type = lib.types.attrs; };
+              config = {
+                nixpkgs.pkgs = pkgs;
+                _module.args.metaOwner.username = "fixture";
+                boot.isContainer = true;
+                system.stateVersion = "26.05";
+              };
+            }
+          ];
+        }).config;
+      after = songbirdCfg.systemd.services.qbittorrent.after or [ ];
+      missing = lib.filter (unit: !lib.elem unit after) [
+        netnsUnit
+        tunnelUnit
+        "${tunnelPeerUnitName}.service"
+      ];
+    in
+    {
+      checks."songbird/qbittorrent-ordering" =
+        if missing != [ ] then
+          throw "songbird/qbittorrent-ordering: qbittorrent.service is missing after dependencies: ${lib.concatStringsSep ", " missing}"
+        else
+          pkgs.runCommandLocal "songbird-qbittorrent-ordering-ok" { } "touch $out";
     };
 }

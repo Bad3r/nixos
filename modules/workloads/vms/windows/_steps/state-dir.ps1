@@ -16,7 +16,9 @@ function Test-Item($item, [bool] $root) {
             (Get-Sid $_.IdentityReference) -notin $wanted -or "$($_.AccessControlType)" -ne 'Allow' -or
             ($root -and ("$($_.FileSystemRights)" -ne 'FullControl' -or "$($_.InheritanceFlags)" -ne 'ContainerInherit, ObjectInherit'))
         })
-    $rules.Count -gt 0 -and $foreign.Count -eq 0
+    $present = @($rules | ForEach-Object { Get-Sid $_.IdentityReference })
+    $missing = @($wanted | Where-Object { $_ -notin $present })
+    $missing.Count -eq 0 -and $foreign.Count -eq 0
 }
 
 function Test-Tree {

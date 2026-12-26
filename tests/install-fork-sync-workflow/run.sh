@@ -28,6 +28,7 @@ esac
 GH
 } >"$test_root/bin/gh"
 # Git passes the remote command as the last argument.
+# shellcheck disable=SC2016 # The stub expands it.
 {
 	printf '#!%s\n' "$bash_path"
 	printf 'cd %q && git shell -c "${@: -1}"\n' "$test_root/remote"
@@ -100,3 +101,5 @@ if ACTIONS_ENABLED=false "$bash_path" "$subject" "$behind" >"$test_root/output" 
 fi
 [[ $(<"$GH_CALLS") != *'--method'* ]] || fail 'a blocked fast-forward changed the settings of the fork'
 printf 'ok: a blocked fast-forward changes nothing\n'
+
+PATH="${PATH#*:}" bash "$(dirname "$subject")/../tests/install-fork-sync-workflow/guards.sh"

@@ -376,7 +376,7 @@ class CurlAgreesTest(unittest.TestCase):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
-            def log_message(self, *_args: object) -> None:
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002 -- base signature
                 pass
 
         server = HTTPServer(("127.0.0.1", 0), Handler)

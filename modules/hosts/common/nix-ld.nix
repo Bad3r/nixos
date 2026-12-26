@@ -120,12 +120,12 @@ let
                   fi
                   cat > "$node_path" << EOF
             #!/usr/bin/env bash
-            # Wrapper to use system Node.js if the bundled one fails
-            if [ -f "\$(dirname "\$0")/node.original" ]; then
-              "\$(dirname "\$0")/node.original" "\$@" 2>/dev/null || ${pkgs.nodejs_24}/bin/node "\$@"
-            else
-              ${pkgs.nodejs_24}/bin/node "\$@"
+            # Wrapper to use system Node.js if the bundled one cannot start
+            node="\$(dirname "\$0")/node.original"
+            if ! "\$node" --version >/dev/null 2>&1; then
+              node=${pkgs.nodejs_24}/bin/node
             fi
+            exec "\$node" "\$@"
             EOF
                   chmod +x "$node_path"
                 fi

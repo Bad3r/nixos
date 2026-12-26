@@ -80,9 +80,8 @@ alone splits into `out`, `lib32`, `bin`, `modsrc`, and `firmware`. Links are
 keyed `<host>/<package>/<output>`.
 
 - Host-sourced entries read `programs.<name>.extended.package` on each host,
-  which is the value those modules install, so custom overlays (firefoxpwa
-  policy injection, proton-vpn tray icons), nixpkgs config, and any per-host override
-  of that option produce exactly the derivations a host switch evaluates.
+  which is the value those modules install, so custom overlays (proton-vpn
+  tray icons), nixpkgs config, and any per-host override of that option produce exactly the derivations a host switch evaluates.
   Reading the bare package-set attribute instead would desync silently: an
   override keeps `extended.enable = true`, so the gate stays green while the
   published derivation is one nobody builds, and the symptom is a cache miss
