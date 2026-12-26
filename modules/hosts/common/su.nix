@@ -1,7 +1,15 @@
 _:
 let
   body = {
-    environment.shellAliases.su = "su -p";
+    # sudo-rs rejects -p next to --help and --version.
+    environment.interactiveShellInit = ''
+      su() {
+        case "''${1-}" in
+          -h | --help | -V | --version) command su "$@" ;;
+          *) command su -p "$@" ;;
+        esac
+      }
+    '';
 
     security.pam.services = {
       su = {

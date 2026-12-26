@@ -443,8 +443,8 @@ linked_worktree_path() {
 }
 
 # missing_worktree_history <repo> <registered path>
-# What Git keeps for a missing worktree and deletes when it is unregistered: the
-# autostash of a rebase or merge, and submodule commits and stashes that are on no remote.
+# What Git keeps for a missing worktree and deletes when it is unregistered: staged
+# changes, the autostash of a rebase or merge, and submodule commits and stashes that are on no remote.
 missing_worktree_history() {
 	local common_dir admin_dir worktree git_dir name
 	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 1
@@ -452,12 +452,14 @@ missing_worktree_history() {
 		worktree="$(linked_worktree_path "${admin_dir}")" || continue
 		[[ ${worktree} == "$(readlink -m -- "$2")" ]] || continue
 		set_aside_changes "${admin_dir%/}" ""
+		staged_changes "${admin_dir%/}" ""
 		[[ -d ${admin_dir}modules ]] || return 0
 		while IFS= read -r -d '' git_dir; do
 			git_dir="${git_dir%/HEAD}"
 			[[ -d ${git_dir}/objects ]] || continue
 			name="${git_dir#"${admin_dir}modules/"}"
 			set_aside_changes "${git_dir}" " in ${name}"
+			staged_changes "${git_dir}" " in ${name}"
 			submodule_history "${git_dir}" "${name}" ||
 				printf 'unreadable history in %s\n' "${git_dir}"
 		done < <(find "${admin_dir}modules" -name HEAD -print0)
@@ -474,6 +476,20 @@ set_aside_changes() {
 	for file in "$1"/rebase-{merge,apply}/autostash "$1/MERGE_AUTOSTASH"; do
 		[[ ! -s ${file} ]] || printf 'uncommitted changes set aside%s: %s\n' "$2" "$(<"${file}")"
 	done
+}
+
+# staged_changes <git dir> <suffix for the message>
+# What was staged may be in no commit. A drifted flake.lock of the worktree itself is
+# disposable, as in classify_worktree_status.
+staged_changes() {
+	local staged
+	[[ -e $1/index ]] || return 0
+	# core.worktree of a submodule names the missing directory.
+	if ! staged="$(GIT_DIR="$1" GIT_WORK_TREE=/ git diff-index --cached --name-only --ignore-submodules=none HEAD --)"; then
+		printf 'unreadable staged changes in %s\n' "$1"
+	elif [[ -n ${staged} && ${staged}$2 != flake.lock ]]; then
+		printf 'staged changes%s: %s\n' "$2" "${staged//$'\n'/, }"
+	fi
 }
 
 # submodule_history <git dir> <name>

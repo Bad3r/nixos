@@ -75,7 +75,7 @@ in
           # be recent.
           idleFor() {
             local recent unread=0
-            recent="$(find "$1" -newermt "-$2 days" -print -quit)" || unread=2
+            recent="$(find "$1" -ignore_readdir_race -newermt "-$2 days" -print -quit)" || unread=2
             [ -z "$recent" ] || return 1
             return "$unread"
           }
@@ -122,6 +122,8 @@ in
           # per-session dirs and loose files expire. A socket may still be in use.
           if [ -d "$harness" ]; then
             while IFS= read -r -d "" entry; do
+              # A running agent may have deleted it since the listing.
+              [ -e "$entry" ] || [ -L "$entry" ] || continue
               [ -z "$(find "$entry" -type s -print -quit)" ] || continue
               idle=0
               idleFor "$entry" "$harnessDays" || idle=$?
@@ -137,7 +139,7 @@ in
               fi
             done < <(
               unread=0
-              find "$harness" -ignore_readdir_race -mindepth 1 -maxdepth 1 ! -name 'claude-[0-9]*' -print0 || unread=1
+              find "$harness" -ignore_readdir_race -mindepth 1 -maxdepth 1 ! \( -type d -name 'claude-[0-9]*' \) -print0 || unread=1
               find "$harness" -ignore_readdir_race -mindepth 2 -maxdepth 2 -path "$harness/claude-[0-9]*" -type f -print0 || unread=1
               find "$harness" -ignore_readdir_race -mindepth 3 -maxdepth 3 -path "$harness/claude-[0-9]*" ! -path '*/bundled-skills/*' -print0 || unread=1
               exit "$unread"
@@ -168,18 +170,29 @@ in
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
-            ExecStart = utils.escapeSystemdExecArgs [
-              "${pkgs.coreutils}/bin/install"
-              "-d"
-              "-m"
-              "0700"
-              "-o"
-              owner
-              "-g"
-              "users"
-              scratchDir
-              "${scratchDir}/sessions"
-              harnessTmp
+            User = owner;
+            Group = "users";
+            ExecStart = [
+              # "+" runs as root, only for the scratch root: sandboxed agents can
+              # replace what is inside with a symlink, and install -d follows it.
+              "+${
+                utils.escapeSystemdExecArgs [
+                  "${pkgs.coreutils}/bin/install"
+                  "-d"
+                  "-m"
+                  "0700"
+                  "-o"
+                  owner
+                  "-g"
+                  "users"
+                  scratchDir
+                ]
+              }"
+              (utils.escapeSystemdExecArgs [
+                "${pkgs.coreutils}/bin/mkdir"
+                "-p"
+                harnessTmp
+              ])
             ];
           };
         };

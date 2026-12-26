@@ -55,7 +55,8 @@ def latest_version() -> str:
 def sri_hash(version: str, suffix: str) -> str:
     """Read the published sha256 of one release asset as an SRI hash."""
     url = URL_TEMPLATE.format(version=version, suffix=suffix) + ".sha256"
-    digest = fetch_text(url).split()[0]
+    fields = fetch_text(url).split()
+    digest = fields[0] if fields else ""
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         msg = f"Unexpected sha256 in {url}: {digest!r}"
         raise RuntimeError(msg)
@@ -73,7 +74,7 @@ def current_version(text: str) -> str:
 
 def replace_once(text: str, pattern: str, replacement: str, description: str) -> str:
     """Replace exactly one match in default.nix."""
-    updated, count = re.subn(pattern, replacement, text, count=1, flags=re.MULTILINE)
+    updated, count = re.subn(pattern, replacement, text, flags=re.MULTILINE)
     if count != 1:
         msg = f"Expected one {description} match in {PACKAGE_FILE}, found {count}"
         raise RuntimeError(msg)

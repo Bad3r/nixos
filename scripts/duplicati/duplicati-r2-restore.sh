@@ -586,11 +586,22 @@ if "$dry_run"; then
 CREATE TEMP TABLE matching_ids (ID INTEGER PRIMARY KEY);
 .mode tabs
 .import --schema temp "${ids_file}" matching_ids
-WITH matching_blocks AS (
-  SELECT DISTINCT bk.VolumeID, rv.Name, rv.Size, rv.State
+-- A restore also fetches the timestamps and permissions of every match, which
+-- are blocks of their own and often in another volume than the contents.
+WITH matching_blocksets AS (
+  SELECT f.BlocksetID
   FROM matching_ids m
-  JOIN main.File f          ON f.ID          = m.ID
-  JOIN main.BlocksetEntry be ON be.BlocksetID = f.BlocksetID
+  JOIN main.File f ON f.ID = m.ID
+  UNION
+  SELECT md.BlocksetID
+  FROM matching_ids m
+  JOIN main.File f         ON f.ID  = m.ID
+  JOIN main.Metadataset md ON md.ID = f.MetadataID
+),
+matching_blocks AS (
+  SELECT DISTINCT bk.VolumeID, rv.Name, rv.Size, rv.State
+  FROM matching_blocksets ms
+  JOIN main.BlocksetEntry be ON be.BlocksetID = ms.BlocksetID
   JOIN main.Block bk        ON bk.ID         = be.BlockID
   JOIN main.Remotevolume rv ON rv.ID         = bk.VolumeID
   WHERE rv.State IN ('Verified', 'Uploaded')

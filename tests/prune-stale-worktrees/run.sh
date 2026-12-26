@@ -578,7 +578,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	git -C "${repo}" commit -q -m "add submodule"
 	git -C "${repo}" push -q origin main
 
-	for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash sub-autostash pushed; do
+	for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash sub-autostash staged sub-staged staged-lock pushed; do
 		wt="${root}/proj/feat-sub-${kind}"
 		add_worktree_branch "feat/sub-${kind}" "${wt}"
 		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
@@ -625,6 +625,18 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 		sub-autostash)
 			merge_with_autostash "${sub}"
 			;;
+		staged)
+			printf '%s\n' only-copy >"${wt}/new file"
+			git -C "${wt}" add "new file"
+			;;
+		sub-staged)
+			printf '%s\n' only-copy >"${sub}/file"
+			git -C "${sub}" add file
+			;;
+		staged-lock)
+			printf '%s\n' '{}' >"${wt}/flake.lock"
+			git -C "${wt}" add flake.lock
+			;;
 		esac
 		delete_on_origin "feat/sub-${kind}"
 		rm -r "${wt}"
@@ -638,7 +650,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
 			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
 		fi
-		for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash sub-autostash; do
+		for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash sub-autostash staged sub-staged; do
 			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
 			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
 		done
@@ -649,8 +661,11 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 		assert_contains "${out}" "unreadable history in .*/modules/deps/sub" "missing-sub ${mode}"
 		assert_contains "${out}" "feat-sub-merge-autostash: uncommitted changes set aside: [0-9a-f]{40}" "missing-sub ${mode}"
 		assert_contains "${out}" "feat-sub-sub-autostash: uncommitted changes set aside in deps/sub: [0-9a-f]{40}" "missing-sub ${mode}"
+		assert_contains "${out}" "feat-sub-staged: staged changes: new file" "missing-sub ${mode}"
+		assert_contains "${out}" "feat-sub-sub-staged: staged changes in deps/sub: file" "missing-sub ${mode}"
 	done
 	assert_branch_absent feat/sub-pushed "missing-sub"
+	assert_branch_absent feat/sub-staged-lock "missing-sub"
 	pass
 }
 
