@@ -58,19 +58,17 @@ writeShellApplication {
         >/dev/null
     }
 
-    scratchpad_show() {
-      if scratchpad_exists; then
-        i3-msg "[con_mark=\"''${I3_MARK}\"] scratchpad show" >/dev/null
-        return 0
-      fi
-      return 1
-    }
+    if scratchpad_exists; then
+      i3-msg "[con_mark=\"''${I3_MARK}\"] scratchpad show" >/dev/null
+      exit 0
+    fi
 
-    # A second key press waits for the window that the first one creates.
+    # A second key press waits for the window that the first one creates and
+    # leaves it as it is, since showing it again would hide it.
     exec 9>"''${XDG_RUNTIME_DIR:-/tmp}/i3-scratchpad-''${I3_MARK//\//_}.lock"
     flock 9
 
-    if scratchpad_show; then
+    if scratchpad_exists; then
       exit 0
     fi
 
@@ -96,7 +94,7 @@ writeShellApplication {
       exit 1
     fi
 
-    i3-msg "[id=''${WINDOW_ID}] mark \"''${I3_MARK}\", move scratchpad" >/dev/null
-    scratchpad_show >/dev/null
+    # One message, so that a key press in between does not find the mark.
+    i3-msg "[id=''${WINDOW_ID}] mark \"''${I3_MARK}\", move scratchpad, scratchpad show" >/dev/null
   '';
 }
