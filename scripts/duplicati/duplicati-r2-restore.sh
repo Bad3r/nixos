@@ -554,32 +554,31 @@ if "$dry_run"; then
 		exit 0
 	fi
 
-	# Run impact join via a fresh sqlite3 invocation that ATTACHes the live db
-	# read-only and imports the matching IDs into a temp table. Capture output
-	# and status separately: a here-string read would succeed on the empty line
-	# a failed sqlite3 leaves behind and report garbage counts as a clean run.
+	# Keep the imported IDs in temp while the backup database is open read-only.
+	# Capture output and status separately: a here-string read would succeed on
+	# the empty line a failed sqlite3 leaves behind and report garbage counts as
+	# a clean run.
 	impact_status=0
 	impact_output=$(
-		sqlite3 -separator ' ' -noheader <<SQL
+		sqlite3 -separator ' ' -noheader "$src_uri" <<SQL
 .bail on
-ATTACH DATABASE '${src_uri}' AS src;
 CREATE TEMP TABLE matching_ids (ID INTEGER PRIMARY KEY);
 .mode tabs
-.import "${ids_file}" matching_ids
+.import --schema temp "${ids_file}" matching_ids
 WITH matching_blocks AS (
   SELECT DISTINCT bk.VolumeID, rv.Name, rv.Size, rv.State
   FROM matching_ids m
-  JOIN src.File f          ON f.ID         = m.ID
-  JOIN src.BlocksetEntry be ON be.BlocksetID = f.BlocksetID
-  JOIN src.Block bk        ON bk.ID        = be.BlockID
-  JOIN src.Remotevolume rv ON rv.ID        = bk.VolumeID
+  JOIN main.File f          ON f.ID          = m.ID
+  JOIN main.BlocksetEntry be ON be.BlocksetID = f.BlocksetID
+  JOIN main.Block bk        ON bk.ID         = be.BlockID
+  JOIN main.Remotevolume rv ON rv.ID         = bk.VolumeID
   WHERE rv.State IN ('Verified', 'Uploaded')
 )
 SELECT
   COALESCE((SELECT SUM(b.Length)
               FROM matching_ids m
-              JOIN src.File f     ON f.ID = m.ID
-              JOIN src.Blockset b ON b.ID = f.BlocksetID), 0),
+              JOIN main.File f     ON f.ID = m.ID
+              JOIN main.Blockset b ON b.ID = f.BlocksetID), 0),
   (SELECT COUNT(*) FROM matching_blocks),
   COALESCE((SELECT SUM(Size) FROM matching_blocks), 0),
   (SELECT COUNT(*) FROM matching_blocks WHERE State = 'Uploaded');

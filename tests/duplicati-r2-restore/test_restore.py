@@ -6,9 +6,11 @@
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from typing import TypedDict
 
@@ -144,6 +146,52 @@ class RestoreTests(unittest.TestCase):
                 self._write_target({"extraArgs": invalid})
                 self.assertIn("invalid extraArgs", self._restore(expected=78))
                 self.assertFalse(self.calls.exists())
+
+    @property
+    def _db_path(self) -> Path:
+        return self.state / "duplicati-r2-photos.sqlite"
+
+    @staticmethod
+    def _create_database(db: sqlite3.Connection) -> None:
+        db.executescript(
+            """
+            CREATE TABLE Fileset (ID INTEGER PRIMARY KEY, Timestamp INTEGER);
+            CREATE TABLE File (ID INTEGER PRIMARY KEY, Path TEXT, BlocksetID INTEGER);
+            CREATE TABLE FilesetEntry (FilesetID INTEGER, FileID INTEGER);
+            CREATE TABLE Blockset (ID INTEGER PRIMARY KEY, Length INTEGER);
+            CREATE TABLE BlocksetEntry (BlocksetID INTEGER, BlockID INTEGER);
+            CREATE TABLE Block (ID INTEGER PRIMARY KEY, VolumeID INTEGER);
+            CREATE TABLE Remotevolume (ID INTEGER PRIMARY KEY, Name TEXT, Size INTEGER, State TEXT);
+            INSERT INTO Fileset VALUES (1, 100);
+            INSERT INTO File VALUES (1, '/old', 1);
+            INSERT INTO FilesetEntry VALUES (1, 1);
+            INSERT INTO Blockset VALUES (1, 7);
+            INSERT INTO BlocksetEntry VALUES (1, 1);
+            INSERT INTO Block VALUES (1, 1);
+            INSERT INTO Remotevolume VALUES (1, 'old-block', 19, 'Verified');
+            """
+        )
+
+    def _assert_impact(self, output: str, fileset: int, plain: int, encrypted: int) -> None:
+        timestamp = {1: "1970-01-01 00:01:40"}[fileset]
+        self.assertIn(f"Fileset        : ID={fileset} ({timestamp} UTC)\n", output)
+        self.assertIn("Files matched  : 1\n", output)
+        self.assertIn(f"Plaintext bytes: {plain} (", output)
+        self.assertIn("Unique dblocks : 1\n", output)
+        self.assertIn(f"Fetch ceiling  : {encrypted} (", output)
+        self.assertFalse(self.calls.exists())
+        self.assertFalse(self.destination.exists())
+
+    def test_apostrophe(self) -> None:
+        """A literal apostrophe in stateDir survives the full impact query."""
+        self.state = self.root / "owner's state"
+        self.state.mkdir()
+        self._write_target({})
+        with closing(sqlite3.connect(self._db_path)) as db:
+            self._create_database(db)
+        before = self._db_path.read_bytes()
+        self._assert_impact(self._restore("--dry-run"), 1, 7, 19)
+        self.assertEqual(self._db_path.read_bytes(), before)
 
 
 if __name__ == "__main__":
