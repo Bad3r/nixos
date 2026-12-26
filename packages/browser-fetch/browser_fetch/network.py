@@ -45,7 +45,7 @@ _RESERVED: tuple[Network, ...] = tuple(ipaddress.ip_network(n) for n in (*_IPV4,
 
 
 def _interfaces() -> list[Network]:
-    """The networks this machine's interfaces are on, which may use global addresses."""
+    """The networks of this machine's addresses, which may be global ones."""
     ran = subprocess.run(
         [tools.IP, "-json", "address", "show"], capture_output=True, timeout=10, check=True
     )

@@ -19,7 +19,8 @@ Each of `browser-fetch`'s warnings follows the result, or that refusal, as a `[W
 
 ## Refuse local addresses
 
-`--public-only` refuses every address that is not public, such as Tailscale's and any on a network this machine has an interface on, global ones included ([network.py](../../../packages/browser-fetch/browser_fetch/network.py)).
+`--public-only` refuses every address that is not public, such as Tailscale's, and any inside the prefix of one of this machine's addresses, global ones included ([network.py](../../../packages/browser-fetch/browser_fetch/network.py)).
+A global IPv6 neighbour counts as public when the prefix is known only from a route, as with DHCPv6; the hosts here have IPv6 off.
 Each hop's host is resolved first, and curl connects only to the addresses that were checked.
 Camoucat's namespace then has no route to a local address, no IPv6 and no forwarded loopback port, so page scripts are held to the same rule.
 Behind a proxy, which resolves names itself, the fetch is refused.

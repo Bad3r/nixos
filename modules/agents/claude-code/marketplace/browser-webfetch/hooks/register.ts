@@ -178,8 +178,9 @@ export const register: Register = (on, options) => {
 	const allowed = new Map<string, string[]>();
 
 	// Has the user decide about a host on this machine or a local network, unless
-	// a rule names that very host and its name is a local one. A lookup that fails is left to the fetch,
-	// which refuses every local address it was not given.
+	// a rule names that very host and nobody can point it elsewhere (LOCAL_NAME).
+	// A lookup that fails is left to the fetch, which refuses every local address
+	// it was not given.
 	on("tool.check", { tool: "WebFetch" }, async ($, e, next) => {
 		const verdict = await next(e);
 		const { url } = e.input as { url?: unknown };
