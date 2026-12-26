@@ -155,7 +155,9 @@ class Policy:
         with self.lock:
             if self.blocked is not None:
                 return False
-            if kind == "redirect" or (origin and not origin.startswith("about:")):
+            if self.upgraded is not None and not urls.canonical(to).startswith("https://"):
+                allow = False
+            elif kind == "redirect" or (origin and not origin.startswith("about:")):
                 allow = self.follows(origin, to)
             else:
                 allow = self.may_start(to)

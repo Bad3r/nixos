@@ -109,6 +109,25 @@ class PolicyTest(unittest.TestCase):
                         upgraded.blocked, {"origin": secure, "target": back, "status": 0}
                     )
 
+    def test_post_upgrade_http_from_pre_upgrade_origin_is_refused(self) -> None:
+        """After an upgrade, a pre-upgrade http origin cannot load or redirect to http."""
+        plain = "http://a.example/start"
+        hop = "http://a.example/hop1"
+        secure = "https://a.example/secure"
+        for kind, status in (("navigate", 0), ("redirect", 302)):
+            for origin in (plain, hop):
+                for back in (plain, hop):
+                    with self.subTest(kind=kind, origin=origin, back=back):
+                        upgraded = session.Policy(target=plain, token="t")  # noqa: S106
+                        self.assertTrue(upgraded.check("navigate", "", plain, 0))
+                        self.assertTrue(upgraded.check("redirect", plain, hop, 302))
+                        self.assertTrue(upgraded.check("redirect", hop, secure, 301))
+                        self.assertFalse(upgraded.check(kind, origin, back, status))
+                        self.assertNotIn(back, upgraded.approved)
+                        self.assertEqual(
+                            upgraded.blocked, {"origin": origin, "target": back, "status": status}
+                        )
+
     def test_unrequested_browser_navigation_is_refused(self) -> None:
         """A browser-initiated load of anything but the target is refused."""
         self.assertFalse(self.policy().check("navigate", "", "https://a.example/elsewhere", 0))
