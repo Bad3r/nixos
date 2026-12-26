@@ -12,6 +12,7 @@ import re
 import shutil
 import stat
 import sys
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -69,13 +70,27 @@ def _deletion_date(info: int, record: str) -> datetime:
     raise ValueError(msg)
 
 
-def _delete(files: int, name: str) -> None:
-    # Restored or emptied during the run.
+def _hide(files: int, info: int, name: str) -> str:
+    """Rename a directory and its record, and return the new name.
+
+    Deleting continues in a directory that is moved away. Under a name that no
+    other program knows, `rip -u` cannot restore a directory that is half deleted.
+    """
+    if not stat.S_ISDIR(os.stat(name, dir_fd=files, follow_symlinks=False).st_mode):
+        return name
+    hidden = f".expiring-{uuid.uuid4()}"
+    os.rename(name, hidden, src_dir_fd=files, dst_dir_fd=files)
+    # With its record, the next run tries again what could not be deleted.
     with contextlib.suppress(FileNotFoundError):
-        if stat.S_ISDIR(os.stat(name, dir_fd=files, follow_symlinks=False).st_mode):
-            shutil.rmtree(name, dir_fd=files)
-        else:
-            os.unlink(name, dir_fd=files)
+        os.rename(f"{name}{SUFFIX}", f"{hidden}{SUFFIX}", src_dir_fd=info, dst_dir_fd=info)
+    return hidden
+
+
+def _delete(files: int, name: str) -> None:
+    if stat.S_ISDIR(os.stat(name, dir_fd=files, follow_symlinks=False).st_mode):
+        shutil.rmtree(name, dir_fd=files)
+    else:
+        os.unlink(name, dir_fd=files)
 
 
 def _names(directory: int | None) -> list[str]:
@@ -101,10 +116,13 @@ def _expire(path: str, files: int, info: int | None) -> int:
             _report(f"kept, its record is unreadable: {path}/files/{name}: {error}")
             continue
         try:
-            _delete(files, name)
+            # Restored or emptied during the run.
+            with contextlib.suppress(FileNotFoundError):
+                name = _hide(files, info, name)
+                _delete(files, name)
             # Last, so that the next run tries again what could not be deleted.
             with contextlib.suppress(FileNotFoundError):
-                os.unlink(record, dir_fd=info)
+                os.unlink(f"{name}{SUFFIX}", dir_fd=info)
         except OSError as error:
             _report(f"left in the trash: {path}/files/{name}: {error}")
             status = 1
