@@ -79,7 +79,7 @@ in
         inherit lib pkgs;
         scratchDir = "/tmp/codex-config-check-scratch";
         # /build is the build folder in the Nix sandbox.
-        writableDirs = [ "/build/data/projects" ];
+        ruledPaths = [ "/build/data/projects" ];
       };
       mkRuntime =
         settings:

@@ -2,8 +2,8 @@
   lib,
   pkgs,
   scratchDir,
-  # The folders with a write rule of their own.
-  writableDirs,
+  # The paths with a sandbox rule of their own.
+  ruledPaths,
   sbx ? null,
 }:
 let
@@ -30,10 +30,11 @@ let
 
   # A write rule grants the target of a symlink at its path. These run outside the
   # sandbox, so they must not move such a folder away: a sandboxed command could
-  # then put a symlink there.
+  # then put a symlink there. A folder with a read rule would become writable in
+  # the trash.
   rmShim = import ../_rm-shim.nix {
     inherit lib pkgs;
-    keep = writableDirs;
+    keep = ruledPaths;
   };
 
   # `rip` with rm's flags only. Its --unbury restores to any path that a record in

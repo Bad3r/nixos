@@ -296,7 +296,7 @@ in
     baseSettings
     nixProjectSettings
     ;
-  writableDirs = lib.attrNames (
-    lib.filterAttrs (_: access: access == "write") baseSettings.permissions.workspace.filesystem
+  ruledPaths = lib.filter (lib.hasPrefix "/") (
+    lib.attrNames baseSettings.permissions.workspace.filesystem
   );
 }
