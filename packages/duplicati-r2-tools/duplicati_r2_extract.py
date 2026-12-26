@@ -1359,7 +1359,7 @@ def build_parser() -> argparse.ArgumentParser:
             "memory, never persists plaintext outside the chosen output."
         ),
     )
-    parser.add_argument("slug", help="Target slug (manifest .targets.<slug>).")
+    parser.add_argument("slug", metavar="target", help="Target key in the manifest.")
     parser.add_argument(
         "path",
         nargs="?",
