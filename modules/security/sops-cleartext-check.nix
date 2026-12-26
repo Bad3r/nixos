@@ -414,7 +414,7 @@ let
     line:
     let
       withoutCarriageReturn = lib.removeSuffix "\r" line;
-      trimmed = builtins.head (builtins.match "(.*[^[:space:]]|)[[:space:]]*" withoutCarriageReturn);
+      trimmed = builtins.head (builtins.match "(.*[^ ]|) *" withoutCarriageReturn);
     in
     if lib.hasSuffix "\\" trimmed then withoutCarriageReturn else trimmed;
   activeIgnoreRules =
@@ -473,6 +473,18 @@ let
       want = [ "**/decrypted_*" ];
       hasNegation = false;
     }
+    {
+      name = "trailing-tab-ignore-rule";
+      content = "**/decrypted_*\t\n*.dec.*\n";
+      want = [ "**/decrypted_*" ];
+      hasNegation = false;
+    }
+    {
+      name = "trailing-tab-then-space-ignore-rule";
+      content = "**/decrypted_*\t  \n*.dec.*\n";
+      want = [ "**/decrypted_*" ];
+      hasNegation = false;
+    }
   ];
   ignoreRuleDrift = map (fixture: fixture.name) (
     lib.filter (fixture: missingIgnoreRulesFor fixture.content != fixture.want) ignoreRuleFixtures
@@ -521,7 +533,7 @@ let
   unsupportedSymlinks = lib.filter mustBeEncrypted symlinkFiles;
   submoduleIgnorePath = secretsDir + "/.gitignore";
   submoduleIgnore =
-    if secretsPresent && builtins.pathExists submoduleIgnorePath then
+    if secretsPresent && lib.elem ".gitignore" secretsFiles then
       builtins.readFile submoduleIgnorePath
     else
       "";
