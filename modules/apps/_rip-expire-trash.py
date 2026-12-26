@@ -81,8 +81,13 @@ def _hide(files: int, info: int, name: str) -> str:
     hidden = f".expiring-{uuid.uuid4()}"
     os.rename(name, hidden, src_dir_fd=files, dst_dir_fd=files)
     # With its record, the next run tries again what could not be deleted.
-    with contextlib.suppress(FileNotFoundError):
+    try:
         os.rename(f"{name}{SUFFIX}", f"{hidden}{SUFFIX}", src_dir_fd=info, dst_dir_fd=info)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        os.rename(hidden, name, src_dir_fd=files, dst_dir_fd=files)
+        raise
     return hidden
 
 

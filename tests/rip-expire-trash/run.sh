@@ -137,6 +137,10 @@ fi
 chmod a-w read-only/src
 trash-put read-only
 sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$trash/info/read-only.trashinfo"
+chmod a-w "$trash/info"
+if rip-expire-trash "$trash" 2>/dev/null; then fail 'a record that could not be renamed went unreported'; fi
+chmod u+w "$trash/info"
+[[ -e $trash/files/read-only/src/file ]] || fail 'an entry was separated from its record'
 if rip-expire-trash "$trash" >"$test_root/output" 2>&1; then
 	fail 'an entry that could not be deleted went unreported'
 fi
