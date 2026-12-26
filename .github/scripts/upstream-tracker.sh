@@ -620,12 +620,16 @@ probe_release_stream_version() {
 		return 0
 	fi
 	# Prereleases count only when the target itself is a prerelease.
-	local target_is_prerelease=0
-	[[ $target == *-* ]] && target_is_prerelease=1
+	local target_is_prerelease=0 allow_pre=false
+	if [[ $target == *-* ]]; then
+		target_is_prerelease=1
+		allow_pre=true
+	fi
 	while IFS= read -r tag; do
 		[[ -z $tag ]] && continue
 		strip="${tag#v}"
 		strip="${strip#V}"
+		[[ $strip =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$ ]] || continue
 		if ((target_is_prerelease == 0)) && [[ $strip == *-* ]]; then
 			continue
 		fi
@@ -633,7 +637,11 @@ probe_release_stream_version() {
 			printf 'released:%s\n' "$tag"
 			return 0
 		fi
-	done < <(printf '%s' "$out" | jq -r '.[].tag_name // empty')
+	done < <(printf '%s' "$out" | jq -r --argjson allow_pre "$allow_pre" '
+		.[]
+		| select(((.draft // false) | not) and ($allow_pre or ((.prerelease // false) | not)))
+		| .tag_name // empty
+	')
 	printf 'pending\n'
 }
 
