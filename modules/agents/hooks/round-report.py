@@ -685,7 +685,7 @@ def log_failure(payload: Json) -> Json | None:
 
 
 def edited_paths(payload: Json) -> list[Path]:
-    """Absolute paths an edit tool call names, with symlinked directories resolved."""
+    """The files an edit tool call changes: a symlink it names stands for its target."""
     tool_input = payload.get("tool_input")
     if payload.get("tool_name") == "apply_patch":
         names = [name.strip() for name in PATCH_PATH.findall(tool_command(tool_input))]
@@ -695,9 +695,7 @@ def edited_paths(payload: Json) -> list[Path]:
     else:
         names = []
     paths = [Path(str(payload.get("cwd") or Path.cwd())) / name for name in names]
-    named = [path.parent.resolve() / path.name for path in paths]
-    # An edit through a symlink changes the file it points to.
-    return list(dict.fromkeys([*named, *(path.resolve() for path in named)]))
+    return list(dict.fromkeys(path.resolve() for path in paths))
 
 
 def log_edit(payload: Json) -> Json | None:
@@ -769,9 +767,12 @@ def log_line_count(log_path: Path) -> int:
 
 
 def pins(top: Path, name: str, head: str) -> list[str | None]:
-    """The commits that head and the index record for a submodule."""
+    """The commits that head, if there is one, and the index record for a submodule."""
     path = name.rstrip("/")
-    return [git(top, "rev-parse", "-q", "--verify", f"{ref}:{path}") for ref in (head, "")]
+    return [
+        git(top, "rev-parse", "-q", "--verify", f"{ref}:{path}") if ref is not None else None
+        for ref in (head or None, "")
+    ]
 
 
 def nested_snapshots(start: Json) -> dict[str, Json | None]:
@@ -961,7 +962,9 @@ def round_changes(directory: Path, start: Json) -> Changes:
         moved = (
             git(repo_path(top, name), "rev-parse", "-q", "--verify", "HEAD") or ""
         ).strip() != before.get("head") or pins(top, name, "HEAD") != before.get("pins")
-        if not moved and edited_elsewhere(directory, files, inside) == set(files):
+        # Past the cap on untracked files, the list can lack some of this session's.
+        partial = moved or before.get("untracked_end")
+        if not partial and edited_elsewhere(directory, files, inside) == set(files):
             elsewhere.add(name)
     return Changes(sorted(changed - elsewhere), sorted(elsewhere), nested)
 
@@ -974,7 +977,14 @@ def nested_mentioned(start: Json, name: str, message: str, changes: Changes) -> 
     """
     changed, commits = changes.nested.get(name, ([], []))
     taken = {*changes.files, *changes.elsewhere}
-    taken.update(*(files for other, (files, _) in changes.nested.items() if other != name))
+    # Staging an untracked repository lists it a second time, without the slash.
+    taken.update(
+        *(
+            files
+            for other, (files, _) in changes.nested.items()
+            if other.rstrip("/") != name.rstrip("/")
+        )
+    )
     files = [path for path in changed if path not in taken]
     repo = display_path(str(Path(str(start["top"])) / name))
     hashes = tuple(COMMIT_HASH.findall(message))
