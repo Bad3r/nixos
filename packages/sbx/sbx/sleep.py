@@ -371,6 +371,8 @@ class Sleep:
         try:
             backend.restore(sandbox.domain.name)
         except SbxError as failure:
+            if failure.code == "not-found":
+                return True
             self._fail("restore", f"{sandbox.name} stays saved: {failure}")
             return False
         self._emit(sandbox.name, "restored")

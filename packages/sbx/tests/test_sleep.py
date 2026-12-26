@@ -351,6 +351,19 @@ class SleepTest(Fixture):
         self.assertIn({"sandbox": "b", "action": "restored"}, actions)
         self.assertFalse((self.state / "saved").exists())
 
+    def test_restore_skips_vanished_domain(self) -> None:
+        """A domain removed between snapshot and restore is dropped without failing restore."""
+        self.phase("save")
+        self.fake.vanished.add("sbx-a")
+        actions, code = self.phase("restore")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            actions,
+            [{"sandbox": "b", "action": "restored"}, {"sandbox": "b", "action": "synced"}],
+        )
+        self.assertEqual(self.errors, "")
+        self.assertFalse((self.state / "saved").exists())
+
     def test_restore_keeps_unresolved_names(self) -> None:
         """A save that outlasts the wait, or a failed restore, stays recorded and exits 1."""
         self.phase("save")
