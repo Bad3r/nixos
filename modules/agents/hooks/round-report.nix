@@ -352,6 +352,15 @@ in
             edited other '{tool_name: "Edit", tool_input: {file_path: "theirs.txt"}}'
             stop done | jq -e '(has("decision") | not) and (.systemMessage | contains("theirs.txt"))' > /dev/null
 
+            # A mode change after that edit is this session's to account for.
+            payload '{}' | hook round-start
+            echo script >> "$repo/theirs.txt"
+            edited other '{tool_name: "Edit", tool_input: {file_path: "theirs.txt"}}'
+            chmod +x "$repo/theirs.txt"
+            stop done | jq -e '.decision == "block" and (.reason | contains("    theirs.txt"))' > /dev/null
+            stop done true > /dev/null
+            chmod -x "$repo/theirs.txt"
+
             # An edit from before the round credits nobody, even when the file returns to that state.
             cp "$repo/theirs.txt" theirs-saved
             echo interim >> "$repo/theirs.txt"
