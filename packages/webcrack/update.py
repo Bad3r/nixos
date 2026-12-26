@@ -109,8 +109,7 @@ def package_entry_for_isolated_vm(
 ) -> dict[str, Any]:
     """Read the isolated-vm package entry from pnpm-lock.yaml packages."""
     package_key = f"isolated-vm@{lock_version}"
-    # Lockfiles before version 9 start each key with a slash.
-    package_entry = packages.get(package_key, packages.get(f"/{package_key}"))
+    package_entry = packages.get(package_key)
     if package_entry is None:
         msg = f"Could not find isolated-vm@{lock_version} in pnpm-lock.yaml"
         raise RuntimeError(msg)
