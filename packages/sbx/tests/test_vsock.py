@@ -342,6 +342,25 @@ class ProxyTest(Fixture):
         self.pump(lambda: self.proxy.status()["grants"] == {})
         self.assertEqual(self.round_trip(client), b"")
 
+    def test_watch_refuses_non_directory(self) -> None:
+        """Replacing the grant directory with a file leaves the watch unarmed instead of looping."""
+        self.proxy.step(0)
+        shutil.rmtree(self.state.parent)
+        self.state.parent.write_text("not a directory")
+        self.proxy.step(0.1)
+        self.assertFalse(self.proxy.watch.watching)
+        # Writing to the file must not trigger a rm_watch/arm IN_IGNORED spin.
+        self.state.parent.write_text("still not a directory")
+        self.proxy.step(0.05)
+        self.assertFalse(self.proxy.watch.watching)
+        self.state.parent.unlink()
+        self.state.parent.mkdir(parents=True)
+        self.write(entry("00000001", self.ports[0], 2000.0))
+        self.now += vsock.RETRY
+        self.proxy.step(0)
+        self.assertTrue(self.proxy.watch.watching)
+        self.assertEqual(self.state_of("00000001"), "listening")
+
 
 class RobustnessTest(Fixture):
     """No guest, client, or ordering of events takes the proxy or another grant down."""
