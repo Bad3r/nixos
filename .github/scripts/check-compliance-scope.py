@@ -247,10 +247,22 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/lib/octicons/",
         "modules/stylix/",
     ),
+    "script-tests-agents-scratch-sweep": (
+        "modules/meta/script-tests.nix",
+        "tests/agents-scratch-sweep/",
+        "modules/agents/scratch-dir.nix",
+    ),
     "script-tests-backup-guard": (
         "modules/meta/script-tests.nix",
         "tests/backup-guard/",
         "modules/agents/hooks/backup-guard.py",
+    ),
+    "script-tests-cache-coverage": (
+        "modules/meta/script-tests.nix",
+        "tests/cache-coverage/",
+        "scripts/cache-coverage.sh",
+        "scripts/lib/secrets-guard.sh",
+        "scripts/lib/flake-ref.sh",
     ),
     "script-tests-cache-coverage-wrapper-inputs": (
         "modules/meta/script-tests.nix",
@@ -264,6 +276,14 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/camoucat-update/",
         "packages/camoucat/update.py",
         "packages/camoucat/default.nix",
+        "scripts/updater_bootstrap.py",
+        "scripts/updater/",
+    ),
+    "script-tests-restringer-update": (
+        "modules/meta/script-tests.nix",
+        "tests/restringer-update/",
+        "packages/restringer/update.py",
+        "packages/restringer/default.nix",
         "scripts/updater_bootstrap.py",
         "scripts/updater/",
     ),
@@ -399,6 +419,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/rip-expire-trash/",
         "modules/apps/rip.nix",
+        "modules/apps/_rip-expire-trash.py",
         "modules/hosts/songbird/",
     ),
     "script-tests-run-packages-updaters": (
@@ -416,6 +437,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
     ),
+    "workloads-reconciler-media": (
+        "modules/workloads/vms/units.nix",
+        "modules/workloads/vms/_reconciler.py",
+        "modules/workloads/vms/_reconciler-test.py",
+    ),
     "script-tests-sss-nix-repair": (
         "modules/meta/script-tests.nix",
         "tests/sss-nix-repair/",
@@ -425,6 +451,16 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/sync-pre-commit-hooks/",
         "scripts/hooks/",
+    ),
+    "script-tests-url-catalog-add": (
+        "modules/meta/script-tests.nix",
+        "tests/url-catalog-add/",
+        "scripts/url-catalog-add.py",
+    ),
+    "script-tests-usbguard-ensure-allow": (
+        "modules/meta/script-tests.nix",
+        "tests/usbguard-ensure-allow/",
+        "scripts/usbguard-ensure-allow.py",
     ),
 }
 

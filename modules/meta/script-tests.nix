@@ -52,6 +52,18 @@ let
         pkgs.util-linux
       ];
     };
+    agents-scratch-sweep = {
+      dir = ../../tests/agents-scratch-sweep;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        [
+          (pkgs.writeShellScriptBin "agents-scratch-sweep-test-subject" ''
+            sed "s|^scratch=.*|scratch=$SCRATCH_ROOT|" ${nixosConfigurations.songbird.config.systemd.services.agents-scratch-sweep.serviceConfig.ExecStart} | bash
+          '')
+        ];
+      extraInputs = pkgs: [ pkgs.gnused ];
+    };
     backup-guard = {
       dir = ../../tests/backup-guard;
       subjects = [
@@ -358,6 +370,29 @@ let
         ];
       extraInputs = _: [ ];
     };
+    restringer-update = {
+      dir = ../../tests/restringer-update;
+      subjects =
+        map
+          (dest: {
+            inherit dest;
+            src = ../.. + "/${dest}";
+          })
+          [
+            "packages/restringer/update.py"
+            "packages/restringer/default.nix"
+            "scripts/updater_bootstrap.py"
+            "scripts/updater/__init__.py"
+            "scripts/updater/deps.py"
+            "scripts/updater/hash.py"
+            "scripts/updater/hashes_file.py"
+            "scripts/updater/http.py"
+            "scripts/updater/nix.py"
+            "scripts/updater/platforms.py"
+            "scripts/updater/version.py"
+          ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     flake-ref = {
       dir = ../../tests/flake-ref;
       subjects = [
@@ -549,6 +584,54 @@ let
           })
         ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
+    };
+    cache-coverage = {
+      dir = ../../tests/cache-coverage;
+      subjects = [
+        {
+          src = ../../scripts/cache-coverage.sh;
+          dest = "scripts/cache-coverage.sh";
+        }
+        {
+          src = ../../scripts/lib/secrets-guard.sh;
+          dest = "scripts/lib/secrets-guard.sh";
+        }
+        {
+          src = ../../scripts/lib/flake-ref.sh;
+          dest = "scripts/lib/flake-ref.sh";
+        }
+      ];
+      extraInputs = pkgs: [
+        pkgs.python3
+        pkgs.jq
+        pkgs.gnused
+        pkgs.gawk
+        pkgs.gnugrep
+      ];
+    };
+    url-catalog-add = {
+      dir = ../../tests/url-catalog-add;
+      subjects = [
+        {
+          src = ../../scripts/url-catalog-add.py;
+          dest = "scripts/url-catalog-add.py";
+        }
+      ];
+      extraInputs = pkgs: [
+        (pkgs.python3.withPackages (ps: [
+          ps.ruamel-yaml
+        ]))
+      ];
+    };
+    usbguard-ensure-allow = {
+      dir = ../../tests/usbguard-ensure-allow;
+      subjects = [
+        {
+          src = ../../scripts/usbguard-ensure-allow.py;
+          dest = "scripts/usbguard-ensure-allow.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
     };
   };
 in
