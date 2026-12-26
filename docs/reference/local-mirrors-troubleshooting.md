@@ -86,11 +86,16 @@ Git stopped before it had written every file, so `HEAD` stays at the old commit.
 The usual causes are a full filesystem, a failing smudge filter, and a leftover `.git/index.lock`.
 Git's own error sits just above this line, and the next sync undoes the unfinished update first.
 
-## `<spec>: cannot undo an unfinished update` or `cannot finish an unfinished update`
+## `<spec>: cannot undo an unfinished update`
 
 An earlier update failed or was interrupted, and git could not bring back the files from before it.
 After a power loss or `SIGKILL`, the cause is usually a leftover `.git/index.lock`, which a sync removes once it is an hour old.
 Git's own error sits just above this line.
+
+## `<spec>: cannot finish an unfinished update`
+
+An earlier update wrote every file but could not move `HEAD`, and it still can't.
+The cause is usually a leftover `.git/HEAD.lock` or `.git/refs/heads/<branch>.lock`, which a sync removes once it is an hour old.
 
 ## `<spec>: stash failed`
 

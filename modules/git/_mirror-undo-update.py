@@ -4,6 +4,7 @@
 Runs at the top of the worktree, where the paths that git prints are relative to.
 """
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -52,6 +53,18 @@ def _remove(path: bytes) -> None:
             break
 
 
+def _remove_empty(path: bytes) -> None:
+    """Remove the directory without files that the update left in place of a file."""
+    if _file(path).is_symlink() or _behind_link(path):
+        return
+    tree = list(os.walk(path, topdown=False))
+    if any(files for _, _, files in tree):
+        return
+    for directory, _, _ in tree:
+        with contextlib.suppress(OSError):
+            _file(directory).rmdir()
+
+
 def _changes(revision: str) -> dict[bytes, tuple[bytes, bytes]]:
     """Map each path that the update changes to its new mode and object."""
     output = _git("diff-tree", "-r", "-z", "--no-renames", "HEAD", revision, "--")
@@ -94,15 +107,21 @@ def main() -> int:
     """Restore what the index has; leave the user's own changes in place."""
     revision = sys.argv[1]
     changes = _changes(revision)
-    written = _written(changes)
-    for path in written:
-        _remove(path)
-    # A full disk or a kill cuts off the file that git was writing.
-    for path, (mode, _) in changes.items():
-        if mode not in (ABSENT, GITLINK) and path not in written and _cut_off(revision, path):
-            _remove(path)
-
     cached = _git_paths("ls-files", "--cached")
+    written = _written(changes)
+    # A full disk or a kill cuts off the file that git was writing. Comparing it
+    # needs the .gitattributes of the update, so nothing is removed before.
+    intact = (cached - _git_paths("diff-files", "--name-only")) | written
+    cut_off = {
+        path
+        for path, (mode, _) in changes.items()
+        if mode not in (ABSENT, GITLINK) and path not in intact and _cut_off(revision, path)
+    }
+    for path in written | cut_off:
+        _remove(path)
+    for path in cached & changes.keys():
+        _remove_empty(path)
+
     # The update deletes files before it writes others.
     missing = (p for p in changes if p in cached and not os.path.lexists(p))
     restore = _joined(p for p in missing if not _behind_link(p))

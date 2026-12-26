@@ -251,6 +251,7 @@ git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; c
 kill_in_checkout
 git config --global --remove-section filter.stall
 partial="$GIT_MIRROR_ROOT/.partial-${mirror##*/}"
+: >"$partial/.git/index"
 touch "$partial/.git/HEAD.lock" "$partial/.git/refs/heads/main.lock" "$partial/.git/packed-refs.new"
 git -C "$upstream" branch -qD gone
 sync_ok
@@ -332,6 +333,9 @@ sync_ok
 printf '%s\n' 'ok: an update stopped before its first write is finished'
 
 new_case failing-update
+printf 'file\n' >"$upstream/swapped"
+git -C "$upstream" add swapped
+git -C "$upstream" commit -qm swapped
 printf 'tracked edit\n' >"$mirror/source.txt"
 sync_ok
 git -C "$mirror" commit -q --allow-empty -m 'local commit'
@@ -339,6 +343,12 @@ printf '*.bad filter=broken\n' >"$mirror/.git/info/attributes"
 printf 'added\n' >"$upstream/added"
 printf 'broken\n' >"$upstream/zz.bad"
 printf 'changed\n' >"$upstream/source.txt"
+# The update replaces a file with a directory that stays empty.
+rm "$upstream/swapped"
+mkdir "$upstream/swapped"
+printf 'broken\n' >"$upstream/swapped/zz.bad"
+# Cut-off files are compared as the update's own .gitattributes writes them.
+printf 'added eol=crlf\n' >"$upstream/.gitattributes"
 git -C "$upstream" add .
 git -C "$upstream" commit -qm broken
 git config --global filter.broken.required true
@@ -346,13 +356,13 @@ git config --global filter.broken.smudge false
 for run in {1..5}; do
 	[[ $run != 2 ]] || printf 'later edit\n' >"$mirror/source.txt"
 	# A full disk cuts off the file that git writes.
-	[[ $run == 1 ]] || printf 'add' >"$mirror/added"
+	[[ $run == 1 ]] || printf 'added\r' >"$mirror/added"
 	# Names and equal stashes of one second are the same.
 	sleep 1
 	if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the broken update succeeded'; fi
 	grep -Fq 'update failed' "$case_root/sync.log" || fail "$(<"$case_root/sync.log")"
 done
-[[ $(<"$mirror/added") == added ]] || fail 'the broken update wrote no file'
+[[ $(<"$mirror/added") == $'added\r' ]] || fail 'the broken update wrote no file'
 git config --global --remove-section filter.broken
 [[ $(git -C "$mirror" stash list | wc -l) == 2 ]] || fail 'failing updates were stashed'
 [[ $(git -C "$mirror" show stash@{0}:source.txt) == 'later edit' ]] || fail 'an edit made between failing updates was lost'

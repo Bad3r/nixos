@@ -172,6 +172,8 @@ pkgs.writeShellApplication {
       if [ -e "$downloaded" ]; then
         # Left by a checkout that was killed. No other sync uses this directory.
         find "$partial/.git" \( -name '*.lock' -o -name packed-refs.new \) -type f -delete
+        # A power loss can leave an empty index, which git refuses to read.
+        rm -f "$partial/.git/index"
         # The downloaded commit may be one that cannot be checked out.
         # Git flushes a fetched pack to the disk, but not loose objects.
         retry_git "fetch" git -C "$partial" -c maintenance.auto=false -c fetch.unpackLimit=1 fetch --prune origin || exit 1
