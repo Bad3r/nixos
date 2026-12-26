@@ -739,7 +739,8 @@ def _capture(page: Page, image: Path, until: float, *, full: bool) -> dict[str, 
             scale="css",
             timeout=_ms(until, SCREENSHOT_SECONDS),
         )
-    except PlaywrightError as error:
+    # Playwright writes the file itself, so a full disk is an OSError.
+    except (PlaywrightError, OSError) as error:
         reason = str(error).partition("\n")[0][:200]
         return {"screenshot": False, "warnings": [f"no screenshot was taken: {reason}"]}
     return {"screenshot": True, "warnings": warnings}
