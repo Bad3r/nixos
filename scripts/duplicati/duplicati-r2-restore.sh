@@ -364,8 +364,28 @@ if ! wait "$!"; then
 	exit 78
 fi
 
-# shellcheck source=/dev/null disable=SC1091
-. "$env_file"
+# sops.templates renders raw KEY=value lines without shell quoting, so
+# sourcing the file would expand $, strip \, fail on quotes, or execute
+# metacharacters in passphrases.
+while IFS= read -r _duplicati_env_line || [[ -n $_duplicati_env_line ]]; do
+	_duplicati_env_line="${_duplicati_env_line%$'\r'}"
+	if [[ $_duplicati_env_line =~ ^[[:space:]]*(#.*)?$ ]]; then
+		continue
+	fi
+	if [[ $_duplicati_env_line =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+		_duplicati_env_export="${BASH_REMATCH[1]}"
+		_duplicati_env_key="${BASH_REMATCH[2]}"
+		_duplicati_env_val="${BASH_REMATCH[3]}"
+		if [[ -n $_duplicati_env_export ]]; then
+			export -- "$_duplicati_env_key=$_duplicati_env_val"
+		else
+			printf -v "$_duplicati_env_key" '%s' "$_duplicati_env_val"
+		fi
+	else
+		echo "malformed line in environment file $env_file" >&2
+		exit 78
+	fi
+done <"$env_file"
 
 if [[ -z ${AWS_ACCESS_KEY_ID:-} || -z ${AWS_SECRET_ACCESS_KEY:-} ]]; then
 	echo "AWS credentials missing in $env_file" >&2
@@ -412,6 +432,7 @@ if [[ -z $server_name ]]; then
 	server_name=${R2_S3_ENDPOINT_URL:-${AWS_ENDPOINT_URL:-}}
 	server_name=${server_name#https://}
 	server_name=${server_name#http://}
+	server_name=${server_name%%/*}
 fi
 if [[ -z $server_name ]]; then
 	echo "could not resolve R2 endpoint hostname (set R2_S3_ENDPOINT, R2_S3_ENDPOINT_URL, AWS_ENDPOINT_URL, or R2_ACCOUNT_ID)" >&2

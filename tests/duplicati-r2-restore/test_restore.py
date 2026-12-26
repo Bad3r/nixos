@@ -23,6 +23,9 @@ SUBJECT = Path(__file__).resolve().parents[2] / "scripts/duplicati/duplicati-r2-
 class _Call(TypedDict):
     endpoint: str
     argv: list[str]
+    passphrase: str
+    region: str
+    custom: str
 
 
 class RestoreTests(unittest.TestCase):
@@ -44,8 +47,12 @@ class RestoreTests(unittest.TestCase):
         cli = bindir / "duplicati-cli"
         cli.write_text(
             f"#!{shutil.which('bash')}\n"
-            """jq -cn --arg endpoint "$AWS_ENDPOINT_URL" --args """
-            """'{endpoint: $endpoint, argv: $ARGS.positional}' -- "$@" >>"$CALLS"\n"""
+            """jq -cn --arg endpoint "$AWS_ENDPOINT_URL" """
+            """--arg passphrase "${PASSPHRASE:-}" """
+            """--arg region "${AWS_REGION:-}" """
+            """--arg custom "${CUSTOM_TEST_VAR:-}" --args """
+            """'{endpoint: $endpoint, argv: $ARGS.positional, passphrase: $passphrase, """
+            """region: $region, custom: $custom}' -- "$@" >>"$CALLS"\n"""
         )
         cli.chmod(0o700)
         self.env = {
@@ -306,6 +313,68 @@ class RestoreTests(unittest.TestCase):
                     watchdog.cancel()
         self.assertEqual(process.returncode, 0)
         self.assertIn("Fileset        : ID=1 (1970-01-01 00:03:20 UTC)", output)
+
+    def test_env_file_parsed_literally(self) -> None:
+        """Env values are parsed without shell expansion, quote stripping, or dropped exports."""
+        marker = self.root / "pwned"
+        literal_pw = f"a$UNBOUND\\b'c;touch {marker} $(exit 9)"
+        self.settings.write_text(
+            "AWS_ACCESS_KEY_ID=fixture\n"
+            "AWS_SECRET_ACCESS_KEY=fixture\n"
+            "R2_ACCOUNT_ID=test-account\n"
+            f"DUPLICATI_PASSPHRASE={literal_pw}\n"
+        )
+        self._restore()
+        self.assertFalse(marker.exists())
+        self.assertEqual(self._last_call()["passphrase"], literal_pw)
+
+        for quoted_pw in ('"my"pass"', "'wrapped'", '""'):
+            self.settings.write_text(
+                "AWS_ACCESS_KEY_ID=fixture\n"
+                "AWS_SECRET_ACCESS_KEY=fixture\n"
+                "R2_ACCOUNT_ID=test-account\n"
+                f"DUPLICATI_PASSPHRASE={quoted_pw}\n"
+            )
+            self._restore()
+            self.assertEqual(self._last_call()["passphrase"], quoted_pw)
+
+        self.settings.write_text(
+            "AWS_ACCESS_KEY_ID=fixture\n"
+            "AWS_SECRET_ACCESS_KEY=fixture\n"
+            "R2_ACCOUNT_ID=test-account\n"
+            "DUPLICATI_PASSPHRASE=fixture\n"
+            "export AWS_REGION=weur\n"
+            "export CUSTOM_TEST_VAR=hello\n"
+        )
+        self._restore()
+        call = self._last_call()
+        self.assertEqual(call["region"], "weur")
+        self.assertEqual(call["custom"], "hello")
+
+        self.calls.unlink(missing_ok=True)
+        self.settings.write_text(self.settings.read_text() + "not a dotenv assignment\n")
+        err = self._restore(expected=78)
+        self.assertIn("malformed line in environment file", err)
+        self.assertFalse(self.calls.exists())
+
+    def test_url_endpoint_path_stripped(self) -> None:
+        """URL-only endpoints strip path components and reject path-only URLs."""
+        for line, expected_host in (
+            ("R2_S3_ENDPOINT_URL=https://url.example/sub/path", "url.example"),
+            ("AWS_ENDPOINT_URL=https://aws.example/sub", "aws.example"),
+        ):
+            self._write_settings(line)
+            self._restore()
+            self.assertIn(
+                f"&s3-server-name={expected_host}&",
+                self._last_call()["argv"][1],
+            )
+
+        self.calls.unlink(missing_ok=True)
+        self._write_settings("R2_S3_ENDPOINT_URL=https:///onlypath")
+        err = self._restore(expected=66)
+        self.assertIn("could not resolve R2 endpoint hostname", err)
+        self.assertFalse(self.calls.exists())
 
 
 if __name__ == "__main__":
