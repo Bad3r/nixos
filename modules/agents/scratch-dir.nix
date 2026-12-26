@@ -45,7 +45,7 @@ in
         text = ''
           scratch=${lib.escapeShellArg scratchDir}
           sessions="$scratch/sessions"
-          harness=${lib.escapeShellArg harnessTmp}
+          harness="${import ./_harness-tmp.nix "$scratch"}"
 
           failed=0
           live=" "
@@ -123,12 +123,17 @@ in
           if [ -d "$harness" ]; then
             while IFS= read -r -d "" entry; do
               [ -z "$(find "$entry" -type s -print -quit)" ] || continue
-              if idleFor "$entry" "$harnessDays"; then
+              idle=0
+              idleFor "$entry" "$harnessDays" || idle=$?
+              if [ "$idle" = 0 ]; then
                 echo "trashing idle harness temp $entry"
                 trash-put -- "$entry" || {
                   echo "failed to trash $entry" >&2
                   failed=1
                 }
+              elif [ "$idle" = 2 ]; then
+                echo "keeping $entry: cannot tell whether it is idle" >&2
+                failed=1
               fi
             done < <(
               find "$harness" -mindepth 1 -maxdepth 1 ! -name 'claude-[0-9]*' -print0

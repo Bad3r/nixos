@@ -268,6 +268,7 @@ class TestPlanScope(unittest.TestCase):
                     "claude-code/wrapper-target-contract",
                     "codex/browser-cache",
                     "codex/config",
+                    "script-tests-agents-scratch-sweep",
                 ],
             ),
             (
