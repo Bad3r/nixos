@@ -304,7 +304,7 @@ class UpdaterLibTest(unittest.TestCase):
             )
         with unittest.mock.patch.object(version, "fetch_json", return_value=mixed_tags):
             self._expect_eq(
-                version.fetch_github_latest_tag("o", "r", r"^v(?P<version>[0-9]+(?:\.[0-9]+)*)$"),
+                version.fetch_github_latest_tag("o", "r", r"^v(?P<version>\d+(?:\.\d+)*(?:.+)?)$"),
                 "1.0.0",
                 "nested group stable pattern",
             )
