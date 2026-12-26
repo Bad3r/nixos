@@ -48,7 +48,7 @@ NO_MATCH = re.compile(
 # One piece of shell code. An unclosed quote runs to the end, as in bash.
 SHELL_TOKEN = re.compile(
     r"""
-    (?P<dropped>\\\n | (?<!\S)\#[^\n]*)
+    (?P<dropped>\\\n | (?<![^\s;&|()])\#[^\n]*)
     | (?P<masked>\\. | \$'(?:\\.|[^'\\])*+(?:'|\Z) | '[^']*(?:'|\Z))
     | (?P<heredoc>(?<!<)<<(?P<tabs>-?)[ \t]*\\?(?P<quote>['"]?)(?P<tag>[A-Za-z_][\w.-]*)(?P=quote))
     | (?P<quoted>")
@@ -497,7 +497,8 @@ def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, i
     """The shell code from pos, and where it ends: at its closing parenthesis when nested.
 
     Quoted text and command substitutions become "_"; comments and heredoc
-    bodies are dropped, so any operator left belongs to the code itself.
+    bodies are dropped, so any operator left belongs to the code itself. Code
+    quoted for another program, such as an ssh host's shell, is not read.
     """
     code: list[str] = []
     heredocs: list[re.Match[str]] = []

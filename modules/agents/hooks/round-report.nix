@@ -155,6 +155,7 @@ in
             fail 'rg a \\\n  continued-line' 1
             fail "rg a commented # it's a | b" 1
             fail "cat <<EOF\ndon't | x\nEOF\nrg 'a|b' after-heredoc" 1
+            fail "cat <<'END-A' <<B\ndon't\n\tEND-A\nEND-A\nisn't, won't\nB\nrg 'a|b' after-heredocs" 1
             fail "git commit -m \\\"\$(cat <<'EOF'\nfix(x): say \\\"don't | a\\\"\nEOF\n)\\\" || true\nrg 'a|b' after-message" 1
             [ -z "$(stop done)" ]
             fail "git commit -m \\\"\$(cat <<'EOF'\nfix(x): reject \\\"a; rg b\\\" input\nEOF\n)\\\"" 1
@@ -162,9 +163,10 @@ in
             fail "rg 'a|b' piped | head" 1
             fail "rg 'a|b' listed; make listed" 1
             fail "make commented # ; rg foo" 1
+            fail "make commented;# ; rg foo" 1
             fail "python3 - <<EOF\nimport heredoc\ngrep foo\nEOF" 1
             fail "rg 'a|b' bad-path" 2
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (7)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (8)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }
