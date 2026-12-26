@@ -4,6 +4,7 @@
   configDir,
   cacheHome,
   profileDirectory,
+  scratchDir,
   homeDir,
   lib,
   osConfig,
@@ -136,7 +137,6 @@ let
       workspace = {
         filesystem = {
           ":minimal" = "read";
-          ":tmpdir" = "write";
           ":workspace_roots" = {
             "." = "write";
           };
@@ -150,6 +150,10 @@ let
           # run leaves it behind. Claude's Remote Control refuses such a folder.
           "/data/projects/.git" = "write";
           "/data/projects/igit/.git" = "write";
+          # Covers TMPDIR too. No :tmpdir rule: it grants the target of a symlink, and
+          # a sandboxed command can put one in place of the harness temp dir.
+          "${scratchDir}" = "write";
+          "${scratchDir}/.git" = "write";
           "${homeDir}/.cache/nix" = "write";
           "${homeDir}/trees" = "write";
           "${homeDir}/.cache/uv" = "write";

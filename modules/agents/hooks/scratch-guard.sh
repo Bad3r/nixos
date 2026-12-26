@@ -169,7 +169,7 @@ checkPath() {
 		if [ "${rest%%/*}" = "$rest" ]; then
 			deny "$path would sit loose in $scratch/sessions.${sessionDir:+ Write to $sessionDir/${path##*/} instead.} $hint"
 		fi
-		if [ "$scratch/sessions/${rest%%/*}" != "$sessionDir" ] && [ ! -d "$scratch/sessions/${rest%%/*}" ]; then
+		if [ "${rest%%/*}" != .harness ] && [ "$scratch/sessions/${rest%%/*}" != "$sessionDir" ] && [ ! -d "$scratch/sessions/${rest%%/*}" ]; then
 			deny "$scratch/sessions/${rest%%/*} is not this session's dir; the shell wrappers create those. $hint"
 		fi
 	elif [ ! -e "$scratch/$top" ] && badTopic "$top"; then

@@ -163,7 +163,7 @@ in
         "cp -r src src-tauri"
         "cp foo.nix $TMPDIR/foo.nix.bak"
         "cp foo.nix ${tmp}/foo.nix.bak"
-        "cp a ${scratchDir}/claude-1000/p/s/scratchpad/a.orig"
+        "cp a ${scratchDir}/sessions/.harness/claude-1000/p/s/scratchpad/a.orig"
         "cp result/bin/x ~/.local/bin/x"
         "cp a.txt data/2026-11-15/"
         "cp make-fixtures.sh make-fixtures.client-copy.sh"

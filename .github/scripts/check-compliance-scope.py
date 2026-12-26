@@ -48,6 +48,7 @@ EVAL_EXEMPT_PATHS: frozenset[str] = frozenset(
 
 CODEX_CONFIG_INPUTS = (
     "modules/agents/codex/",
+    "modules/agents/_harness-tmp.nix",
     "modules/agents/_notify.jq",
     "modules/agents/_plugin-options.nix",
     "modules/agents/_plugins.nix",
@@ -109,6 +110,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "antigravity-cli/prompt-templates": (
         "modules/agents/antigravity-cli/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
@@ -116,6 +118,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "antigravity-cli/proxy-overrides": (
         "modules/agents/antigravity-cli/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "packages/rip/",
@@ -175,6 +178,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/launcher-env": (
         "modules/agents/claude-code/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
@@ -188,6 +192,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/wrapper-target-contract": (
         "modules/agents/claude-code/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
@@ -257,6 +262,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "script-tests-agents-scratch-sweep": (
         "modules/meta/script-tests.nix",
         "tests/agents-scratch-sweep/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/scratch-dir.nix",
     ),
     "script-tests-backup-guard": (
