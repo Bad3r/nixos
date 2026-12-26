@@ -375,6 +375,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/python-docs-publisher/",
         "modules/git/",
     ),
+    "script-tests-rip": (
+        "modules/meta/script-tests.nix",
+        "tests/rip/",
+        "packages/rip/",
+    ),
     "script-tests-rip-expire-trash": (
         "modules/meta/script-tests.nix",
         "tests/rip-expire-trash/",
