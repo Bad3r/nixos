@@ -66,9 +66,12 @@ IN_CLOSE_WRITE = 0x8
 IN_MOVED_TO = 0x80
 IN_CREATE = 0x100
 IN_DELETE = 0x200
+IN_MOVE_SELF = 0x800
+IN_IGNORED = 0x8000
 IN_NONBLOCK = 0o4000
 IN_CLOEXEC = 0o2000000
-WATCH_MASK = IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_DELETE
+WATCH_MASK = IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_DELETE | IN_MOVE_SELF
+INOTIFY_EVENT = struct.Struct("iIII")
 
 # Callbacks the event loop runs with the ready object and its event mask.
 type Callback = Callable[[object, int], None]
@@ -427,6 +430,15 @@ class Watch:
         if self.fd < 0:
             number = ctypes.get_errno()
             raise OSError(number, os.strerror(number))
+        self.wd: int = -1
+        self.inode: tuple[int, int] | None = None
+        self.watching = False
+
+    def _drop(self, *, remove: bool) -> None:
+        if remove and self.wd >= 0:
+            self.libc.inotify_rm_watch(self.fd, self.wd)
+        self.wd = -1
+        self.inode = None
         self.watching = False
 
     def arm(self) -> bool:
@@ -435,16 +447,43 @@ class Watch:
             added: int = self.libc.inotify_add_watch(
                 self.fd, os.fsencode(self.directory), WATCH_MASK
             )
-            self.watching = added >= 0
+            if added < 0:
+                return False
+            try:
+                info = self.directory.stat()
+            except OSError:
+                self.libc.inotify_rm_watch(self.fd, added)
+                return False
+            self.wd = added
+            self.inode = (info.st_dev, info.st_ino)
+            self.watching = True
         return self.watching
 
     def drain(self) -> None:
-        """Discard the queued events; a vanished directory drops the watch."""
+        """Discard queued events and drop the watch if its directory was removed or replaced."""
+        ignored = False
+        moved = False
         with contextlib.suppress(BlockingIOError):
-            while os.read(self.fd, CHUNK):
-                pass
-        if not self.directory.is_dir():
-            self.watching = False
+            while chunk := os.read(self.fd, CHUNK):
+                offset = 0
+                while offset + INOTIFY_EVENT.size <= len(chunk):
+                    wd, mask, _cookie, length = INOTIFY_EVENT.unpack_from(chunk, offset)
+                    if wd == self.wd:
+                        if mask & IN_IGNORED:
+                            ignored = True
+                        if mask & IN_MOVE_SELF:
+                            moved = True
+                    offset += INOTIFY_EVENT.size + length
+        if ignored:
+            self._drop(remove=False)
+            return
+        try:
+            info = self.directory.stat()
+        except OSError:
+            self._drop(remove=True)
+            return
+        if moved or not self.directory.is_dir() or (info.st_dev, info.st_ino) != self.inode:
+            self._drop(remove=True)
 
 
 class Proxy:
@@ -712,6 +751,8 @@ class Proxy:
 
     def _changed(self, _fd: object, _mask: int) -> None:
         self.watch.drain()
+        if not self.watch.watching:
+            self.watch.arm()
         self.reconcile()
 
     def _ticked(self, _fd: object, _mask: int) -> None:

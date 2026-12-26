@@ -5,6 +5,7 @@ import json
 import os
 import resource
 import select
+import shutil
 import socket
 import socketserver
 import subprocess
@@ -306,6 +307,40 @@ class ProxyTest(Fixture):
         with self.assertRaises(SbxError) as caught:
             vsock.sync(self.state.parent / "missing.sock")
         self.assertEqual(caught.exception.code, "vsock-proxy")
+
+    def test_watch_rearms_after_directory_recreated(self) -> None:
+        """Replacing the grant directory re-arms the watch so later changes apply."""
+        port = self.ports[0]
+        self.write(entry("00000001", port, 2000.0))
+        self.proxy.reconcile()
+        # Drain the initial list events before replacing the directory.
+        self.proxy.step(0)
+        shutil.rmtree(self.state.parent)
+        self.state.parent.mkdir(parents=True)
+        # Wait for the removal event to be drained while the recreated directory exists.
+        self.proxy.step(0.1)
+        self.write(entry("00000001", port, 2000.0))
+        self.pump(lambda: "00000001" in cast("dict[str, object]", self.proxy.status()["grants"]))
+        self.assertEqual(self.state_of("00000001"), "listening")
+        client = self.connect(port)
+        self.write()
+        self.pump(lambda: self.proxy.status()["grants"] == {})
+        self.assertEqual(self.round_trip(client), b"")
+
+    def test_watch_rearms_after_directory_renamed(self) -> None:
+        """Renaming the grant directory aside and recreating it re-arms the watch."""
+        port = self.ports[0]
+        self.write(entry("00000001", port, 2000.0))
+        self.proxy.reconcile()
+        client = self.connect(port)
+        self.proxy.step(0)
+        aside = self.state.parent.with_name("workloads-old")
+        self.state.parent.rename(aside)
+        self.state.parent.mkdir(parents=True)
+        self.proxy.step(0.1)
+        self.write()
+        self.pump(lambda: self.proxy.status()["grants"] == {})
+        self.assertEqual(self.round_trip(client), b"")
 
 
 class RobustnessTest(Fixture):
