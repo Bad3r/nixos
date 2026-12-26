@@ -200,6 +200,7 @@ in
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; ps -ef | grep daemon"}, error: "Exit code 1"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "cat post.md; [ -f y ]"}, error: "Exit code 1\nhead: main\ndate: 2026-01-01"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "grep -r foo .; [ -f y ]"}, error: "Exit code 1\ngrep: ./a.bin: binary file matches"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "grep -R foo .; [ -f y ]"}, error: "Exit code 1\ngrep: ./result: warning: recursive directory loop"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; git fetch -q; (cd x; ls) > files.log; rg foo"}, error: "Exit code 1"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "set -e; cd sub; make 2>&1 | rg warning"}, error: "Exit code 1"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "set -e; pushd sub >/dev/null; popd >/dev/null; rg foo"}, error: "Exit code 1"}' | hook log-failure
@@ -247,6 +248,9 @@ in
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cmp a b | head /nope"}, error: "Exit code 1\nhead: cannot open /nope for reading: No such file or directory"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "[ \"$(gh pr view 12 -q .state)\" = MERGED ] && echo merged"}, error: "Exit code 1\nerror connecting to api.github.com"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "printf x; v=$(cat f) && rg foo"}, error: "Exit code 1\nxcat: f: No such file or directory"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "v=$(pwd -P) && rg foo"}, error: "Exit code 1\npwd: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "v=$(ls x) && rg foo"}, error: "Exit code 1\n\"x\": No such file or directory (os error 2)"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "n=$(ls x | wc -l); [ $n -gt 0 ]"}, error: "Exit code 1\n\"x\": No such file or directory (os error 2)"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "hits=$(grep -E \"foo(\" f); [ -n \"$hits\" ] && echo found"}, error: "Exit code 1\ngrep: Unmatched ( or \\\\("}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "[ \"$(gh pr view 12 -q .state)\" = MERGED ] && echo merged"}, error: "Exit code 1\nno pull requests found for branch \"x\""}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "[ \"$(gh pr view 12 -q .state)\" = MERGED ] && echo merged"}, error: "Exit code 1\nPost \"https://api.github.com/graphql\": i/o timeout"}' | hook log-failure
@@ -267,7 +271,7 @@ in
               "out=\$(pytest -q 2>&1) || exit 1; cmp a b"; do
               payload "{tool_name: \"Bash\", tool_input: {command: \"$command\"}, error: \"Exit code 1\"}" | hook log-failure
             done
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (143)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (146)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }

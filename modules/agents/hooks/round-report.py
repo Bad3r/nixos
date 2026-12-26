@@ -86,7 +86,7 @@ READER = re.compile(
 # Reads that print an error when they fail, and that error. It can follow output that did
 # not end its line.
 LOUD_READER = re.compile(r"(?:cat|ls|pwd)\b|git\s(?!.*\s-(?:q|-quiet)\b)")
-LOUD_ERROR = re.compile(r"(?:cat|error|fatal|ls): ")
+LOUD_ERROR = re.compile(r"(?:cat|error|fatal|ls|pwd): |\(os error \d+\)$", re.MULTILINE)
 # Commands whose failure a later test cannot stand for.
 HARMLESS = re.compile(
     r"(?:(?:cd|pushd|popd|echo|printf|export|set|shopt|unset|true|false|:|let|read|shift|sleep"
@@ -109,14 +109,16 @@ COMMAND_ERROR = re.compile(
 )
 # Under pipefail, an error from a filter at the end of a pipeline.
 FILTER_ERROR = re.compile(r"^(?:head|tail|sort|uniq|wc|cat|tee): ", re.MULTILINE)
-# When a test decides, an error from a command that only reads.
+# When a test decides, an error from a command that only reads. `ls` can be eza, which puts the
+# path first.
 READER_ERROR = re.compile(
     r"^(?:(?:awk|cat|cut|error|fatal|gh|GraphQL|HTTP \d+|jq|ls|sed|stat|wc): "
     r"|(?:date|find|head|sort|tail): (?:cannot|invalid|unknown|unrecognized|option|missing)\b"
-    r"|(?:grep|rg|diff|pgrep): (?!warning: |.*: binary file matches$)"
+    r"|(?:grep|rg|diff|pgrep): (?!(?:.*: )?warning: |.*: binary file matches$)"
     r"|no pull requests found |failed to |could not "
     r"|error connecting to |[Uu]nknown (?:JSON field|flag|command)|(?:Get|Post) \"https?:"
-    r"|\w+: .*: (?:No such file|Permission denied|Is a directory|Not a directory)\b)",
+    r"|\w+: .*: (?:No such file|Permission denied|Is a directory|Not a directory)\b"
+    r"|\"[^\"\n]*\": .*\(os error \d+\)$)",
     re.MULTILINE,
 )
 # awk with a status of its own.
