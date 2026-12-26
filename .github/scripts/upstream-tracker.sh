@@ -382,7 +382,7 @@ parse_issue_body() {
 					warnings+=("$section: tags URL \`$url\` has an invalid \`prefix\` \`$tag_prefix\`; skipping")
 					continue
 				fi
-				if [[ ! $target_version =~ $TAG_VERSION_RE ]]; then
+				if [[ ! ${target_version%%+*} =~ $TAG_VERSION_RE ]]; then
 					warnings+=("$section: tags URL \`$url\` target \`$target_version\` is not in a supported version form; use a stable version or a hyphenated prerelease like \`1.0.0-rc.1\`")
 				fi
 				if [[ -n $contains_sha ]]; then
