@@ -107,7 +107,8 @@
           set -eu
           umask 002
           # A run started by hand must not hold the lock at a credential prompt.
-          export GIT_TERMINAL_PROMPT=0
+          # The empty value keeps git from the SSH_ASKPASS dialog.
+          export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=
           export GIT_MIRROR_ROOT="${cfg.root}"
           export GIT_MIRROR_STAMP_NAME=${lib.escapeShellArg cfg.stampName}
           export GIT_MIRROR_MAX_BACKUPS=${toString cfg.maxBackups}
