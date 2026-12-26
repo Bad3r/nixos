@@ -200,8 +200,9 @@ let
               export PATH="${shell.antigravityBashWrapper}/bin:${shell.rmShim}/bin''${PATH:+:$PATH}"
               ${exportSharedEnv}
               ${googleDeveloperKnowledge.envSnippet}
-              if [ -z "''${TMPDIR:-}" ] && [ -d ${lib.escapeShellArg scratchDir} ] && [ -w ${lib.escapeShellArg scratchDir} ]; then
-                export TMPDIR=${lib.escapeShellArg scratchDir}
+              if [ -z "''${TMPDIR:-}" ] && [ -d ${lib.escapeShellArg scratchDir} ] && [ -w ${lib.escapeShellArg scratchDir} ] &&
+                mkdir -p ${lib.escapeShellArg (import ../../agents/_harness-tmp.nix scratchDir)}; then
+                export TMPDIR=${lib.escapeShellArg (import ../../agents/_harness-tmp.nix scratchDir)}
               fi
               ${hubProxyAndTemplatesEnv}
               exec -a "$0" ${lib.escapeShellArg "${basePkg}/bin/antigravity"} "$@"

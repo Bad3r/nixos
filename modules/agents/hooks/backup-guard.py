@@ -49,7 +49,6 @@ if TYPE_CHECKING:
 SCRATCH = sys.argv[1] if len(sys.argv) > 1 else "/data/agents"
 SESSIONS = posixpath.join(SCRATCH, "sessions")
 SESSION_ID = re.compile(r"[A-Za-z0-9-]+")
-CLAUDE_SCRATCH = re.compile(re.escape(SCRATCH) + r"/claude-\d+(?:/|$)")
 # Stands in for a word the hook cannot resolve, so argument positions hold.
 UNKNOWN = "\0"
 
@@ -191,11 +190,9 @@ class DeniedError(Exception):
 
 def allowed(path: str) -> bool:
     """Tell whether a resolved path sits in a session dir or under /tmp."""
-    # /tmp is scratch-guard's to police; claude-<uid> holds Claude Code's scratchpads.
+    # /tmp is scratch-guard's to police; Claude Code's scratchpads sit under SESSIONS.
     roots = (SESSIONS, "/tmp")  # noqa: S108
-    if any(path == root or path.startswith(root + "/") for root in roots):
-        return True
-    return bool(CLAUDE_SCRATCH.match(path))
+    return any(path == root or path.startswith(root + "/") for root in roots)
 
 
 def absolute(path: str, ctx: Context) -> str | None:

@@ -48,7 +48,7 @@ let
     export PATH=${rmShim}/bin''${PATH:+:$PATH}
 
     ${sessionTmpdir "CLAUDE_CODE_SESSION_ID"}
-    # settings.json names the scratch root even while its volume is not mounted.
+    # settings.json names the harness temp dir even while its volume is not mounted.
     if [ ! -d "''${TMPDIR:-/tmp}" ] || [ ! -w "''${TMPDIR:-/tmp}" ]; then
       export TMPDIR=/tmp
     fi
@@ -118,8 +118,8 @@ let
   # restores its own PATH in the shell, and there that PATH lacks the rm shim: a
   # plain `rm` still goes to the trash, but `command rm` and `xargs rm` do not.
   sessionEnv = {
-    # Scratch root for Claude's own temp; its shell tool narrows TMPDIR per session.
-    TMPDIR = scratchDir;
+    # Claude's own temp; its shell tool narrows TMPDIR per session.
+    TMPDIR = import ../_harness-tmp.nix scratchDir;
     CLAUDE_CODE_SHELL = "${claudeBashWrapper}/bin/bash";
   };
 
