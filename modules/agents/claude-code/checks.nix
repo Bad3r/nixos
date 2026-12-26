@@ -948,6 +948,26 @@
                 exit 1
               fi
 
+              # 4. The user's settings.json does not reach the plugin tests.
+              mk_chain settings ${lib.escapeShellArgs literals}
+              cat >settings/bin/.claude-wrapped <<'EOF'
+              #!${pkgs.runtimeShell}
+              if [ -e "''${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" ]; then
+                echo "read the user's settings.json"
+                exit 1
+              fi
+              EOF
+              printf '# %s\n' ${lib.escapeShellArgs literals} >>settings/bin/.claude-wrapped
+              mkdir -p "$HOME/.claude"
+              echo '{}' >"$HOME/.claude/settings.json"
+              rm -f -- "$report"
+              ${lib.getExe websearchCheck} "$PWD/settings/bin/claude"
+              if [ -e "$report" ]; then
+                echo "FAIL: the user's settings reached the plugin tests:" >&2
+                cat "$report" >&2
+                exit 1
+              fi
+
               echo "ok: claude-code-websearch-check contract" >"$out"
             '';
       };
