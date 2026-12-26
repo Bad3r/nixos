@@ -12,7 +12,6 @@ import re
 import shutil
 import stat
 import sys
-import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -70,39 +69,36 @@ def _deletion_date(info: int, record: str) -> datetime:
     raise ValueError(msg)
 
 
-def _hide(files: int, info: int, name: str) -> str:
-    """Rename a directory and its record, and return the new name.
-
-    Deleting continues in a directory that is moved away. Under a name that no
-    other program knows, `rip -u` cannot restore a directory that is half deleted.
-    """
-    if not stat.S_ISDIR(os.stat(name, dir_fd=files, follow_symlinks=False).st_mode):
-        return name
-    hidden = f".expiring-{uuid.uuid4()}"
-    os.rename(name, hidden, src_dir_fd=files, dst_dir_fd=files)
-    # With its record, the next run tries again what could not be deleted.
-    try:
-        os.rename(f"{name}{SUFFIX}", f"{hidden}{SUFFIX}", src_dir_fd=info, dst_dir_fd=info)
-    except FileNotFoundError:
-        pass
-    except OSError:
-        os.rename(hidden, name, src_dir_fd=files, dst_dir_fd=files)
-        raise
-    return hidden
-
-
-def _delete(files: int, name: str) -> None:
-    if stat.S_ISDIR(os.stat(name, dir_fd=files, follow_symlinks=False).st_mode):
-        shutil.rmtree(name, dir_fd=files)
-    else:
-        os.unlink(name, dir_fd=files)
-
-
 def _names(directory: int | None) -> list[str]:
     return [] if directory is None else sorted(os.listdir(directory))  # noqa: PTH208
 
 
-def _expire(path: str, files: int, info: int | None) -> int:
+def _remove(files: int, expiring: int, name: str) -> None:
+    """Delete a file, or take a directory out of the reach of `rip -u`.
+
+    Deleting would go on in a directory that is restored meanwhile.
+    """
+    # Restored or emptied during the run.
+    with contextlib.suppress(FileNotFoundError):
+        if stat.S_ISDIR(os.stat(name, dir_fd=files, follow_symlinks=False).st_mode):
+            os.rename(name, name, src_dir_fd=files, dst_dir_fd=expiring)
+        else:
+            os.unlink(name, dir_fd=files)
+
+
+def _clear(path: str, expiring: int) -> int:
+    """Delete the directories taken out by this run, or left by an earlier one."""
+    status = 0
+    for name in _names(expiring):
+        try:
+            shutil.rmtree(name, dir_fd=expiring)
+        except OSError as error:
+            _report(f"left in the trash: {path}/expiring/{name}: {error}")
+            status = 1
+    return status
+
+
+def _expire(path: str, files: int, info: int | None, expiring: int) -> int:
     status = 0
     limit = datetime.now() - MAX_AGE  # noqa: DTZ005
     for record in _names(info):
@@ -121,16 +117,14 @@ def _expire(path: str, files: int, info: int | None) -> int:
             _report(f"kept, its record is unreadable: {path}/files/{name}: {error}")
             continue
         try:
-            # Restored or emptied during the run.
+            _remove(files, expiring, name)
             with contextlib.suppress(FileNotFoundError):
-                name = _hide(files, info, name)
-                _delete(files, name)
-            # Last, so that the next run tries again what could not be deleted.
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(f"{name}{SUFFIX}", dir_fd=info)
+                os.unlink(record, dir_fd=info)
         except OSError as error:
             _report(f"left in the trash: {path}/files/{name}: {error}")
             status = 1
+
+    status |= _clear(path, expiring)
 
     # trash-put writes the record first, so what is listed here has one below.
     names = _names(files)
@@ -162,12 +156,19 @@ def _run(path: str, writable: str | None) -> int:
             return 1
         files = _open("files", trash)
         info = _open("info", trash)
+        if files is None:
+            return 0
+        with contextlib.suppress(FileExistsError):
+            os.mkdir("expiring", 0o700, dir_fd=trash)
+        expiring = os.open("expiring", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=trash)
     except OSError as error:
         _report(f"not emptying {path}: {error}")
         return 1
-    if files is None:
-        return 0
-    return _expire(path, files, info)
+    status = _expire(path, files, info, expiring)
+    # Not empty when something could not be deleted.
+    with contextlib.suppress(OSError):
+        os.rmdir("expiring", dir_fd=trash)
+    return status
 
 
 def main() -> int:

@@ -59,7 +59,6 @@ rip-expire-trash "$trash" >"$test_root/output" 2>&1 || fail "exit $?: $(<"$test_
 rm "$trash"/info/{.,..,...,no-record.}trashinfo
 printf 'PASS a record without a name or date deletes nothing\n'
 
-# As `rip -u` does once the deletion has begun.
 mkdir big
 touch big/{1..20000}
 trash-put big
@@ -68,9 +67,12 @@ touch -d '1 day ago' "$trash/files/big"
 touch "$test_root/start"
 rip-expire-trash "$trash" >"$test_root/output" 2>&1 &
 while [[ -e $trash/files/big && ! $trash/files/big -nt $test_root/start ]]; do :; done
-if mv -T "$trash/files/big" big 2>/dev/null; then fail 'a directory could be restored while it was being deleted'; fi
+kill -STOP "$!"
+trash-restore "$PWD/big" <<<0 >/dev/null 2>&1 || true
+kill -CONT "$!"
 wait "$!" || fail "exit $?: $(<"$test_root/output")"
-[[ ! $(compgen -G "$trash/*/.expiring-*") && ! -e $trash/info/big.trashinfo ]] || fail 'a directory or its record is left'
+[[ ! -e big ]] || fail 'a directory could be restored while it was being deleted'
+[[ ! -e $trash/expiring && ! -e $trash/info/big.trashinfo ]] || fail 'a directory or its record is left'
 printf 'PASS a directory cannot be restored while it is being deleted\n'
 
 # A program that can write to the trash swaps its directories for links while the
@@ -137,19 +139,14 @@ fi
 chmod a-w read-only/src
 trash-put read-only
 sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$trash/info/read-only.trashinfo"
-chmod a-w "$trash/info"
-if rip-expire-trash "$trash" 2>/dev/null; then fail 'a record that could not be renamed went unreported'; fi
-chmod u+w "$trash/info"
-[[ -e $trash/files/read-only/src/file ]] || fail 'an entry was separated from its record'
 if rip-expire-trash "$trash" >"$test_root/output" 2>&1; then
 	fail 'an entry that could not be deleted went unreported'
 fi
-grep -q 'left in the trash: .*/\.expiring-[^/]*: ' "$test_root/output" || fail "$(<"$test_root/output")"
-left=("$trash"/files/.expiring-*)
-grep -qx 'Path=.*/read-only' "$trash/info/${left[0]##*/}.trashinfo" || fail 'an entry that could not be deleted lost its record'
-chmod u+w "${left[0]}/src"
-rip-expire-trash "$trash" 2>/dev/null || fail 'the entry was not deleted by the next run'
-[[ ! $(compgen -G "$trash/*/.expiring-*") ]] || fail 'the next run left the entry or its record'
+grep -q 'left in the trash: .*/expiring/read-only: ' "$test_root/output" || fail "$(<"$test_root/output")"
+[[ ! -e $trash/info/read-only.trashinfo ]] || fail 'a directory that is partly deleted can be restored'
+chmod u+w "$trash/expiring/read-only/src"
+rip-expire-trash "$trash" 2>/dev/null || fail 'the directory was not deleted by the next run'
+[[ ! -e $trash/expiring ]] || fail 'the next run left the directory'
 printf 'PASS an entry that could not be deleted fails the run\n'
 
 mkdir -p "$test_root/kept/files" "$test_root/kept/info" "$test_root/other"
