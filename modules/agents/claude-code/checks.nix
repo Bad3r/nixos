@@ -719,6 +719,94 @@
 
               echo "ok: claude-code-apply-config contract" >$out
             '';
+
+        "claude-code/websearch-check" =
+          let
+            plugin = builtins.path {
+              path = ./marketplace/kagi-websearch;
+              name = "claude-code-kagi-websearch";
+            };
+            websearchCheck = import ./_websearch-check.nix { inherit lib pkgs plugin; };
+            registerSource = builtins.readFile "${plugin}/hooks/register.ts";
+            literal =
+              name: builtins.head (builtins.match ''.*const ${name} =[[:space:]]*"([^"]*)";.*'' registerSource);
+            literals = map literal [
+              "SYSTEM"
+              "ASK"
+              "ERROR_PREFIX"
+            ];
+          in
+          pkgs.runCommandLocal "claude-code-websearch-check-test"
+            {
+              passthru.runtimeCheck = true;
+              nativeBuildInputs = [ pkgs.makeWrapper ];
+            }
+            ''
+              set -euo pipefail
+              export HOME=$PWD/home
+              export XDG_STATE_HOME=$PWD/state
+              mkdir -p "$HOME" "$XDG_STATE_HOME/kagi-search"
+              report="$XDG_STATE_HOME/kagi-search/claude-code-check.txt"
+
+              # Two-hop wrapper chain matching nixos.nix (makeShellWrapper + wrapProgram).
+              mk_chain() {
+                local dir="$PWD/$1"
+                shift
+                mkdir -p "$dir/bin"
+                {
+                  printf '#!%s\n' ${pkgs.runtimeShell}
+                  printf '# %s\n' "$@"
+                  printf 'exit 0\n'
+                } >"$dir/bin/.claude-wrapped"
+                chmod 755 "$dir/bin/.claude-wrapped"
+                makeShellWrapper "$dir/bin/.claude-wrapped" "$dir/bin/claude" --set HOP1 1
+                wrapProgram "$dir/bin/claude" --set HOP2 1
+              }
+
+              # 1. All literals in hop 2: passes and clears a stale report.
+              mk_chain chained ${lib.escapeShellArgs literals}
+              echo "stale" >"$report"
+              ${lib.getExe websearchCheck} "$PWD/chained/bin/claude"
+              if [ -e "$report" ]; then
+                echo "FAIL: chained wrapper failed or kept stale report:" >&2
+                cat "$report" >&2
+                exit 1
+              fi
+
+              # 2. Missing literal in hop 2: leaves a report naming it.
+              mk_chain missing ${lib.escapeShellArgs (lib.init literals)}
+              ${lib.getExe websearchCheck} "$PWD/missing/bin/claude" 2>/dev/null
+              if [ ! -f "$report" ] || ! grep -qF 'no longer contains:' "$report"; then
+                echo "FAIL: missing literal in hop 2 was not reported" >&2
+                exit 1
+              fi
+
+              # 3. Cyclic #! wrapper pair: terminates without hanging.
+              mkdir -p cyclic/bin
+              cat >cyclic/bin/a <<EOF
+              #!${pkgs.runtimeShell}
+              # $PWD/cyclic/bin/b
+              # ${lib.escapeShellArg (builtins.elemAt literals 0)}
+              exit 0
+              EOF
+              cat >cyclic/bin/b <<EOF
+              #!${pkgs.runtimeShell}
+              # $PWD/cyclic/bin/a
+              # ${lib.escapeShellArg (builtins.elemAt literals 1)}
+              # ${lib.escapeShellArg (builtins.elemAt literals 2)}
+              exit 0
+              EOF
+              chmod 755 cyclic/bin/a cyclic/bin/b
+              rm -f -- "$report"
+              timeout 10 ${lib.getExe websearchCheck} "$PWD/cyclic/bin/a"
+              if [ -e "$report" ]; then
+                echo "FAIL: cyclic wrappers failed or left a report:" >&2
+                cat "$report" >&2
+                exit 1
+              fi
+
+              echo "ok: claude-code-websearch-check contract" >"$out"
+            '';
       };
     };
 }

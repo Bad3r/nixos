@@ -38,14 +38,24 @@ pkgs.writeShellApplication {
 
     problems=()
     if binary=$(readlink -e -- "$claude") && [[ -x $binary ]]; then
-      # A launcher script (nixpkgs' makeWrapper) holds no strings of its own;
-      # the executables it names do.
-      scanned=("$binary")
-      if [[ $(head -c 2 -- "$binary") == '#!' ]]; then
-        while IFS= read -r named; do
-          if [[ -f $named && -x $named ]]; then scanned+=("$named"); fi
-        done < <(grep -o '/[^[:space:]"'"'"']*' -- "$binary" | sort -u)
-      fi
+      # Follow executable #! wrappers transitively (makeWrapper can stack them)
+      # so literals in the underlying binary are scanned, while avoiding cycles.
+      scanned=()
+      queue=("$binary")
+      declare -A seen=()
+      while ((''${#queue[@]} > 0)); do
+        cur=''${queue[0]}
+        queue=("''${queue[@]:1}")
+        cur=$(readlink -e -- "$cur") || continue
+        [[ -n ''${seen[$cur]+x} ]] && continue
+        seen[$cur]=1
+        scanned+=("$cur")
+        if [[ $(head -c 2 -- "$cur") == '#!' ]]; then
+          while IFS= read -r named; do
+            if [[ -f $named && -x $named ]]; then queue+=("$named"); fi
+          done < <(grep -o '/[^[:space:]"'"'"']*' -- "$cur" | sort -u)
+        fi
+      done
       for text in ${lib.escapeShellArgs literals}; do
         LC_ALL=C grep -qaF -- "$text" "''${scanned[@]}" || problems+=("no longer contains: $text")
       done
