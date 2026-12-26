@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import signal
 import sqlite3
 import stat
 import struct
@@ -316,6 +317,25 @@ def check_endpoint_host_strips_pasted_scheme() -> None:
         _resolve_endpoint_url({"R2_S3_ENDPOINT": "HTTPS://abc.r2.example.com/"})
         == "https://abc.r2.example.com"
     )
+
+
+def check_interrupt_exits_and_ignores_later_signals() -> None:
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    original_resolve_db_path = extract_mod.resolve_db_path
+    original_handlers = [signal.signal(signum, signal.SIG_DFL) for signum in signals]
+
+    def interrupt(_args: object) -> str:
+        signal.raise_signal(signal.SIGINT)
+        raise AssertionError("the interrupt did not stop the run")
+
+    extract_mod.resolve_db_path = interrupt
+    try:
+        expect_exit(130, extract_mod.main, ["test", "/file", "--output", "-"])
+        assert all(signal.getsignal(signum) == signal.SIG_IGN for signum in signals)
+    finally:
+        extract_mod.resolve_db_path = original_resolve_db_path
+        for signum, handler in zip(signals, original_handlers, strict=True):
+            signal.signal(signum, handler)
 
 
 def check_endpoint_order_matches_backups() -> None:
@@ -868,6 +888,7 @@ def main(argv: list[str] | None = None) -> int:
     check_env_unquoted_values_strip_padding(args.work)
     check_endpoint_host_strips_pasted_scheme()
     check_endpoint_order_matches_backups()
+    check_interrupt_exits_and_ignores_later_signals()
     check_private_output_dirs(args.work)
     check_sink_partial_cleanup_not_following_symlink(args.work)
     check_output_preserves_siblings(args.work)

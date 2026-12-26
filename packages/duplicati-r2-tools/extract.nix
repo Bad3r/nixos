@@ -117,6 +117,12 @@ stdenvNoCC.mkDerivation {
       --cache-dir "$work/cache" --output - test /tiny.txt > "$work/tiny.via-stdout"
     cmp "$work/tiny.out" "$work/tiny.via-stdout"
 
+    # A directory named "-" doesn't get in the way of stdout mode.
+    mkdir -p "$work/dash/-"
+    (cd "$work/dash" && "$bin" --db "$db" --source "file://$fixture" --passphrase-env FIX_PW \
+      --cache-dir "$work/cache" --output - test /tiny.txt) > "$work/tiny.via-stdout"
+    cmp "$work/tiny.out" "$work/tiny.via-stdout"
+
     # JSON summary lands on stderr; plaintext still goes to the sink.
     summary=$( "$bin" --db "$db" --source "file://$fixture" --passphrase-env FIX_PW \
       --cache-dir "$work/cache" --json --output "$work/tiny.j.out" test /tiny.txt 2>&1 >/dev/null )
