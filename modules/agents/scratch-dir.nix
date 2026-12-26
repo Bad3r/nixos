@@ -136,10 +136,14 @@ in
                 failed=1
               fi
             done < <(
-              find "$harness" -mindepth 1 -maxdepth 1 ! -name 'claude-[0-9]*' -print0
-              find "$harness" -mindepth 2 -maxdepth 2 -path "$harness/claude-[0-9]*" -type f -print0
-              find "$harness" -mindepth 3 -maxdepth 3 -path "$harness/claude-[0-9]*" ! -path '*/bundled-skills/*' -print0
+              unread=0
+              find "$harness" -ignore_readdir_race -mindepth 1 -maxdepth 1 ! -name 'claude-[0-9]*' -print0 || unread=1
+              find "$harness" -ignore_readdir_race -mindepth 2 -maxdepth 2 -path "$harness/claude-[0-9]*" -type f -print0 || unread=1
+              find "$harness" -ignore_readdir_race -mindepth 3 -maxdepth 3 -path "$harness/claude-[0-9]*" ! -path '*/bundled-skills/*' -print0 || unread=1
+              exit "$unread"
             )
+            # What find could not list was not checked.
+            wait "$!" || failed=1
           fi
 
           for dir in "$scratch"/*/; do
