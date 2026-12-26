@@ -258,6 +258,13 @@ class BackupGuardProperties(unittest.TestCase):
                 self.assertFalse(denied(bash(f"{command} -- -i.bak record.txt")))
                 self.assertTrue(denied(bash(f"{command} -i.bak -- -input")))
 
+    def test_double_quoted_line_continuation(self) -> None:
+        """Wrapping a quoted scratch path across source lines preserves the path."""
+        wrapped = TMP.replace("sessions", "ses\\\nsions")
+        self.assertFalse(denied(bash(f'cp report "{wrapped}/report.bak"')))
+        literal = TMP.replace("sessions", "ses\nsions")
+        self.assertTrue(denied(bash(f'cp report "{literal}/report.bak"')))
+
 
 if __name__ == "__main__":
     unittest.main()

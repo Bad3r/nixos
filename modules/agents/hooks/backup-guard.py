@@ -473,9 +473,16 @@ def segments(node: Node, ctx: Context) -> Iterator[Segment]:
 
 def string_segments(node: Node, ctx: Context) -> Iterator[Segment]:
     """The pieces of a double-quoted string."""
+    source = node.text or b""
+    end = 0
     for child in node.children:
+        # Tree-sitter leaves literal newlines between string_content nodes.
+        start = child.start_byte - node.start_byte
+        if start > end:
+            yield Segment(source[end:start].decode("utf-8", "replace"), quoted=True)
+        end = child.end_byte - node.start_byte
         if child.type == "string_content":
-            text = re.sub(r'\\([$`"\\\n])', r"\1", node_text(child))
+            text = re.sub(r'\\(?:([$`"\\])|\n)', r"\1", node_text(child))
             yield Segment(text, quoted=True)
         elif child.type in {"simple_expansion", "expansion"}:
             yield Segment(expansion(child, ctx), quoted=True)
