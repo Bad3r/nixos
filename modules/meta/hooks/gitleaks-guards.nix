@@ -1022,6 +1022,19 @@
             run_hook --changed
             expect_clean "clean replacement in index and worktree"
 
+            echo "hook-gitleaks-guards: staged credentials with pathspec or stage colons are scanned"
+            for colon_path in ":token.txt" "1:token.txt"; do
+              printf '%s_%s\n' "$pat_prefix" "$pat_body" > "$colon_path"
+              git --literal-pathspecs add -- "$colon_path"
+              echo ordinary > "$colon_path"
+              run_hook --changed
+              expect_finding "staged credential in $colon_path"
+              git --literal-pathspecs add -- "$colon_path"
+              run_hook --changed
+              expect_clean "clean replacement of $colon_path"
+              git --literal-pathspecs rm -qf -- "$colon_path"
+            done
+
             echo "hook-gitleaks-guards: deleted files and symlinks do not scan unchanged targets"
             git rm -q historical.txt
             ln -s "$work/changed/$changed_path" link.txt

@@ -524,6 +524,31 @@ PAGE
 	pass
 }
 
+# CommonMark forbids backticks in a backtick fence info string. Without that
+# rule, a paragraph starting with a triple-backtick inline code span opened an
+# unclosed fence and blanked the rest of the file to EOF, hiding every
+# violation below it.
+test_a_triple_backtick_code_span_at_line_start_does_not_open_a_fence() {
+	local repo
+	repo="$(make_repo leading-triple-span)"
+	write_page "${repo}" docs/page.md <<'PAGE'
+# Page
+
+```foo``` starts a line as an inline code span, not a fence.
+
+```` ``` ```` also starts a line as an inline code span.
+
+Prose below holds fixture-phrase, a dead [link](missing.md), and `docs/missing.md`.
+PAGE
+
+	run_hook "${repo}" docs/page.md
+	assert_violations 3 "leading triple-backtick span"
+	assert_err_has "docs/page.md:7: Prose below holds fixture-phrase" "phrase after inline span"
+	assert_err_has "docs/page.md:7: relative link target does not resolve: missing.md" "link after inline span"
+	assert_err_has "docs/page.md:7: backticked path does not exist: docs/missing.md" "backticked path after inline span"
+	pass
+}
+
 # A span closes only on a backtick run of its opening length (CommonMark), so
 # a double run is one span, a single backtick inside it is text, and an
 # unmatched run is literal. Toggling on every backtick left the second and
@@ -940,6 +965,7 @@ test_a_banned_phrase_in_prose_fails
 test_a_phrase_inside_a_fence_is_ignored
 test_a_fence_inside_a_blockquote_is_ignored
 test_a_quoted_fence_shown_inside_a_fence_does_not_close_it
+test_a_triple_backtick_code_span_at_line_start_does_not_open_a_fence
 test_a_phrase_inside_a_code_span_is_ignored
 test_link_destinations_and_urls_are_not_scanned
 test_link_text_is_scanned

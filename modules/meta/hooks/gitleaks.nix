@@ -235,18 +235,27 @@
               snapshot=$(mktemp -d)
               trap 'rm -rf -- "$snapshot"' EXIT
               scan_changed() {
-                local repo=$1 destination=$2 path mode
+                local repo=$1 destination=$2 path mode filemode blob _rest
                 local count=0
                 mkdir -p "$destination"
                 git_in_repo "$repo" diff --cached --name-only --diff-filter=ACMRT -z > "$snapshot/staged"
                 git_in_repo "$repo" diff --name-only --diff-filter=ACMRT -z > "$snapshot/working"
                 git_in_repo "$repo" ls-files --others --exclude-standard -z >> "$snapshot/working"
                 while IFS= read -r -d "" path; do
-                  mode=$(git_in_repo "$repo" ls-files -s -- "$path")
-                  case "$mode" in
-                    100644\ *|100755\ *)
+                  # --literal-pathspecs prevents a leading `:` from reading as
+                  # pathspec magic or glob characters from matching another
+                  # index entry; cat-file blob avoids `git show ":$path"`
+                  # parsing a leading `[0-3]:` as a merge stage prefix.
+                  mode=$(git_in_repo "$repo" --literal-pathspecs ls-files -s -- "$path")
+                  filemode=""
+                  blob=""
+                  if [ -n "$mode" ]; then
+                    read -r filemode blob _rest <<< "$mode"
+                  fi
+                  case "$filemode" in
+                    100644|100755)
                       mkdir -p -- "$destination/index/$(dirname -- "$path")"
-                      git_in_repo "$repo" show ":$path" > "$destination/index/$path"
+                      git_in_repo "$repo" cat-file blob "$blob" > "$destination/index/$path"
                       if [ "$repo" = secrets ] && is_binary "$destination/index/$path"; then
                         rm -- "$destination/index/$path"
                         echo "hook-gitleaks: skipping binary file in $repo (index)" >&2
