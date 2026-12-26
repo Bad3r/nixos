@@ -55,9 +55,15 @@ writeShellApplication {
 
     parse_range() {
       local val="$1"
+      MIN=""
+      MAX=""
       if [[ "$val" == *:* ]]; then
         local left="''${val%%:*}"
         local right="''${val#*:}"
+        if [[ -z "$left" && -z "$right" ]]; then
+          echo -e "''${RED}Error: invalid duration range '$val' (expected MIN[:MAX], MIN, or :MAX)''${NC}" >&2
+          exit 1
+        fi
         if [[ -n "$left" ]]; then
           MIN=$(parse_duration "$left")
         fi

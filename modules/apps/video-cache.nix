@@ -341,6 +341,27 @@ in
               exit 1
             fi
 
+            # 6. Empty duration ranges are rejected and repeated -d resets bounds.
+            if duration_playlist -d : >actual-d-colon.out 2>actual-d-colon.err; then
+              echo "-d : unexpectedly succeeded" >&2
+              exit 1
+            fi
+            if ! grep -Fq "invalid duration range" actual-d-colon.err; then
+              echo "-d : failed with an unexpected error" >&2
+              cat actual-d-colon.err >&2
+              exit 1
+            fi
+            duration_playlist -d 15m -d :10m >actual-d-reset-min
+            if ! diff -u duration-both actual-d-reset-min; then
+              echo "-d 15m -d :10m kept the previous lower bound" >&2
+              exit 1
+            fi
+            duration_playlist -d 1m:5m -d 10m >actual-d-reset-max
+            if ! diff -u duration-ten actual-d-reset-max; then
+              echo "-d 1m:5m -d 10m kept the previous upper bound" >&2
+              exit 1
+            fi
+
             touch "$out"
           '';
     };
