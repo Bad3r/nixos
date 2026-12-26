@@ -105,6 +105,31 @@ let
         '';
       };
 
+      expiryService = trashDirs: {
+        # For newuidmap and newgidmap.
+        path = [ "/run/wrappers" ];
+        serviceConfig = {
+          Type = "oneshot";
+          User = owner;
+          # The owner can replace a directory in the trash with a link, so the
+          # service gets no capabilities. In a user namespace, as with
+          # `podman unshare`, the owner can delete read-only directories and
+          # files of rootless containers.
+          ProtectSystem = "strict";
+          ReadWritePaths = map (dir: "-\"${dir}\"") trashDirs;
+          PrivateTmp = true;
+          ExecStart = lib.escapeShellArgs (
+            [
+              (lib.getExe' pkgs.util-linux "unshare")
+              "--map-root-user"
+              "--map-auto"
+              (lib.getExe cfg.expirePackage)
+            ]
+            ++ trashDirs
+          );
+        };
+      };
+
       ripCompletion = pkgs.writeTextFile {
         name = "rip-zsh-completion";
         destination = "/share/zsh/site-functions/_rip";
@@ -267,64 +292,18 @@ let
             "/home/${owner}/.local/share/Trash".L.argument = cfg.trashPath;
           };
 
-          services.rip-expire-trash = {
-            description = "Delete trash entries older than ten days";
-            serviceConfig = {
-              Type = "oneshot";
-              User = owner;
-              # Trashed directories can be read-only, or hold files of another
-              # user, such as those of a rootless container. These capabilities
-              # delete them. The owner can replace a directory in the trash with a
-              # link, so everything outside it is read-only or hidden.
-              AmbientCapabilities = [
-                "CAP_DAC_OVERRIDE"
-                "CAP_FOWNER"
-              ];
-              CapabilityBoundingSet = [
-                "CAP_DAC_OVERRIDE"
-                "CAP_FOWNER"
-              ];
-              ProtectSystem = "strict";
-              ReadWritePaths = [ cfg.trashPath ];
-              PrivateTmp = true;
-              PrivateDevices = true;
-              InaccessiblePaths = [ "/dev/shm" ];
-              ProtectKernelTunables = true;
-              ProtectControlGroups = true;
-              NoNewPrivileges = true;
-              ExecStart = lib.escapeShellArgs [
-                (lib.getExe cfg.expirePackage)
-                cfg.trashPath
-              ];
+          services = {
+            rip-expire-trash = expiryService [ cfg.trashPath ] // {
+              description = "Delete trash entries older than ten days";
             };
-          };
-          # The owner can replace these directories themselves with links, so this
-          # service gets no capabilities. The user namespace lets it delete
-          # read-only directories and files of rootless containers, as
-          # `podman unshare` does.
-          services.rip-expire-user-trash = {
-            description = "Delete entries older than ten days from the other trash directories";
-            # For newuidmap and newgidmap.
-            path = [ "/run/wrappers" ];
-            serviceConfig = {
-              Type = "oneshot";
-              User = owner;
-              ProtectSystem = "strict";
-              ReadWritePaths = map (path: "-${path}") userTrashPaths;
-              StateDirectory = "rip-expire-user-trash";
-              # These directories held entries before anything expired there, so
-              # nothing is deleted in the first ten days.
-              ExecCondition = "${lib.getExe trashNotice} %S/rip-expire-user-trash/first-run";
-              PrivateTmp = true;
-              ExecStart = lib.escapeShellArgs (
-                [
-                  (lib.getExe' pkgs.util-linux "unshare")
-                  "--map-root-user"
-                  "--map-auto"
-                  (lib.getExe cfg.expirePackage)
-                ]
-                ++ userTrashPaths
-              );
+            rip-expire-user-trash = lib.recursiveUpdate (expiryService userTrashPaths) {
+              description = "Delete entries older than ten days from the other trash directories";
+              serviceConfig = {
+                StateDirectory = "rip-expire-user-trash";
+                # These directories held entries before anything expired there, so
+                # nothing is deleted in the first ten days.
+                ExecCondition = "${lib.getExe trashNotice} %S/rip-expire-user-trash/first-run";
+              };
             };
           };
           timers = lib.genAttrs [ "rip-expire-trash" "rip-expire-user-trash" ] (_: {
