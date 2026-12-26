@@ -405,7 +405,7 @@ def main() -> int:
             "INSERT INTO FileLookup VALUES (?, 1, ?, ?, ?)",
             (file_id_seq, rel_name, spec.blockset_id, file_id_seq + 1000),
         )
-        fileset_entries.append((1, file_id_seq, SNAPSHOT_TS))
+        fileset_entries.append((1, file_id_seq, 621_355_968_000_000_000 + SNAPSHOT_TS * 10_000_000))
         file_id_seq += 1
 
     for spec in files:

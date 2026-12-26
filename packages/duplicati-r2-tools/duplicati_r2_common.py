@@ -96,7 +96,11 @@ def parse_snapshot(value: str | None) -> tuple[str, int | str] | None:
 def iso_utc(epoch: int | None) -> str:
     if epoch is None:
         return "-"
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (
+        datetime.fromtimestamp(epoch, tz=timezone.utc)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
 
 
 def human_size(n: int | None) -> str:

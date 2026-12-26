@@ -82,6 +82,9 @@ stdenvNoCC.mkDerivation {
     # cmd_ls --json must emit mtime as ISO-8601 (same schema as the other commands).
     "$bin" --db "$db" --json ls test /data | grep -q '"mtime":"2026-'
 
+    "$bin" --db "$db" --json stat test /data/one.txt \
+      | jq -e '.mtime == "2026-01-31T22:53:20Z" and .snapshot_timestamp == "2026-02-01T00:00:00Z"' >/dev/null
+
     # Symlink rows (BlocksetID = -200) must be labelled as "symlink", not "file".
     "$bin" --db "$db" --json ls test /data | grep -q '"name":"link.txt","type":"symlink"'
 
