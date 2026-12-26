@@ -128,8 +128,8 @@ submodule_history() {
 			# from it, its tags count as local.
 			pushed_tags=()
 			if [[ -n $(git tag) ]]; then
-				# The empty value keeps git from the SSH_ASKPASS dialog.
-				export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=
+				# Without these, git and ssh can open the SSH_ASKPASS dialog.
+				export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS='' SSH_ASKPASS_REQUIRE=never
 				mapfile -t pushed_tags < <(git remote | while IFS= read -r remote; do
 					git ls-remote --tags --refs "${remote}" </dev/null || true
 				done |

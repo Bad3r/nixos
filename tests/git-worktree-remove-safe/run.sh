@@ -316,14 +316,14 @@ test_asks_every_submodule_remote_for_tags() {
 	git -C "${sub}" fetch -q "${fork}" tag fork-release
 	# A remote that does not answer, listed before the one with the tag.
 	# shellcheck disable=SC2016 # Expanded by the remote helper.
-	printf '%s\n' '#!/bin/sh' 'echo "${GIT_ASKPASS-unset}" >"$2"' 'exit 1' >"${tmpdir}/bin/git-remote-askpass"
+	printf '%s\n' '#!/bin/sh' 'echo "${GIT_ASKPASS-unset}${SSH_ASKPASS_REQUIRE-unset}" >"$2"' 'exit 1' >"${tmpdir}/bin/git-remote-askpass"
 	chmod +x "${tmpdir}/bin/git-remote-askpass"
 	git -C "${sub}" remote add broken "askpass::${tmpdir}/askpass"
 	git -C "${sub}" remote add fork "${fork}"
 
 	(cd "${repo}" && PATH="${tmpdir}/bin:${PATH}" GIT_ASKPASS=dialog "${SUT}" "${worktree}") 2>/dev/null
 	assert_worktree_removed "${repo}" "${worktree}"
-	[[ -f ${tmpdir}/askpass && -z $(<"${tmpdir}/askpass") ]] || {
+	[[ $(<"${tmpdir}/askpass") == never ]] || {
 		printf 'FAIL: git can ask for a password in a dialog\n' >&2
 		exit 1
 	}
