@@ -59,8 +59,11 @@ ANSWERED = {
     status: re.compile(rf"(?:{commands})(?:[\s)]|$)") for status, commands in ANSWERS.items()
 }
 SETUP = re.compile(r"(?:cd|pushd|echo|printf|export|set|true)(?:[\s)]|$)")
-# bash's "bash: line 1: cd: /x: ..." and zsh's "zsh:cd:1: ...": exits 1 like a search without hits.
-SETUP_FAILED = re.compile(r"^(?:[^\s:]+: ?)?(?:line \d+: )?(?:cd|pushd):(?:\d+:)? ", re.MULTILINE)
+# An error from the shell itself, such as a failed cd, export or redirection, also exits 1:
+# "bash: line 1: cd: /x: ...", "zsh:cd:1: ...", "(eval):1: ...".
+SHELL_ERROR = re.compile(
+    r"^(?:(?:\S*/)?(?:ba|da|z)?sh: |(?:\(eval\)|(?:\S*/)?zsh):(?:\w+:)?\d+: )", re.MULTILINE
+)
 STATEMENT_END = re.compile(r";|\|\||(?<![&|])&(?!&)")
 PIPE = re.compile(r"\|&?")
 # A line that ends in one of these goes on in the next line.
@@ -554,7 +557,7 @@ def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, i
 def is_answer(command: str, status: int | None, error: str) -> bool:
     """Whether an exit status is the documented answer of the command's last statement."""
     answer = ANSWERED.get(status) if status is not None else None
-    if not answer or SETUP_FAILED.search(error):
+    if not answer or SHELL_ERROR.search(error):
         return False
     code = CONTINUED.sub(r"\1 ", shell_code(command)[0].strip())
     last_line = REDIRECT.sub("", (code.splitlines() or [""])[-1])

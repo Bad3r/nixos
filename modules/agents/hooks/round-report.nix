@@ -185,11 +185,12 @@ in
               "1 make && cat log | rg foo" "1 make &&\n rg foo" "1 (make && rg foo)"; do
               fail "''${call#* }" "''${call%% *}"
             done
-            # A directory that is missing also exits 1, but then the search never ran.
-            for message in "bash: line 1: cd: /missing: No such file or directory" "zsh:cd:1: no such file or directory: /missing"; do
-              payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
+            # Setup that fails also exits 1, but then the search never ran.
+            for message in "bash: line 1: cd: /missing: No such file or directory" "zsh:cd:1: no such file or directory: /missing" \
+              "/bin/bash: line 1: /nope/f: No such file or directory" "(eval):1: no such file or directory: /nope/f"; do
+              payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && echo x > /nope/f && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
             done
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (20)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (22)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }
