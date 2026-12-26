@@ -153,7 +153,9 @@ def _restored_on_error(path: Path) -> Generator[None]:  # noqa: C901
 
 
 def load_hashes(path: Path) -> dict[str, Any]:
-    """Load hashes.json file.
+    """Load hashes.json file, unless another updater is changing it.
+
+    That one writes the new version before its hashes are known.
 
     Args:
         path: Path to hashes.json file
@@ -162,7 +164,8 @@ def load_hashes(path: Path) -> dict[str, Any]:
         Parsed JSON data as dictionary
 
     """
-    return cast("dict[str, Any]", json.loads(path.read_text()))
+    with _package_lock(path):
+        return cast("dict[str, Any]", json.loads(path.read_text()))
 
 
 def save_hashes(path: Path, data: dict[str, Any]) -> None:

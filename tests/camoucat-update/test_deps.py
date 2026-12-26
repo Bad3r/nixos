@@ -186,13 +186,14 @@ class DependencyHashTest(unittest.TestCase):
         script = (
             "import sys; from pathlib import Path; from updater import *\n"
             "path = Path(sys.argv[1])\n"
+            "if sys.argv[2] == 'load': load_hashes(path)\n"
             "if sys.argv[2] == 'save': save_hashes(path, {})\n"
             "with restored_on_error(path): path.write_text('second')\n"
         )
         command = [sys.executable, "-c", script, self.hashes]
         environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
         with restored_on_error(self.hashes):
-            for action in ("save", "update"):
+            for action in ("load", "save", "update"):
                 with self.subTest(action=action):
                     second = subprocess.run(
                         [*command, action],
@@ -203,6 +204,8 @@ class DependencyHashTest(unittest.TestCase):
                     )
                     self.assertEqual(second.returncode, 1)
                     self.assertIn("Another updater is changing", second.stderr)
+                    if action == "load":
+                        self.assertIn("in load_hashes", second.stderr)
                     self.assertEqual(self.hashes.read_text(), BEFORE)
             save_hashes(self.hashes, {"version": "2.0"})
         self.assertEqual(load_hashes(self.hashes), {"version": "2.0"})
