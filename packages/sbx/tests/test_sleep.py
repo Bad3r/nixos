@@ -146,11 +146,11 @@ class SleepTest(Fixture):
     def test_vanished_sandboxes_are_skipped(self) -> None:
         """A domain another client removes mid-phase fails neither pause nor save."""
         self.fake.vanished.add("sbx-a")
-        _, code = self.phase("pause")
-        self.assertEqual(code, 0)
+        actions, code = self.phase("pause")
+        self.assertEqual((actions, code), ([{"sandbox": "b", "action": "paused"}], 0))
         self.assertEqual(self.states(), {"a": "running", "b": "paused"})
-        _, code = self.phase("save")
-        self.assertEqual(code, 0)
+        actions, code = self.phase("save")
+        self.assertEqual((actions, code), ([{"sandbox": "b", "action": "saved"}], 0))
         self.assertEqual(self.states(), {"a": "running", "b": "shutoff"})
 
     def test_resume_retries_unresolved_sandboxes(self) -> None:
@@ -241,12 +241,21 @@ class SleepTest(Fixture):
 
     def test_save_past_its_budget_aborts_the_job(self) -> None:
         """A save still running at the budget is aborted, and the guest keeps running."""
-        self.fake.before_save = lambda: None
-        with mock.patch("sbx.sleep.SAVE_BUDGET", 0):
+        now = 0.0
+
+        def expire() -> None:
+            nonlocal now
+            now = 1.0
+
+        self.fake.before_save = expire
+        with (
+            mock.patch("sbx.sleep.SAVE_BUDGET", 0.5),
+            mock.patch("sbx.sleep.time.monotonic", side_effect=lambda: now),
+        ):
             _, code = self.phase("save")
         self.assertEqual(code, 1)
         self.assertEqual(self.fake.aborted, ["sbx-a"])
-        self.assertIn("ran past 0 s", self.errors)
+        self.assertIn("ran past 0.5 s", self.errors)
         self.assertEqual(self.states(), {"a": "running", "b": "running"})
 
     def test_sigterm_aborts_the_save(self) -> None:
@@ -261,6 +270,30 @@ class SleepTest(Fixture):
         self.assertEqual(self.fake.aborted, ["sbx-a"])
         self.assertIn("sbx was stopped", self.errors)
         self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+
+    def test_sigterm_between_saves_stops_before_next_sandbox(self) -> None:
+        """SIGTERM arriving as one save completes prevents recording or saving the next."""
+        real_save = self.fake.managed_save
+
+        def save_and_signal(domain: str) -> None:
+            real_save(domain)
+            if domain == "sbx-a":
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        with mock.patch.object(self.fake, "managed_save", side_effect=save_and_signal):
+            actions, code = self.phase("save")
+        self.assertEqual(code, 1)
+        self.assertEqual(actions, [{"sandbox": "a", "action": "saved"}])
+        self.assertEqual(self.states(), {"a": "shutoff", "b": "running"})
+        self.assertEqual(self.record("saved"), ["a"])
+        self.assertIn("sbx was stopped", self.errors)
+
+    def test_unexpected_save_exception_fails_phase(self) -> None:
+        """A non-SbxError exception in the save thread fails save instead of reporting saved."""
+        with mock.patch.object(self.fake, "managed_save", side_effect=RuntimeError("boom")):
+            actions, code = self.phase("save")
+        self.assertEqual((actions, code), ([], 1))
+        self.assertIn("boom", self.errors)
 
     def test_held_lock(self) -> None:
         """A lock another command keeps fails each phase after a bounded wait."""

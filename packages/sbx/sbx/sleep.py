@@ -64,6 +64,14 @@ def store_name(path: str | None) -> str | None:
     return None if path is None else STORE_HASH.sub("", Path(path).name)
 
 
+def _stop_reason(stop: threading.Event, deadline: float) -> str | None:
+    if stop.is_set():
+        return "sbx was stopped"
+    if time.monotonic() >= deadline:
+        return f"the phase ran past {SAVE_BUDGET} s"
+    return None
+
+
 class Sleep:
     """One host sleep phase over every sandbox of the calling user."""
 
@@ -257,25 +265,30 @@ class Sleep:
 
     def _save_one(
         self, backend: Backend, sandbox: Sandbox, deadline: float, stop: threading.Event
-    ) -> None:
-        """Managed-save one sandbox, aborting the job at the deadline or on SIGTERM."""
+    ) -> bool:
+        """Managed-save one sandbox; return False when it vanished before the save."""
         done = threading.Event()
-        failures: list[SbxError] = []
+        failures: list[BaseException] = []
+        vanished = False
 
         def work() -> None:
+            nonlocal vanished
             try:
                 backend.managed_save(sandbox.domain.name)
             except SbxError as failure:
-                if failure.code != "not-found":
+                if failure.code == "not-found":
+                    vanished = True
+                else:
                     failures.append(failure)
+            except Exception as failure:  # noqa: BLE001
+                failures.append(failure)
             finally:
                 done.set()
 
         threading.Thread(target=work, daemon=True).start()
         while not done.wait(0.2):
-            if not stop.is_set() and time.monotonic() < deadline:
+            if (why := _stop_reason(stop, deadline)) is None:
                 continue
-            why = "sbx was stopped" if stop.is_set() else f"the phase ran past {SAVE_BUDGET} s"
             try:
                 # The guest runs on once its save job is aborted.
                 backend.abort_job(sandbox.domain.name)
@@ -285,8 +298,11 @@ class Sleep:
             msg = f"{sandbox.name} failed to save, so the host did not sleep: {why}"
             raise SbxError(msg, code="save-aborted")
         if failures:
-            msg = f"{sandbox.name} failed to save, so the host did not sleep: {failures[0]}"
-            raise SbxError(msg, code=failures[0].code)
+            failure = failures[0]
+            msg = f"{sandbox.name} failed to save, so the host did not sleep: {failure}"
+            code = failure.code if isinstance(failure, SbxError) else "libvirt"
+            raise SbxError(msg, code=code)
+        return not vanished
 
     def save(self) -> None:
         """Destroy sandboxes past their TTL, then managed-save the rest; stop at a failure."""
@@ -317,9 +333,12 @@ class Sleep:
                     return
                 self._check_room(keep)
                 for sandbox in keep:
+                    if (why := _stop_reason(stop, deadline)) is not None:
+                        msg = f"{sandbox.name} failed to save, so the host did not sleep: {why}"
+                        raise SbxError(msg, code="save-aborted")
                     self._note("saved", sandbox.name)
-                    self._save_one(backend, sandbox, deadline, stop)
-                    self._emit(sandbox.name, "saved")
+                    if self._save_one(backend, sandbox, deadline, stop):
+                        self._emit(sandbox.name, "saved")
         finally:
             signal.signal(signal.SIGTERM, previous)
 
