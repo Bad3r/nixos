@@ -160,12 +160,11 @@ writeShellApplication {
           ((removed++)) || true
           continue
         fi
-        # Probe a file without a duration on every scan: it may still be recording.
-        [[ "$record" != "N/A"$'\t'* ]] || continue
         filepath="''${record#*$'\t'}"
         # A scan never yields an empty, `.` or `..` segment.
         if [[ "$filepath" == "''${VIDEO_DIR%/}"/* && ! "$filepath" =~ /\.{0,2}/ && -f "$filepath" ]]; then
-          printf '%s\n' "$record"
+          # Probe a file without a duration on every scan: it may still be recording.
+          [[ "$record" == "N/A"$'\t'* ]] || printf '%s\n' "$record"
         else
           ((removed++)) || true
         fi
