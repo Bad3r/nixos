@@ -214,6 +214,9 @@ in
           && !(lib.hasInfix "conntrack -D" clearPreText)
         ) "workload-grants ExecStartPre does not clear live grants when allow is empty";
         assert lib.assertMsg (
+          !guestWithoutGrants.systemd.services.workload-grants.stopIfChanged
+        ) "a helper request during a switch can start the old workload-grants unit";
+        assert lib.assertMsg (
           hasClearCommands clearEmptyText
           && lib.hasInfix "conntrack -D -f ipv4 -m" clearEmptyText
           && lib.hasInfix "nft destroy table inet workload_grants" clearEmptyText

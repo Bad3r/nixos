@@ -650,6 +650,21 @@ class NftKernelTest(unittest.TestCase):
         kernel = NftKernel(TOOLS, Recorder({"-j rule": (0, json.dumps(rules), "")}))
         self.assertEqual(kernel.routes(30900), {Route("vn-sbx", SANDBOX, DEV)})
 
+    def test_route_of_a_removed_bridge(self) -> None:
+        """A rule whose bridge is gone is still a grant's route, so a sync can delete it."""
+        rules = [
+            {
+                "priority": 30900,
+                "src": "172.16.2.50",
+                "dst": "172.16.1.10",
+                "iif": "vn-sbx",
+                "iif_detached": None,
+                "table": "main",
+            }
+        ]
+        kernel = NftKernel(TOOLS, Recorder({"-j rule": (0, json.dumps(rules), "")}))
+        self.assertEqual(kernel.routes(30900), {Route("vn-sbx", SANDBOX, DEV)})
+
 
 # A sandbox creation token, not a credential.
 TOKEN = "c" * 16

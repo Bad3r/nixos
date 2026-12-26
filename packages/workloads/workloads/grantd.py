@@ -363,8 +363,9 @@ class NftKernel:
             rules = cast("list[Record]", json.loads(output or "[]"))
             routes: set[Route] = set()
             for rule in rules:
+                # ip adds iif_detached once the bridge is gone; the route is still a grant's.
                 if (
-                    set(rule) != {"priority", "iif", "src", "dst", "table"}
+                    set(rule) - {"iif_detached"} != {"priority", "iif", "src", "dst", "table"}
                     or rule["table"] != "main"
                 ):
                     msg = (

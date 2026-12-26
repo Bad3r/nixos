@@ -493,6 +493,9 @@ let
               after = [ "nftables.service" ];
               # A reload restores the chains after a flushed ruleset.
               unitConfig.ReloadPropagatedFrom = [ "nftables.service" ];
+              # Between a stop and a later start, a helper request could start
+              # the old definition, and the start would then skip the clearing.
+              stopIfChanged = false;
               serviceConfig = {
                 Type = "oneshot";
                 RemainAfterExit = true;
