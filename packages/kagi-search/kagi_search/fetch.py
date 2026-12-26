@@ -90,8 +90,8 @@ def normalize_url(url: str) -> str:
         msg = "the URL names no host"
         raise InvalidURLError(msg)
     try:
-        ascii_host = host.encode("idna").decode("ascii")
-    except UnicodeError:
+        ascii_host = urls.request_host(url)
+    except urls.UrlError:
         msg = f"cannot encode the host name {host}"
         raise InvalidURLError(msg) from None
     netloc = f"[{ascii_host}]" if ":" in ascii_host else ascii_host

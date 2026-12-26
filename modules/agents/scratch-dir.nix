@@ -40,7 +40,6 @@ in
           pkgs.jq
           pkgs.gnugrep
           pkgs.procps
-          pkgs.trash-cli
         ];
         text = ''
           scratch=${lib.escapeShellArg scratchDir}
@@ -96,11 +95,23 @@ in
             return "$unread"
           }
 
-          # The unit can only write to the scratch root, and trash-put would pick the
-          # trash of the whole volume.
-          toTrash() {
-            trash-put --trash-dir "$scratch/.Trash-$(id -u)" -- "$1"
-          }
+          # trash-put copies what it cannot rename. If a folder is swapped for a link,
+          # that would put private files where Codex can read them. A rename cannot
+          # leave the scratch root, the only path the unit can write to.
+          toTrash() (
+            umask 077
+            trash="$scratch/.Trash-$(id -u)"
+            mkdir -p "$trash/files" "$trash/info" || exit 1
+            info="$(mktemp "$trash/info/''${1##*/}.XXXXXX.trashinfo")" || exit 1
+            name="''${info##*/}"
+            printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' \
+              "$(jq -rn --arg path "$1" '$path | @uri | gsub("%2F"; "/")')" \
+              "$(date +%Y-%m-%dT%H:%M:%S)" >"$info" || exit 1
+            mv --no-copy -T -- "$1" "$trash/files/''${name%.trashinfo}" || {
+              rm -- "$info"
+              exit 1
+            }
+          )
 
           # A killed process leaves its socket file behind, so look for an open one.
           # Only names are compared, because a process can bind a relative path.

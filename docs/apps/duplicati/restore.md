@@ -12,7 +12,7 @@ One file or a small glob from a large archive comes back faster with [duplicati-
 1. Show how many files match and how much the restore downloads:
 
    ```bash
-   sudo scripts/duplicati/duplicati-r2-restore.sh --dry-run <slug> '.*\.pdf$'
+   sudo scripts/duplicati/duplicati-r2-restore.sh --dry-run <target> '.*\.pdf$'
    ```
 
 2. Restore them to a directory on a disk, below one that only root or you can write to.
@@ -20,7 +20,7 @@ One file or a small glob from a large archive comes back faster with [duplicati-
 
    ```bash
    sudo scripts/duplicati/duplicati-r2-restore.sh \
-     --restore-path /<disk>/restore <slug> '.*\.pdf$'
+     --restore-path /<disk>/restore <target> '.*\.pdf$'
    ```
 
 3. Compare the restored files with the count from the dry run, which includes directories and symlinks.
@@ -71,7 +71,7 @@ Limit the cache on a host with little free memory:
 
 ```bash
 sudo scripts/duplicati/duplicati-r2-restore.sh \
-  --restore-path /<disk>/restore <slug> '.*' -- \
+  --restore-path /<disk>/restore <target> '.*' -- \
   --restore-volume-cache-hint=2gb
 ```
 

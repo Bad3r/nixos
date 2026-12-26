@@ -32,6 +32,22 @@ let
       packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
       extraInputs = pkgs: [ pkgs.nixVersions.latest ];
     };
+    fdf = {
+      dir = ../../tests/fdf;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        [
+          (pkgs.callPackage ../../packages/fdf {
+            # fzf needs a terminal, so this one only returns what a test asks for.
+            fzf = pkgs.writeShellScriptBin "fzf" ''
+              printf "''${FZF_OUTPUT-}"
+              exit "''${FZF_STATUS-0}"
+            '';
+          })
+        ];
+      extraInputs = _: [ ];
+    };
     rip = {
       dir = ../../tests/rip;
       subjects = [ ];
@@ -40,6 +56,16 @@ let
         pkgs.trash-cli
         pkgs.gnugrep
       ];
+    };
+    display-hotplug = {
+      dir = ../../tests/display-hotplug;
+      subjects = [
+        {
+          src = ../../modules/apps/i3wm/_display-hotplug.py;
+          dest = "modules/apps/i3wm/_display-hotplug.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
     };
     rip-expire-trash = {
       dir = ../../tests/rip-expire-trash;
@@ -422,6 +448,24 @@ let
       ];
       extraInputs = pkgs: [ pkgs.python3 ];
     };
+    flameshot = {
+      dir = ../../tests/flameshot;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        let
+          fragment = import ../../tests/flameshot/screenshot-dir.nix {
+            pictures = "/fixture/Family's Photos";
+            inherit (pkgs) lib;
+          };
+        in
+        [
+          (pkgs.writeShellScriptBin "flameshot-screenshot-dir-fragment" ''
+            cat ${pkgs.writeText "flameshot-fragment.sh" fragment}
+          '')
+        ];
+      extraInputs = _: [ ];
+    };
     restringer-update = {
       dir = ../../tests/restringer-update;
       subjects =
@@ -518,6 +562,21 @@ let
         pkgs.jq
         pkgs.gnused
       ];
+    };
+    direnv = {
+      dir = ../../tests/direnv;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        let
+          stdlib = import ../../tests/direnv/stdlib.nix;
+        in
+        [
+          (pkgs.writeShellScriptBin "direnv-stdlib-fixture" ''
+            cat ${pkgs.writeText "direnv-stdlib.sh" stdlib}
+          '')
+        ];
+      extraInputs = _: [ ];
     };
     python-docs-publisher = {
       dir = ../../tests/python-docs-publisher;
@@ -620,6 +679,19 @@ let
           })
         ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
+    };
+    kernel-reboot-required = {
+      dir = ../../tests/kernel-reboot-required;
+      subjects = [
+        {
+          src = ../../scripts/check-kernel-reboot-required.sh;
+          dest = "scripts/check-kernel-reboot-required.sh";
+        }
+      ];
+      extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.python3
+      ];
     };
     kitty-ssh-url-handler = {
       dir = ../../tests/kitty-ssh-url-handler;
