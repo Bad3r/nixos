@@ -73,10 +73,10 @@ CONTINUED = re.compile(r"(&&|\|)\s*\n\s*")
 SHELL_TOKEN = re.compile(
     r"""
     (?P<dropped>\\\n | (?<![^\s;&|()])\#[^\n]*)
-    | (?P<masked>\\. | \$'(?:\\.|[^'\\])*+(?:'|\Z) | '[^']*(?:'|\Z))
+    | (?P<masked>\\. | \$'(?:\\.|[^'\\])*+(?:'|\Z) | '[^']*(?:'|\Z) | `(?:\\.|[^`\\])*+(?:`|\Z))
     | (?P<heredoc>(?<!<)<<(?P<tabs>-?)[ \t]*\\?(?P<quote>['"]?)(?P<tag>[A-Za-z_][\w.-]*)(?P=quote))
     | (?P<quoted>")
-    | (?P<substitution>\$\()
+    | (?P<substitution>[$<>]\()
     | (?P<newline>\n)
     | (?P<code>.)
     """,
@@ -525,7 +525,7 @@ def heredoc_end(text: str, pos: int, heredoc: re.Match[str]) -> int:
 def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, int]:
     """The shell code from pos, and where it ends: at its closing parenthesis when nested.
 
-    Quoted text and command substitutions become "_"; comments and heredoc
+    Quoted text and command and process substitutions become "_"; comments and heredoc
     bodies are dropped, so any operator left belongs to the code itself. Code
     quoted for another program, such as an ssh host's shell, is not read.
     """
