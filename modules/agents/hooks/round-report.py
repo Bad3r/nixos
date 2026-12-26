@@ -588,7 +588,7 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
             inner = f"set -o pipefail; {inner}"
         if not is_answer(inner, status, error):
             return False
-        pipelines[-1] = ["true"]
+        pipelines[-1][-1] = "true"
     elif not answer.match(pipelines[-1][-1]):
         return False
     # A pipeline's status is its last command's, or with pipefail any command's: then a

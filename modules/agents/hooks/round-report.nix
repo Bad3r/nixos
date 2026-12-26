@@ -186,7 +186,7 @@ in
               "1 pgrep -F /no/pid x" "1 pgrep -f --pidfile=/no/pid x" "1 make && rg foo" "1 cd sub && make && git diff --stat" "1 cd sub && make" \
               "1 make && cat log | rg foo" "1 make &&\n rg foo" "1 (make && rg foo)" "1 make && (cd sub; rg foo)" "1 make && (cd sub\n rg foo)" \
               "1 set -o pipefail; cat /nope | cmp - b" "1 make > >(tee log | rg foo)" "1 make \`x; rg foo\`" \
-              "1 out=\$(make)" "1 set -o pipefail; out=\$(cat /nope | cmp - b)" "1 make && hits=\$(rg foo)" "1 out=\\\"\$(rg foo)\$(make)\\\""; do
+              "1 out=\$(make)" "1 set -o pipefail; out=\$(cat /nope | cmp - b)" "1 set -o pipefail; cat /nope | out=\$(cmp a b)" "1 make && hits=\$(rg foo)" "1 out=\\\"\$(rg foo)\$(make)\\\""; do
               fail "''${call#* }" "''${call%% *}"
             done
             # Setup that fails also exits 1, but then the search never ran.
@@ -194,7 +194,7 @@ in
               "/bin/bash: line 1: /nope/f: No such file or directory" "(eval):1: no such file or directory: /nope/f"; do
               payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && echo x > /nope/f && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
             done
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (31)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (32)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }
