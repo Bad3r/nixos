@@ -358,11 +358,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
 
 
 def _requested(url: str) -> str:
-    """The URL as the browser spells it, and so the host and paths in its jar."""
-    try:
-        return urls.check_url(url, None)
-    except urls.UrlError:  # such as one with credentials, which login opens
-        return url
+    """The URL as the browser spells it, and so the host and paths in its jar.
+
+    On https, so that the Secure cookies of a site that left http count too.
+    """
+    # One with credentials is refused there, but login opens it.
+    with contextlib.suppress(urls.UrlError):
+        url = urls.check_url(url, None)
+    return urlsplit(url)._replace(scheme="https").geturl()
 
 
 def login(argv: list[str]) -> int:
