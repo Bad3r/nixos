@@ -377,6 +377,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/sync-pre-commit-hooks/",
         "scripts/hooks/",
     ),
+    "script-tests-usbguard-ensure-allow": (
+        "modules/meta/script-tests.nix",
+        "tests/usbguard-ensure-allow/",
+        "scripts/usbguard-ensure-allow.py",
+    ),
 }
 
 # Scans every tests/**/*.sh. Deliberately absent from RUNTIME_CHECK_RULES: a

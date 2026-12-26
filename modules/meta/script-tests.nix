@@ -453,6 +453,16 @@ let
         ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
     };
+    usbguard-ensure-allow = {
+      dir = ../../tests/usbguard-ensure-allow;
+      subjects = [
+        {
+          src = ../../scripts/usbguard-ensure-allow.py;
+          dest = "scripts/usbguard-ensure-allow.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
   };
 in
 {
