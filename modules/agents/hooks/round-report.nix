@@ -321,6 +321,86 @@ in
             stop "Updated $repo/app.py:12." | jq -e '.decision == "block" and (.reason | split("\n") | index("    tests/test_app.py") and (index("    app.py") | not))' > /dev/null
             HOME=$PWD stop "Updated ~/repo/app.py:12 and [test_app.py](file://$repo/tests/test_app.py#L1)." | jq -e 'has("decision") | not' > /dev/null
 
+            # A changed submodule is named by its own path or by one inside it; a plain
+            # directory, a similar name or a path that only contains the name does not count.
+            git init -q sub-origin
+            git -C sub-origin -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+            git -C "$repo" -c protocol.file.allow=always submodule --quiet add "$PWD/sub-origin" sub
+            commit -m add-submodule -- .gitmodules sub
+            for reply in "Edited sub/file.txt." "Edited $repo/sub/file.txt:3." "Edited sub/." "Edited sub." "Edited subs/file.txt." "Edited other/sub/file.txt." "Edited sub-x/file.txt."; do
+              payload '{}' | hook round-start
+              echo x > "$repo/sub/f$RANDOM$RANDOM.txt"
+              case $reply in
+                *subs/* | *other/* | *sub-x/*) stop "$reply" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null ;;
+                *) stop "$reply" | jq -e '(has("decision") | not) and (.systemMessage | contains("  sub"))' > /dev/null ;;
+              esac
+            done
+            stop done true > /dev/null
+
+            # So do the files and commits that changed inside it this round, whether the
+            # submodule was clean or dirty before, but not an older commit or another file.
+            inSub() { git -C "$repo/sub" -c user.name=t -c user.email=t@t "$@"; }
+            mkdir -p "$repo/sub/lib"
+            for change in 'Updated lib/one.nix.' 'Pushed COMMIT.' 'Updated lib/two.nix.' 'Built on OLD.' 'Updated one.nix.' done; do
+              old=$(inSub rev-parse HEAD)
+              payload '{}' | hook round-start
+              echo "$change" > "$repo/sub/lib/one.nix"
+              inSub add -A
+              inSub commit -q -m "$change"
+              new=$(inSub rev-parse --short HEAD)
+              reply=''${change/COMMIT/$new}
+              got=$(stop "''${reply/OLD/$old}")
+              case $change in
+                *lib/one* | *COMMIT*) echo "$got" | jq -e '(has("decision") | not) and (.systemMessage | contains("  sub"))' > /dev/null ;;
+                *) echo "$got" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null ;;
+              esac
+            done
+            stop done true > /dev/null
+            commit -m pin-submodule -- sub
+            payload '{}' | hook round-start
+            echo clean-start > "$repo/sub/lib/one.nix"
+            inSub commit -q -a -m clean-start
+            stop "Pushed $(inSub rev-parse --short HEAD)." | jq -e 'has("decision") | not' > /dev/null
+
+            # A file in a new directory counts, one that was dirty before and did not change does not.
+            for reply in "Added new/deep.txt." "Checked old.txt."; do
+              echo old > "$repo/sub/old.txt"
+              payload '{}' | hook round-start
+              mkdir -p "$repo/sub/new"
+              echo "$reply" > "$repo/sub/new/deep.txt"
+              case $reply in
+                *deep*) stop "$reply" | jq -e 'has("decision") | not' > /dev/null ;;
+                *) stop "$reply" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null ;;
+              esac
+              rm -r "$repo/sub/new"
+            done
+            stop done true > /dev/null
+
+            # A name shared with a changed outer file accounts for the outer file only.
+            payload '{}' | hook round-start
+            echo outer > "$repo/shared.txt"
+            echo inner > "$repo/sub/shared.txt"
+            stop 'Updated shared.txt.' | jq -e '.decision == "block" and (.reason | split("\n") | map(select(startswith("    "))) == ["    sub"])' > /dev/null
+            stop 'Updated shared.txt and sub/shared.txt.' | jq -e 'has("decision") | not' > /dev/null
+
+            # A repository's first commit has nothing before it to compare with.
+            for reply in FILE COMMIT neither; do
+              git init -q "$repo/fresh"
+              payload '{}' | hook round-start
+              echo x > "$repo/fresh/created.txt"
+              git -C "$repo/fresh" add created.txt
+              git -C "$repo/fresh" -c user.name=t -c user.email=t@t commit -q -m first
+              said=''${reply/FILE/created.txt}
+              got=$(stop "Added ''${said/COMMIT/$(git -C "$repo/fresh" rev-parse --short HEAD)}.")
+              if [ "$reply" = neither ]; then
+                echo "$got" | jq -e '.decision == "block" and (.reason | contains("    fresh/"))' > /dev/null
+              else
+                echo "$got" | jq -e '(has("decision") | not) and (.systemMessage | contains("  fresh/"))' > /dev/null
+              fi
+              rm -rf "$repo/fresh"
+            done
+            stop done true > /dev/null
+
             # Codex rounds are keyed by turn; a stop from another turn sees no snapshot.
             payload '{turn_id: "t1"}' | hook round-start
             echo turn > "$repo/turn.txt"
