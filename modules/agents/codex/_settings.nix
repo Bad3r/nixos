@@ -82,13 +82,7 @@ let
     # Core settings
     inherit (osConfig.programs.codex.extended) model;
     review_model = "gpt-6.2-sol";
-    approval_policy.granular = {
-      sandbox_approval = true;
-      rules = true;
-      mcp_elicitations = true;
-      request_permissions = true;
-      skill_approval = true;
-    };
+    approval_policy = "on-request";
     approvals_reviewer = "auto_review";
     default_permissions = "workspace";
     web_search = "live";
