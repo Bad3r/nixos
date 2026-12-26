@@ -1,6 +1,6 @@
 {
   pictures,
-  lib ? import <nixpkgs/lib>,
+  lib,
 }:
 let
   app = import ../../modules/apps/flameshot/home.nix { config = { }; };
