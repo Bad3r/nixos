@@ -1,5 +1,6 @@
 {
   coreutils,
+  gawk,
   gnugrep,
   trash-cli,
   writeShellApplication,
@@ -9,6 +10,7 @@ writeShellApplication {
   name = "rip";
   runtimeInputs = [
     coreutils
+    gawk
     gnugrep
     trash-cli
   ];
@@ -238,6 +240,21 @@ writeShellApplication {
       done
     }
 
+    # Lists the trash entries of a path and of what was inside it, sorted, one per
+    # line. A line without a date continues the name before it; no path holds "//".
+    entries_of() {
+      trash-list "''${TRASH_DIR_ARGS[@]}" 2>/dev/null | ENTRY="''${1%/}" LC_ALL=C awk '
+        function flush() {
+          rest = substr(entry, 21 + length(path))
+          if (substr(entry, 21, length(path)) == path && rest ~ /^(\/|$)/) print entry
+        }
+        BEGIN { path = ENVIRON["ENTRY"]; gsub(/\n/, "//", path) }
+        /^[0-9?]+-[0-9?]+-[0-9?]+ [0-9?]+:[0-9?]+:[0-9?]+ \// { flush(); entry = $0; next }
+        { entry = entry "//" $0 }
+        END { flush() }
+      ' | LC_ALL=C sort
+    }
+
     # Parse a single short flag character. Called for each char in a
     # combined flag like -rfd.
     parse_short_flag() {
@@ -365,12 +382,13 @@ writeShellApplication {
         fi
         target="''${parent%/}/''${target##*/}"
         # trash-restore also exits 0 when it restores nothing. While it waits at its
-        # prompt, another program can change the trash.
-        entries="$(trash-list "''${TRASH_DIR_ARGS[@]}" 2>/dev/null)" || true
+        # prompt, another program can change the trash, so one of the entries it
+        # offered must be gone.
+        entries="$(entries_of "$target")" || true
         trash-restore "''${TRASH_DIR_ARGS[@]}" -- "$target" || rc=$?
         if (( rc == 0 )) && {
           [[ ! -e "$target" && ! -L "$target" ]] ||
-            [[ "$(trash-list "''${TRASH_DIR_ARGS[@]}" 2>/dev/null)" == "$entries" ]]
+            [[ -z "$(LC_ALL=C comm -23 <(echo "$entries") <(entries_of "$target"))" ]]
         }; then
           echo "rip: '$f' was not restored" >&2
           rc=1
