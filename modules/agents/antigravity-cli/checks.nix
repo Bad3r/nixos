@@ -1066,8 +1066,9 @@ in
               echo "ok: agy binary patches ($expected bytes)" >$out
             '';
 
-        # Sends one prompt through the wrapped CLI to a local stand-in for the Gemini API. A template
-        # that fails to load stops every conversation, and only a real prompt shows it.
+        # Sends one prompt through the wrapped CLI to a local stand-in for the Gemini API. A local
+        # template that fails to load, with no server text to replace it, stops the conversation or
+        # is silently skipped, and only a real prompt shows it.
         "antigravity-cli/prompt-templates" =
           let
             unpatched = inputs.llm-agents.packages.${system}.antigravity-cli;
@@ -1177,7 +1178,8 @@ in
 
               prompt ${wrapped}/bin/agy patched
               # work_efficiently also covers local templates winning over server sections.
-              for name in identity guidelines communication_style work_efficiently; do
+              for name in artifacts communication_style conversation_transcript guidelines \
+                identity skills slash_commands work_efficiently; do
                 grep -Fq "@@template:$name@@" "$TMPDIR/patched/system-prompt" \
                   || fail "patched: system prompt lacks the local $name template"
               done
