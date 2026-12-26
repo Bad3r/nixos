@@ -74,15 +74,33 @@ def _written(changes: dict[bytes, tuple[bytes, bytes]]) -> set[bytes]:
         return set(files) - _git_paths("diff-files", "--name-only", index=index)
 
 
+def _cut_off(revision: str, path: bytes) -> bool:
+    """Tell whether the file is only the beginning of the one that the update writes."""
+    file = _file(path)
+    if file.is_symlink() or not file.is_file() or _behind_link(path):
+        return False
+    content = file.read_bytes()
+    if not content:
+        return True
+    target = os.fsencode(revision) + b":" + path
+    return _git("cat-file", "--filters", os.fsdecode(target), check=False).startswith(content)
+
+
 def _joined(items: Iterable[bytes]) -> bytes:
     return b"".join(item + b"\0" for item in items)
 
 
 def main() -> int:
     """Restore what the index has; leave the user's own changes in place."""
-    changes = _changes(sys.argv[1])
-    for written in _written(changes):
-        _remove(written)
+    revision = sys.argv[1]
+    changes = _changes(revision)
+    written = _written(changes)
+    for path in written:
+        _remove(path)
+    # A full disk or a kill cuts off the file that git was writing.
+    for path, (mode, _) in changes.items():
+        if mode not in (ABSENT, GITLINK) and path not in written and _cut_off(revision, path):
+            _remove(path)
 
     cached = _git_paths("ls-files", "--cached")
     # The update deletes files before it writes others.
@@ -91,9 +109,9 @@ def main() -> int:
     # A path that cannot be restored counts as a local change.
     _git("checkout-index", "-z", "--stdin", stdin=restore, check=False)
 
-    # What is left of the added files was cut off while git wrote it, or edited
-    # since. Staged, it goes into the stash. Git cannot stash a file that takes
-    # the place of a tracked directory, or the reverse.
+    # What is left of the added files was edited since. Staged, it goes into the
+    # stash. Git cannot stash a file that takes the place of a tracked
+    # directory, or the reverse.
     taken = cached | {parent for p in cached for parent in _parents(p)}
     stage = (
         p

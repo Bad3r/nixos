@@ -206,7 +206,8 @@ pkgs.writeShellApplication {
     clear_stale_packs
 
     # Fetch's auto-maintenance detaches.
-    retry_git "fetch" git -C "$dir" -c maintenance.auto=false remote update --prune || exit 1
+    # Git flushes a fetched pack to the disk, but not loose objects.
+    retry_git "fetch" git -C "$dir" -c maintenance.auto=false -c fetch.unpackLimit=1 remote update --prune || exit 1
 
     tracking=$(git -C "$dir" rev-parse --abbrev-ref '@{u}' 2>/dev/null) || \
       tracking="origin/$(git -C "$dir" remote show origin | awk '/HEAD branch/ {print $3}')"
@@ -216,9 +217,15 @@ pkgs.writeShellApplication {
 
     update_mark="$dir/.git/git-mirror-update"
     if [ -e "$update_mark" ]; then
-      # A killed or failed reset has changed files, but not the index.
       target="$(cat "$update_mark")"
-      if git -C "$dir" cat-file -e "$target^{commit}"; then
+      if ! git -C "$dir" cat-file -e "$target^{commit}"; then
+        :
+      elif git -C "$dir" diff-index --cached --quiet --ignore-submodules=none "$target" --; then
+        # The reset wrote every file and the index, but did not move the branch.
+        git -C "$dir" update-ref HEAD "$target" || { log "$spec: cannot finish an unfinished update"; exit 1; }
+        local_sha="$target"
+      else
+        # A killed or failed reset has changed files, but not the index.
         env -C "$dir" python3 ${./_mirror-undo-update.py} "$target" || { log "$spec: cannot undo an unfinished update"; exit 1; }
       fi
     fi
@@ -239,8 +246,10 @@ pkgs.writeShellApplication {
 
     if [ "$local_sha" != "$remote_sha" ]; then
       # Backup diverging history. An update that keeps failing needs only one.
+      # The reset moves the branch that is checked out, so that one is no backup.
+      checked_out="$(git -C "$dir" symbolic-ref -q HEAD || echo HEAD)"
       if ! git -C "$dir" merge-base --is-ancestor HEAD "$tracking" &&
-        [ -z "$(git -C "$dir" for-each-ref --points-at HEAD 'refs/heads/git-mirror/backup-*')" ]; then
+        [ -z "$(git -C "$dir" for-each-ref --points-at HEAD --exclude="$checked_out" 'refs/heads/git-mirror/backup-*')" ]; then
         backup="git-mirror/backup-$(date -u +%Y%m%dT%H%M%SZ)"
         git -C "$dir" branch "$backup" || { log "$spec: backup branch failed"; exit 1; }
         # A clock that stepped back would sort the new backup oldest.
@@ -251,7 +260,7 @@ pkgs.writeShellApplication {
       printf '%s\n' "$remote_sha" > "$update_mark"
       # A power loss must not keep the updated files and lose the mark.
       sync "$update_mark" "$dir/.git" || { log "$spec: flush failed"; exit 1; }
-      git -C "$dir" -c submodule.recurse=false reset --keep "$remote_sha" || { log "$spec: update failed"; exit 1; }
+      git -C "$dir" -c submodule.recurse=false -c core.fsync=added reset --keep "$remote_sha" || { log "$spec: update failed"; exit 1; }
     fi
     rm -f "$update_mark"
 

@@ -80,7 +80,13 @@ Later syncs repeat only the checkout, or the whole clone when the flush right af
 The mirror path holds a directory without `.git`.
 Move it out of the root and start a sync, which clones the spec into the freed path.
 
-## `<spec>: cannot undo an unfinished update`
+## `<spec>: update failed`
+
+Git stopped before it had written every file, so `HEAD` stays at the old commit.
+The usual causes are a full filesystem, a failing smudge filter, and a leftover `.git/index.lock`.
+Git's own error sits just above this line, and the next sync undoes the unfinished update first.
+
+## `<spec>: cannot undo an unfinished update` or `cannot finish an unfinished update`
 
 An earlier update failed or was interrupted, and git could not bring back the files from before it.
 After a power loss or `SIGKILL`, the cause is usually a leftover `.git/index.lock`, which a sync removes once it is an hour old.
@@ -89,6 +95,7 @@ Git's own error sits just above this line.
 ## `<spec>: stash failed`
 
 Git could not stash the mirror's local changes, so the sync stopped before the reset.
+A leftover `.git/index.lock` causes this too, and a sync removes it once it is an hour old.
 Unmerged paths from a conflicted merge, rebase, or cherry-pick block the stash, and git's own error sits just above this line.
 
 ```sh
@@ -103,7 +110,6 @@ An untracked or ignored local file or directory conflicts with a path in upstrea
 A non-empty submodule directory also blocks an upstream revision that drops or replaces that submodule.
 The preceding `refusing to overwrite local path` line names the collision.
 The sync stops before stashing, so the checkout, index, and tracked edits stay as they were.
-After an interrupted update, the path can be a half-written file from upstream.
 
 Move the conflicting local path outside the mirror, then start a sync.
 Local files at unrelated paths need no action.

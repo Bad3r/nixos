@@ -345,6 +345,8 @@ git config --global filter.broken.required true
 git config --global filter.broken.smudge false
 for run in {1..5}; do
 	[[ $run != 2 ]] || printf 'later edit\n' >"$mirror/source.txt"
+	# A full disk cuts off the file that git writes.
+	[[ $run == 1 ]] || printf 'add' >"$mirror/added"
 	# Names and equal stashes of one second are the same.
 	sleep 1
 	if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the broken update succeeded'; fi
@@ -359,6 +361,38 @@ git config --global --remove-section filter.broken
 sync_ok
 [[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after failing updates'
 printf '%s\n' 'ok: an update that keeps failing keeps earlier stashes and backups'
+
+new_case locked-branch
+printf 'file\n' >"$upstream/aa"
+git -C "$upstream" add aa
+git -C "$upstream" commit -qm file
+sync_ok
+rm "$upstream/aa"
+mkdir "$upstream/aa"
+printf 'nested\n' >"$upstream/aa/file"
+git -C "$upstream" add -A
+git -C "$upstream" commit -qm directory
+touch "$mirror/.git/refs/heads/main.lock"
+if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the branch moved despite its lock'; fi
+[[ -f $mirror/aa/file ]] || fail 'the locked branch stopped the update early'
+rm "$mirror/.git/refs/heads/main.lock"
+sync_ok
+[[ -z $(git -C "$mirror" stash list) ]] || fail 'an update that only lacked its branch was stashed'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a locked branch'
+printf '%s\n' 'ok: an update that did not move its branch is finished'
+
+new_case checked-out-backup
+git -C "$mirror" commit -q --allow-empty -m 'local commit'
+advance
+sync_ok
+backup="$(git -C "$mirror" for-each-ref --format='%(refname:short)' 'refs/heads/git-mirror/backup-*')"
+git -C "$mirror" checkout -q "$backup"
+saved="$(git -C "$mirror" rev-parse HEAD)"
+# Backups of one second have the same name.
+sleep 1
+sync_ok
+[[ -n $(git -C "$mirror" for-each-ref --points-at "$saved" 'refs/heads/git-mirror/backup-*') ]] || fail 'the commits of a checked-out backup are on no branch'
+printf '%s\n' 'ok: the commits of a checked-out backup branch are backed up again'
 
 new_case interrupted-file-directory
 printf 'file\n' >"$upstream/aa"
@@ -383,6 +417,7 @@ git config --global --remove-section filter.stall
 [[ -f $mirror/aa/file && -f $mirror/dd ]] || fail 'the killed update wrote no file'
 rm "$mirror/.git/index.lock"
 printf 'edited since\n' >"$mirror/bb/file"
+printf 'nes' >"$mirror/aa/file"
 if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'an edited file in a new directory was replaced'; fi
 grep -Fq "refusing to overwrite local path 'bb/file'" "$case_root/sync.log" || fail "$(<"$case_root/sync.log")"
 [[ $(<"$mirror/bb/file") == 'edited since' ]] || fail 'an edited file in a new directory was lost'
