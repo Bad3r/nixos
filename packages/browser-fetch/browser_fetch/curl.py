@@ -22,6 +22,7 @@ IMPERSONATE = "firefox155"
 MAX_BYTES = 10 * 1024 * 1024
 # Bounds DNS (curl-impersonate 2.3 waits for an HTTPS record), TCP and TLS.
 CONNECT_SECONDS = 30
+_TOO_LARGE = 63
 _REASONS = {
     6: "the host name did not resolve",
     7: "the connection was refused or failed",
@@ -31,7 +32,6 @@ _REASONS = {
     52: "the server sent no response",
     56: "the connection broke while receiving",
     60: "the server's TLS certificate was not trusted",
-    63: f"the response is larger than {MAX_BYTES} bytes",
 }
 # The variables curl reads a URL's proxy from, by scheme, and the list of
 # hosts it reaches directly, first one set wins (lib/proxy.c); an http URL
@@ -238,11 +238,13 @@ def request(  # noqa: PLR0913 - keyword-only knobs of one request
     name: str,
     curl: str,
     timeout: float,
+    max_bytes: int = MAX_BYTES,
 ) -> Response:
     """GET the URL without following redirects; the body lands in workdir.
 
     The Cookie header travels in a private config file, never in argv.
     """
+    too_large = f"the response is larger than {max_bytes} bytes"
     config = workdir / f"{name}.conf"
     body = workdir / f"{name}.body"
     redactor = Redactor([cookie.value for cookie in cookies])
@@ -253,6 +255,8 @@ def request(  # noqa: PLR0913 - keyword-only knobs of one request
         "--impersonate",
         IMPERSONATE,
         "--compressed",
+        # Brackets and braces in the URL are characters, not a pattern to expand.
+        "--globoff",
         "--silent",
         "--show-error",
         "--proto",
@@ -262,7 +266,7 @@ def request(  # noqa: PLR0913 - keyword-only knobs of one request
         "--max-time",
         f"{max(timeout, 1.0):.0f}",
         "--max-filesize",
-        str(MAX_BYTES),
+        str(max_bytes),
         "--config",
         str(config),
         "--output",
@@ -298,7 +302,7 @@ def request(  # noqa: PLR0913 - keyword-only knobs of one request
     if ran.returncode != 0:
         reason = (
             _proxy_refusal(connect_line)
-            or _REASONS.get(ran.returncode)
+            or (too_large if ran.returncode == _TOO_LARGE else _REASONS.get(ran.returncode))
             or redactor.scrub(ran.stderr.strip())
         )
         msg = f"request to {url} failed: {reason or f'curl exited {ran.returncode}'}"
@@ -306,8 +310,8 @@ def request(  # noqa: PLR0913 - keyword-only knobs of one request
     if not status:
         msg = f"request to {url} returned no readable status"
         raise TransportError(msg)
-    if body.exists() and body.stat().st_size > MAX_BYTES:
-        msg = f"request to {url} failed: {_REASONS[63]}"
+    if body.exists() and body.stat().st_size > max_bytes:
+        msg = f"request to {url} failed: {too_large}"
         raise TransportError(msg, headers)
     if not body.exists():
         body.write_bytes(b"")

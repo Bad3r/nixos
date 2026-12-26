@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 CURL_SECONDS = 60
+MAX_BYTES = curl.MAX_BYTES
 BrowserMode = Literal["auto", "never", "always"]
 _EXTENSIONS = {
     "application/pdf": "pdf",
@@ -129,6 +130,12 @@ class Settings:
     browser_mode: BrowserMode = "auto"
     # Whether an HTML page's text is its source rather than Markdown.
     raw: bool = False
+    # Whether a document's text is converted, or its saved bytes are all the caller wants.
+    documents: bool = True
+    # The largest body curl accepts.
+    max_bytes: int = MAX_BYTES
+    # The longest URL accepted, or None for any length.
+    max_url_length: int | None = urls.MAX_URL_LENGTH
     deadline: float = 240.0
     clock: Callable[[], float] = time.monotonic
 
@@ -219,6 +226,7 @@ class _Fetch:
                 name=f"hop{self.hops}",
                 curl=self.settings.curl,
                 timeout=min(CURL_SECONDS, self.left()),
+                max_bytes=self.settings.max_bytes,
             )
         except curl.TransportError as error:
             # A transfer cut short still delivered its headers' cookies.
@@ -329,6 +337,8 @@ def _content(run: _Fetch, page: Page, body: bytes) -> None:
     if convert.is_binary(content_type):
         saved = _save_binary(body, content_type, run.settings.save_dir)
         page.saved_path, page.saved_bytes = str(saved), len(body)
+        if not run.settings.documents:
+            return
         if convert.has_converter(content_type):
             page.text = convert.document_to_markdown(body, content_type, run.left())
             page.converted = True
@@ -394,7 +404,7 @@ def fetch(url: str, settings: Settings) -> Page:
     What each response did to the jar is written back as it arrives, and a
     failure carries the warnings as its notes.
     """
-    target = urls.check_url(url)
+    target = urls.check_url(url, settings.max_url_length)
     run = _Fetch(settings)
     run.load_identity()
     run.load_cookies()
@@ -422,7 +432,7 @@ def _follow(run: _Fetch, url: str, target: str) -> Page:
             location = (response.header("location") or "").strip()
             if not location:
                 return Page("http_error", url, response.status, final_url=current)
-            following = urljoin(current, location)
+            following = urls.escape(urljoin(current, location))
             if urls.redirect_allowed(current, following):
                 current = following
                 continue
