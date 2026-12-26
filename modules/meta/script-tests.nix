@@ -210,7 +210,11 @@ let
           dest = "scripts/install-fork-sync-workflow.sh";
         }
       ];
-      extraInputs = _: [ ];
+      extraInputs = pkgs: [
+        pkgs.jq
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
     };
     prune-old-stashes = {
       dir = ../../tests/prune-old-stashes;
