@@ -451,6 +451,21 @@ def fetch(url: str, settings: Settings) -> Page:
     return page
 
 
+def _parse_redirect(current: str, location: str) -> str | None:
+    """Resolve a redirect Location, returning None when it cannot be parsed."""
+    try:
+        following = urls.join(current, location)
+        parts = urlsplit(following)
+        _ = parts.port
+        if parts.scheme in urls.DEFAULT_PORTS:
+            if not parts.hostname:
+                return None
+            urls.request_host(following)
+    except ValueError, urls.UrlError:
+        return None
+    return following
+
+
 def _follow(run: _Fetch, url: str, target: str) -> Page:
     """Request target and its same-host redirects with curl, then answer or hand over."""
     if run.settings.browser_mode == "always":
@@ -462,9 +477,8 @@ def _follow(run: _Fetch, url: str, target: str) -> Page:
             location = (response.header("location") or "").strip()
             if not location:
                 return Page("http_error", url, response.status, final_url=current)
-            try:
-                following = urls.join(current, location)
-            except ValueError:
+            following = _parse_redirect(current, location)
+            if following is None:
                 return Page("http_error", url, response.status, final_url=current)
             if urls.redirect_allowed(current, following):
                 # The next request and its cookies need the host in A-labels.
