@@ -2,6 +2,7 @@
 """The session's redirect guard policy and the browser's environment."""
 
 import base64
+import errno
 import json
 import os
 import re
@@ -327,7 +328,14 @@ class DriveTest(unittest.TestCase):
             msg = "Protocol error"
             raise PlaywrightError(msg)
 
-        for during, reason in ((refuse, "Protocol error"), (None, "navigated")):
+        def fill() -> None:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        for during, reason in (
+            (refuse, "Protocol error"),
+            (fill, "No space left"),
+            (None, "navigated"),
+        ):
             with self.subTest(reason=reason):
                 self.policy.ready.set()
                 page = FakePage([FakeRequest(TARGET)])

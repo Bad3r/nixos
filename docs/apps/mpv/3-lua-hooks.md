@@ -37,4 +37,12 @@ Resolution order:
 - `$BROWSER`, set by the XDG defaults machinery: the fallback when `MPV_YTDLP_BROWSER` is unset, so it picks up the host's default web browser.
 - `--ytdl-raw-options=cookies-from-browser=<browser>` on the mpv command line: the script detects it, treats it as authoritative, and suppresses its own append.
 
+yt-dlp has no `librewolf` browser, so the script passes `firefox:$HOME/.librewolf/primary` for it.
+For Firefox it names the `primary` profile too.
+It skips a browser that yt-dlp cannot read and a LibreWolf or Firefox profile without a `cookies.sqlite`.
+Any other browser must have been started once, or yt-dlp fails for lack of a cookie database.
+
+LibreWolf and Firefox wipe their cookies on exit, except for the sites in `Cookies.Allow` (`modules/browsers/_gecko-policies.nix`).
+A login on any other site therefore works in mpv only while that browser is open.
+
 With neither variable set and no flag passed, the script logs at verbose level and leaves `ytdl-raw-options` untouched, so mpv runs without cookies rather than failing.

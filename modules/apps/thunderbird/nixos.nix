@@ -35,7 +35,12 @@ let
           description = "Whether to enable thunderbird.";
         };
 
-        package = lib.mkPackageOption pkgs "thunderbird" { };
+        package = lib.mkOption {
+          type = lib.types.package;
+          default = pkgs.thunderbird.override { extraPolicies.DisableTelemetry = true; };
+          defaultText = lib.literalExpression "pkgs.thunderbird (with telemetry disabled by policy)";
+          description = "The thunderbird package to use.";
+        };
       };
 
       config = lib.mkIf cfg.enable {

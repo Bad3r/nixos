@@ -33,6 +33,7 @@ from updater import (  # noqa: E402
     fetch_json,
     load_hashes,
     nix_build,
+    restored_on_error,
     save_hashes,
 )
 
@@ -48,7 +49,6 @@ def latest_main_commit() -> dict[str, Any]:
 def main() -> None:
     """Update tweakcc to the latest commit on ``main``."""
     data = load_hashes(HASHES_FILE)
-    previous_data = data.copy()
     commit = latest_main_commit()
     sha = cast("str", commit["sha"])
     date = cast("str", commit["commit"]["author"]["date"])[:10]
@@ -73,8 +73,7 @@ def main() -> None:
         "pnpmDepsHash": data.get("pnpmDepsHash", ""),
     }
 
-    committed = False
-    try:
+    with restored_on_error(HASHES_FILE):
         new_data["pnpmDepsHash"] = calculate_dependency_hash(
             ".#tweakcc",
             "pnpmDepsHash",
@@ -85,10 +84,6 @@ def main() -> None:
 
         print("Validating package build...")
         nix_build(".#tweakcc", no_link=True, capture_output=False)
-        committed = True
-    finally:
-        if not committed:
-            save_hashes(HASHES_FILE, previous_data)
 
     print(f"Updated to {new_data['version']} ({sha[:12]})")
 

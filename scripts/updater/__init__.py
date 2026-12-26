@@ -20,7 +20,7 @@ from .deps import calculate_dependency_hash
 from .hash import calculate_url_hash
 
 # Hashes file I/O
-from .hashes_file import load_hashes, save_hashes
+from .hashes_file import load_hashes, restored_on_error, save_hashes
 
 # HTTP utilities
 from .http import JsonArray, JsonObject, JsonValue, fetch_json, fetch_text
@@ -71,6 +71,7 @@ __all__ = [
     "nix_eval",
     "nix_hash_file",
     "regenerate_bun_nix",
+    "restored_on_error",
     "save_hashes",
     "should_update",
     "strip_workspace_entries",

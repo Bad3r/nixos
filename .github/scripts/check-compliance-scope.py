@@ -84,6 +84,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/hooks.nix",
         "modules/agents/scratch-dir.nix",
     ),
+    "agents/hooks/scratch-guard-tmpdir": (
+        "modules/agents/hooks/",
+        "modules/agents/hooks.nix",
+        "modules/agents/scratch-dir.nix",
+    ),
     "agents/hooks/shell-wrapper-guard": (
         "modules/agents/hooks/",
         "modules/agents/hooks.nix",
@@ -377,6 +382,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
+    ),
+    "script-tests-sss-nix-repair": (
+        "modules/meta/script-tests.nix",
+        "tests/sss-nix-repair/",
+        "packages/sss-nix-repair/",
     ),
     "script-tests-sync-pre-commit-hooks": (
         "modules/meta/script-tests.nix",
