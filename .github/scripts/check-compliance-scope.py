@@ -84,6 +84,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/hooks.nix",
         "modules/agents/scratch-dir.nix",
     ),
+    "agents/hooks/scratch-guard-tmpdir": (
+        "modules/agents/hooks/",
+        "modules/agents/hooks.nix",
+        "modules/agents/scratch-dir.nix",
+    ),
     "agents/hooks/shell-wrapper-guard": (
         "modules/agents/hooks/",
         "modules/agents/hooks.nix",
