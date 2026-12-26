@@ -117,6 +117,8 @@ let
     let
       # An allow rule runs the command outside bwrap in every sandbox mode, so
       # only commands that can neither write files nor run other programs qualify.
+      # Without a host_executable entry, a rule also matches any absolute path that
+      # ends in the name, such as a script a sandboxed command wrote.
       readOnlyCommands = [
         "head"
         "tail"
@@ -424,7 +426,13 @@ let
         ""
         "# Read-only commands"
       ]
-      ++ map (cmd: execPolicyRule { pattern = [ cmd ]; }) readOnlyCommands
+      ++ lib.concatMap (cmd: [
+        (execPolicyHostExecutable {
+          name = cmd;
+          paths = [ "/run/current-system/sw/bin/${cmd}" ];
+        })
+        (execPolicyRule { pattern = [ cmd ]; })
+      ]) readOnlyCommands
       ++ [
         ""
         "# Destructive git prefixes that must ask first"
