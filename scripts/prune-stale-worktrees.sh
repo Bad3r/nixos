@@ -409,7 +409,8 @@ missing_worktree_history() {
 			[[ -d ${git_dir}/objects ]] || continue
 			submodule_history "${git_dir}" "${git_dir#"${admin_dir}modules/"}" || return 1
 		done < <(find "${admin_dir}modules" -name HEAD -print0)
-		return 0
+		wait "$!"
+		return
 	done
 	return 1
 }
