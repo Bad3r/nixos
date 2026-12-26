@@ -683,19 +683,42 @@ def stage(name: str, source: Path, target: Path, sha256: str | None, owner: str)
     log(f"staged {source} as {target}")
 
 
+def keep_declared_staged(target: Path, sha256: str | None) -> bool:
+    """Keep a regular staged file that meets the declaration."""
+    try:
+        staged = target.lstat()
+    except FileNotFoundError:
+        return False
+    if stat.S_ISDIR(staged.st_mode):
+        msg = f"{target} is a directory; the media directory holds staged files only"
+        raise ReconcileError(msg)
+    if stat.S_ISREG(staged.st_mode) and (sha256 is None or sha256_of(target) == sha256):
+        restore_ownership(target, staged)
+        return True
+    target.unlink()
+    warn(f"removed stale staged file {target}")
+    return False
+
+
 def stage_media(manifest_path: Path, directory: Path, owner: str) -> None:
     """Stage every declared media file, then prune the undeclared ones."""
     manifest: dict[str, dict[str, str]] = json.loads(manifest_path.read_text())
     for name, spec in sorted(manifest.items()):
         source = Path(spec["source"])
+        target = directory / name
+        expected_sha256 = spec.get("sha256")
         # Media are fetched by hand, so a missing one waits instead of failing the switch.
         if not source.exists():
+            if keep_declared_staged(target, expected_sha256):
+                if expected_sha256 is None:
+                    warn(f"{source} is missing; retaining {target} without a declared SHA-256")
+                continue
             warn(
                 f"{source} is missing, so '{name}' is not staged; put it in place and run "
                 "`sudo systemctl restart workloads-vm-media.service`"
             )
             continue
-        stage(name, source, directory / name, spec.get("sha256"), owner)
+        stage(name, source, target, expected_sha256, owner)
 
     for entry in sorted(directory.iterdir()):
         if entry.name in manifest:

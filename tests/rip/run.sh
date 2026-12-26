@@ -49,3 +49,24 @@ touch wanted scratch
 rip wanted
 if { rip scratch && echo; } | rip -u wanted; then fail 'a declined restore counted as success'; fi
 printf 'PASS a trash that changes during the prompt does not hide a failed restore\n'
+
+# The same with a file at the original path, which alone does not mean a restore.
+touch wanted scratch
+if { rip scratch && echo; } | rip -u wanted; then fail 'a declined restore onto a file counted as success'; fi
+mkdir full
+touch full/kept full/wanted full/scratch
+rip full/wanted
+if { rip full/scratch && echo; } | rip -u full; then fail 'a declined restore into a directory counted as success'; fi
+rip -u full/scratch <<<0
+# The picker sorts by the second of the removal.
+sleep 1
+{ rip full/kept && echo 0; } | rip -u full || fail 'a restore into a directory that lost another file was not counted'
+[[ -e full/wanted ]] || fail 'the file in the directory was not restored'
+printf 'PASS only an entry of the wanted path counts as its restore\n'
+
+export XDG_DATA_HOME=$root/share-of-root
+touch from-root
+rip from-root
+rip -u / <<<0 || fail 'a restore from / was not counted'
+[[ -e from-root ]] || fail 'the file was not restored from /'
+printf 'PASS a restore from / counts\n'
