@@ -41,6 +41,9 @@ let
               metaOwner.username
             ];
           };
+          warnings =
+            lib.optional (!config.security.repoSecrets.enable)
+              "services.duplicati-r2 is disabled on ${hostName}: security.repoSecrets.enable is false, so no backups run.";
         })
         // (lib.optionalAttrs duplicatiSecretsMissing {
           warnings = [
