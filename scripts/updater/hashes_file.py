@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
     from types import FrameType
 
 
@@ -35,7 +35,7 @@ def replace_text(path: Path, text: str) -> None:
     mask = signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
     try:
         temporary.write_text(text)
-        os.replace(temporary, path)
+        os.replace(temporary, path)  # noqa: PTH105 -- the tests patch this name
     finally:
         try:
             temporary.unlink(missing_ok=True)
@@ -56,7 +56,7 @@ def _copy(path: Path) -> Path:
 
 
 @contextmanager
-def restored_on_error(path: Path) -> Iterator[None]:
+def restored_on_error(path: Path) -> Generator[None]:  # noqa: C901
     """Put the file's contents back when the block raises or is interrupted.
 
     A new version left there would make the next run report "Already up to date".
@@ -71,7 +71,7 @@ def restored_on_error(path: Path) -> Iterator[None]:
 
     def restore() -> None:
         try:
-            os.replace(backup, path)
+            os.replace(backup, path)  # noqa: PTH105
         except FileNotFoundError:
             # A second signal moved it already.
             pass
