@@ -6,29 +6,41 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
-from contextlib import contextmanager
+import tempfile
+from contextlib import contextmanager, suppress
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
     from types import FrameType
 
 
 _SIGNALS = (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP)
 
 
-def _replace_text(path: Path, text: str) -> None:
-    # A signal waits until the file is complete, and never finds it empty.
+def replace_text(path: Path, text: str) -> None:
+    """Write a file in one step.
+
+    A signal waits until the file is complete, and never finds it empty.
+
+    Args:
+        path: Path to the file
+        text: Its new contents
+
+    """
     temporary = path.with_name(f".{path.name}.tmp")
     mask = signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
     try:
         temporary.write_text(text)
         os.replace(temporary, path)
     finally:
-        temporary.unlink(missing_ok=True)
-        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        try:
+            temporary.unlink(missing_ok=True)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 @contextmanager
@@ -41,14 +53,28 @@ def restored_on_error(path: Path) -> Iterator[None]:
         path: Path to the file with the version and its hashes
 
     """
-    original_text = path.read_text()
+    # Copied first: a failed build can leave no room to write the contents again.
+    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".orig", dir=path.parent)
+    os.close(descriptor)
+    backup = Path(name)
+    try:
+        shutil.copy(path, backup)
+    except BaseException:
+        backup.unlink()
+        raise
+
     # By default SIGQUIT, SIGTERM and SIGHUP end Python without running a finally block.
     # An ignored signal stays ignored, as under nohup.
     handlers = {signum: signal.getsignal(signum) for signum in _SIGNALS}
 
+    def restore() -> None:
+        # A second signal can have moved it already.
+        with suppress(FileNotFoundError):
+            os.replace(backup, path)
+
     def restore_and_exit(signum: int, _frame: FrameType | None) -> NoReturn:
         # Restore here: the exception can cut the except clause below short.
-        _replace_text(path, original_text)
+        restore()
         raise SystemExit(128 + signum)
 
     for signum in _SIGNALS:
@@ -58,11 +84,12 @@ def restored_on_error(path: Path) -> Iterator[None]:
     try:
         yield
     except BaseException:
-        _replace_text(path, original_text)
+        restore()
         raise
     finally:
         for signum, handler in handlers.items():
             signal.signal(signum, handler)
+        backup.unlink(missing_ok=True)
 
 
 def load_hashes(path: Path) -> dict[str, Any]:
@@ -86,4 +113,4 @@ def save_hashes(path: Path, data: dict[str, Any]) -> None:
         data: Dictionary to save
 
     """
-    _replace_text(path, json.dumps(data, indent="\t") + "\n")
+    replace_text(path, json.dumps(data, indent="\t") + "\n")

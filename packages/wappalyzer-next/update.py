@@ -30,6 +30,7 @@ from updater import (  # noqa: E402
     calculate_url_hash,
     fetch_github_latest_tag_version,
     nix_build,
+    replace_text,
     restored_on_error,
 )
 
@@ -131,7 +132,7 @@ def main() -> None:
         return
 
     with restored_on_error(PACKAGE_FILE):
-        PACKAGE_FILE.write_text(updated, encoding="utf-8")
+        replace_text(PACKAGE_FILE, updated)
         print(f"Updated {PACKAGE_FILE.relative_to(FLAKE_ROOT)} to {latest}")
 
         print("Validating package build...")
