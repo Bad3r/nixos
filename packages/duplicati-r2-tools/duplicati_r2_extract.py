@@ -1681,4 +1681,11 @@ def _normalize_include_pattern(pattern: str) -> str:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except SystemExit as exc:
+        if exc.code == 128 + signal.SIGINT:
+            # A shell stops its loop or script only when the signal ended the tool.
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
+            signal.raise_signal(signal.SIGINT)
+        raise
