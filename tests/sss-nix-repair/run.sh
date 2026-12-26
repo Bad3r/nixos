@@ -6,7 +6,12 @@ set -euo pipefail
 test_root=$(mktemp -d)
 trap 'chmod -R u+w "$test_root"; rm -r "$test_root"' EXIT
 mkdir -p "$test_root/bin" "$test_root/home" "$test_root/paths"
-printf '#!%s\nexec "$@"\n' "$(command -v bash)" >"$test_root/bin/sudo"
+# TRUST_STATUS stands in for the signature check's own exit code.
+cat >"$test_root/bin/sudo" <<EOF
+#!$(command -v bash)
+if [[ -n \${TRUST_STATUS-} && "\$*" == "nix store verify "* ]]; then exit "\$TRUST_STATUS"; fi
+exec "\$@"
+EOF
 chmod +x "$test_root/bin/sudo"
 
 export PATH="$test_root/bin:$PATH" HOME="$test_root/home" TMPDIR="$test_root"
@@ -56,6 +61,13 @@ repair 0
 [[ $(<"$test_root/root$cached") == cached ]] || fail 'the damaged path was not repaired'
 [[ $(<"$test_root/root$missing") == missing ]] || fail 'the missing path was not restored'
 printf 'PASS damaged and missing paths are repaired\n'
+
+TRUST_STATUS=2 repair 2 --trust
+grep -Fq 'some store paths have no trusted signature' "$test_root/output" || fail 'an untrusted path was not reported'
+# 130 has the same bit set as 2, but means that the check was interrupted.
+TRUST_STATUS=130 repair 130 --trust
+grep -Fq 'signature check failed with exit code 130' "$test_root/output" || fail 'an interrupted check was not reported'
+printf 'PASS untrusted paths and an interrupted signature check are told apart\n'
 
 # A root of another profile, and a healthy generation with the same number.
 profile=$HOME/.local/state/nix/profiles/profile
