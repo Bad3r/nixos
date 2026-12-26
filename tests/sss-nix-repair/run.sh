@@ -164,12 +164,14 @@ done
 printf 'PASS broken connections mark no healthy generation\n'
 
 # Stands in for a disk that cannot read a generation, and for a daemon that goes
-# away before the roots are asked for.
+# away before the roots are asked for. No generation holds the loose path.
+loose=$(PATH=${PATH#*:} add loose)
+damage "$loose"
 cat >"$test_root/bin/nix-store" <<EOF
 #!$(command -v bash)
 case "\$*" in
 "--verify-path $cached")
-	echo 'error: reading from file "$cached": Input/output error' >&2
+	echo "error: \$READ_ERROR: Input/output error" >&2
 	exit 1
 	;;
 "-q --roots "*)
@@ -179,8 +181,11 @@ case "\$*" in
 esac
 exec $(PATH=${PATH#*:} command -v nix-store) "\$@"
 EOF
-repair 1
-grep -Fq 'Skipping current user generation 4' "$test_root/output" || fail 'an unreadable generation was not listed'
+for read_error in "opening file \"$cached\"" 'pread of 6 bytes at offset 0' "reading directory '$cached'"; do
+	READ_ERROR=$read_error repair 1
+	grep -Fq 'Skipping current user generation 4' "$test_root/output" || fail "an unreadable generation was not listed: $read_error"
+done
+grep -Fxq "  $loose" "$test_root/output" || fail 'the damaged path without roots was not listed'
 grep -Fq "Could not ask Nix for the roots of $cached" "$test_root/output" || fail 'the failed roots query was not reported'
 if grep -Fq 'No roots found' "$test_root/output"; then fail 'a failed roots query counted as no roots'; fi
 printf 'PASS an unreadable generation and a failed roots query are reported\n'
