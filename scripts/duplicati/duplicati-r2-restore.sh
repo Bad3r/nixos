@@ -4,7 +4,7 @@ umask 077
 
 usage() {
 	cat <<'USAGE'
-Usage: duplicati-r2-restore.sh [OPTIONS] <target-slug> <regex> [-- <duplicati-cli args>]
+Usage: duplicati-r2-restore.sh [OPTIONS] <target> <regex> [-- <duplicati-cli args>]
 
 Restore files from a duplicati-r2 target whose paths match a POSIX regex.
 The regex is auto-wrapped as duplicati's bracketed-regex filter form and
@@ -13,7 +13,7 @@ paired with a catch-all --exclude=*, so '.*\.torrent$' becomes:
 Without the paired exclude, Duplicati includes non-matching files by default.
 
 Required positionals:
-  <target-slug>            Target name as registered in the runtime manifest.
+  <target>                 Target key in the runtime manifest.
   <regex>                  POSIX (ERE) regex matched against full source paths.
 
 Options:
@@ -22,7 +22,7 @@ Options:
                            per-target SQLite. No restore, no network I/O.
                            Waits for any other operation on the target.
   --restore-path <dir>     Output directory.
-                           Default: /tmp/duplicati-restore/<slug>-<utc-ts>
+                           Default: /tmp/duplicati-restore/<target>-<utc-ts>
                            A pre-existing non-empty directory is refused
                            unless --force is given. Parent directories this
                            run creates are made traversable (0711); for the
@@ -257,7 +257,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ ${#positional[@]} -ne 2 ]]; then
-	echo "expected exactly two positional args (slug and regex), got ${#positional[@]}" >&2
+	echo "expected exactly two positional args (target and regex), got ${#positional[@]}" >&2
 	usage >&2
 	exit 64
 fi
@@ -266,7 +266,7 @@ slug=${positional[0]}
 user_regex=${positional[1]}
 
 if [[ -z $slug ]]; then
-	echo "target slug must not be empty" >&2
+	echo "target must not be empty" >&2
 	exit 64
 fi
 
@@ -732,12 +732,12 @@ if [[ -e $restore_path ]]; then
 fi
 
 # umask 077 masks every directory mkdir -p creates, intermediates included, so
-# the default /tmp/duplicati-restore/<slug>-<ts> would leave the container at
+# the default /tmp/duplicati-restore/<target>-<ts> would leave the container at
 # 0700 root:root and block --chown's user from traversing to its own restore.
 # Only the intermediates are widened; the leaf holds the restored data and
 # stays 0700 for the whole run rather than being re-tightened at the end.
 # 066 grants traverse without read, so 0711: --chown's user reaches a path it
-# was told, and a shared /tmp does not expose the <slug>-<ts> names to a listing.
+# was told, and a shared /tmp does not expose the <target>-<ts> names to a listing.
 #
 # The leaf refusal above does not cover the parent, and mkdir -p resolves
 # symlinks in every component: a parent pre-created as a symlink is entered

@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
 	cat <<'USAGE'
-Usage: duplicati-r2-repair.sh [--list-broken-files] [--purge-broken-files] [--rebuild-missing-dblocks] <target-slug> [-- <duplicati-cli args>]
+Usage: duplicati-r2-repair.sh [--list-broken-files] [--purge-broken-files] [--rebuild-missing-dblocks] <target> [-- <duplicati-cli args>]
 
 Flags:
   --list-broken-files        Run duplicati-cli list-broken-files instead of repair.
