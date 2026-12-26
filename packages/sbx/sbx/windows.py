@@ -387,7 +387,12 @@ def copy_in(guest: Guest, source: Path, destination: str) -> str:
             with tarfile.open(
                 fileobj=cast("IO[bytes]", upload), mode="w|", dereference=True
             ) as tar:
-                tar.add(source, arcname=source.name)
+                try:
+                    tar.add(source, arcname=source.name)
+                except BaseException:
+                    # Abort before TarFile.__exit__ flushes _Stream.buf into upload.write().
+                    upload.abort()
+                    raise
         except BaseException:
             upload.abort()
             raise

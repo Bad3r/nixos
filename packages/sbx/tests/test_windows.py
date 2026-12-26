@@ -476,6 +476,43 @@ class WindowsTest(unittest.TestCase):
         self.assertEqual(str(host_error.exception), "disk error")
         self.assertEqual(writes, 0)
 
+    def test_copy_in_abort_skips_stream_flush_near_chunk(self) -> None:
+        """An error mid-directory with ~1 MiB buffered sends no write and keeps the error."""
+        self.create()
+        tree = self.scratch / "tmp" / "near"
+        tree.mkdir(parents=True)
+        # Keep buffered tar bytes just under FILE_CHUNK so _Stream.close() pushes them over.
+        (tree / "a.bin").write_bytes(b"x" * (windows.FILE_CHUNK - 1024))
+        (tree / "b.bin").write_bytes(b"y")
+        writes = 0
+        real_agent = self.backend.agent
+        real_addfile = tarfile.TarFile.addfile
+
+        def agent(domain: str, command: dict[str, object], timeout: int) -> dict[str, Any]:
+            nonlocal writes
+            if command["execute"] == "guest-file-write":
+                writes += 1
+                msg = "write failed during abort"
+                raise SbxError(msg, code="libvirt")
+            return real_agent(domain, command, timeout)
+
+        def fail_second(
+            tar: tarfile.TarFile, tarinfo: tarfile.TarInfo, fileobj: IO[bytes] | None = None
+        ) -> None:
+            if tarinfo.name.endswith("/b.bin"):
+                msg = "disk error on second file"
+                raise OSError(msg)
+            real_addfile(tar, tarinfo, fileobj)
+
+        with (
+            mock.patch.object(self.backend, "agent", side_effect=agent),
+            mock.patch.object(tarfile.TarFile, "addfile", autospec=True, side_effect=fail_second),
+            self.assertRaises(OSError) as host_error,
+        ):
+            self.sandboxes().copy(str(tree), r"w:C:\Users\Public\in")
+        self.assertEqual(str(host_error.exception), "disk error on second file")
+        self.assertEqual(writes, 0)
+
     def test_gc_prunes_superseded_exports(self) -> None:
         """Pruning keeps the newest export and any a sandbox uses, and skips partial ones."""
         older, used = (self.base_dir / version for version in VERSIONS)
