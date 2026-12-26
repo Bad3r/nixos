@@ -105,6 +105,8 @@ class CheckUrlTest(unittest.TestCase):
             "\U0001f469\u200d\U0001f469.ws",
             "xn--\u00fc.example",
             "xn--a-zhc.b\u00fccher.example",
+            "xn---tda.b\u00fccher.example",
+            "xn--xn---3ra.b\u00fccher.example",
             "\u05d0.a-.example",
             "\u00ad",
         ):

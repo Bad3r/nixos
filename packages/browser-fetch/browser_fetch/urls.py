@@ -97,7 +97,13 @@ def _u_label(label: str) -> str:
     if not label.startswith("xn--"):
         return label
     decoded = label[4:].encode("ascii").decode("punycode")
-    if decoded.isascii() or idna.uts46_remap(decoded, std3_rules=False) != decoded:
+    # Python also decodes text that its encoder never writes, such as a leading "-".
+    if (
+        decoded.isascii()
+        or decoded.startswith("xn--")
+        or decoded.encode("punycode").decode("ascii") != label[4:]
+        or idna.uts46_remap(decoded, std3_rules=False) != decoded
+    ):
         msg = "Punycode for a label that is not written so"
         raise ValueError(msg)
     return decoded
