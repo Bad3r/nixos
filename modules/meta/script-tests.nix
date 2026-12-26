@@ -32,6 +32,15 @@ let
       packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
       extraInputs = pkgs: [ pkgs.nixVersions.latest ];
     };
+    rip = {
+      dir = ../../tests/rip;
+      subjects = [ ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/rip { }) ];
+      extraInputs = pkgs: [
+        pkgs.trash-cli
+        pkgs.gnugrep
+      ];
+    };
     rip-expire-trash = {
       dir = ../../tests/rip-expire-trash;
       subjects = [ ];
@@ -272,10 +281,6 @@ let
           dest = "scripts/updater/__init__.py";
         }
         {
-          src = ../../scripts/updater/bun.py;
-          dest = "scripts/updater/bun.py";
-        }
-        {
           src = ../../scripts/updater/deps.py;
           dest = "scripts/updater/deps.py";
         }
@@ -294,10 +299,6 @@ let
         {
           src = ../../scripts/updater/nix.py;
           dest = "scripts/updater/nix.py";
-        }
-        {
-          src = ../../scripts/updater/npm.py;
-          dest = "scripts/updater/npm.py";
         }
         {
           src = ../../scripts/updater/platforms.py;

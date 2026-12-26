@@ -401,7 +401,7 @@ _: {
 
           (lib.mkIf (gdriveSecretExists && (!repoSecretsEnabled)) {
             warnings = [
-              "programs.rclone.extended.enable is true and ${toString gdriveSecretFile} exists, but security.repoSecrets.enable is false on this host; skipping gdrive remote setup. Manage ~/.config/rclone/rclone.conf manually or enable repo secrets after SOPS decryption is configured."
+              "programs.rclone.extended.enable is true and ${toString gdriveSecretFile} exists, but security.repoSecrets.enable is false on this host; skipping gdrive remote setup. Activation rewrites ~/.config/rclone/rclone.conf, so put the remote in a separate file and use it with `rclone --config <file>`, or enable repo secrets after SOPS decryption is configured."
             ];
           })
 
@@ -422,7 +422,7 @@ _: {
           # warning fires while the remote renders fine.
           (lib.mkIf (protondriveSopsSelected && protondriveSecretExists && (!repoSecretsEnabled)) {
             warnings = [
-              "programs.rclone.extended.protonDrive.authSource is \"sops\" and ${toString protondriveSecretFile} exists, but security.repoSecrets.enable is false on this host; skipping protondrive remote setup. Manage ~/.config/rclone/rclone.conf manually or enable repo secrets after SOPS decryption is configured."
+              "programs.rclone.extended.protonDrive.authSource is \"sops\" and ${toString protondriveSecretFile} exists, but security.repoSecrets.enable is false on this host; skipping protondrive remote setup. Activation rewrites ~/.config/rclone/rclone.conf, so put the remote in a separate file and use it with `rclone --config <file>`, or enable repo secrets after SOPS decryption is configured."
             ];
           })
 

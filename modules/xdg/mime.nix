@@ -241,7 +241,7 @@ let
   ];
 
   # Desktop file mappings: app key → { desktop file name, app module name }
-  # Used by default-apps.nix for MIME configuration and ci.nix for validation
+  # Used by default-apps.nix for MIME configuration
   desktopFiles = {
     browser = {
       "brave-origin" = {

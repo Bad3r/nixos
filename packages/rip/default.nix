@@ -334,7 +334,8 @@ writeShellApplication {
       # naive concatenation would search for `//` rather than `/`,
       # silently hiding every entry. Treat `/` as the special case
       # where the prefix is just one slash.
-      seance_pwd="$(pwd)"
+      # trash-put records paths with the links in the parent directory resolved.
+      seance_pwd="$(pwd -P)"
       if [[ "$seance_pwd" == "/" ]]; then
         seance_prefix="/"
       else
@@ -363,14 +364,10 @@ writeShellApplication {
           continue
         fi
         target="''${parent%/}/''${target##*/}"
-        # trash-restore exits 0 when the trash has no such file. It never replaces
-        # one that exists, but can restore into a directory.
-        occupied=false
-        if [[ ( -e "$target" || -L "$target" ) && ! -d "$target" ]]; then
-          occupied=true
-        fi
+        # trash-restore also exits 0 when it restores nothing.
+        entries="$(trash-list "''${TRASH_DIR_ARGS[@]}" 2>/dev/null)" || true
         trash-restore "''${TRASH_DIR_ARGS[@]}" -- "$target" || rc=$?
-        if (( rc == 0 )) && { $occupied || [[ ! -e "$target" && ! -L "$target" ]]; }; then
+        if (( rc == 0 )) && [[ "$(trash-list "''${TRASH_DIR_ARGS[@]}" 2>/dev/null)" == "$entries" ]]; then
           echo "rip: '$f' was not restored" >&2
           rc=1
         fi

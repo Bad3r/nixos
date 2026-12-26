@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -151,6 +152,21 @@ class CamoucatTest(unittest.TestCase):
         elapsed = time.monotonic() - started
         self.assertGreaterEqual(elapsed, browser.JAR_LOCK_SECONDS)
         self.assertLess(elapsed, browser.JAR_LOCK_SECONDS + 3)
+
+    def test_a_caller_can_wait_longer_for_the_jar(self) -> None:
+        """jar_wait outlasts a render that JAR_LOCK_SECONDS would not."""
+        self.render_seeing(received("persisted=curl; Max-Age=600"))
+        holder = os.open(self.state / browser.LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        release = threading.Timer(0.5, os.close, [holder])
+        release.start()
+        self.addCleanup(release.join)
+        with unittest.mock.patch.object(browser, "JAR_LOCK_SECONDS", 0.1):
+            waiting = self.camoucat()
+            waiting.jar_wait = 20
+            with self.assertRaisesRegex(browser.BrowserError, "busy"):
+                self.camoucat().jar(time.monotonic() + 30)
+            self.assertEqual([c.name for c in waiting.jar(time.monotonic() + 30)], ["persisted"])
 
     def database(self) -> Path:
         """The profile's cookie database."""
