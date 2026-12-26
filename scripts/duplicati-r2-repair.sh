@@ -229,13 +229,29 @@ fi
 
 encoded_subpath=$(jq -rn --arg s "$dest_subpath" '$s | @uri')
 
+_duplicati_extract_endpoint_host() {
+	local LC_ALL=C
+	local raw=$1
+	# Trim surrounding spaces and tabs, strip http(s):// case-insensitively,
+	# reject other schemes, and drop path, query, and fragment suffixes.
+	raw="${raw#"${raw%%[^ $'\t']*}"}"
+	raw="${raw%"${raw##*[^ $'\t']}"}"
+	if [[ $raw =~ ^[Hh][Tt][Tt][Pp][Ss]?://(.*)$ ]]; then
+		raw="${BASH_REMATCH[1]}"
+	elif [[ $raw =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]]; then
+		return 0
+	fi
+	raw="${raw%%[/?#]*}"
+	if [[ -z $raw || $raw =~ [[:space:]\&] ]]; then
+		return 0
+	fi
+	printf '%s' "$raw"
+}
+
 server_host="$endpoint_host"
 # Match the backup producer before applying the URL-only fallbacks.
 if [[ -z $server_host ]]; then
-	server_host=${R2_S3_ENDPOINT_URL:-${AWS_ENDPOINT_URL:-}}
-	server_host=${server_host#https://}
-	server_host=${server_host#http://}
-	server_host=${server_host%%/*}
+	server_host=$(_duplicati_extract_endpoint_host "${R2_S3_ENDPOINT_URL:-${AWS_ENDPOINT_URL:-}}")
 fi
 if [[ -z $server_host ]]; then
 	echo "R2 endpoint missing: set R2_S3_ENDPOINT, R2_ACCOUNT_ID, R2_S3_ENDPOINT_URL, or AWS_ENDPOINT_URL" >&2

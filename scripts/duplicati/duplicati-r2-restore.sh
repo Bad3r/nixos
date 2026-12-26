@@ -436,13 +436,29 @@ if [[ -z ${AWS_REGION:-} && -z ${AWS_DEFAULT_REGION:-} ]]; then
 	fi
 fi
 
+_duplicati_extract_endpoint_host() {
+	local LC_ALL=C
+	local raw=$1
+	# Trim surrounding spaces and tabs, strip http(s):// case-insensitively,
+	# reject other schemes, and drop path, query, and fragment suffixes.
+	raw="${raw#"${raw%%[^ $'\t']*}"}"
+	raw="${raw%"${raw##*[^ $'\t']}"}"
+	if [[ $raw =~ ^[Hh][Tt][Tt][Pp][Ss]?://(.*)$ ]]; then
+		raw="${BASH_REMATCH[1]}"
+	elif [[ $raw =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]]; then
+		return 0
+	fi
+	raw="${raw%%[/?#]*}"
+	if [[ -z $raw || $raw =~ [[:space:]\&] ]]; then
+		return 0
+	fi
+	printf '%s' "$raw"
+}
+
 server_name="$endpoint_host"
 # Match the backup producer before applying the URL-only fallbacks.
 if [[ -z $server_name ]]; then
-	server_name=${R2_S3_ENDPOINT_URL:-${AWS_ENDPOINT_URL:-}}
-	server_name=${server_name#https://}
-	server_name=${server_name#http://}
-	server_name=${server_name%%/*}
+	server_name=$(_duplicati_extract_endpoint_host "${R2_S3_ENDPOINT_URL:-${AWS_ENDPOINT_URL:-}}")
 fi
 if [[ -z $server_name ]]; then
 	echo "could not resolve R2 endpoint hostname (set R2_S3_ENDPOINT, R2_S3_ENDPOINT_URL, AWS_ENDPOINT_URL, or R2_ACCOUNT_ID)" >&2

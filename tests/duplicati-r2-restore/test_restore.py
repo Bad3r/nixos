@@ -381,9 +381,16 @@ class RestoreTests(unittest.TestCase):
             self.env = orig_env
 
     def test_url_endpoint_path_stripped(self) -> None:
-        """URL-only endpoints strip path components and reject path-only URLs."""
+        """URL-only endpoints extract the host safely and reject invalid URLs."""
         for line, expected_host in (
             ("R2_S3_ENDPOINT_URL=https://url.example/sub/path", "url.example"),
+            ("R2_S3_ENDPOINT_URL=HTTPS://url.example/sub/path", "url.example"),
+            ("R2_S3_ENDPOINT_URL=HTTP://url.example/sub/path", "url.example"),
+            ("R2_S3_ENDPOINT_URL=https://url.example?foo=bar", "url.example"),
+            ("R2_S3_ENDPOINT_URL=https://url.example#frag", "url.example"),
+            ("R2_S3_ENDPOINT_URL=https://url.example:8443/sub/path", "url.example:8443"),
+            ("R2_S3_ENDPOINT_URL=https://[::1]:8443/sub/path", "[::1]:8443"),
+            ("R2_S3_ENDPOINT_URL=https://url.example   ", "url.example"),
             ("AWS_ENDPOINT_URL=https://aws.example/sub", "aws.example"),
         ):
             self._write_settings(line)
@@ -393,11 +400,20 @@ class RestoreTests(unittest.TestCase):
                 self._last_call()["argv"][1],
             )
 
-        self.calls.unlink(missing_ok=True)
-        self._write_settings("R2_S3_ENDPOINT_URL=https:///onlypath")
-        err = self._restore(expected=66)
-        self.assertIn("could not resolve R2 endpoint hostname", err)
-        self.assertFalse(self.calls.exists())
+        for bad_line in (
+            "R2_S3_ENDPOINT_URL=https://",
+            "R2_S3_ENDPOINT_URL=https:///onlypath",
+            "R2_S3_ENDPOINT_URL=https://?foo=bar",
+            "R2_S3_ENDPOINT_URL=https://#frag",
+            "R2_S3_ENDPOINT_URL=ftp://url.example/path",
+            "R2_S3_ENDPOINT_URL=https://url.example&s3-client=minio",
+            "R2_S3_ENDPOINT_URL=   ",
+        ):
+            self.calls.unlink(missing_ok=True)
+            self._write_settings(bad_line)
+            err = self._restore(expected=66)
+            self.assertIn("could not resolve R2 endpoint hostname", err)
+            self.assertFalse(self.calls.exists())
 
 
 if __name__ == "__main__":

@@ -174,7 +174,14 @@ for endpoint in \
 	'R2_S3_ENDPOINT=explicit.example|explicit.example' \
 	'R2_S3_ENDPOINT_URL=https://url.example|url.example' \
 	'R2_S3_ENDPOINT_URL=https://url.example/sub/path|url.example' \
+	'R2_S3_ENDPOINT_URL=HTTPS://url.example/sub/path|url.example' \
+	'R2_S3_ENDPOINT_URL=HTTP://url.example/sub/path|url.example' \
 	'R2_S3_ENDPOINT_URL=http://url.example|url.example' \
+	'R2_S3_ENDPOINT_URL=https://url.example?foo=bar|url.example' \
+	'R2_S3_ENDPOINT_URL=https://url.example#frag|url.example' \
+	'R2_S3_ENDPOINT_URL=https://url.example:8443/sub/path|url.example:8443' \
+	'R2_S3_ENDPOINT_URL=https://[::1]:8443/sub/path|[::1]:8443' \
+	'R2_S3_ENDPOINT_URL=https://url.example   |url.example' \
 	'AWS_ENDPOINT_URL=https://aws.example/sub|aws.example'; do
 	write_env "${endpoint%%|*}"
 	run_subject 0 photos
@@ -184,7 +191,14 @@ write_env
 run_subject 78 photos
 [[ ! -s $test_root/calls ]] || fail 'CLI invoked without endpoint'
 grep -Fq 'R2 endpoint missing' "$test_root/stderr"
-for bad_endpoint in 'R2_S3_ENDPOINT_URL=https://' 'R2_S3_ENDPOINT_URL=https:///onlypath'; do
+for bad_endpoint in \
+	'R2_S3_ENDPOINT_URL=https://' \
+	'R2_S3_ENDPOINT_URL=https:///onlypath' \
+	'R2_S3_ENDPOINT_URL=https://?foo=bar' \
+	'R2_S3_ENDPOINT_URL=https://#frag' \
+	'R2_S3_ENDPOINT_URL=ftp://url.example/path' \
+	'R2_S3_ENDPOINT_URL=https://url.example&s3-client=aws' \
+	'R2_S3_ENDPOINT_URL=   '; do
 	write_env "$bad_endpoint"
 	run_subject 78 photos
 	[[ ! -s $test_root/calls ]] || fail "CLI invoked with bad URL host: $bad_endpoint"

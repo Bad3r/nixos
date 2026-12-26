@@ -206,6 +206,13 @@ cp "$test_root/credentials" "$test_root/credentials.good"
 for endpoint in \
 	'R2_S3_ENDPOINT_URL=https://url.example|url.example' \
 	'R2_S3_ENDPOINT_URL=https://url.example/path|url.example' \
+	'R2_S3_ENDPOINT_URL=HTTPS://url.example/path|url.example' \
+	'R2_S3_ENDPOINT_URL=HTTP://url.example/path|url.example' \
+	'R2_S3_ENDPOINT_URL=https://url.example?foo=bar|url.example' \
+	'R2_S3_ENDPOINT_URL=https://url.example#frag|url.example' \
+	'R2_S3_ENDPOINT_URL=https://url.example:8443/path|url.example:8443' \
+	'R2_S3_ENDPOINT_URL=https://[::1]:8443/path|[::1]:8443' \
+	'R2_S3_ENDPOINT_URL=https://url.example   |url.example' \
 	'AWS_ENDPOINT_URL=https://aws.example|aws.example'; do
 	cat >"$test_root/credentials" <<ENV
 AWS_ACCESS_KEY_ID=synthetic-key
@@ -220,7 +227,15 @@ ENV
 		[[ $dest == *"&s3-server-name=$expected_host"* ]] || fail "$operation omitted s3-server-name=$expected_host: $dest"
 	done
 done
-for bad_endpoint in '' 'R2_S3_ENDPOINT_URL=https://'; do
+for bad_endpoint in \
+	'' \
+	'R2_S3_ENDPOINT_URL=https://' \
+	'R2_S3_ENDPOINT_URL=https:///onlypath' \
+	'R2_S3_ENDPOINT_URL=https://?foo=bar' \
+	'R2_S3_ENDPOINT_URL=https://#frag' \
+	'R2_S3_ENDPOINT_URL=ftp://url.example/path' \
+	'R2_S3_ENDPOINT_URL=https://url.example&s3-client=aws' \
+	'R2_S3_ENDPOINT_URL=   '; do
 	cat >"$test_root/credentials" <<ENV
 AWS_ACCESS_KEY_ID=synthetic-key
 AWS_SECRET_ACCESS_KEY=synthetic-secret
