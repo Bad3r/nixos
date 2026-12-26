@@ -84,16 +84,20 @@ CONDITION = re.compile(r"(?<![^\s;&|(])\[\[\s.*?\s\]\](?![^\s;&|)])", re.DOTALL)
 ENVIRONMENT = re.compile(r"\A(?:\w+=(?:(?!\$_)[^\s)])*[ \t]+)+(?=[^\s)])")
 # An error from the shell itself, such as a failed cd, export or redirection, also exits 1:
 # "bash: line 1: cd: /x: ...", "zsh:cd:1: ...", "(eval):1: ...". So does git diff
-# --no-index when it cannot read a file, or a filter at the end of a pipeline.
+# --no-index when it cannot read a file, or a filter at the end of a pipeline. A shell's
+# error with a line number can follow output that did not end its line.
 COMMAND_ERROR = re.compile(
     r"^(?:(?:\S*/)?(?:ba|da|z)?sh: |(?:\(eval\)|(?:\S*/)?zsh):(?:\w+:)?\d+: "
-    r"|error: Could not access |(?:head|tail|sort|uniq|wc|cat|tee): )",
+    r"|error: Could not access |(?:head|tail|sort|uniq|wc|cat|tee): )"
+    r"|(?:ba|da|z)?sh: (?:line )?\d+: |(?:\(eval\)|zsh):(?:\w+:)?\d+: ",
     re.MULTILINE,
+)
+ERREXIT = re.compile(
+    r"\bset\s+(?:-\w+\s+)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b", re.IGNORECASE
 )
 # With one of these, a command can end before its last statement.
 ENDS_EARLY = re.compile(
-    r"\bset\s+(?:-\w+\s+)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b"
-    r"|(?:^|[;\n|&({]|\b(?:then|else|do)\s)\s*(?:exit|return)(?![\w-])",
+    ERREXIT.pattern + r"|(?:^|[;\n|&({]|\b(?:then|else|do)\s)\s*(?:exit|return)(?![\w-])",
     re.IGNORECASE,
 )
 PIPEFAIL = re.compile(r"\b(?:set|setopt|shopt)\s[^;\n|&]*\bpipe_?fail\b", re.IGNORECASE)
@@ -748,6 +752,9 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
         inner = assigned_code(command, assignment[1])
         if PIPEFAIL.search(code):
             inner = f"set -o pipefail; {inner}"
+        # zsh and bash's POSIX mode pass this on to the code inside.
+        if ERREXIT.search(code):
+            inner = f"set -e; {inner}"
         if not is_answer(inner, status, error):
             return False
         # The same assignment also ends the split statements, before any empty ones.
