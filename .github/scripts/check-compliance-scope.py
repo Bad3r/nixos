@@ -416,6 +416,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/sss-nix-repair/",
         "packages/sss-nix-repair/",
     ),
+    "script-tests-updater-lib": (
+        "modules/meta/script-tests.nix",
+        "tests/updater-lib/",
+        "scripts/updater/",
+    ),
     "script-tests-sync-pre-commit-hooks": (
         "modules/meta/script-tests.nix",
         "tests/sync-pre-commit-hooks/",

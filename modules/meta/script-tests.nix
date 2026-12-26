@@ -260,6 +260,44 @@ let
       ];
       packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/sss-nix-repair { }) ];
     };
+    updater-lib = {
+      dir = ../../tests/updater-lib;
+      subjects = [
+        {
+          src = ../../scripts/updater/__init__.py;
+          dest = "scripts/updater/__init__.py";
+        }
+        {
+          src = ../../scripts/updater/deps.py;
+          dest = "scripts/updater/deps.py";
+        }
+        {
+          src = ../../scripts/updater/hash.py;
+          dest = "scripts/updater/hash.py";
+        }
+        {
+          src = ../../scripts/updater/hashes_file.py;
+          dest = "scripts/updater/hashes_file.py";
+        }
+        {
+          src = ../../scripts/updater/http.py;
+          dest = "scripts/updater/http.py";
+        }
+        {
+          src = ../../scripts/updater/nix.py;
+          dest = "scripts/updater/nix.py";
+        }
+        {
+          src = ../../scripts/updater/platforms.py;
+          dest = "scripts/updater/platforms.py";
+        }
+        {
+          src = ../../scripts/updater/version.py;
+          dest = "scripts/updater/version.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     sync-pre-commit-hooks = {
       dir = ../../tests/sync-pre-commit-hooks;
       subjects = [
