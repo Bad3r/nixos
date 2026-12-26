@@ -32,7 +32,7 @@ INITIALIZERS = re.compile(
     rb"\x48\x8b\x05(?P<pool>.{4})"  # mov rax, [rip + pool]
     rb"\x49\x89\x85.{4}"  # mov [r13 + maxTimeoutMs], rax
     rb"\x49\xc7\x85.{4}(?P<ms>.{4})"  # mov qword [r13 + wallClockMs], ms
-    rb"\x48\x8b\x05.{4}\x49\x89\x85",  # the next variable's initializer
+    rb"(?=\x48\x8b\x05.{4}\x49\x89\x85)",  # the next variable's initializer
     re.DOTALL,
 )
 

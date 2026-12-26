@@ -476,6 +476,9 @@
               #ifndef COPIES
               #define COPIES 1
               #endif
+              #ifndef NEIGHBOURS
+              #define NEIGHBOURS 0
+              #endif
               #ifndef STATUS
               #define STATUS 0
               #endif
@@ -487,6 +490,11 @@
                       "maxTimeout: .quad 0xfffe000000000000 + " TEXT(MAX_TIMEOUT) "\n"
                       "next: .quad 0\n"
                       ".text\n"
+                      ".rept " TEXT(NEIGHBOURS) "\n"
+                      "mov next(%rip), %rax\n"
+                      "mov %rax, -0x2c4338(%r13)\n"
+                      "movq $5, -0x285fd0(%r13)\n"
+                      ".endr\n"
                       ".rept " TEXT(COPIES) "\n"
                       "mov maxTimeout(%rip), %rax\n"
                       "mov %rax, -0x2c4328(%r13)\n"
@@ -523,6 +531,12 @@
             binary retuned -DWALL_CLOCK=45000
             patch retuned
             cmp retuned expected
+
+            # Another constant and immediate directly before the pair do not hide it.
+            binary neighbour -DNEIGHBOURS=1
+            binary neighbour-expected -DNEIGHBOURS=1 -DWALL_CLOCK=60000
+            patch neighbour
+            cmp neighbour neighbour-expected
 
             # refused NAME: the patch fails and leaves the binary alone.
             refused() {
