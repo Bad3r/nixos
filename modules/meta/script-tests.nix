@@ -145,6 +145,25 @@ let
         '')
       ];
     };
+    duplicati-r2-restore = {
+      dir = ../../tests/duplicati-r2-restore;
+      subjects = [
+        {
+          src = ../../scripts/duplicati/duplicati-r2-restore.sh;
+          dest = "scripts/duplicati/duplicati-r2-restore.sh";
+        }
+      ];
+      extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.gawk
+        pkgs.gnugrep
+        pkgs.hostname
+        pkgs.jq
+        pkgs.python3
+        pkgs.sqlite
+        pkgs.util-linux
+      ];
+    };
     duplicati-r2-generator = {
       dir = ../../tests/duplicati-r2-generator;
       subjects = [ ];

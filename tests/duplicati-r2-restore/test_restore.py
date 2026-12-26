@@ -1,0 +1,244 @@
+# Copyright (c) 2026 Bad3r
+# ruff: noqa: PT009 -- the suite uses the standard-library unittest runner.
+
+"""Exercise the restore wrapper with generated manifests, SQLite files and a recording CLI."""
+
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from typing import TypedDict
+
+SUBJECT = Path(__file__).resolve().parents[2] / "scripts/duplicati/duplicati-r2-restore.sh"
+
+
+class _Call(TypedDict):
+    endpoint: str
+    argv: list[str]
+
+
+class RestoreTests(unittest.TestCase):
+    """Run the wrapper as the current user with a private destination and environment."""
+
+    def setUp(self) -> None:
+        """Isolate every path used by the wrapper and its subprocesses."""
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.config = self.root / "config.json"
+        self.settings = self.root / "fixture.env"
+        self.calls = self.root / "calls.jsonl"
+        self.destination = self.root / "output"
+        self._write_settings("R2_S3_ENDPOINT=fixture.invalid")
+        self._write_target({})
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        cli = bindir / "duplicati-cli"
+        cli.write_text(
+            f"#!{shutil.which('bash')}\n"
+            """jq -cn --arg endpoint "$AWS_ENDPOINT_URL" --args """
+            """'{endpoint: $endpoint, argv: $ARGS.positional}' -- "$@" >>"$CALLS"\n"""
+        )
+        cli.chmod(0o700)
+        self.env = {
+            "PATH": f"{bindir}:{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "TMPDIR": str(self.root),
+            "CALLS": str(self.calls),
+            "DUPLICATI_R2_CONFIG": str(self.config),
+            "DUPLICATI_R2_LOCK_DIR": str(self.root / "locks"),
+        }
+        # As in the repair suite, substitute only the root check in a private copy.
+        guard = "if [[ ${EUID:-$(id -u)} -ne 0 ]]; then"
+        source = SUBJECT.read_text()
+        self.assertEqual(source.splitlines().count(guard), 1)
+        self.subject = self.root / "restore.sh"
+        self.subject.write_text(source.replace(guard + "\n", "if false; then\n"))
+
+    def _write_settings(self, *endpoints: str) -> None:
+        self.settings.write_text(
+            "AWS_ACCESS_KEY_ID=fixture\nAWS_SECRET_ACCESS_KEY=fixture\n"
+            "DUPLICATI_PASSPHRASE=fixture\n" + "\n".join(endpoints) + "\n"
+        )
+
+    def _write_target(self, target: dict[str, object]) -> None:
+        self.config.write_text(
+            json.dumps(
+                {
+                    "hostname": "test-host",
+                    "bucket": "test-bucket",
+                    "stateDir": str(self.state),
+                    "environmentFile": str(self.settings),
+                    "targets": {"photos": target},
+                }
+            )
+        )
+
+    def _restore(self, *options: str, expected: int = 0) -> str:
+        result = subprocess.run(
+            [
+                "bash",
+                self.subject,
+                "--restore-path",
+                self.destination,
+                "--chown",
+                "none",
+                *options,
+                "photos",
+                ".*",
+            ],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, expected, result.stderr + result.stdout)
+        return result.stdout if expected == 0 else result.stderr
+
+    def _last_call(self) -> _Call:
+        return json.loads(self.calls.read_text().splitlines()[-1])
+
+    def test_disabled(self) -> None:
+        """Explicit false blocks the restore before it touches the destination."""
+        self._write_target({"enable": False})
+        self.assertIn("target 'photos' is disabled", self._restore(expected=66))
+        self.assertFalse(self.calls.exists())
+        self.assertFalse(self.destination.exists())
+        enabled_targets: list[dict[str, object]] = [{}, {"enable": None}, {"enable": True}]
+        for target in enabled_targets:
+            self._write_target(target)
+            self._restore()
+            self.assertEqual(self._last_call()["argv"][0], "restore")
+            self.calls.unlink()
+
+    def test_account_endpoint(self) -> None:
+        """Restores read from the host that the backup units write to."""
+        account = "R2_ACCOUNT_ID=test-account"
+        account_host = "test-account.r2.cloudflarestorage.com"
+        aws = "AWS_ENDPOINT_URL=https://aws.invalid"
+        url = "R2_S3_ENDPOINT_URL=https://url.invalid"
+        for endpoint, host, sdk_host in (
+            ([account], account_host, account_host),
+            ([account, aws], account_host, account_host),
+            ([account, "R2_S3_ENDPOINT=host.invalid"], "host.invalid", "host.invalid"),
+            ([account, url], account_host, "url.invalid"),
+            ([url], "url.invalid", "url.invalid"),
+            ([aws], "aws.invalid", "aws.invalid"),
+        ):
+            with self.subTest(endpoint=endpoint):
+                self._write_settings(*endpoint)
+                self._restore()
+                call = self._last_call()
+                self.assertEqual(call["endpoint"], f"https://{sdk_host}")
+                self.assertIn(f"&s3-server-name={host}&", call["argv"][1])
+                self.calls.unlink()
+
+    def test_empty_subpath(self) -> None:
+        """An empty subpath means the slug, as in the backup units."""
+        self._write_target({"destSubpath": ""})
+        self._restore()
+        self.assertIn("test-host/photos?", self._last_call()["argv"][1])
+
+    def test_multiline_argument(self) -> None:
+        """Embedded and trailing newlines belong to the same CLI argument."""
+        label = "--label=one\ntwo\n"
+        self._write_target({"extraArgs": ["--first", "", label, "--last"]})
+        self._restore()
+        self.assertEqual(self._last_call()["argv"][-3:], ["--first", label, "--last"])
+
+    def test_invalid_argument(self) -> None:
+        """An unrepresentable argument must not run a restore with a partial argv."""
+        for invalid in (["--valid", "a\0b"], ["--valid", 1], {"name": "value"}):
+            with self.subTest(invalid=invalid):
+                self._write_target({"extraArgs": invalid})
+                self.assertIn("invalid extraArgs", self._restore(expected=78))
+                self.assertFalse(self.calls.exists())
+
+    @property
+    def _db_path(self) -> Path:
+        return self.state / "duplicati-r2-photos.sqlite"
+
+    @staticmethod
+    def _create_database(db: sqlite3.Connection) -> None:
+        db.executescript(
+            """
+            CREATE TABLE Fileset (ID INTEGER PRIMARY KEY, Timestamp INTEGER);
+            CREATE TABLE File (ID INTEGER PRIMARY KEY, Path TEXT, BlocksetID INTEGER);
+            CREATE TABLE FilesetEntry (FilesetID INTEGER, FileID INTEGER);
+            CREATE TABLE Blockset (ID INTEGER PRIMARY KEY, Length INTEGER);
+            CREATE TABLE BlocksetEntry (BlocksetID INTEGER, BlockID INTEGER);
+            CREATE TABLE Block (ID INTEGER PRIMARY KEY, VolumeID INTEGER);
+            CREATE TABLE Remotevolume (ID INTEGER PRIMARY KEY, Name TEXT, Size INTEGER, State TEXT);
+            INSERT INTO Fileset VALUES (1, 100);
+            INSERT INTO File VALUES (1, '/old', 1);
+            INSERT INTO FilesetEntry VALUES (1, 1);
+            INSERT INTO Blockset VALUES (1, 7);
+            INSERT INTO BlocksetEntry VALUES (1, 1);
+            INSERT INTO Block VALUES (1, 1);
+            INSERT INTO Remotevolume VALUES (1, 'old-block', 19, 'Verified');
+            """
+        )
+
+    def _assert_impact(self, output: str, fileset: int, plain: int, encrypted: int) -> None:
+        timestamp = {1: "1970-01-01 00:01:40", 2: "1970-01-01 00:03:20"}[fileset]
+        self.assertIn(f"Fileset        : ID={fileset} ({timestamp} UTC)\n", output)
+        self.assertIn("Files matched  : 1\n", output)
+        self.assertIn(f"Plaintext bytes: {plain} (", output)
+        self.assertIn("Unique dblocks : 1\n", output)
+        self.assertIn(f"Fetch ceiling  : {encrypted} (", output)
+        self.assertFalse(self.calls.exists())
+        self.assertFalse(self.destination.exists())
+
+    def test_apostrophe(self) -> None:
+        """A literal apostrophe in stateDir survives the full impact query."""
+        self.state = self.root / "owner's state"
+        self.state.mkdir()
+        self._write_target({})
+        with closing(sqlite3.connect(self._db_path)) as db:
+            self._create_database(db)
+        before = self._db_path.read_bytes()
+        self._assert_impact(self._restore("--dry-run"), 1, 7, 19)
+        self.assertEqual(self._db_path.read_bytes(), before)
+
+    def test_wal(self) -> None:
+        """All dry-run stages see the committed snapshot while the writer holds the WAL."""
+        with closing(sqlite3.connect(self._db_path)) as writer:
+            self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            self._create_database(writer)
+            self.assertEqual(
+                writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone(), (0, 0, 0)
+            )
+            before = self._db_path.read_bytes()
+            writer.executescript(
+                """
+                BEGIN;
+                INSERT INTO Fileset VALUES (2, 200);
+                INSERT INTO File VALUES (2, '/new', 2);
+                INSERT INTO FilesetEntry VALUES (2, 2);
+                INSERT INTO Blockset VALUES (2, 32);
+                INSERT INTO BlocksetEntry VALUES (2, 2);
+                INSERT INTO Block VALUES (2, 2);
+                INSERT INTO Remotevolume VALUES (2, 'new-block', 57, 'Verified');
+                COMMIT;
+                BEGIN;
+                INSERT INTO Fileset VALUES (3, 300);
+                """
+            )
+            wal = Path(f"{self._db_path}-wal")
+            committed = wal.read_bytes()
+            self.assertTrue(committed)
+            self.assertEqual(self._db_path.read_bytes(), before)
+            self._assert_impact(self._restore("--dry-run"), 2, 32, 57)
+            self._assert_impact(self._restore("--dry-run", "--version", "1"), 1, 7, 19)
+            self._assert_impact(self._restore("--dry-run", "--time", "@200"), 2, 32, 57)
+            self.assertEqual(self._db_path.read_bytes(), before)
+            self.assertEqual(wal.read_bytes(), committed)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

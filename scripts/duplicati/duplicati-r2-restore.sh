@@ -90,7 +90,7 @@ Exit codes:
        the restore lock could not be created
   75   restore completed but the ownership/permission pass was incomplete
   77   not running as root
-  78   missing credentials in env file
+  78   missing credentials in env file or invalid manifest extraArgs
   127  required command not found
   *    duplicati-cli exit code on failure
 
@@ -307,9 +307,10 @@ if ! jq -e --arg slug "$slug" '.targets[$slug]' "$config_path" >/dev/null 2>&1; 
 	exit 66
 fi
 
-target_enabled=$(jq -r --arg slug "$slug" '.targets[$slug].enable // true' "$config_path")
+target_enabled=$(jq -r --arg slug "$slug" '.targets[$slug].enable | if . == null then true else . end' "$config_path")
 if [[ $target_enabled != "true" ]]; then
 	echo "target '$slug' is disabled (enable: $target_enabled). Refusing to restore." >&2
+	echo "  To restore it, set enable: true and redeploy, or point DUPLICATI_R2_CONFIG at a copy of the manifest with the target enabled." >&2
 	exit 66
 fi
 
@@ -327,7 +328,8 @@ fi
 bucket=$(jq -r --arg slug "$slug" \
 	'.targets[$slug].bucket // .bucket // "duplicati-nixos-backups"' \
 	"$config_path")
-dest_subpath=$(jq -r --arg slug "$slug" '.destSubpath // $slug' <<<"$target_json")
+dest_subpath=$(jq -r '.destSubpath // empty' <<<"$target_json")
+[[ -n $dest_subpath ]] || dest_subpath="$slug"
 state_dir=$(jq -r --arg slug "$slug" \
 	'.targets[$slug].stateDir // .stateDir // "/var/lib/duplicati-r2"' \
 	"$config_path")
@@ -345,12 +347,18 @@ if [[ -z ${hostname_value:-} ]]; then
 	fi
 fi
 
-declare -a extra_args_raw=()
-mapfile -t extra_args_raw < <(jq -r '.extraArgs // [] | .[]' <<<"$target_json") || extra_args_raw=()
 declare -a extra_args=()
-for arg in "${extra_args_raw[@]}"; do
-	[[ -n $arg ]] && extra_args+=("$arg")
-done
+mapfile -d '' -t extra_args < <(jq --raw-output0 '
+  .extraArgs
+  | if . == null then empty
+    elif type == "array" and all(.[]; type == "string") then .[] | select(length > 0)
+    else error("expected an array of strings") end
+' <<<"$target_json")
+# mapfile can reach EOF after jq emits a partial list.
+if ! wait "$!"; then
+	echo "invalid extraArgs for target '$slug': expected an array of strings without NUL" >&2
+	exit 78
+fi
 
 # shellcheck source=/dev/null disable=SC1091
 . "$env_file"
@@ -373,10 +381,17 @@ export AUTH_USERNAME="$AWS_ACCESS_KEY_ID" AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
 # Use the env var: cmdline args are world-readable via /proc/<pid>/cmdline.
 export DUPLICATI_PASSPHRASE PASSPHRASE="$DUPLICATI_PASSPHRASE"
 
+endpoint_host="${R2_S3_ENDPOINT:-}"
+if [[ -z $endpoint_host && -n ${R2_ACCOUNT_ID:-} ]]; then
+	endpoint_host="${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+fi
+
 if [[ -n ${R2_S3_ENDPOINT_URL:-} ]]; then
 	export AWS_ENDPOINT_URL="$R2_S3_ENDPOINT_URL"
-elif [[ -n ${R2_S3_ENDPOINT:-} ]]; then
-	export AWS_ENDPOINT_URL="https://${R2_S3_ENDPOINT}"
+elif [[ -n $endpoint_host ]]; then
+	export AWS_ENDPOINT_URL="https://${endpoint_host}"
+elif [[ -n ${AWS_ENDPOINT_URL:-} ]]; then
+	export AWS_ENDPOINT_URL
 fi
 
 if [[ -z ${AWS_REGION:-} && -z ${AWS_DEFAULT_REGION:-} ]]; then
@@ -387,18 +402,15 @@ if [[ -z ${AWS_REGION:-} && -z ${AWS_DEFAULT_REGION:-} ]]; then
 	fi
 fi
 
-server_name=""
-if [[ -n ${R2_S3_ENDPOINT:-} ]]; then
-	server_name="$R2_S3_ENDPOINT"
-elif [[ -n ${R2_S3_ENDPOINT_URL:-} ]]; then
-	server_name=${R2_S3_ENDPOINT_URL#https://}
-	server_name=${server_name#http://}
-elif [[ -n ${AWS_ENDPOINT_URL:-} ]]; then
-	server_name=${AWS_ENDPOINT_URL#https://}
+server_name="$endpoint_host"
+# Match the backup producer before applying the URL-only fallbacks.
+if [[ -z $server_name ]]; then
+	server_name=${R2_S3_ENDPOINT_URL:-${AWS_ENDPOINT_URL:-}}
+	server_name=${server_name#https://}
 	server_name=${server_name#http://}
 fi
 if [[ -z $server_name ]]; then
-	echo "could not resolve R2 endpoint hostname (set R2_S3_ENDPOINT or R2_S3_ENDPOINT_URL)" >&2
+	echo "could not resolve R2 endpoint hostname (set R2_S3_ENDPOINT, R2_S3_ENDPOINT_URL, AWS_ENDPOINT_URL, or R2_ACCOUNT_ID)" >&2
 	exit 66
 fi
 
@@ -466,21 +478,19 @@ if "$dry_run"; then
 		exit 66
 	fi
 
-	src_uri="file:${db_path}?mode=ro&immutable=1&nolock=1"
-
 	fileset_query_status=0
 	if [[ -n $version_arg ]]; then
-		fileset_id=$(sqlite3 "$src_uri" "SELECT ID FROM Fileset ORDER BY Timestamp DESC LIMIT 1 OFFSET ${version_arg};") ||
+		fileset_id=$(sqlite3 -readonly "$db_path" "SELECT ID FROM Fileset ORDER BY Timestamp DESC LIMIT 1 OFFSET ${version_arg};") ||
 			fileset_query_status=$?
 	elif [[ -n $time_arg ]]; then
 		epoch=$(date -d "$time_arg" +%s 2>/dev/null) || {
 			echo "could not parse --time '$time_arg'" >&2
 			exit 64
 		}
-		fileset_id=$(sqlite3 "$src_uri" "SELECT ID FROM Fileset WHERE Timestamp <= ${epoch} ORDER BY Timestamp DESC LIMIT 1;") ||
+		fileset_id=$(sqlite3 -readonly "$db_path" "SELECT ID FROM Fileset WHERE Timestamp <= ${epoch} ORDER BY Timestamp DESC LIMIT 1;") ||
 			fileset_query_status=$?
 	else
-		fileset_id=$(sqlite3 "$src_uri" "SELECT ID FROM Fileset ORDER BY Timestamp DESC LIMIT 1;") ||
+		fileset_id=$(sqlite3 -readonly "$db_path" "SELECT ID FROM Fileset ORDER BY Timestamp DESC LIMIT 1;") ||
 			fileset_query_status=$?
 	fi
 	if [[ $fileset_query_status -ne 0 ]]; then
@@ -494,7 +504,7 @@ if "$dry_run"; then
 	fi
 
 	fileset_ts_status=0
-	fileset_ts=$(sqlite3 "$src_uri" "SELECT datetime(Timestamp, 'unixepoch') FROM Fileset WHERE ID = ${fileset_id};") ||
+	fileset_ts=$(sqlite3 -readonly "$db_path" "SELECT datetime(Timestamp, 'unixepoch') FROM Fileset WHERE ID = ${fileset_id};") ||
 		fileset_ts_status=$?
 	if [[ $fileset_ts_status -ne 0 ]]; then
 		echo "fileset timestamp query failed (sqlite3 exit ${fileset_ts_status}); db locked, corrupt, or schema drift?" >&2
@@ -509,7 +519,7 @@ if "$dry_run"; then
 
 	echo "Scanning fileset for matching paths..."
 	set +e
-	sqlite3 -ascii -noheader "$src_uri" "
+	sqlite3 -readonly -ascii -noheader "$db_path" "
     SELECT f.ID, f.Path
     FROM File f
     JOIN FilesetEntry fse ON fse.FileID = f.ID
@@ -544,32 +554,31 @@ if "$dry_run"; then
 		exit 0
 	fi
 
-	# Run impact join via a fresh sqlite3 invocation that ATTACHes the live db
-	# read-only and imports the matching IDs into a temp table. Capture output
-	# and status separately: a here-string read would succeed on the empty line
-	# a failed sqlite3 leaves behind and report garbage counts as a clean run.
+	# Keep the imported IDs in temp while the backup database is open read-only.
+	# Capture output and status separately: a here-string read would succeed on
+	# the empty line a failed sqlite3 leaves behind and report garbage counts as
+	# a clean run.
 	impact_status=0
 	impact_output=$(
-		sqlite3 -separator ' ' -noheader <<SQL
+		sqlite3 -readonly -separator ' ' -noheader "$db_path" <<SQL
 .bail on
-ATTACH DATABASE '${src_uri}' AS src;
 CREATE TEMP TABLE matching_ids (ID INTEGER PRIMARY KEY);
 .mode tabs
-.import "${ids_file}" matching_ids
+.import --schema temp "${ids_file}" matching_ids
 WITH matching_blocks AS (
   SELECT DISTINCT bk.VolumeID, rv.Name, rv.Size, rv.State
   FROM matching_ids m
-  JOIN src.File f          ON f.ID         = m.ID
-  JOIN src.BlocksetEntry be ON be.BlocksetID = f.BlocksetID
-  JOIN src.Block bk        ON bk.ID        = be.BlockID
-  JOIN src.Remotevolume rv ON rv.ID        = bk.VolumeID
+  JOIN main.File f          ON f.ID          = m.ID
+  JOIN main.BlocksetEntry be ON be.BlocksetID = f.BlocksetID
+  JOIN main.Block bk        ON bk.ID         = be.BlockID
+  JOIN main.Remotevolume rv ON rv.ID         = bk.VolumeID
   WHERE rv.State IN ('Verified', 'Uploaded')
 )
 SELECT
   COALESCE((SELECT SUM(b.Length)
               FROM matching_ids m
-              JOIN src.File f     ON f.ID = m.ID
-              JOIN src.Blockset b ON b.ID = f.BlocksetID), 0),
+              JOIN main.File f     ON f.ID = m.ID
+              JOIN main.Blockset b ON b.ID = f.BlocksetID), 0),
   (SELECT COUNT(*) FROM matching_blocks),
   COALESCE((SELECT SUM(Size) FROM matching_blocks), 0),
   (SELECT COUNT(*) FROM matching_blocks WHERE State = 'Uploaded');
