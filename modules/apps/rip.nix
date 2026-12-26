@@ -20,13 +20,19 @@
     * An operand that is itself a mount point is skipped: trash-put cannot move it intact.
     * Trash entries on the home filesystem and in `extraTrash` expire ten days after they were trashed.
 */
+{ config, ... }:
 let
+  mountGateFor =
+    config.flake.lib.nixos._localMirrorsMountGate
+      or (throw "modules/git/mirror-root.nix no longer exports flake.lib.nixos._localMirrorsMountGate");
+
   ripModule =
     {
       config,
       lib,
       metaOwner,
       pkgs,
+      utils,
       ...
     }:
     let
@@ -104,6 +110,8 @@ let
       };
 
       expiryService = trashDir: writableDir: {
+        # A catch-up run at boot can come before the mount of a `nofail` volume.
+        inherit (mountGateFor trashDir config.fileSystems utils) after unitConfig;
         # For newuidmap and newgidmap.
         path = [ "/run/wrappers" ];
         serviceConfig = {
