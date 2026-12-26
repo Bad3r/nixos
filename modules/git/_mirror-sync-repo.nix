@@ -66,8 +66,20 @@ pkgs.writeShellApplication {
       # Staged, they go into the stash instead of counting as local files.
       target="$(cat "$update_mark")"
       if git -C "$dir" cat-file -e "$target^{commit}"; then
+        # What is staged already goes into the stash as it is.
+        declare -A staged=()
+        while IFS= read -r -d "" path; do
+          staged[$path]=1
+        done < <(git -C "$dir" diff --cached --no-renames --ignore-submodules=all --name-only --diff-filter=A -z HEAD)
         git -C "$dir" diff --no-renames --ignore-submodules=all --name-only --diff-filter=A -z HEAD "$target" |
           while IFS= read -r -d "" path; do
+            [ -z "''${staged[$path]:-}" ] || continue
+            # Behind a link is another file, not one that the reset wrote.
+            parent="$path"
+            while [[ $parent == */* ]]; do
+              parent="''${parent%/*}"
+              [ ! -L "$dir/$parent" ] || continue 2
+            done
             if [ -f "$dir/$path" ] || [ -L "$dir/$path" ]; then
               printf '%s\0' "$path"
             fi
@@ -189,7 +201,12 @@ pkgs.writeShellApplication {
         find "$partial/.git" -name '*.lock' -type f -delete
         # The downloaded commit may be one that cannot be checked out.
         retry_git "fetch" git -C "$partial" -c maintenance.auto=false fetch --prune origin || exit 1
-        git -C "$partial" update-ref HEAD '@{upstream}' || rm "$downloaded"
+        if git -C "$partial" update-ref HEAD '@{upstream}'; then
+          # Without an index, the reset would keep files that upstream deleted since.
+          git -C "$partial" clean -ffdxq || { log "$spec: clean failed"; exit 1; }
+        else
+          rm "$downloaded"
+        fi
       fi
       if [ ! -e "$downloaded" ]; then
         retry_git "clone" clone_partial || exit 1
@@ -253,6 +270,8 @@ pkgs.writeShellApplication {
           xargs -r -I{} git -C "$dir" branch -D {} 2>/dev/null || true
       fi
       printf '%s\n' "$remote_sha" > "$update_mark"
+      # A power loss must not keep the updated files and lose the mark.
+      sync "$update_mark" "$dir/.git" || { log "$spec: flush failed"; exit 1; }
       git -C "$dir" -c submodule.recurse=false reset --keep "$remote_sha" || { log "$spec: update failed"; exit 1; }
     fi
     rm -f "$update_mark"

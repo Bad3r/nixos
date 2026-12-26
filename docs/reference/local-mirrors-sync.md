@@ -26,6 +26,7 @@ An existing mirror goes through these steps:
 A failed clone, first checkout, or fetch is retried with a growing delay before the spec fails.
 A first checkout that failed or was interrupted is repeated by the next sync without a second download.
 An update that was interrupted is finished by the next sync, which stashes the files it had already written.
+After a power loss or `SIGKILL`, a lock that git left behind can delay this until the lock is an hour old.
 Any failed spec fails the whole run once the other specs finish.
 
 ## Local work

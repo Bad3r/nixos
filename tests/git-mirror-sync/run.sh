@@ -288,11 +288,14 @@ new_case broken-first-commit
 rm -r "$mirror"
 git config --global filter.missing.clean cat
 printf '*.txt filter=missing\n' >"$upstream/.gitattributes"
-git -C "$upstream" add .gitattributes
+printf 'renamed later\n' >"$upstream/aaa"
+git -C "$upstream" add .gitattributes aaa
 git -C "$upstream" commit -qm attributes
 git config --global filter.missing.required true
 git config --global filter.missing.smudge "grep -v initial"
 if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the broken commit was checked out'; fi
+[[ -e $GIT_MIRROR_ROOT/.partial-${mirror##*/}/aaa ]] || fail 'the broken commit wrote no file'
+git -C "$upstream" mv aaa bbb
 advance
 sync_ok
 git config --global --remove-section filter.missing
@@ -300,6 +303,30 @@ if grep -Fq 'Cloning into' "$case_root/sync.log"; then fail 'a new upstream comm
 [[ $(<"$mirror/source.txt") == updated ]] || fail 'the fixed commit was not checked out'
 [[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a broken commit'
 printf '%s\n' 'ok: a first checkout moves on to the commit that upstream fixed'
+
+new_case stopped-before-first-write
+mkdir "$upstream/real"
+printf 'behind the link\n' >"$upstream/real/file"
+ln -s real "$upstream/linked"
+git -C "$upstream" add real linked
+git -C "$upstream" commit -qm link
+sync_ok
+rm "$upstream/linked"
+mkdir "$upstream/linked"
+printf 'upstream file\n' >"$upstream/linked/file"
+printf 'upstream file\n' >"$upstream/added"
+git -C "$upstream" add linked added
+git -C "$upstream" commit -qm 'link to directory'
+git -C "$upstream" rev-parse HEAD >"$mirror/.git/git-mirror-update"
+printf 'staged\n' >"$mirror/added"
+git -C "$mirror" add added
+printf 'edited since\n' >"$mirror/added"
+sync_ok
+[[ $(<"$mirror/linked/file") == 'upstream file' ]] || fail 'the link was not replaced'
+[[ $(git -C "$mirror" show 'stash^2:added') == staged ]] || fail 'a staged version was lost'
+[[ $(git -C "$mirror" show stash:added) == 'edited since' ]] || fail 'an unstaged edit was lost'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after an early stop'
+printf '%s\n' 'ok: an update stopped before its first write is finished'
 
 new_case failed-checkout
 rm -r "$mirror"

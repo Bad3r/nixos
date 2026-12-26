@@ -72,12 +72,19 @@ A moved, deleted, or private repository needs its spec replaced or removed in `m
 
 The clone was downloaded, but its files could not be written.
 A smudge filter such as Git LFS, a full filesystem, and an I/O error all fail this way, and git's own error sits just above this line.
-Later syncs repeat only the checkout.
+Later syncs repeat only the checkout, or the whole clone when the flush right after the download failed.
+`flush failed` in an existing mirror stops the sync before the update; the next sync tries again.
 
 ## `<spec>: not a git repo`
 
 The mirror path holds a directory without `.git`.
 Move it out of the root and start a sync, which clones the spec into the freed path.
+
+## `<spec>: cannot stage the files of an unfinished update`
+
+An earlier update was interrupted, and git could not stage the files it had written.
+After a power loss or `SIGKILL`, the cause is usually a leftover `.git/index.lock`, which a sync removes once it is an hour old.
+Git's own error sits just above this line.
 
 ## `<spec>: stash failed`
 
