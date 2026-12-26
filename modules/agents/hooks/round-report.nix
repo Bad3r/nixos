@@ -6,7 +6,8 @@
 # changed a file in a shared checkout, so edit tools log the state they leave
 # each file in: a file still as another session's edit left it is listed apart
 # and needs no account. Changes made by commands are not logged and still count
-# for every session whose round they fall in. Codex's PostToolUse carries
+# for every session whose round they fall in, unless another session's edit tool
+# writes the same file afterwards, which credits the file to that session. Codex's PostToolUse carries
 # no exit code, so its rounds report files only. Antigravity's Stop reply has
 # no display-only field, so its report appears only when it sends the agent
 # back, and a command still running when run_command returns (past
