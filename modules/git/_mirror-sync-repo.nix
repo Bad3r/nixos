@@ -81,6 +81,15 @@ pkgs.writeShellApplication {
       fi
     }
 
+    clear_stale_packs() {
+      # A killed fetch leaves its partial pack, which a geometric repack never
+      # deletes. A day is longer than any live fetch.
+      stale="$(find "$dir/.git/objects/pack" -name 'tmp_*' -type f -mmin +1440 -print -delete)"
+      if [ -n "$stale" ]; then
+        log "$spec: removed partial packs: $stale"
+      fi
+    }
+
     url_to_dir_name() {
       printf '%s\n' "$1" | awk '
         {
@@ -170,6 +179,7 @@ pkgs.writeShellApplication {
     [ -d "$dir/.git" ] || { log "$spec: not a git repo"; exit 1; }
 
     clear_stale_locks
+    clear_stale_packs
 
     # Fetch's auto-maintenance detaches.
     retry_git "fetch" git -C "$dir" -c maintenance.auto=false remote update --prune || exit 1

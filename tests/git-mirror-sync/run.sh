@@ -212,6 +212,15 @@ git -C "$mirror" rev-parse --verify -q refs/remotes/origin/topic >/dev/null && f
 grep -Fq 'removed stale locks' "$case_root/sync.log" || fail 'stale lock removal not logged'
 printf '%s\n' 'ok: stale ref and index locks are cleared and a fresh ref lock is kept'
 
+new_case partial-packs
+touch -d '2 days ago' "$mirror/.git/objects/pack/tmp_pack_stale" "$mirror/.git/objects/pack/tmp_idx_stale"
+touch "$mirror/.git/objects/pack/tmp_pack_live"
+sync_ok
+[[ ! -e $mirror/.git/objects/pack/tmp_pack_stale && ! -e $mirror/.git/objects/pack/tmp_idx_stale ]] || fail 'partial pack survived'
+[[ -e $mirror/.git/objects/pack/tmp_pack_live ]] || fail 'fresh partial pack removed'
+grep -Fq 'removed partial packs' "$case_root/sync.log" || fail 'partial pack removal not logged'
+printf '%s\n' 'ok: old partial packs are cleared and a fresh one is kept'
+
 # The Nix sandbox refuses setgid bits.
 sed 's/chmod g+s/true/' "$worker" >"$test_root/worker"
 chmod +x "$test_root/worker"
