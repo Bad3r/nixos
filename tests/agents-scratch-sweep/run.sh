@@ -76,8 +76,14 @@ if agents-scratch-sweep-test-subject >"$output" 2>&1; then fail 'an unreadable C
 printf 'PASS a Claude temp folder that cannot be listed fails the run\n'
 
 chmod 700 "$harness/claude-1000"
-mkdir -p "$SCRATCH_ROOT/elsewhere/folder"
-touch -d '8 days ago' "$SCRATCH_ROOT/elsewhere/folder"
+mkdir -p "$SCRATCH_ROOT/elsewhere"/{folder,claude-1000/project/session}
+touch -d '8 days ago' "$SCRATCH_ROOT/elsewhere"/{folder,claude-1000/project/session}
+mv "$harness" "$SCRATCH_ROOT/moved-harness"
+ln -s "$SCRATCH_ROOT/elsewhere" "$harness"
+if agents-scratch-sweep-test-subject >"$output" 2>&1; then fail 'a symlink in place of the harness temp folder went unreported'; fi
+[[ -d $SCRATCH_ROOT/elsewhere/claude-1000/project/session ]] || fail 'the sweep followed the harness symlink out of the scratch root'
+printf 'PASS a symlink in place of the harness temp folder is not followed\n'
+
 mv "$sessions" "$SCRATCH_ROOT/moved"
 ln -s "$SCRATCH_ROOT/elsewhere" "$sessions"
 if agents-scratch-sweep-test-subject >"$output" 2>&1; then fail 'a symlink in place of the sessions folder went unreported'; fi
