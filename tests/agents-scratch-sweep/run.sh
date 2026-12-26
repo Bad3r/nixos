@@ -10,7 +10,7 @@ sessions="$SCRATCH_ROOT/sessions"
 output="$SCRATCH_ROOT/output"
 harness="$sessions/.harness"
 mkdir -p "$HOME" "$sessions"/{idle,fresh,unreadable,partly-read}/work \
-	"$harness"/{idle,fresh,unreadable}/work "$harness"/claude-1000/{project/session,bundled-skills/skill}
+	"$harness"/{idle,fresh,unreadable,partly-read}/work "$harness"/claude-1000/{project/session,bundled-skills/skill}
 
 fail() {
 	printf 'FAIL: %s\n%s\n' "$*" "$(<"$output")" >&2
@@ -25,12 +25,16 @@ for dir in "$harness"/{idle,fresh,unreadable}/work "$harness"/claude-1000/{proje
 	echo content >"$dir/file"
 done
 find "$sessions" -exec touch -d '8 days ago' {} +
+mkdir -p "$HOME/.claude/sessions" "$harness/claude-1000/project/live-session"
+printf '{"pid": %d, "sessionId": "live-session"}\n' "$$" >"$HOME/.claude/sessions/$$.json"
+touch -d '8 days ago' "$harness/claude-1000/project/live-session"
 for name in fresh unreadable; do
 	touch "$sessions/$name/work/file"
 done
 touch "$harness/fresh/work/file"
 touch -d '8 days ago' "$harness/claude-1a2b-cwd"
-chmod 000 "$sessions"/{unreadable,partly-read}/work "$harness/unreadable/work"
+chmod 000 "$sessions"/{unreadable,partly-read}/work "$harness"/{unreadable,partly-read}/work
+touch "$harness/partly-read/file"
 touch "$sessions/partly-read/file"
 
 # The unreadable folder fails the run, but does not stop it.
@@ -53,6 +57,8 @@ printf 'PASS a session folder with a fresh file beside an unreadable one stays\n
 [[ ! -e $harness/claude-1a2b-cwd ]] || fail 'an idle file named like a Claude folder is left'
 [[ ! -e $harness/claude-1000/project/session ]] || fail 'an idle scratchpad is left'
 printf 'PASS idle harness temp goes to the trash\n'
+[[ -e $harness/claude-1000/project/live-session ]] || fail 'the idle scratchpad of a running session was trashed'
+printf 'PASS the idle scratchpad of a running session stays\n'
 [[ -e $harness/fresh/work/file ]] || fail 'harness temp with a fresh file was trashed'
 [[ -e $harness/claude-1000/bundled-skills/skill/file ]] || fail 'shared Claude files were trashed'
 printf 'PASS harness temp in use and shared Claude files stay\n'
@@ -61,9 +67,19 @@ grep -qF "keeping $harness/unreadable: cannot tell" "$output" || fail 'the unrea
 printf 'PASS harness temp that cannot be read stays and is reported\n'
 
 chmod 700 "$sessions/unreadable/work" "$harness/unreadable/work"
+# $harness/partly-read stays unreadable below a fresh file, which must not fail the run.
 agents-scratch-sweep-test-subject >"$output" 2>&1 || fail 'the sweep fails without an unreadable folder'
 printf 'PASS the next run succeeds once the folder can be read\n'
 
 chmod 000 "$harness/claude-1000"
 if agents-scratch-sweep-test-subject >"$output" 2>&1; then fail 'an unreadable Claude temp folder went unreported'; fi
 printf 'PASS a Claude temp folder that cannot be listed fails the run\n'
+
+chmod 700 "$harness/claude-1000"
+mkdir -p "$SCRATCH_ROOT/elsewhere/folder"
+touch -d '8 days ago' "$SCRATCH_ROOT/elsewhere/folder"
+mv "$sessions" "$SCRATCH_ROOT/moved"
+ln -s "$SCRATCH_ROOT/elsewhere" "$sessions"
+if agents-scratch-sweep-test-subject >"$output" 2>&1; then fail 'a symlink in place of the sessions folder went unreported'; fi
+[[ -d $SCRATCH_ROOT/elsewhere/folder ]] || fail 'the sweep followed a symlink out of the scratch root'
+printf 'PASS a symlink in place of the sessions folder is not followed\n'

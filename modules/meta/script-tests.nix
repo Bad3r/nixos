@@ -59,7 +59,7 @@ let
         { pkgs, ... }:
         [
           (pkgs.writeShellScriptBin "agents-scratch-sweep-test-subject" ''
-            sed "s|^scratch=.*|scratch=$SCRATCH_ROOT|" ${nixosConfigurations.songbird.config.systemd.services.agents-scratch-sweep.serviceConfig.ExecStart} | bash
+            sed -e "s|^scratch=.*|scratch=$SCRATCH_ROOT|" -e "s|[^ ]*/\.claude/sessions|$HOME/.claude/sessions|" ${nixosConfigurations.songbird.config.systemd.services.agents-scratch-sweep.serviceConfig.ExecStart} | bash
           '')
         ];
       extraInputs = pkgs: [ pkgs.gnused ];
