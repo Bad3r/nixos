@@ -75,6 +75,7 @@ convention = "google"
 "tests/backup-guard/*" = ["PT009"]
 "tests/camoucat-update/*" = ["PT009", "PT027"]
 "tests/ci-check-compliance-scope/*" = ["PT009", "PT027"]
+"tests/cp-progress/*" = ["PT009"]
 # TODO: Remove each temporary quarantine in its own cleanup commit:
 # 1. packages/duplicati-r2-tools/**
 # 2. scripts/url-catalog-add.py

@@ -62,6 +62,7 @@
             nativeBuildInputs = [
               pkgs.zsh
               pkgs.libnotify
+              pkgs.util-linux
             ];
           }
           ''
@@ -90,6 +91,15 @@
               cat startup.log >&2
               exit 1
             fi
+
+            # cp shows progress in a terminal and is the plain cp everywhere else.
+            cp_is() { HOME=${homeDirectory} NIX_PROFILES="$profile" TERM=xterm-256color "$@"; }
+            cp_is script -qec 'zsh -i -c "functions cp; alias cp"' /dev/null \
+              < /dev/null > cp-terminal.log
+            grep -q 'bin/cp-progress "$@"' cp-terminal.log
+            grep -q "cp='cp -a'" cp-terminal.log
+            cp_is zsh -i -c 'functions cp || alias cp' > cp-plain.log
+            [ "$(cat cp-plain.log)" = "cp='cp -a'" ]
 
             # The GitHub token goes to Nix's netrc file and never into the environment.
             netrc=${netrcFile}

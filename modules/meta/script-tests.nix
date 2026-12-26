@@ -41,6 +41,12 @@ let
         pkgs.gnugrep
       ];
     };
+    cp-progress = {
+      dir = ../../tests/cp-progress;
+      subjects = [ ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/cp-progress { }) ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     rip-expire-trash = {
       dir = ../../tests/rip-expire-trash;
       subjects = [ ];

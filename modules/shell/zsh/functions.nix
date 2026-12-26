@@ -1,7 +1,8 @@
 {
   flake.homeManagerModules.zsh =
-    { lib, ... }:
+    { lib, pkgs, ... }:
     let
+      cp-progress = pkgs.callPackage ../../../packages/cp-progress { };
       functionsDir = ./functions;
     in
     {
@@ -19,6 +20,10 @@
             cpv() { rsync -av --ignore-times -HAX -hhh --out-format="[%t] %o: '%n', size %''''b, Last Modified: %M" "$@" }
             mv() { if (( $# == 1 )); then command mv -vi "$1" .; else command mv -vi "$@"; fi }
             compdef _files cpv
+            # An agent's snapshot of this shell has no terminal and keeps the plain cp.
+            if [[ -t 1 && -t 2 ]]; then
+              function cp { ${lib.getExe cp-progress} "$@" }
+            fi
           '')
 
           ''
