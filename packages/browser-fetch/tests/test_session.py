@@ -9,6 +9,7 @@ import re
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -714,6 +715,112 @@ class CurlProxyTest(unittest.TestCase):
 def scheme_of(settings: dict[str, str] | None) -> str:
     """The scheme of Playwright's proxy server."""
     return (settings or {}).get("server", "").partition("://")[0]
+
+
+class DeadlineTest(unittest.TestCase):
+    """Short session budgets still leave positive deadlines for drive and login."""
+
+    def test_work_until_reserves_close_time_without_expiring_short_budgets(self) -> None:
+        """Reserve CLOSE_SECONDS when time allows, else half the remaining budget."""
+        with unittest.mock.patch.object(session.time, "monotonic", return_value=100.0):
+            for until, expected in (
+                (160.0, 150.0),
+                (110.0, 105.0),
+                (108.0, 104.0),
+                (102.0, 101.0),
+                (99.0, 99.0),
+            ):
+                with self.subTest(until=until):
+                    self.assertEqual(
+                        session._work_until(until),  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+                        expected,
+                    )
+
+    def test_render_short_budget_gives_drive_positive_deadline(self) -> None:
+        """An 8 s render budget passes a live deadline to drive, which waits for the guard."""
+        passed: list[float] = []
+        now = time.monotonic()
+        session_until = now + 8.0
+        server = unittest.mock.MagicMock(server_port=12345)
+        fake_cm = unittest.mock.MagicMock()
+        fake_cm.__enter__.return_value = object()
+        fake_cm.__exit__.return_value = False
+
+        def fake_drive(*args: Any) -> dict[str, Any]:  # noqa: ANN401
+            passed.append(float(args[4]))
+            return {"url": TARGET, "status": 200, "cookies": 0}
+
+        with (
+            unittest.mock.patch("playwright.sync_api.sync_playwright", return_value=fake_cm),
+            unittest.mock.patch.object(session, "_launch", return_value=object()),
+            unittest.mock.patch.object(session, "_close", return_value=[]),
+            unittest.mock.patch.object(session, "_guard", return_value=Path("/guard")),
+            unittest.mock.patch.object(session, "policy_server", return_value=server),
+            unittest.mock.patch.object(session, "drive", side_effect=fake_drive),
+        ):
+            session._render({"url": TARGET}, Path("/state"), {}, session_until)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        self.assertEqual(len(passed), 1)
+        self.assertGreater(passed[0], now)
+        self.assertLess(passed[0], session_until)
+
+        policy = session.Policy(target=TARGET, token="t")  # noqa: S106
+        work = Path(tempfile.mkdtemp(prefix="browser-fetch-test-"))
+        self.addCleanup(__import__("shutil").rmtree, work)
+        setter = threading.Timer(0.05, policy.ready.set)
+        setter.start()
+        self.addCleanup(setter.cancel)
+        with unittest.mock.patch.object(session, "POLL_SECONDS", 0):
+            result = session.drive(
+                FakeContext(FakePage([FakeRequest(TARGET)])),  # type: ignore[arg-type]
+                {"workdir": str(work), "cookies": []},
+                policy,
+                [],
+                session._work_until(time.monotonic() + 8.0),  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            )
+        self.assertEqual((result["url"], result["status"]), (TARGET, 200))
+
+    def test_login_short_budget_waits_for_windows_to_close(self) -> None:
+        """An 8 s login budget passes a live deadline to await_windows_closed."""
+        passed: list[float] = []
+        now = time.monotonic()
+        session_until = now + 8.0
+        fake_cm = unittest.mock.MagicMock()
+        fake_cm.__enter__.return_value = object()
+        fake_cm.__exit__.return_value = False
+        fake_page = unittest.mock.MagicMock()
+        fake_context = unittest.mock.MagicMock(pages=[fake_page])
+
+        def fake_wait(_ctx: Any, until: float) -> bool:  # noqa: ANN401
+            passed.append(until)
+            return True
+
+        with (
+            unittest.mock.patch("playwright.sync_api.sync_playwright", return_value=fake_cm),
+            unittest.mock.patch.object(session, "_launch", return_value=fake_context),
+            unittest.mock.patch.object(session, "_close", return_value=[]),
+            unittest.mock.patch.object(session, "await_windows_closed", side_effect=fake_wait),
+        ):
+            session._login({"url": TARGET}, Path("/state"), {}, session_until)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        self.assertEqual(len(passed), 1)
+        self.assertGreater(passed[0], now)
+        self.assertLess(passed[0], session_until)
+
+        timeouts: list[float] = []
+
+        class ClosingPage:
+            def wait_for_event(self, _event: str, *, timeout: float) -> None:
+                timeouts.append(timeout)
+                closing_context.pages.clear()
+
+        closing_context = unittest.mock.MagicMock(pages=[ClosingPage()])
+        self.assertTrue(
+            session.await_windows_closed(
+                closing_context,
+                session._work_until(time.monotonic() + 8.0),  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            )
+        )
+        self.assertEqual(len(timeouts), 1)
+        self.assertGreater(timeouts[0], 0)
 
 
 CONFINED = """\

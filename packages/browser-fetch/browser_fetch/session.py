@@ -577,6 +577,14 @@ def _close(context: BrowserContext) -> list[str]:
     return []
 
 
+def _work_until(until: float) -> float:
+    """Leave CLOSE_SECONDS for closing the browser, or half the time left when shorter."""
+    left = until - time.monotonic()
+    if left <= 0:
+        return until
+    return until - min(CLOSE_SECONDS, left / 2)
+
+
 def _render(
     request: dict[str, Any], state: Path, env: dict[str, str], until: float
 ) -> dict[str, Any]:
@@ -593,7 +601,7 @@ def _render(
                 playwright, request, state=state, env=env, until=until, addons=[guard]
             )
             try:
-                result = drive(context, request, policy, document, until - CLOSE_SECONDS)
+                result = drive(context, request, policy, document, _work_until(until))
             except BaseException:
                 with contextlib.suppress(Exception):
                     context.close()
@@ -625,7 +633,7 @@ def _login(
             with contextlib.suppress(Exception):
                 # A page that fails to load still leaves the window to the user.
                 page.goto(str(request["url"]), wait_until="commit", timeout=_ms(until, 30))
-            closed = await_windows_closed(context, until - CLOSE_SECONDS)
+            closed = await_windows_closed(context, _work_until(until))
         except BaseException:
             with contextlib.suppress(Exception):
                 context.close()
