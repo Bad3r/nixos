@@ -359,9 +359,9 @@ probe_urls() {
 # fetch_narsize URL: print NarSize of a narinfo, empty when unavailable.
 fetch_narsize() {
 	local url="$1" body="${TMPDIR_ROOT}/narinfo.body"
-	if curl --silent --max-time "${CURL_MAX_TIME}" --retry 2 \
+	if curl --fail --silent --max-time "${CURL_MAX_TIME}" --retry 2 \
 		--output "${body}" "${url}" 2>/dev/null; then
-		awk '/^NarSize: / { print $2; exit }' "${body}"
+		awk '$1 == "NarSize:" && NF == 2 && $2 ~ /^[0-9]+$/ { print $2; exit }' "${body}"
 	fi
 	rm -f "${body}"
 }
@@ -784,7 +784,11 @@ for host in "${HOSTS[@]}"; do
 			allowlisted_entries+=("${entry}")
 		else
 			unexpected+=("${entry}")
-			[[ -n ${narsize} ]] && host_unexpected_size=$((host_unexpected_size + narsize))
+			if [[ -z ${narsize} ]]; then
+				err "cannot determine NarSize for unexpected ${name} from ${stock_url}"
+				exit 2
+			fi
+			host_unexpected_size=$((host_unexpected_size + 10#${narsize}))
 		fi
 	done <"${tmp}/meta"
 

@@ -97,6 +97,24 @@ class CoverageReport(unittest.TestCase):
             timeout=10,
         )
 
+    def test_size_threshold(self) -> None:
+        """Only a measured size within the inclusive budget can pass."""
+        for size, expected in (("1024", 0), ("1025", 1), ("", 2), ("bad", 2), ("offline", 2)):
+            with self.subTest(size=size):
+                result = self._report(size)
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                if expected == ENV_ERROR:
+                    self.assertNotIn("result: OK", result.stdout)
+                    self.assertIn("NarSize", result.stderr)
+
+    def test_allowlisted_size_excluded(self) -> None:
+        """Allowlisted entries consume none of the size budget."""
+        allowlist = self.fixture / "allowlist"
+        allowlist.write_text("widget\n")
+        result = self._report("offline", "--allowlist", str(allowlist))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("allowlisted (1)", result.stdout)
+
     def test_substituter_eval_failure(self) -> None:
         """The default cache alone cannot decide what the host can substitute."""
         (self.fixture / "substituters.json").unlink()
