@@ -44,12 +44,12 @@ The remote archive remains usable. The damaged paths are simply removed from the
 
 When a `MissingRemoteFiles` error names specific volumes, the per-target SQLite database can map them back to the affected source paths without needing to run repair. This is the same procedure that identified the dblocks lost to the multipart-lifecycle sweep described in [security.md](security.md#bucket-lifecycle-caveat).
 
-Per-target databases live at `<services.duplicati-r2.stateDir>/duplicati-r2-<slug>.sqlite`. For ad-hoc impact analysis (where there is no concurrent writer because backups are paused or the host is in recovery mode), open them with `immutable=1` to skip lock acquisition and WAL replay entirely:
+The database of a target is `duplicati-r2-<slug>.sqlite` in the target's `stateDir`, by default `<services.duplicati-r2.stateDir>/<target>/`. For ad-hoc impact analysis (where there is no concurrent writer because backups are paused or the host is in recovery mode), open them with `immutable=1` to skip lock acquisition and WAL replay entirely:
 
 > Note: this differs from `duplicati-r2-list` and `duplicati-r2-extract`, which use `mode=ro` only (no `immutable=1`) so they can read live state alongside an active duplicati instance. `immutable=1` is correct for forensic snapshots, not for the live DB.
 
 ```bash
-DB="file:/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite?mode=ro&immutable=1"
+DB="file:/var/lib/duplicati-r2/<target>/duplicati-r2-<slug>.sqlite?mode=ro&immutable=1"
 
 # Step 1. Find the Remotevolume IDs of the missing volumes.
 sqlite3 -header "$DB" "
