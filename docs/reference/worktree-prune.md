@@ -58,7 +58,8 @@ only surface in the journal, not as a failed unit.
   worktree's reflog, then run `git worktree remove --force <path>`.
 - Worktree removal goes through `scripts/git-worktree-remove-safe.sh`, which
   refuses dirty, untracked, non-disposable-ignored, locked, and
-  dirty-submodule state. The helper is the final arbiter: a worktree the
+  dirty-submodule state, and submodule commits or stashes that are on no
+  remote. The helper is the final arbiter: a worktree the
   dry-run lists as removable can still be refused at apply time, reported as
   `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.

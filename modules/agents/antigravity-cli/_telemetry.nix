@@ -6,10 +6,13 @@ let
 
   # Disable implicit config watch, usage statistics, and npm update checks in
   # `chrome-devtools-mcp` child processes spawned by Antigravity.
+  # DISABLE_TELEMETRY stops the modern-web-guidance plugin's CLI from sending
+  # its search queries to Google.
   sharedEnv = {
     CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY = "1";
     CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1";
     CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS = "1";
+    DISABLE_TELEMETRY = "1";
   };
 
   cliEnv = sharedEnv // {
@@ -21,27 +24,6 @@ let
   hubStorage = {
     autoCheckForUpdates = "false";
   };
-
-  # Known `agy` subcommands pinned against upstream `--help` output.
-  knownSubcommands = [
-    "acp"
-    "agent"
-    "agents"
-    "changelog"
-    "conversations"
-    "help"
-    "install"
-    "login"
-    "logout"
-    "mcp"
-    "mic-serve"
-    "models"
-    "plugin"
-    "plugins"
-    "remote-control"
-    "update"
-    "usage"
-  ];
 
   # Wrap `agy` with the controlled shell, disabled auto-updates and MCP checks,
   # local template overrides, proxy routing, and `--disable_telemetry` on `acp`
@@ -120,7 +102,6 @@ in
   inherit
     cliEnv
     hubStorage
-    knownSubcommands
     languageServerFlags
     sharedEnv
     wrapAgy

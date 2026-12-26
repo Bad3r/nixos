@@ -61,7 +61,7 @@ Run builds and untrusted code in a disposable sandbox, following the agent's san
 
 The sync logs `<spec>: cloned` in `journalctl --user -u git-mirror.service`, and the directory appears under `$LOCAL_MIRRORS`.
 A mirror that only one host needs goes into `programs.gitMirror.repos` in that host's module, which merges with the common list.
-Removing a spec stops its sync and leaves its directory in place until it is deleted by hand.
+Removing a spec stops its sync and leaves its directory in place until it is deleted by hand, and also the hidden `.partial-<directory>` of a clone that was interrupted.
 
 ## Mirror root
 

@@ -28,6 +28,11 @@ def launch(directory: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def exit_report(result: subprocess.CompletedProcess[str]) -> str:
+    """Name the exit status; a launch that a signal ends can leave stderr empty."""
+    return f"exit status {result.returncode}: {result.stderr}"
+
+
 def read_config(path: Path) -> dict[str, Any]:
     return tomllib.loads(path.read_text())
 
@@ -39,7 +44,7 @@ def require(*, condition: bool, message: str) -> None:
 
 generated = Path.cwd() / "generated"
 result = launch(generated)
-require(condition=result.returncode == 0, message=result.stderr)
+require(condition=result.returncode == 0, message=exit_report(result))
 config = read_config(generated / "config.toml")
 require(
     condition=config["features"]["secret_auth_storage"] is False,
@@ -86,7 +91,7 @@ def check_desktop_switch() -> None:
         for source, wanted in ((desktop_base, desktop), (cli_base, cli), (desktop_base, desktop)):
             base.write_bytes(source.read_bytes())
             result = launch(home)
-            require(condition=result.returncode == 0, message=result.stderr)
+            require(condition=result.returncode == 0, message=exit_report(result))
             actual = read_config(home / "config.toml")
             for key in actual.keys() | wanted.keys():
                 require(
@@ -156,8 +161,10 @@ def check_auth_backend(originator: str, *, expected_secret: bool, explicit: bool
         server.stdin.flush()
         reply = next((r for r in map(json.loads, server.stdout) if r.get("id") == "read"), {})
         server.stdin.close()
+        status = server.wait()
         require(
-            condition=server.wait() == 0 and "result" in reply, message=f"{originator}: {reply}"
+            condition=status == 0 and "result" in reply,
+            message=f"{originator}: exit status {status}: {reply}",
         )
     flags = reply["result"]["config"]["features"]
     expected_flags = {
@@ -216,7 +223,7 @@ expected = read_config(base)
 
 def expect_merge(label: str) -> None:
     result = launch(fixture)
-    require(condition=result.returncode == 0, message=f"{label}: {result.stderr}")
+    require(condition=result.returncode == 0, message=f"{label}: {exit_report(result)}")
     actual = read_config(output)
     require(condition=actual == expected, message=f"{label}: expected {expected!r}, got {actual!r}")
 
@@ -279,7 +286,7 @@ for path, label in ((projects, "user-managed projects"), (overrides, "user overr
     try:
         result = launch(fixture)
         require(condition=result.returncode != 0, message=f"accepted malformed {label}")
-        require(condition=label in result.stderr, message=result.stderr)
+        require(condition=label in result.stderr, message=f"{label}: {exit_report(result)}")
         require(
             condition=output.read_bytes() == previous_output,
             message=f"malformed {label} replaced valid config",

@@ -84,6 +84,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/hooks.nix",
         "modules/agents/scratch-dir.nix",
     ),
+    "agents/hooks/scratch-guard-tmpdir": (
+        "modules/agents/hooks/",
+        "modules/agents/hooks.nix",
+        "modules/agents/scratch-dir.nix",
+    ),
     "agents/hooks/shell-wrapper-guard": (
         "modules/agents/hooks/",
         "modules/agents/hooks.nix",
@@ -102,6 +107,13 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "antigravity-cli/binary-patches": (
         "modules/agents/antigravity-cli/",
         "modules/apps/antigravity-hub/",
+    ),
+    "antigravity-cli/prompt-templates": (
+        "modules/agents/antigravity-cli/",
+        "modules/agents/_rm-shim.nix",
+        "modules/agents/_session-tmpdir.nix",
+        "modules/agents/scratch-dir.nix",
+        "packages/rip/",
     ),
     "antigravity-cli/proxy-overrides": (
         "modules/agents/antigravity-cli/",
@@ -296,6 +308,12 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/services/duplicati-r2.nix",
         "modules/hosts/songbird/",
     ),
+    "script-tests-duplicati-r2-units": (
+        "modules/meta/script-tests.nix",
+        "tests/duplicati-r2-units/",
+        "modules/services/duplicati-r2.nix",
+        "modules/hosts/songbird/",
+    ),
     "script-tests-flake-ref": (
         "modules/meta/script-tests.nix",
         "tests/flake-ref/",
@@ -357,6 +375,12 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/python-docs-publisher/",
         "modules/git/",
     ),
+    "script-tests-rip-expire-trash": (
+        "modules/meta/script-tests.nix",
+        "tests/rip-expire-trash/",
+        "modules/apps/rip.nix",
+        "modules/hosts/songbird/",
+    ),
     "script-tests-run-packages-updaters": (
         "modules/meta/script-tests.nix",
         "tests/run-packages-updaters/",
@@ -371,6 +395,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
+    ),
+    "script-tests-sss-nix-repair": (
+        "modules/meta/script-tests.nix",
+        "tests/sss-nix-repair/",
+        "packages/sss-nix-repair/",
     ),
     "script-tests-sync-pre-commit-hooks": (
         "modules/meta/script-tests.nix",
@@ -418,7 +447,8 @@ def _is_inert_path(path: str) -> bool:
         return True
     if path.startswith(("scripts/", "tests/")) and path.endswith(".md") and path.count("/") == 1:
         return True
-    if path.startswith(".github/ISSUE_TEMPLATE/"):
+    # Review eval cases sit outside modules/, and no check reads them.
+    if path.startswith((".github/ISSUE_TEMPLATE/", ".claude/code-review/")):
         return True
     return (
         path.startswith(".github/workflows/")

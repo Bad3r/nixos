@@ -34,6 +34,15 @@ let
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ cfg.package ];
 
+        environment.etc = {
+          # `telemetry.check` marks the first-start telemetry question as answered.
+          "podman-desktop/default-settings.json".text = builtins.toJSON {
+            "telemetry.enabled" = false;
+            "telemetry.check" = true;
+          };
+          "podman-desktop/locked.json".text = builtins.toJSON { locked = [ "telemetry.enabled" ]; };
+        };
+
         programs.podman.extended.enable = lib.mkOverride 1050 true;
       };
     };

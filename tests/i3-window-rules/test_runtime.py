@@ -93,8 +93,7 @@ class RuntimeRules(unittest.TestCase):
         config = self.root / "i3.conf"
         config.write_text(f"font pango:monospace 8\nipc-socket {self.socket}\n")
         self.spawn(["i3", "-c", str(config)])
-        self.wait_for(self.socket.exists, "i3 IPC socket")
-        self.ipc = i3ipc.Connection(socket_path=str(self.socket))
+        self.wait_for(self.connect, "i3 to accept IPC connections")
         # i3ipc exposes no public close method for command-only connections.
         self.addCleanup(self.ipc._cmd_socket.close)  # noqa: SLF001
         self.rules = [
@@ -110,10 +109,18 @@ class RuntimeRules(unittest.TestCase):
         """Check that native matching leaves no private marks behind."""
         self.wait_for(
             lambda: (
-                not any(mark.startswith("__process_window_rule_") for mark in self.ipc.get_marks())
+                not any(mark.startswith("__process_window_rule") for mark in self.ipc.get_marks())
             ),
             "temporary rule marks to be removed",
         )
+
+    def connect(self) -> bool:
+        """Open the IPC connection; i3 creates the socket file before it listens on it."""
+        try:
+            self.ipc = i3ipc.Connection(socket_path=str(self.socket))
+        except FileNotFoundError, ConnectionRefusedError:
+            return False
+        return True
 
     def spawn(self, command: list[str], **kwargs: object) -> subprocess.Popen:
         """Start a fixture process and register bounded cleanup."""
@@ -299,6 +306,15 @@ class RuntimeRules(unittest.TestCase):
         self.assert_tiled(window_id)
         self.start_rules()
         self.wait_for(lambda: self.floating(window_id), "startup scan after watcher restart")
+
+    def test_mark_left_by_a_stopped_watcher_is_removed(self) -> None:
+        """A watcher stopped in the middle of a rule can't leave its mark for good."""
+        window_id, _ = self.window()
+        self.ipc.command(f"[id={window_id}] mark --add __process_window_rule")
+        self.start_rules()
+        self.assert_tiled(window_id)
+        if marks := self.ipc.get_marks():
+            self.fail(f"Marks left after startup: {marks}")
 
 
 if __name__ == "__main__":

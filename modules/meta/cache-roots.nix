@@ -52,7 +52,6 @@ let
     "electron-mail"
     "firefoxpwa"
     "google-chrome"
-    "john"
     "kagi-search"
     "obsidian"
     "p7zip-rar"
