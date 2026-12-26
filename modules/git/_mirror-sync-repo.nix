@@ -61,6 +61,21 @@ pkgs.writeShellApplication {
       git clone --no-checkout "$url" "$partial"
     }
 
+    stage_unfinished_update() {
+      # A killed reset has written files that upstream added, but not the index.
+      # Staged, they go into the stash instead of counting as local files.
+      target="$(cat "$update_mark")"
+      if git -C "$dir" cat-file -e "$target^{commit}"; then
+        git -C "$dir" diff --no-renames --ignore-submodules=all --name-only --diff-filter=A -z HEAD "$target" |
+          while IFS= read -r -d "" path; do
+            if [ -f "$dir/$path" ] || [ -L "$dir/$path" ]; then
+              printf '%s\0' "$path"
+            fi
+          done |
+          git -C "$dir" --literal-pathspecs add -f --pathspec-from-file=- --pathspec-file-nul
+      fi
+    }
+
     clear_stale_locks() {
       # A run killed mid-fetch or mid-reset leaves ref and index locks that git
       # never clears. A ref lock fails every later prune of its ref, the
@@ -168,12 +183,21 @@ pkgs.writeShellApplication {
       # A clone killed during checkout would look like a mirror full of local
       # changes, so it only gets its name once it is complete.
       partial="$GIT_MIRROR_ROOT/.partial-''${dir##*/}"
-      retry_git "clone" clone_partial || exit 1
+      downloaded="$partial/.git/git-mirror-downloaded"
+      if [ ! -e "$downloaded" ]; then
+        retry_git "clone" clone_partial || exit 1
+        # A power loss must not keep the mark and lose the download.
+        sync -f "$partial" || { log "$spec: flush failed"; exit 1; }
+        touch "$downloaded"
+      fi
+      # Left by a checkout that was killed.
+      rm -f "$partial/.git/index.lock"
       # Separate, so that a failed smudge filter does not repeat the download.
       retry_git "checkout" git -C "$partial" reset -q --hard || exit 1
       chmod g+s "$partial" || { log "$spec: chmod failed"; exit 1; }
       # A power loss must not keep the new name and lose the files.
       sync -f "$partial" || { log "$spec: flush failed"; exit 1; }
+      rm "$downloaded"
       mv -T "$partial" "$dir" || { log "$spec: rename failed"; exit 1; }
       run_maintenance
       log "$spec: cloned"
@@ -193,6 +217,11 @@ pkgs.writeShellApplication {
 
     local_sha=$(git -C "$dir" rev-parse HEAD)
     remote_sha=$(git -C "$dir" rev-parse "$tracking")
+
+    update_mark="$dir/.git/git-mirror-update"
+    if [ -e "$update_mark" ]; then
+      stage_unfinished_update || { log "$spec: cannot stage the files of an unfinished update"; exit 1; }
+    fi
 
     dirty=$(git -C "$dir" status --porcelain --untracked-files=no)
 
@@ -218,8 +247,10 @@ pkgs.writeShellApplication {
           refs/heads/git-mirror/backup-* | tail -n +"$max_backups" | \
           xargs -r -I{} git -C "$dir" branch -D {} 2>/dev/null || true
       fi
+      printf '%s\n' "$remote_sha" > "$update_mark"
       git -C "$dir" -c submodule.recurse=false reset --keep "$remote_sha" || { log "$spec: update failed"; exit 1; }
     fi
+    rm -f "$update_mark"
 
     run_maintenance
     log "$spec: up to date"

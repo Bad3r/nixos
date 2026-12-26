@@ -23,7 +23,9 @@ An existing mirror goes through these steps:
 5. Update to the tracking branch, or to the remote's default branch when `HEAD` tracks none.
 6. Run [maintenance](#maintenance).
 
-A failed clone or fetch is retried with a growing delay before the spec fails.
+A failed clone, first checkout, or fetch is retried with a growing delay before the spec fails.
+A first checkout that failed or was interrupted is repeated by the next sync without a second download.
+An update that was interrupted is finished by the next sync, which stashes the files it had already written.
 Any failed spec fails the whole run once the other specs finish.
 
 ## Local work

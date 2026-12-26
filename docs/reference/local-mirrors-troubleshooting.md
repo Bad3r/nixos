@@ -68,6 +68,12 @@ git ls-remote <url>
 A network outage clears on a later run.
 A moved, deleted, or private repository needs its spec replaced or removed in `modules/hosts/common/mirrors.nix`.
 
+## `<spec>: checkout failed` after the retries, or `flush failed`
+
+The clone was downloaded, but its files could not be written.
+A smudge filter such as Git LFS, a full filesystem, and an I/O error all fail this way, and git's own error sits just above this line.
+Later syncs repeat only the checkout.
+
 ## `<spec>: not a git repo`
 
 The mirror path holds a directory without `.git`.

@@ -226,6 +226,20 @@ sed 's/chmod g+s/true/; s/delay=15/delay=0/' "$worker" >"$test_root/worker"
 chmod +x "$test_root/worker"
 real_worker="$worker"
 worker="$test_root/worker"
+kill_in_checkout() {
+	set -m
+	"$worker" "$spec" >"$case_root/sync.log" 2>&1 &
+	local pid=$!
+	set +m
+	for _ in {1..100}; do
+		[[ ! -e $case_root/stalled ]] || break
+		sleep 0.1
+	done
+	[[ -e $case_root/stalled ]] || fail 'the sync did not reach its checkout'
+	kill -KILL -- "-$pid"
+	wait "$pid" 2>/dev/null || true
+}
+
 new_case interrupted-clone
 rm -r "$mirror"
 printf '*.txt filter=stall\n' >"$upstream/.gitattributes"
@@ -233,23 +247,40 @@ printf 'last\n' >"$upstream/zz-last"
 git -C "$upstream" add .gitattributes zz-last
 git -C "$upstream" commit -qm attributes
 git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
-set -m
-"$worker" "$spec" >"$case_root/sync.log" 2>&1 &
-clone_pid=$!
-set +m
-for _ in {1..100}; do
-	[[ ! -e $case_root/stalled ]] || break
-	sleep 0.1
-done
-[[ -e $case_root/stalled ]] || fail 'the clone did not reach its checkout'
-kill -KILL -- "-$clone_pid"
-wait "$clone_pid" 2>/dev/null || true
+kill_in_checkout
 git config --global --remove-section filter.stall
 sync_ok
 [[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after an interrupted clone'
 [[ $(ls -A "$GIT_MIRROR_ROOT") == "$GIT_MIRROR_STAMP_NAME"$'\n'"${mirror##*/}" ]] || fail 'a partial clone was left behind'
+if grep -Fq 'Cloning into' "$case_root/sync.log"; then fail 'an interrupted checkout repeated the download'; fi
+[[ ! -e $mirror/.git/git-mirror-downloaded ]] || fail 'the download mark was left behind'
 sync_ok
-printf '%s\n' 'ok: an interrupted first clone is repeated'
+printf '%s\n' 'ok: an interrupted first checkout is resumed'
+
+new_case interrupted-update
+printf '*.slow filter=stall\n' >"$mirror/.git/info/attributes"
+printf 'local instructions\n' >"$mirror/CLAUDE.md"
+mkdir "$upstream/added"
+printf 'added\n' >"$upstream/added/a[1].txt"
+printf 'last\n' >"$upstream/zz.slow"
+git -C "$upstream" add added zz.slow
+advance
+git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
+kill_in_checkout
+git config --global --remove-section filter.stall
+[[ -e "$mirror/added/a[1].txt" ]] || fail 'the killed update wrote no file'
+rm "$mirror/.git/index.lock"
+printf 'edited since\n' >"$mirror/added/a[1].txt"
+printf 'moved on\n' >"$upstream/added/a[1].txt"
+git -C "$upstream" commit -qam 'move on'
+sync_ok
+[[ $(<"$mirror/added/a[1].txt") == 'moved on' ]] || fail 'the interrupted update was not finished'
+[[ $(git -C "$mirror" show 'stash:added/a[1].txt') == 'edited since' ]] || fail 'an edit made after the interruption was lost'
+[[ $(<"$mirror/CLAUDE.md") == 'local instructions' ]] || fail 'the interrupted update removed instructions'
+[[ ! -e $mirror/.git/git-mirror-update ]] || fail 'the update mark was left behind'
+sync_ok
+[[ $(git -C "$mirror" stash list | wc -l) == 1 ]] || fail 'the finished update was stashed again'
+printf '%s\n' 'ok: an interrupted update is finished by the next sync'
 
 new_case failed-checkout
 rm -r "$mirror"
