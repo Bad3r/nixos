@@ -808,8 +808,9 @@
               # 2. Missing literal in hop 2: leaves a report naming it.
               mk_chain missing ${lib.escapeShellArgs (lib.init literals)}
               ${lib.getExe websearchCheck} "$PWD/missing/bin/claude" 2>/dev/null
-              if [ ! -f "$report" ] || ! grep -qF 'no longer contains:' "$report"; then
-                echo "FAIL: missing literal in hop 2 was not reported" >&2
+              if [ ! -f "$report" ] || [ "$(grep -F 'no longer contains:' "$report")" != ${lib.escapeShellArg "no longer contains: ${lib.last literals}"} ]; then
+                echo "FAIL: missing literal in hop 2 was not reported as expected:" >&2
+                cat "$report" >&2 || true
                 exit 1
               fi
 
