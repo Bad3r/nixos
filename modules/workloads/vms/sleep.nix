@@ -69,4 +69,19 @@ let
 in
 {
   flake.nixosModules."workloads-vms" = sleepModule;
+
+  perSystem =
+    { pkgs, ... }:
+    {
+      checks.workloads-vm-sleep-unit =
+        pkgs.runCommandLocal "workloads-vm-sleep-unit"
+          {
+            passthru.runtimeCheck = true;
+            nativeBuildInputs = [ pkgs.python3 ];
+          }
+          ''
+            python3 -I ${./_vm-sleep-test.py} ${./_vm-sleep.py}
+            touch "$out"
+          '';
+    };
 }
