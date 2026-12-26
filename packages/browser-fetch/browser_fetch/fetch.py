@@ -10,8 +10,9 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
+from urllib.parse import urlsplit
 
-from browser_fetch import browser, challenge, convert, curl, urls
+from browser_fetch import browser, challenge, convert, curl, network, urls
 from browser_fetch import cookies as jar
 
 if TYPE_CHECKING:
@@ -135,6 +136,9 @@ class Settings:
     max_bytes: int = MAX_BYTES
     # The longest URL accepted, or None for any length.
     max_url_length: int | None = urls.MAX_URL_LENGTH
+    # Whether to refuse every address that is not public, but for the allowed ones.
+    public_only: bool = False
+    allowed: frozenset[str] = frozenset()
     deadline: float = 240.0
     clock: Callable[[], float] = time.monotonic
 
@@ -213,7 +217,32 @@ class _Fetch:
         reason = self.unsaved_reason or "the fetch ended before they were written"
         self.warnings.append(f"{len(self.cookies.unsaved)} cookie changes were not saved: {reason}")
 
+    def addresses(self, url: str) -> list[str] | None:
+        """The addresses a request for url may connect to; None for any.
+
+        One address that is neither public nor allowed refuses the request.
+        """
+        if not self.settings.public_only:
+            return None
+        parts = urlsplit(url)
+        host = urls.request_host(url)
+        if curl.proxy(host, os.environ, parts.scheme) is not None:
+            msg = f"the address of {host} cannot be checked behind a proxy"
+            raise FetchError(msg)
+        try:
+            found = network.addresses(host, parts.port or urls.DEFAULT_PORTS[parts.scheme])
+        except OSError:
+            msg = f"request to {url} failed: the host name did not resolve"
+            raise FetchError(msg) from None
+        local = network.local()
+        for address in found:
+            if address not in self.settings.allowed and network.is_local(address, local):
+                msg = f"{host} is at the local address {address}, which was not approved"
+                raise FetchError(msg)
+        return found
+
     def get(self, url: str) -> curl.Response:
+        addresses = self.addresses(url)
         self.hops += 1
         sent = jar.for_request(self.cookies.cookies(), url, jar.now_us() // 1000)
         try:
@@ -226,6 +255,7 @@ class _Fetch:
                 curl=self.settings.curl,
                 timeout=min(CURL_SECONDS, self.left()),
                 max_bytes=self.settings.max_bytes,
+                addresses=addresses,
             )
         except curl.TransportError as error:
             # A transfer cut short still delivered its headers' cookies.
@@ -244,6 +274,7 @@ class _Fetch:
 
     def render(self, url: str) -> browser.Rendered:
         self.left()
+        self.addresses(url)
         # Camoucat starts with the stored fingerprint, drawn here if none fits its release.
         self.settings.browser.identity(self.until)
         rendered = self.settings.browser.render(

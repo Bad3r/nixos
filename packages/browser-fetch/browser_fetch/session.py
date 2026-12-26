@@ -286,6 +286,25 @@ def loopback_up() -> None:
     _ip(["link", "set", "lo", "up"])
 
 
+def block_local(workdir: Path, networks: list[str]) -> None:
+    """Leave the namespace no way to the local networks, for a browser that is public_only.
+
+    The kernel refuses them, so a redirect, a script or a name that changes
+    its address gets no further than the URL itself. Names are asked of the
+    address pasta forwards to the host's resolver.
+    """
+    # Replaced, not added: a host's interface may be on a network listed already.
+    _ip(["-batch", "-"], stdin="".join(f"route replace unreachable {n}\n" for n in networks))
+    resolver = Path("/etc/resolv.conf")
+    if not resolver.exists():
+        return
+    own = workdir / "resolv.conf"
+    browser.write_private(own, f"nameserver {browser.RESOLVER}\n".encode())
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.mount(str(own).encode(), str(resolver).encode(), None, _MS_BIND, None) != 0:
+        raise OSError(ctypes.get_errno(), "binding the namespace's resolv.conf failed")
+
+
 def _ip(args: list[str], stdin: str = "") -> None:
     ran = subprocess.run(
         [tools.IP, *args],
@@ -864,6 +883,8 @@ def main(argv: list[str] | None = None) -> int:
         private_tmp([workdir, state], [Path(str(request["socket"]))] if login else [])
         await_network(workdir, until)
         loopback_up()
+        if request["blocked"]:
+            block_local(workdir, [str(n) for n in cast("list[Any]", request["blocked"])])
         drop_capabilities()
         if login:
             display = str(request["display"])

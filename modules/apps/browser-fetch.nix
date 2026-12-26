@@ -19,6 +19,8 @@
     --deadline SECONDS: How long the whole fetch may take (default 240).
     --no-cookies: Neither read nor write Camoucat's cookie jar.
     --save-dir DIR: Where binary bodies are saved (default ~/.cache/browser-fetch).
+    --public-only / --allow-address ADDRESS: Refuse addresses that are not public, but for the ones allowed.
+    local-addresses URL: Print which addresses of the URL's host are not public.
     login [URL]: Open URL (default https://kagi.com/signin) in a Camoucat window on this display to sign in by hand; closing it saves the cookies to the jar.
 */
 _:

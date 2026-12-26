@@ -16,7 +16,7 @@ The [package](../../../packages/camoucat/default.nix) checks at build time that 
    browser-fetch https://nixos.org/
    ```
 
-2. Fetch the record the Claude Code plugin reads:
+2. Fetch the record the [Claude Code plugin](webfetch.md) reads:
 
    ```sh
    browser-fetch --json https://nixos.org/
@@ -75,7 +75,7 @@ A bot challenge or a page its scripts have yet to build goes to [Camoucat](../..
 The markers for Cloudflare, DataDome, PerimeterX and Akamai, and the threshold for a script-built page, live in [challenge.py](../../../packages/browser-fetch/browser_fetch/challenge.py).
 Camoucat runs headed on a private Xvfb display, in a user, mount, network and PID namespace that dies with `browser-fetch`, with its own `/tmp`.
 [pasta](https://passt.top/) gives that namespace the host's network, with an address of `192.0.0.0/29` of its own, so the host's addresses and gateway are the real ones.
-A loopback port the host listens on is forwarded to the host's, so loopback, LAN and other private addresses, and proxies on them, are reached as curl reaches them; nothing connects into the namespace.
+A loopback port the host listens on is forwarded to the host's, so without [`--public-only`](webfetch.md#refuse-local-addresses) loopback, LAN and other private addresses, and proxies on them, are reached as curl reaches them; nothing connects into the namespace.
 It waits for the load and for a challenge to clear, within the bounds in [session.py](../../../packages/browser-fetch/browser_fetch/session.py).
 A page the browser ends on comes back with the status its document got.
 Outside 2xx that is an HTTP error, as from curl, so a challenge that does not clear in time on a 403 reads as that 403.
@@ -117,20 +117,6 @@ PDF, Word, PowerPoint, Excel and EPUB documents go through markitdown's document
 Other text, such as JSON, XML, CSV and Markdown, passes through as it came.
 Every binary body is also saved with mode 0600, under `~/.cache/browser-fetch/` or the directory `--save-dir` names.
 Each conversion runs in a child process that is killed at the fetch's deadline.
-
-## Claude Code WebFetch
-
-The `browser-webfetch` plugin of the `nixos-local` marketplace answers every `WebFetch` call with `browser-fetch` ([plugin](../../../modules/agents/claude-code/marketplace/browser-webfetch/hooks/register.ts)).
-It runs `/run/current-system/sw/bin/browser-fetch`, so each switch moves it to the current build.
-It follows Claude Code's own WebFetch: the haiku prompt, the 100,000-character cap, `offset` paging, and the redirect, HTTP error and binary notes.
-It preapproves no site, so every page, Markdown included, goes to haiku with the quote rules the built-in gives sites it does not preapprove.
-A same-host redirect is followed even out of a documentation path the built-in preapproves.
-Binary bodies go to the session's `tool-results` folder, where the built-in saves them; before a session's first event they go to the cache directory.
-It makes no domain safety check against `api.anthropic.com`, and it fetches every address, hostnames without a dot included, which the built-in refuses.
-An http URL is requested over http, where the built-in upgrades every URL to https, and a same-host redirect from http to https is followed.
-It answers the call before Claude Code's permission check, so WebFetch permission rules, the auto-mode classifier and PreToolUse hooks do not apply to it.
-A failed fetch puts its reason in the status line and refuses the call with the built-in tool's failure text, never falling back to it.
-Each of `browser-fetch`'s warnings follows the result, or that refusal, as a `[WebFetch warning: …]` note for the model.
 
 ## The cookie jar is unusable
 

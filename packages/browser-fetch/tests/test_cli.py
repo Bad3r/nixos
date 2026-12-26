@@ -259,7 +259,7 @@ class MainTest(unittest.TestCase):
         url = "https://example.org/"
         saved = self.runtime / "cache" / "browser-fetch"
 
-        def camoucat(_workdir: Path, screenshot: str | None = None) -> FakeBrowser:
+        def camoucat(_workdir: Path, screenshot: str | None, **_options: bool) -> FakeBrowser:
             image = b"PNG " + str(screenshot).encode()
             self.browser.rendered = dataclasses.replace(answer, screenshot=image)
             return self.browser
@@ -290,7 +290,7 @@ class MainTest(unittest.TestCase):
             url, 200, "text/html", "<p>hi</p>", warnings=("no screenshot was taken: refused",)
         )
 
-        def camoucat(_workdir: Path, _screenshot: str | None = None) -> FakeBrowser:
+        def camoucat(_workdir: Path, _screenshot: str | None, **_options: bool) -> FakeBrowser:
             return self.browser
 
         with unittest.mock.patch.object(cli, "camoucat", camoucat):
@@ -308,7 +308,7 @@ class MainTest(unittest.TestCase):
             url, 200, "text/html", "<p>hi</p>", screenshot=b"PNG", warnings=("not closed",)
         )
 
-        def camoucat(_workdir: Path, _screenshot: str | None = None) -> FakeBrowser:
+        def camoucat(_workdir: Path, _screenshot: str | None, **_options: bool) -> FakeBrowser:
             return self.browser
 
         full = OSError(28, "No space left on device")

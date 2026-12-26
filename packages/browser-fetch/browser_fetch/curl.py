@@ -9,8 +9,10 @@ import socket
 import subprocess
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from browser_fetch import cookies as jar
+from browser_fetch import urls
 from browser_fetch.redact import Redactor
 
 if TYPE_CHECKING:
@@ -48,6 +50,8 @@ _REDIRECTION = 300
 _BLANKS = b" \t"
 # match_ip: an entry this long never matches, and /bits goes up to 128.
 _ADDRESS_ENTRY_BYTES = 128
+# The name every connection of a pinned request goes to, which only --resolve knows.
+_PINNED = "pinned.invalid"
 _MAX_BITS = 128
 
 
@@ -229,6 +233,25 @@ def _proxy_refusal(connect: str) -> str | None:
     return None
 
 
+def _pin(url: str, addresses: list[str]) -> list[str]:
+    """Options that let curl connect only to addresses, whatever host the URL names.
+
+    The connection goes to a name that resolves nowhere else, so nothing is
+    looked up again; the TLS name and the Host header stay the URL's.
+    """
+    parts = urlsplit(url)
+    port = parts.port or urls.DEFAULT_PORTS[parts.scheme]
+    listed = ",".join(f"[{a}]" if ":" in a else a for a in addresses)
+    return [
+        "--noproxy",
+        "*",
+        "--connect-to",
+        f"::{_PINNED}:",
+        "--resolve",
+        f"{_PINNED}:{port}:{listed}",
+    ]
+
+
 def request(  # noqa: PLR0913 - keyword-only knobs of one request
     url: str,
     *,
@@ -239,9 +262,11 @@ def request(  # noqa: PLR0913 - keyword-only knobs of one request
     curl: str,
     timeout: float,
     max_bytes: int = MAX_BYTES,
+    addresses: list[str] | None = None,
 ) -> Response:
     """GET the URL without following redirects; the body lands in workdir.
 
+    With addresses, curl connects to one of them and to nothing else.
     The Cookie header travels in a private config file, never in argv.
     """
     too_large = f"the response is larger than {max_bytes} bytes"
@@ -271,6 +296,7 @@ def request(  # noqa: PLR0913 - keyword-only knobs of one request
         str(config),
         "--output",
         str(body),
+        *([] if addresses is None else _pin(url, addresses)),
         "--write-out",
         "%{http_code}\n%{http_connect}\n%{header_json}",
         "--",
