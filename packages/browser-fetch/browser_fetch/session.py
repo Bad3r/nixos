@@ -155,9 +155,10 @@ class Policy:
         with self.lock:
             if self.blocked is not None:
                 return False
+            attributed = kind == "redirect" or (bool(origin) and not origin.startswith("about:"))
             if self.upgraded is not None and not urls.canonical(to).startswith("https://"):
                 allow = False
-            elif kind == "redirect" or (origin and not origin.startswith("about:")):
+            elif attributed:
                 allow = self.follows(origin, to)
             else:
                 allow = self.may_start(to)
@@ -170,7 +171,8 @@ class Policy:
                     self.upgraded = to
                     self.approved = {u for u in self.approved if u.startswith("https://")}
             else:
-                self.block(origin or self.upgraded or self.target, to, status)
+                source = origin if attributed else ""
+                self.block(source or self.upgraded or self.target, to, status)
             return allow
 
     def follows(self, origin: str, to: str) -> bool:

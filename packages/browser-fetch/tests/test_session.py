@@ -80,10 +80,16 @@ class PolicyTest(unittest.TestCase):
                 self.assertEqual(policy.blocked, {"origin": secure, "target": back, "status": 0})
 
     def test_about_blank_origin_only_starts_approved_urls(self) -> None:
-        """An about:blank origin behaves as a navigation with no page origin."""
-        policy = self.policy()
-        self.assertTrue(policy.check("navigate", "about:blank", TARGET, 0))
-        self.assertFalse(policy.check("navigate", "about:blank", "https://a.example/elsewhere", 0))
+        """An about: origin behaves as a navigation with no page origin."""
+        for origin in ("about:blank", "about:srcdoc"):
+            with self.subTest(origin=origin):
+                policy = self.policy()
+                self.assertTrue(policy.check("navigate", origin, TARGET, 0))
+                self.assertFalse(policy.check("navigate", origin, "https://a.example/elsewhere", 0))
+                self.assertEqual(
+                    policy.blocked,
+                    {"origin": TARGET, "target": "https://a.example/elsewhere", "status": 0},
+                )
 
     def test_history_back_downgrade_after_upgrade_is_refused(self) -> None:
         """An upgraded policy refuses unattributed navigations back to http URLs."""
@@ -104,10 +110,7 @@ class PolicyTest(unittest.TestCase):
                 self.assertTrue(upgraded.check("redirect", plain, hop, 302))
                 self.assertTrue(upgraded.check("redirect", hop, secure, 301))
                 self.assertFalse(upgraded.check("navigate", origin, back, 0))
-                if origin == "":
-                    self.assertEqual(
-                        upgraded.blocked, {"origin": secure, "target": back, "status": 0}
-                    )
+                self.assertEqual(upgraded.blocked, {"origin": secure, "target": back, "status": 0})
 
     def test_post_upgrade_http_from_pre_upgrade_origin_is_refused(self) -> None:
         """After an upgrade, a pre-upgrade http origin cannot load or redirect to http."""
