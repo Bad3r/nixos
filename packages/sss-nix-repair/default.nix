@@ -132,7 +132,7 @@ writeShellApplication {
 
         VERIFY_LOG="$TMP_DIR/verify.log"
         BAD_PATHS="$TMP_DIR/bad-paths.txt"
-        STORE_LOST="$TMP_DIR/store-lost"
+        UNCHECKED="$TMP_DIR/unchecked.txt"
         USER_GENS="$TMP_DIR/user-generations.txt"
         SYSTEM_GENS="$TMP_DIR/system-generations.txt"
         ALL_USER_GENS="$TMP_DIR/all-user-generations.txt"
@@ -143,7 +143,7 @@ writeShellApplication {
 
         # shellcheck disable=SC2329
         cleanup() {
-          rm -f "$VERIFY_LOG" "$BAD_PATHS" "$STORE_LOST" "$USER_GENS" "$SYSTEM_GENS" "$ALL_USER_GENS" "$ALL_SYSTEM_GENS" "$USER_DELETE_FILE" "$SYSTEM_DELETE_FILE" "$ROOTS_TMP"
+          rm -f "$VERIFY_LOG" "$BAD_PATHS" "$UNCHECKED" "$USER_GENS" "$SYSTEM_GENS" "$ALL_USER_GENS" "$ALL_SYSTEM_GENS" "$USER_DELETE_FILE" "$SYSTEM_DELETE_FILE" "$ROOTS_TMP"
           rmdir "$TMP_DIR" 2>/dev/null || true
         }
 
@@ -152,6 +152,7 @@ writeShellApplication {
         trap 'exit 143' TERM HUP
 
         : > "$BAD_PATHS"
+        : > "$UNCHECKED"
         : > "$USER_GENS"
         : > "$SYSTEM_GENS"
         : > "$USER_DELETE_FILE"
@@ -198,15 +199,26 @@ writeShellApplication {
               while IFS= read -r damaged; do
                 # Without sudo: a failed password prompt must not count as damage.
                 # These checks go through the Nix daemon, unlike the repair, and
-                # fail for healthy paths while it is away. So only a second failure
-                # counts, and none does when the store could not be reached.
-                nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 && continue
-                nix store info </dev/null >/dev/null 2>&1 || : > "$STORE_LOST"
-                nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 || printf '%s\n' "$damaged"
+                # fail for healthy paths when the connection breaks. So only an
+                # answer that names the damage counts.
+                for attempt in 1 2; do
+                  if answer="$(nix-store --verify-path "$damaged" </dev/null 2>&1)"; then
+                    break
+                  fi
+                  case "$answer" in
+                    *"path '$damaged' was modified!"* | *"path '$damaged' is not valid"* | *"$damaged\": No such file or directory"*)
+                      printf '%s\n' "$damaged"
+                      break
+                      ;;
+                  esac
+                  if [ "$attempt" -eq 2 ]; then
+                    printf '%s: %s\n' "$damaged" "$answer" >> "$UNCHECKED"
+                  fi
+                done
               done > "$BAD_PATHS"
-            if [ -e "$STORE_LOST" ] || ! nix store info >/dev/null 2>&1; then
-              warn "the Nix store cannot be reached without sudo; repaired paths were not checked"
-              : > "$BAD_PATHS"
+            if [ -s "$UNCHECKED" ]; then
+              warn "some store paths could not be checked after the repair:"
+              cat "$UNCHECKED" >&2
               if [ "$VERIFY_RC" -eq 0 ]; then
                 VERIFY_RC=1
               fi
