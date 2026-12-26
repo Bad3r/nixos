@@ -473,6 +473,75 @@ test_missing_worktree_below_a_moved_root_is_removed() {
 	pass
 }
 
+test_missing_worktree_with_unpushed_submodule_history_is_kept() {
+	local out wt source sub kind mode sub_git
+	source="${tmpdir}/missingsub-source"
+	git init -q -b main "${source}"
+	init_repo_config "${source}"
+	git -C "${source}" commit -q --allow-empty -m "initial submodule"
+	make_fixture missingsub
+	git -C "${repo}" -c protocol.file.allow=always submodule add -q "${source}" deps/sub
+	# Git names the submodule's repository after its path.
+	git -C "${repo}" -c protocol.file.allow=always submodule add -q "${source}" objects
+	git -C "${repo}" commit -q -m "add submodule"
+	git -C "${repo}" push -q origin main
+
+	for kind in commit left-commit tagged named-objects unborn stash archived unreadable pushed; do
+		wt="${root}/proj/feat-sub-${kind}"
+		add_worktree_branch "feat/sub-${kind}" "${wt}"
+		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
+		sub="${wt}/deps/sub"
+		[[ ${kind} != named-objects ]] || sub="${wt}/objects"
+		init_repo_config "${sub}"
+		sub_git="$(git -C "${sub}" rev-parse --absolute-git-dir)"
+		case "${kind}" in
+		commit | left-commit | tagged | named-objects | unborn)
+			git -C "${sub}" commit -q --allow-empty -m "only copy"
+			[[ ${kind} != left-commit ]] || git -C "${sub}" checkout -q origin/main
+			if [[ ${kind} == tagged ]]; then
+				git -C "${sub}" tag only-copy
+				git -C "${sub}" checkout -q origin/main
+				git -C "${sub}" reflog expire --expire=now --all
+			fi
+			[[ ${kind} != unborn ]] || git -C "${sub}" checkout -q --orphan scratch
+			;;
+		stash | archived)
+			printf '%s\n' secret >"${sub}/file"
+			git -C "${sub}" stash push -q --include-untracked -m "only copy"
+			if [[ ${kind} == archived ]]; then
+				# The ref that prune-old-stashes keeps.
+				git -C "${sub}" update-ref refs/stash-archive/20260101/only-copy 'stash@{0}'
+				git -C "${sub}" stash drop -q
+			fi
+			;;
+		unreadable)
+			printf '%s\n' 0123456789012345678901234567890123456789 >"${sub_git}/HEAD"
+			;;
+		esac
+		delete_on_origin "feat/sub-${kind}"
+		rm -r "${wt}"
+	done
+
+	out="${tmpdir}/missingsub.out"
+	for mode in --root --apply --force; do
+		if [[ ${mode} == --root ]]; then
+			run_sut "${out}" --root "${root}" --repo "${repo}"
+		else
+			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
+			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
+		fi
+		for kind in commit left-commit tagged named-objects unborn stash archived unreadable; do
+			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
+			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
+		done
+		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 8 ]] ||
+			fail "missing-sub ${mode}: submodule repository deleted" "${out}"
+		assert_contains "${out}" "unreadable history in .*/modules/deps/sub" "missing-sub ${mode}"
+	done
+	assert_branch_absent feat/sub-pushed "missing-sub"
+	pass
+}
+
 test_apply_skips_the_worktrees_that_the_dry_run_skips() {
 	local out mode
 	make_fixture sameskips
@@ -739,6 +808,7 @@ test_flake_lock_plus_other_dirt_is_skipped
 test_gone_branch_without_worktree_is_deleted
 test_missing_worktree_directories_do_not_stop_the_run
 test_missing_worktree_below_a_moved_root_is_removed
+test_missing_worktree_with_unpushed_submodule_history_is_kept
 test_apply_skips_the_worktrees_that_the_dry_run_skips
 test_still_remote_and_no_upstream_branches_untouched
 test_already_gone_upstream_removed_when_a_pull_request_has_the_tip

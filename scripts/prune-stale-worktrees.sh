@@ -409,6 +409,44 @@ load_worktree_map() {
 	done < <(git -C "${repo}" worktree list --porcelain -z)
 }
 
+# missing_worktree_history <repo> <registered path>
+# Commits and stashes that are on no remote, in the submodule repositories that
+# Git keeps for a missing worktree and deletes when it is unregistered.
+missing_worktree_history() {
+	local common_dir admin_dir link git_dir
+	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 1
+	for admin_dir in "${common_dir}"/worktrees/*/; do
+		link="$(cat "${admin_dir}gitdir" 2>/dev/null)" || continue
+		# worktree.useRelativePaths stores the link relative to its directory.
+		[[ ${link} == /* ]] || link="${admin_dir}${link}"
+		[[ $(readlink -m -- "${link%/.git}") == "$(readlink -m -- "$2")" ]] || continue
+		[[ -d ${admin_dir}modules ]] || return 0
+		while IFS= read -r -d '' git_dir; do
+			git_dir="${git_dir%/HEAD}"
+			[[ -d ${git_dir}/objects ]] || continue
+			submodule_history "${git_dir}" "${git_dir#"${admin_dir}modules/"}" ||
+				printf 'unreadable history in %s\n' "${git_dir}"
+		done < <(find "${admin_dir}modules" -name HEAD -print0)
+		wait "$!"
+		return
+	done
+	return 1
+}
+
+# submodule_history <git dir> <name>
+submodule_history() (
+	# core.worktree names the missing directory.
+	export GIT_DIR="$1" GIT_WORK_TREE=/
+	# Git cannot list the reflog of an unborn HEAD, which may still name commits.
+	git rev-parse --verify --quiet HEAD >/dev/null || return 1
+	# The reflog has the commits that a detached HEAD has moved away from.
+	reflog="$(git reflog show --format=%H HEAD --)" || return 1
+	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
+	git log --format="unpushed commit in $2: %h %s" \
+		--exclude=refs/stash --exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- &&
+		git stash list --format="stash in $2: %gs"
+)
+
 default_branch_of() {
 	local repo head_ref
 	if head_ref="$(git -C "$1" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)"; then
@@ -510,7 +548,7 @@ delete_branch() {
 }
 
 process_branch() {
-	local repo branch tip worktree missing_path pushed drift reason status_class
+	local repo branch tip worktree missing_path missing_history pushed drift reason status_class
 	repo="$1"
 	branch="$2"
 	tip="$3"
@@ -567,6 +605,15 @@ process_branch() {
 		if [[ ! -d ${worktree} ]]; then
 			missing_path="${worktree}"
 			worktree=missing
+			if ! missing_history="$(missing_worktree_history "${repo}" "${worktree_registered[${missing_path}]}")"; then
+				missing_history+="${missing_history:+$'\n'}unreadable submodule history"
+			fi
+			if [[ -n ${missing_history} ]]; then
+				error_msg "keeping missing worktree ${missing_path}: ${missing_history}"
+				record_branch "${repo}" "${branch}" "${worktree}" skipped unpushed-submodule "${pushed}" ""
+				count_blocked=$((count_blocked + 1))
+				return
+			fi
 		fi
 	fi
 

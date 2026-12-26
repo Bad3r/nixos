@@ -199,6 +199,7 @@ let
       extraInputs = pkgs: [
         pkgs.util-linux
         pkgs.jq
+        pkgs.findutils
         pkgs.gnused
       ];
     };
