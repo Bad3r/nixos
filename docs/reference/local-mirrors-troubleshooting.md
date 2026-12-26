@@ -87,16 +87,11 @@ Git could not write every file or could not move `HEAD`, which stays at the old 
 The usual causes are a full filesystem, a failing smudge filter, and a leftover index, `HEAD`, or branch lock in `.git`.
 Git's own error sits just above this line, and the next sync undoes or finishes the update first.
 
-## `<spec>: cannot undo an unfinished update`
+## `<spec>: cannot recover an unfinished update`
 
-An earlier update failed or was interrupted, and git could not bring back the files from before it.
-After a power loss or `SIGKILL`, the cause is usually a leftover `.git/index.lock`, which a sync removes once it is an hour old.
+An earlier update failed or was interrupted, and git could not bring back the files from before it, or could not move `HEAD` after all files were written.
+The cause is usually a leftover `.git/index.lock`, `.git/HEAD.lock` or `.git/refs/heads/<branch>.lock`, which a sync removes once it is an hour old.
 Git's own error sits just above this line.
-
-## `<spec>: cannot finish an unfinished update`
-
-An earlier update wrote every file but could not move `HEAD`, and it still can't.
-The cause is usually a leftover `.git/HEAD.lock` or `.git/refs/heads/<branch>.lock`, which a sync removes once it is an hour old.
 
 ## `<spec>: stash failed`
 

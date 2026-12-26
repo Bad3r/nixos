@@ -287,6 +287,30 @@ sync_ok
 [[ $(git -C "$mirror" stash list | wc -l) == 1 ]] || fail 'the finished update was stashed again'
 printf '%s\n' 'ok: an interrupted update is finished by the next sync'
 
+# Git converts files by the new .gitattributes before it writes that file.
+new_case interrupted-before-attributes
+printf 'old\n' >"$upstream/.changed"
+printf '*.txt text\n' >"$upstream/.gitattributes"
+git -C "$upstream" add .changed .gitattributes
+git -C "$upstream" commit -qm changed
+sync_ok
+printf '*.slow filter=stall\n' >"$mirror/.git/info/attributes"
+printf '*.txt text\n.added eol=crlf\n.changed eol=crlf\n' >"$upstream/.gitattributes"
+printf 'new\n' | tee "$upstream/.added" >"$upstream/.changed"
+printf 'last\n' >"$upstream/.d.slow"
+git -C "$upstream" add .
+git -C "$upstream" commit -qm attributes
+git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
+kill_in_checkout
+git config --global --remove-section filter.stall
+[[ $(<"$mirror/.added") == $'new\r' && $(<"$mirror/.changed") == $'new\r' ]] || fail 'the killed update converted no file'
+[[ $(<"$mirror/.gitattributes") == '*.txt text' ]] || fail 'the update was killed too late'
+rm "$mirror/.git/index.lock"
+sync_ok
+[[ -z $(git -C "$mirror" stash list) ]] || fail 'files that the update converted were stashed'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after an early kill'
+printf '%s\n' 'ok: an update killed before its .gitattributes is finished'
+
 new_case broken-first-commit
 rm -r "$mirror"
 git config --global filter.missing.clean cat
@@ -386,10 +410,22 @@ touch "$mirror/.git/refs/heads/main.lock"
 if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the branch moved despite its lock'; fi
 [[ -f $mirror/aa/file ]] || fail 'the locked branch stopped the update early'
 rm "$mirror/.git/refs/heads/main.lock"
+cp -r "$mirror" "$case_root/before"
 sync_ok
 [[ -z $(git -C "$mirror" stash list) ]] || fail 'an update that only lacked its branch was stashed'
 [[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a locked branch'
 printf '%s\n' 'ok: an update that did not move its branch is finished'
+
+rm -r "$mirror"
+mv "$case_root/before" "$mirror"
+printf 'staged since\n' >"$mirror/source.txt"
+printf 'staged since\n' >"$mirror/aa/file"
+git -C "$mirror" add source.txt aa/file
+sync_ok
+[[ $(git -C "$mirror" stash show --name-only stash) == $'aa/file\nsource.txt' ]] || fail 'the update was stashed with what was staged since'
+[[ $(git -C "$mirror" show stash:aa/file) == 'staged since' ]] || fail 'an edit staged after the update was lost'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a staged edit'
+printf '%s\n' 'ok: an update is finished although something was staged since'
 
 new_case checked-out-backup
 git -C "$mirror" commit -q --allow-empty -m 'local commit'

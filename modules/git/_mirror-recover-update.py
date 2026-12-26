@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Bad3r
-"""Undo the worktree changes of an update that was stopped before it wrote the index.
+"""Finish an update that only failed to move the branch, or undo what a stopped one wrote.
 
 Runs at the top of the worktree, where the paths that git prints are relative to.
 """
@@ -25,15 +25,26 @@ def _parents(path: bytes) -> Iterator[bytes]:
         yield path
 
 
-def _git(*args: str, stdin: bytes = b"", index: str | None = None, check: bool = True) -> bytes:
+def _git(
+    *args: str,
+    stdin: bytes = b"",
+    index: str | None = None,
+    attributes: str | None = None,
+    check: bool = True,
+) -> bytes:
+    """Run git, with the .gitattributes files of a commit in place of the worktree's if given."""
     env = os.environ | ({"GIT_INDEX_FILE": index} if index else {})
+    if attributes:
+        env["GIT_ATTR_SOURCE"] = attributes
     return subprocess.run(
         ["git", *args], input=stdin, stdout=subprocess.PIPE, env=env, check=check
     ).stdout
 
 
-def _git_paths(*args: str, index: str | None = None) -> set[bytes]:
-    return set(_git(*args, "-z", index=index).split(b"\0")) - {b""}
+def _git_paths(
+    command: str, *args: str, index: str | None = None, attributes: str | None = None
+) -> set[bytes]:
+    return set(_git(command, "-z", *args, index=index, attributes=attributes).split(b"\0")) - {b""}
 
 
 def _file(path: bytes) -> Path:
@@ -76,15 +87,37 @@ def _changes(revision: str) -> dict[bytes, tuple[bytes, bytes]]:
     return changes
 
 
-def _written(changes: dict[bytes, tuple[bytes, bytes]]) -> set[bytes]:
-    """Return the paths whose file is the one that the update writes."""
+def _index_is_updated(changes: dict[bytes, tuple[bytes, bytes]]) -> bool:
+    """Tell whether the reset wrote the index, which it does after every file.
+
+    Something can be staged since, so the index may differ from the update's commit.
+    """
+    differing = _git_paths(
+        "diff-index",
+        "--cached",
+        "--name-only",
+        "--no-renames",
+        "--ignore-submodules=none",
+        "HEAD",
+        "--",
+    )
+    return changes.keys() <= differing
+
+
+def _written(revision: str, changes: dict[bytes, tuple[bytes, bytes]]) -> set[bytes]:
+    """Return the paths whose file is the one that the update writes.
+
+    Git converts files as the update's .gitattributes say, also before it writes those.
+    """
     files = {p: entry for p, entry in changes.items() if entry[0] not in (ABSENT, GITLINK)}
     with tempfile.TemporaryDirectory() as directory:
         index = f"{directory}/index"
         entries = (mode + b" " + oid + b"\t" + path for path, (mode, oid) in files.items())
         _git("update-index", "-z", "--index-info", stdin=_joined(entries), index=index)
-        _git("update-index", "-q", "--refresh", index=index, check=False)
-        return set(files) - _git_paths("diff-files", "--name-only", index=index)
+        _git("update-index", "-q", "--refresh", index=index, attributes=revision, check=False)
+        return set(files) - _git_paths(
+            "diff-files", "--name-only", index=index, attributes=revision
+        )
 
 
 def _cut_off(revision: str, path: bytes) -> bool:
@@ -96,7 +129,8 @@ def _cut_off(revision: str, path: bytes) -> bool:
     if not content:
         return True
     target = os.fsencode(revision) + b":" + path
-    return _git("cat-file", "--filters", os.fsdecode(target), check=False).startswith(content)
+    whole = _git("cat-file", "--filters", os.fsdecode(target), attributes=revision, check=False)
+    return whole.startswith(content)
 
 
 def _joined(items: Iterable[bytes]) -> bytes:
@@ -107,18 +141,19 @@ def main() -> int:
     """Restore what the index has; leave the user's own changes in place."""
     revision = sys.argv[1]
     changes = _changes(revision)
+    if _index_is_updated(changes):
+        _git("update-ref", "HEAD", revision)
+        return 0
     cached = _git_paths("ls-files", "--cached")
-    written = _written(changes)
-    # A full disk or a kill cuts off the file that git was writing. Comparing it
-    # needs the .gitattributes of the update, so nothing is removed before.
+    written = _written(revision, changes)
+    # A full disk or a kill cuts off the file that git was writing.
     intact = (cached - _git_paths("diff-files", "--name-only")) | written
     cut_off = {
         path
         for path, (mode, _) in changes.items()
         if mode not in (ABSENT, GITLINK) and path not in intact and _cut_off(revision, path)
     }
-    # After a kill, the next run needs the .gitattributes to compare the rest.
-    for path in sorted(written | cut_off, key=lambda p: p.endswith(b".gitattributes")):
+    for path in written | cut_off:
         _remove(path)
     for path in cached & changes.keys():
         _remove_empty(path)

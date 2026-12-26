@@ -220,15 +220,9 @@ pkgs.writeShellApplication {
     update_mark="$dir/.git/git-mirror-update"
     if [ -e "$update_mark" ]; then
       target="$(cat "$update_mark")"
-      if ! git -C "$dir" cat-file -e "$target^{commit}"; then
-        :
-      elif git -C "$dir" diff-index --cached --quiet --ignore-submodules=none "$target" --; then
-        # The reset wrote every file and the index, but did not move the branch.
-        git -C "$dir" update-ref HEAD "$target" || { log "$spec: cannot finish an unfinished update"; exit 1; }
-        local_sha="$target"
-      else
-        # A killed or failed reset has changed files, but not the index.
-        env -C "$dir" python3 ${./_mirror-undo-update.py} "$target" || { log "$spec: cannot undo an unfinished update"; exit 1; }
+      if git -C "$dir" cat-file -e "$target^{commit}"; then
+        env -C "$dir" python3 ${./_mirror-recover-update.py} "$target" || { log "$spec: cannot recover an unfinished update"; exit 1; }
+        local_sha=$(git -C "$dir" rev-parse HEAD)
       fi
     fi
 
