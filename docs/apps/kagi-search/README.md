@@ -29,7 +29,8 @@ Verify that the output lists numbered hits with URLs.
 Each search is one request through browser-fetch's curl-impersonate, with the Camoucat fingerprint's headers and browser-fetch's [proxy rules](../browser-fetch/README.md#proxies); Camoucat never starts.
 The jar is read and written under browser-fetch's profile lock, and every cookie change in Kagi's response is written back to it as a fetch's is.
 No redirect is followed: one to Kagi's sign-in page means the session is gone, one to its challenge is a bot challenge, and any other fails the search with its target.
-While a [login](../browser-fetch/README.md#sign-in-to-a-site) holds the profile, the jar read gives up after browser-fetch's short wait, so the search finds no session.
+A search waits up to 25 seconds while a render or a [login](../browser-fetch/README.md#sign-in-to-a-site) holds the profile.
+After that it finds no session.
 
 ## Claude Code WebSearch
 
@@ -89,8 +90,9 @@ grep -E 'no image of|is not accessible' ~/.local/state/kagi-search/web-run.log |
 
 ## No Kagi session in browser-fetch's profile
 
-`kagi-search` exits 3 when the jar holds no `kagi_session` for `kagi.com`, cannot be read, or stays locked by a login past the wait.
-Close any open login window, then sign in as [Sign in](#sign-in) shows.
+`kagi-search` exits 3 when the jar holds no `kagi_session` for `kagi.com`, cannot be read, or stays locked by a render or a login past the wait.
+If the message says that the profile was busy, close any open login window and try again.
+Otherwise sign in as [Sign in](#sign-in) shows.
 
 ## Kagi rejected the session
 

@@ -358,6 +358,10 @@ class TextTest(unittest.TestCase):
             page = fetch.fetch_page("https://x.org/")
         self.assertEqual((page.body, page.cut), ("ab", True))
 
+    def test_half_a_surrogate_pair_becomes_a_question_mark(self) -> None:
+        """A title that a script cut inside an emoji still gives text that is valid Unicode."""
+        self.assertEqual(fetch.cut_text("a\ud83d b \U0001f600"), ("a? b \U0001f600", False))
+
     def test_an_unreadable_pdf_is_a_fetch_error(self) -> None:
         """A conversion that fails is the page's failure, with its reason."""
         broken = convert.ConversionError("the converter died")

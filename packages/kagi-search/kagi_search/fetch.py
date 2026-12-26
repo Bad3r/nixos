@@ -110,10 +110,10 @@ def normalize_url(url: str) -> str:
 
 def cut_text(text: str) -> tuple[str, bool]:
     """Return the text's first MAX_PAGE_BYTES in UTF-8 and whether it goes on after them."""
+    # A rendered page can hold half a surrogate pair, which Codex cannot read
+    # as JSON; it becomes "?".
     encoded = text.encode("utf-8", "replace")
-    if len(encoded) <= MAX_PAGE_BYTES:
-        return text, False
-    return encoded[:MAX_PAGE_BYTES].decode("utf-8", "ignore"), True
+    return encoded[:MAX_PAGE_BYTES].decode("utf-8", "ignore"), len(encoded) > MAX_PAGE_BYTES
 
 
 def _page(target: str, fetched: browser_fetch.Page, warnings: list[str]) -> Page:

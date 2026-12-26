@@ -845,6 +845,9 @@ class _Call:
                 text = self.convert(cached.data, self.deadline - PAGE_START_MARGIN_SECONDS)
             except FetchError as error:
                 cached = error
+            except Exception as error:  # noqa: BLE001 - as in get
+                cached = FetchError(f"unexpected {type(error).__name__}: {error}")
+                self.log(f"converting {url} failed\n{''.join(traceback.format_exception(error))}")
             else:
                 body, cut = cut_text(text)
                 cached = dataclasses.replace(cached, body=body, data=None, cut=cut)
