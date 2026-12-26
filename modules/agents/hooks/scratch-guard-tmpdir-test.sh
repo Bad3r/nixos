@@ -67,7 +67,8 @@ for mode in unset set other; do
 
 	# Only an unset TMPDIR sends these to /.
 	# shellcheck disable=SC2016
-	for command in 'echo x > "$TMPDIR/a"' 'cp a "$TMPDIR"/' 'mkdir -p ${TMPDIR}/b'; do
+	for command in 'echo x > "$TMPDIR/a"' 'cp a "$TMPDIR"/' 'mkdir -p ${TMPDIR}/b' \
+		'TMPDIR=/var/tmp/x touch "$TMPDIR/a"' 'env TMPDIR=/var/tmp/x touch "$TMPDIR/a"'; do
 		got="$(reason "$(bash_call "$command")")"
 		if [ "$mode" = unset ]; then
 			[[ $got == *"Use $session instead"* ]] || fail "allowed a write to /: $command"
@@ -77,7 +78,9 @@ for mode in unset set other; do
 	done
 	# shellcheck disable=SC2016
 	for command in "grep -r '\$TMPDIR/' src" 'export TMPDIR=/var/tmp/x; echo x > "$TMPDIR/a"' \
-		'echo x > "${TMPDIR:-/var/tmp}/a"' 'mktemp -p "$TMPDIR"' 'echo "\$TMPDIR/a"'; do
+		'echo x > "${TMPDIR:-/var/tmp}/a"' 'mktemp -p "$TMPDIR"' 'echo "\$TMPDIR/a"' \
+		'TMPDIR="$(mktemp -d)" && echo x > "$TMPDIR/a"' $'TMPDIR=/var/tmp/x\necho x > "$TMPDIR/a"' \
+		"TMPDIR=/var/tmp/x sh -c 'echo x > \"\$TMPDIR/a\"'"; do
 		[ -z "$(reason "$(bash_call "$command")")" ] || fail "denied: $command"
 	done
 done
