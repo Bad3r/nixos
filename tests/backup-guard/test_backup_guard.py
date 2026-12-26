@@ -171,6 +171,12 @@ class BackupGuardProperties(unittest.TestCase):
         Path(root, "backups").mkdir()
         # An existing backups/ in a repo is part of the project.
         self.assertFalse(denied(bash("cp config backups/config", cwd=root), DISK_GUARD))
+        self.assertFalse(
+            denied(bash("mkdir -p backups && cp config backups/", cwd=root), DISK_GUARD)
+        )
+        self.assertFalse(
+            denied(bash("mkdir -p backups/new && cp config backups/config", cwd=root), DISK_GUARD)
+        )
         Path(root, "src", "snapshots").mkdir(parents=True)
         self.assertFalse(denied(bash("cp new.snap src/snapshots/new.snap", cwd=root), DISK_GUARD))
         self.assertFalse(denied(bash("cp tsconfig.json backup-cli/", cwd=root), DISK_GUARD))

@@ -1027,7 +1027,7 @@ def check_names(args: list[str], ctx: Context, *, mkdir: bool = False) -> None:
         if path is None:
             continue
         check_created(path, ctx)
-        while mkdir and posixpath.dirname(path) != path:
+        while mkdir and posixpath.dirname(path) != path and not ctx.is_dir(path):
             ctx.created.add(path)
             path = posixpath.dirname(path)
 
