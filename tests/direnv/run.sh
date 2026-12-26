@@ -10,7 +10,9 @@ else
 fi
 eval "$stdlib"
 
-layout_dir="$(mktemp -d)/layout dir"
+tmpdir=$(mktemp -d)
+trap 'rm -r "$tmpdir"' EXIT
+layout_dir="$tmpdir/layout dir"
 watch_file() { :; }
 direnv_layout_dir() {
 	printf '%s\n' "$layout_dir"
@@ -23,25 +25,28 @@ nix() {
 }
 
 unset LOADED_FIXTURE environment
+# Loads the helper as an .envrc does, without errexit and with a line after it.
+check_failure() {
+	local name=$1 expected=$2 rc=0 output
+	output=$(
+		trap - EXIT
+		set +e
+		use_flake_impure
+		printf 'went on, LOADED_FIXTURE=%s\n' "${LOADED_FIXTURE-unset}"
+	) || rc=$?
+	if [[ $rc != "$expected" || -n $output ]]; then
+		printf 'failed %s: exit %s, output: %s\n' "$name" "$rc" "$output" >&2
+		exit 1
+	fi
+}
+
 layout_rc=23
 nix_rc=0
-rc=0
-use_flake_impure || rc=$?
-if [[ $rc != "$layout_rc" || -v LOADED_FIXTURE || -v environment ]]; then
-	printf 'failed direnv_layout_dir: helper exit %s, LOADED_FIXTURE=%s, environment=%s\n' \
-		"$rc" "${LOADED_FIXTURE-unset}" "${environment-unset}" >&2
-	exit 1
-fi
+check_failure direnv_layout_dir 23
 
 layout_rc=0
 nix_rc=19
-rc=0
-use_flake_impure || rc=$?
-if [[ $rc != "$nix_rc" || -v LOADED_FIXTURE || -v environment ]]; then
-	printf 'failed print-dev-env: helper exit %s, LOADED_FIXTURE=%s, environment=%s\n' \
-		"$rc" "${LOADED_FIXTURE-unset}" "${environment-unset}" >&2
-	exit 1
-fi
+check_failure print-dev-env 19
 
 nix_rc=0
 use_flake_impure
