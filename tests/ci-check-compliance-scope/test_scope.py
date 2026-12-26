@@ -309,6 +309,7 @@ class TestPlanScope(unittest.TestCase):
                     "claude-code/launcher-env",
                     "claude-code/wrapper-target-contract",
                     "codex/config",
+                    "script-tests-rip",
                 ],
             ),
             (

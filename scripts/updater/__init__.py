@@ -6,13 +6,6 @@ This library provides utilities for updating Nix packages in flakes,
 including version fetching, hash calculation, and file modification.
 """
 
-# Bun package utilities
-from .bun import (
-    clone_and_generate_bun_nix,
-    regenerate_bun_nix,
-    strip_workspace_entries,
-)
-
 # Dependency hash calculation
 from .deps import calculate_dependency_hash
 
@@ -20,7 +13,7 @@ from .deps import calculate_dependency_hash
 from .hash import calculate_url_hash
 
 # Hashes file I/O
-from .hashes_file import load_hashes, restored_on_error, save_hashes
+from .hashes_file import load_hashes, replace_text, restored_on_error, save_hashes
 
 # HTTP utilities
 from .http import JsonArray, JsonObject, JsonValue, fetch_json, fetch_text
@@ -29,12 +22,8 @@ from .http import JsonArray, JsonObject, JsonValue, fetch_json, fetch_text
 from .nix import (
     NixCommandError,
     nix_build,
-    nix_eval,
     nix_hash_file,
 )
-
-# NPM utilities
-from .npm import extract_or_generate_lockfile
 
 # Platform utilities
 from .platforms import calculate_platform_hashes
@@ -44,9 +33,7 @@ from .version import (
     fetch_github_latest_release,
     fetch_github_latest_tag,
     fetch_github_latest_tag_version,
-    fetch_npm_version,
     fetch_version_from_text,
-    should_update,
 )
 
 __all__ = [
@@ -57,22 +44,16 @@ __all__ = [
     "calculate_dependency_hash",
     "calculate_platform_hashes",
     "calculate_url_hash",
-    "clone_and_generate_bun_nix",
-    "extract_or_generate_lockfile",
     "fetch_github_latest_release",
     "fetch_github_latest_tag",
     "fetch_github_latest_tag_version",
     "fetch_json",
-    "fetch_npm_version",
     "fetch_text",
     "fetch_version_from_text",
     "load_hashes",
     "nix_build",
-    "nix_eval",
     "nix_hash_file",
-    "regenerate_bun_nix",
+    "replace_text",
     "restored_on_error",
     "save_hashes",
-    "should_update",
-    "strip_workspace_entries",
 ]

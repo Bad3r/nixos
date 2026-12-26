@@ -133,6 +133,36 @@ def copy_sparse(source: int, target: Path) -> None:
         os.close(out)
 
 
+def _matches_source(
+    version: Path, source: list[list[object]], files: list[tuple[int, str]]
+) -> bool:
+    record = version / SOURCE_RECORD
+    try:
+        recorded = json.loads(record.read_text()) if record.is_file(follow_symlinks=False) else None
+    except OSError, ValueError:
+        return False
+    if recorded != source or not (version / "tpm").is_dir(follow_symlinks=False):
+        return False
+    for fd, name in files:
+        try:
+            info = (version / name).lstat()
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISREG(info.st_mode) or info.st_size != os.fstat(fd).st_size:
+            return False
+    return True
+
+
+def _check_names(version: str, files: list[tuple[int, str]]) -> None:
+    if VERSION_PATTERN.fullmatch(version) is None:
+        msg = f"'{version}' is not an export version"
+        raise ExportError(msg)
+    for _, name in files:
+        if NAME_PATTERN.fullmatch(name) is None:
+            msg = f"'{name}' is not a base file name"
+            raise ExportError(msg)
+
+
 def receive(
     directory: Path,
     version: str,
@@ -141,22 +171,21 @@ def receive(
     min_free: int,
 ) -> Path:
     """Write one export of a base from open golden files, unless the newest matches them."""
-    if VERSION_PATTERN.fullmatch(version) is None:
-        msg = f"'{version}' is not an export version"
-        raise ExportError(msg)
-    for _, name in files:
-        if NAME_PATTERN.fullmatch(name) is None:
-            msg = f"'{name}' is not a base file name"
-            raise ExportError(msg)
+    _check_names(version, files)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     current = sorted(
-        entry for entry in directory.iterdir() if VERSION_PATTERN.fullmatch(entry.name)
+        entry
+        for entry in directory.iterdir()
+        if VERSION_PATTERN.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False)
     )
-    record = current[-1] / SOURCE_RECORD if current else None
-    if record is not None and record.is_file() and json.loads(record.read_text()) == source:
+    if current and _matches_source(current[-1], source, files):
         log(f"{current[-1]} matches the golden copy; nothing to export")
         return current[-1]
     target = directory / version
+    if current and version < current[-1].name:
+        newest = current[-1].name
+        msg = f"export {version} is older than {newest}; the clock was wrong for one of them"
+        raise ExportError(msg)
     if target.exists():
         msg = f"{target} exists; retry in a second"
         raise ExportError(msg)

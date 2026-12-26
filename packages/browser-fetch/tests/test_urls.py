@@ -77,6 +77,86 @@ class CheckUrlTest(unittest.TestCase):
         with self.assertRaises(urls.UrlError):
             urls.check_url("https://1.2.3.999/")
 
+    def test_dot_segments_are_resolved_as_the_url_standard_does(self) -> None:
+        """The URL names the path a browser requests, in the request and after a redirect."""
+        for given, wanted in (
+            ("/a/../b", "/b"),
+            ("/a/./b", "/a/b"),
+            ("/a/%2E%2e/b", "/b"),
+            ("/a/.%2e/b/%2e", "/b/"),
+            ("/a/b/..", "/a/"),
+            ("/a/..", "/"),
+            ("/../../a", "/a"),
+            ("/a//../b", "/a/b"),
+            ("/a/.../b/..c", "/a/.../b/..c"),
+            ("/a?x=/../y", "/a?x=/../y"),
+            ("/a/b/%2e%2e/../c", "/c"),
+            (r"/a\b\..\c?d\e#f\g", r"/a/c?d\e#f\g"),
+            ("", ""),
+        ):
+            with self.subTest(path=given):
+                self.assertEqual(
+                    urls.check_url(f"https://example.org{given}"), f"https://example.org{wanted}"
+                )
+                self.assertEqual(
+                    urls.join("https://example.org", given), f"https://example.org{wanted}"
+                )
+
+    def test_bytes_that_are_not_utf8_are_compared(self) -> None:
+        """An argument's stray byte equals its escape instead of raising."""
+        self.assertEqual(
+            urls.canonical("https://a.example/\udcff?\udcfe", decode=False),
+            "https://a.example/%FF?%FE",
+        )
+
+    def test_join_keeps_empty_segments(self) -> None:
+        """A relative link leaves the empty segments of the page's path alone."""
+        base = "https://a.example/web/https://b.example/dir/page?q=/x"
+        for given, wanted in (
+            ("other", "/web/https://b.example/dir/other"),
+            ("./x//y?z", "/web/https://b.example/dir/x//y?z"),
+            ("../..", "/web/https://"),
+            ("../../..", "/web/https:/"),
+            ("?z", "/web/https://b.example/dir/page?z"),
+            ("/z", "/z"),
+        ):
+            with self.subTest(given=given):
+                self.assertEqual(urls.join(base, given), f"https://a.example{wanted}")
+        self.assertEqual(urls.join("https://a.example", "b"), "https://a.example/b")
+
+    def test_join_encodes(self) -> None:
+        """What browsers encode is encoded, escapes and the host stay."""
+        self.assertEqual(
+            urls.join("https://a.example/", """/"<>^`{}|'[]?"<>^`{}|'[]#"<>^`{}|'[]"""),
+            "https://a.example/%22%3C%3E%5E%60%7B%7D|'[]?%22%3C%3E^`{}|%27[]#%22%3C%3E^%60{}|'[]",
+        )
+        self.assertEqual(
+            urls.join("https://a.example/", "https://bücher.example/a b/é%2F?q=ü&r=[1]#ö"),
+            "https://bücher.example/a%20b/%C3%A9%2F?q=%C3%BC&r=[1]#%C3%B6",
+        )
+
+    def test_a_given_url_is_encoded(self) -> None:
+        """A URL with spaces or non-ASCII characters is requested as browsers do."""
+        for given, wanted in (
+            ("/My File.pdf?q=a b#c d", "/My%20File.pdf?q=a%20b#c%20d"),
+            ("/é/a%20b%2Fc?q=ü'", "/%C3%A9/a%20b%2Fc?q=%C3%BC%27"),
+            ("/a \n", "/a"),
+        ):
+            with self.subTest(given=given):
+                self.assertEqual(
+                    urls.check_url(f" https://example.org{given}"), f"https://example.org{wanted}"
+                )
+                self.assertEqual(
+                    urls.join("https://example.org", given), f"https://example.org{wanted}"
+                )
+
+    def test_the_length_limit_is_the_callers(self) -> None:
+        """A URL past WebFetch's limit is refused, unless the caller sets no limit."""
+        long = "https://example.org/" + "a" * urls.MAX_URL_LENGTH
+        with self.assertRaises(urls.UrlError):
+            urls.check_url(long)
+        self.assertEqual(urls.check_url(long, None), long)
+
 
 class RedirectTest(unittest.TestCase):
     """Which redirects are followed and which are reported."""

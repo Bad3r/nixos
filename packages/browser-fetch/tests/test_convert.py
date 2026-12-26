@@ -3,6 +3,7 @@
 
 import contextlib
 import io
+import resource
 import time
 import unittest
 import zipfile
@@ -64,6 +65,12 @@ class DecodeTest(unittest.TestCase):
     def test_unknown_charset_falls_back_to_utf8(self) -> None:
         """An unknown charset name decodes as UTF-8 with replacements."""
         self.assertEqual(convert.decode("é".encode(), "text/plain; charset=bogus"), "é")
+
+    def test_a_non_text_charset_falls_back_to_utf8(self) -> None:
+        """base64 and hex name codecs that do not decode to text."""
+        for name in ("base64", "hex", "rot13"):
+            with self.subTest(name=name):
+                self.assertEqual(convert.decode("é".encode(), f"text/plain; charset={name}"), "é")
 
 
 class HtmlTest(unittest.TestCase):
@@ -182,6 +189,26 @@ class DocumentTest(unittest.TestCase):
         with self.assertRaisesRegex(convert.ConversionError, "longer than"):
             convert.in_child(0.5, "the test", stubborn)
         self.assertLess(time.monotonic() - started, 5)
+
+    def test_a_converters_memory_is_bounded(self) -> None:
+        """A document that unpacks past the limit fails instead of filling the memory."""
+
+        def hog() -> str:
+            return str(len(bytearray(convert.MEMORY_LIMIT_BYTES)))
+
+        with self.assertRaisesRegex(convert.ConversionError, "MemoryError"):
+            convert.in_child(5, "the test", hog)
+
+    def test_a_lower_memory_limit_stays(self) -> None:
+        """The converter keeps a limit the process already runs under."""
+        lower = convert.MEMORY_LIMIT_BYTES // 2
+        limits = resource.getrlimit(resource.RLIMIT_AS)
+        self.addCleanup(resource.setrlimit, resource.RLIMIT_AS, limits)
+        resource.setrlimit(resource.RLIMIT_AS, (lower, limits[1]))
+        self.assertEqual(
+            convert.in_child(5, "the test", lambda: str(resource.getrlimit(resource.RLIMIT_AS)[0])),
+            str(lower),
+        )
 
     def test_html_conversion_is_bounded(self) -> None:
         """HTML conversion has the same bound; none left is an error at once."""

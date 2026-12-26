@@ -1,5 +1,5 @@
 # The agent scratch root: harness temp, sessions/<root session id> (each agent
-# shell's TMPDIR), and named topic dirs. Only sessions/ expires.
+# shell's TMPDIR), and named topic dirs. Only sessions/ and the trash expire.
 {
   config,
   lib,
@@ -131,7 +131,7 @@ in
           };
         };
 
-        # Session dirs idle 7 days go to the trash. Nothing else in the scratch root expires; idle topic dirs only get logged.
+        # Session dirs idle 7 days go to the trash. Except for the trash, nothing else in the scratch root expires; idle topic dirs only get logged.
         services.agents-scratch-sweep = {
           description = "Sweep idle agent session scratch";
           inherit (mountGate) after unitConfig;

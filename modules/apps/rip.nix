@@ -18,15 +18,21 @@
   Notes:
     * `rm` is aliased to `rip`; the agent `rm` shim runs it with rm's own flags only.
     * An operand that is itself a mount point is skipped: trash-put cannot move it intact.
-    * Home-filesystem trash entries expire ten days after they were trashed.
+    * Trash entries on the home filesystem and in `extraTrash` expire ten days after they were trashed.
 */
+{ config, ... }:
 let
+  mountGateFor =
+    config.flake.lib.nixos._localMirrorsMountGate
+      or (throw "modules/git/mirror-root.nix no longer exports flake.lib.nixos._localMirrorsMountGate");
+
   ripModule =
     {
       config,
       lib,
       metaOwner,
       pkgs,
+      utils,
       ...
     }:
     let
@@ -43,22 +49,48 @@ let
           pkgs.findutils
         ];
         text = ''
+          # The second argument is the directory that the service may change.
           trash_dir=$1
+          # The home trash is normally a link to the store.
+          if [[ -L $trash_dir ]]; then
+            printf 'not emptying: %s is a link\n' "$trash_dir" >&2
+            exit 0
+          fi
+          for dir in "$trash_dir/files" "$trash_dir/info"; do
+            if [[ -L $dir ]]; then
+              printf 'not emptying: %s is a link\n' "$dir" >&2
+              exit 1
+            fi
+          done
 
           # trash-put moves a directory together with the mounts inside it, and
           # trash-empty would delete what is on them. mountinfo has resolved paths
           # with backslash, space, tab and newline as octal escapes.
-          enc="$(realpath -m -- "$trash_dir")"
-          enc="''${enc//\\/\\134}"
-          enc="''${enc// /\\040}"
-          enc="''${enc//$'\t'/\\011}"
-          enc="''${enc//$'\n'/\\012}"
+          escape() {
+            local path=$1
+            path="''${path//\\/\\134}"
+            path="''${path// /\\040}"
+            path="''${path//$'\t'/\\011}"
+            printf '%s\n' "''${path//$'\n'/\\012}"
+          }
+          enc="$(escape "$(realpath -m -- "$trash_dir")")"
+          writable="$(escape "''${2-}")"
+          writable_mounted=0
           while read -r _ _ _ _ mount_point _; do
-            if [[ $mount_point == "$enc/files/"* ]]; then
+            if [[ $mount_point == "$enc/files" || $mount_point == "$enc/files/"* ]]; then
               printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
               exit 1
             fi
+            [[ $mount_point != "$writable" ]] || writable_mounted=1
           done </proc/self/mountinfo
+
+          # systemd mounts the one writable directory at its resolved path. With a
+          # link in its place, the service could change another directory.
+          if [[ $# -gt 1 && $writable_mounted == 0 ]]; then
+            [[ -e $2 ]] || exit 0
+            printf 'not emptying: %s is behind a link\n' "$2" >&2
+            exit 1
+          fi
 
           trash-empty -f --trash-dir "$trash_dir" 10
 
@@ -74,6 +106,56 @@ let
           done < <(find "$trash_dir/files" -mindepth 1 -maxdepth 1 -print0)
           exit "$status"
         '';
+      };
+
+      # Succeeds once ten days have passed since its first run.
+      trashNotice = pkgs.writeShellApplication {
+        name = "rip-trash-notice";
+        runtimeInputs = [
+          pkgs.coreutils
+          pkgs.findutils
+        ];
+        text = ''
+          stamp=$1
+          [[ -e $stamp ]] || touch "$stamp"
+          [[ ! $(find "$stamp" -mtime +9) ]] || exit 0
+          printf 'expired entries are kept until %s\n' "$(date -d "@$(($(date -r "$stamp" +%s) + 864000))")"
+          exit 1
+        '';
+      };
+
+      expiryService = trashDir: writableDir: {
+        # A catch-up run at boot can come before the mount of a `nofail` volume.
+        inherit (mountGateFor trashDir config.fileSystems utils) after unitConfig;
+        # For newuidmap and newgidmap.
+        path = [ "/run/wrappers" ];
+        serviceConfig = {
+          Type = "oneshot";
+          User = owner;
+          # The owner can replace a directory in the trash with a link, so the
+          # service gets no capabilities. In a user namespace, as with
+          # `podman unshare`, the owner can delete read-only directories and
+          # files of rootless containers.
+          ProtectSystem = "strict";
+          # "strict" leaves these writable, so a link could lead there.
+          InaccessiblePaths = [
+            "/dev/shm"
+            "-/dev/mqueue"
+          ];
+          # "strict" leaves /home writable. Hiding it also stops a link at the
+          # writable path from leading there, which "read-only" does not.
+          ProtectHome = if lib.hasPrefix "/home/" writableDir then "read-only" else true;
+          ReadWritePaths = [ "-\"${writableDir}\"" ];
+          PrivateTmp = true;
+          ExecStart = lib.escapeShellArgs [
+            (lib.getExe' pkgs.util-linux "unshare")
+            "--map-root-user"
+            "--map-auto"
+            (lib.getExe cfg.expirePackage)
+            trashDir
+            writableDir
+          ];
+        };
       };
 
       ripCompletion = pkgs.writeTextFile {
@@ -171,11 +253,47 @@ let
             the trash.
 
             `rip-expire-trash.timer` deletes entries daily, ten days after they
-            were trashed. It empties this path only, not a real directory at
-            `~/.local/share/Trash`. Files in the store without a `.trashinfo`
-            record cannot be restored, and it deletes them at any age.
+            were trashed. Files in the store without a `.trashinfo` record cannot
+            be restored, and it deletes them at any age.
+            `rip-expire-trash-<name>.timer` does the same for each directory in
+            `extraTrash`, from ten days after its first run.
           '';
-          example = "/home/alice/.local/share/Trash";
+          example = "/home/alice/.cache/Trash";
+        };
+
+        extraTrash = lib.mkOption {
+          type = lib.types.attrsOf (
+            lib.types.submodule (
+              { config, ... }:
+              {
+                options = {
+                  path = lib.mkOption {
+                    type = lib.types.path;
+                    description = "The trash directory.";
+                  };
+                  writablePath = lib.mkOption {
+                    type = lib.types.path;
+                    default = config.path;
+                    defaultText = lib.literalExpression "config.path";
+                    description = ''
+                      Directory that the service may change. systemd follows a link
+                      here, so where a sandboxed program can replace `path` itself,
+                      set this to a parent directory that it cannot replace.
+                    '';
+                  };
+                };
+              }
+            )
+          );
+          default = { };
+          description = ''
+            Other trash directories of the owner, whose entries also expire after
+            ten days. `trash-cli` creates `.Trash-<uid>` at the root of each other
+            volume. `home`, the trash of the home directory, is always included.
+          '';
+          example = {
+            data.path = "/data/.Trash-1000";
+          };
         };
 
         expirePackage = lib.mkOption {
@@ -188,6 +306,9 @@ let
       };
 
       config = lib.mkIf cfg.enable {
+        # A real directory here is not the store.
+        programs.rip.extended.extraTrash.home.path = "/home/${owner}/.local/share/Trash";
+
         environment.shellAliases.rm = "rip";
 
         environment.systemPackages = [
@@ -225,36 +346,36 @@ let
             "/home/${owner}/.local/share/Trash".L.argument = cfg.trashPath;
           };
 
-          services.rip-expire-trash = {
-            description = "Delete trash entries older than ten days";
-            # For newuidmap and newgidmap.
-            path = [ "/run/wrappers" ];
-            serviceConfig = {
-              Type = "oneshot";
-              User = owner;
-              # The owner can replace a directory in the trash with a link, so the
-              # service gets no capabilities. In a user namespace, as with
-              # `podman unshare`, the owner can delete read-only directories and
-              # files of rootless containers.
-              ProtectSystem = "strict";
-              ReadWritePaths = [ "\"${cfg.trashPath}\"" ];
-              PrivateTmp = true;
-              ExecStart = lib.escapeShellArgs [
-                (lib.getExe' pkgs.util-linux "unshare")
-                "--map-root-user"
-                "--map-auto"
-                (lib.getExe cfg.expirePackage)
-                cfg.trashPath
-              ];
+          services = {
+            rip-expire-trash = expiryService cfg.trashPath cfg.trashPath // {
+              description = "Delete trash entries older than ten days";
             };
-          };
-          timers.rip-expire-trash = {
-            wantedBy = [ "timers.target" ];
-            timerConfig = {
-              OnCalendar = "daily";
-              Persistent = true;
-            };
-          };
+          }
+          # One service each, so that a link in one trash directory reaches no other.
+          // lib.mapAttrs' (
+            name: trash:
+            lib.nameValuePair "rip-expire-trash-${name}" (
+              lib.recursiveUpdate (expiryService trash.path trash.writablePath) {
+                description = "Delete entries older than ten days from ${trash.path}";
+                serviceConfig = {
+                  StateDirectory = "rip-expire-trash-${name}";
+                  # The directory held entries before anything expired there, so
+                  # nothing is deleted in the first ten days.
+                  ExecCondition = "${lib.getExe trashNotice} %S/rip-expire-trash-${name}/first-run";
+                };
+              }
+            )
+          ) cfg.extraTrash;
+          timers =
+            lib.genAttrs
+              ([ "rip-expire-trash" ] ++ map (name: "rip-expire-trash-${name}") (lib.attrNames cfg.extraTrash))
+              (_: {
+                wantedBy = [ "timers.target" ];
+                timerConfig = {
+                  OnCalendar = "daily";
+                  Persistent = true;
+                };
+              });
         };
       };
     };

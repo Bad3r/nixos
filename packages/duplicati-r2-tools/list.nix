@@ -82,6 +82,9 @@ stdenvNoCC.mkDerivation {
     # cmd_ls --json must emit mtime as ISO-8601 (same schema as the other commands).
     "$bin" --db "$db" --json ls test /data | grep -q '"mtime":"2026-'
 
+    "$bin" --db "$db" --json stat test /data/one.txt \
+      | jq -e '.mtime == "2026-01-31T22:53:20Z" and .snapshot_timestamp == "2026-02-01T00:00:00Z"' >/dev/null
+
     # Symlink rows (BlocksetID = -200) must be labelled as "symlink", not "file".
     "$bin" --db "$db" --json ls test /data | grep -q '"name":"link.txt","type":"symlink"'
 
@@ -115,7 +118,7 @@ stdenvNoCC.mkDerivation {
       exit 1
     fi
 
-    # Exit code contract per docs/apps/duplicati/operations.md:
+    # Exit codes from duplicati_r2_common.py:
     #   66 = snapshot id not found (data-not-found family)
     #   64 = timestamp didn't resolve to any snapshot (usage-error family)
     rc=0
@@ -140,6 +143,11 @@ stdenvNoCC.mkDerivation {
       echo "unknown target should exit 64 per docs, got $rc" >&2
       exit 1
     }
+
+    sqlite3 "$db" 'UPDATE Version SET Version = 999 WHERE ID = 1'
+    rc=0
+    "$bin" --db "$db" versions test 2>/dev/null || rc=$?
+    test "$rc" -eq 65
 
     # When the manifest is unreadable, the fallback probes the slug-subdir
     # variant first; this is the path reported in the failure message.
