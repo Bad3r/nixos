@@ -57,7 +57,7 @@ only surface in the journal, not as a failed unit.
 - The helper is the final arbiter: a worktree the dry-run lists as removable can still be refused at apply time, reported as `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.
 - A worktree whose directory is gone is only unregistered, without the helper.
-  When it has staged changes other than `flake.lock`, its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](worktree-recovery.md#missing-worktree).
+  When it has staged changes other than to a `flake.lock` that the branch already has, its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](worktree-recovery.md#missing-worktree).
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the

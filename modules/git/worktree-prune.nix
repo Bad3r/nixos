@@ -32,6 +32,7 @@
           git
           coreutils
           findutils
+          gnused
           util-linux
           jq
           worktreeRemoveSafe

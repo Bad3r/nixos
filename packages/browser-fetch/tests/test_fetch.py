@@ -165,6 +165,20 @@ class FetchTest(unittest.TestCase):
         )
         self.assertEqual(len(self.fake.calls()), 1)
 
+    def test_redirect_to_the_same_host_in_unicode(self) -> None:
+        """A Location with the host in Unicode is followed, and requested in A-labels."""
+        self.fake.serve(
+            {
+                "https://xn--bcher-kva.example/": {
+                    "status": 302,
+                    "headers": {"Location": "https://b\u00fccher.example/x"},
+                },
+                "https://xn--bcher-kva.example/x": {"status": 200, "body": "done"},
+            }
+        )
+        page = fetch.fetch("https://b\u00fccher.example/", self.settings)
+        self.assertEqual(page.final_url, "https://xn--bcher-kva.example/x")
+
     def test_redirect_without_location(self) -> None:
         """A redirect status without a Location is an HTTP error."""
         self.fake.serve({"https://a.example/": {"status": 301}})

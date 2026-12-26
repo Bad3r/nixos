@@ -15,7 +15,7 @@
         tb = "nc termbin.com 9999";
         tmpdir = "mktmpdir";
         open = "xdg-open";
-        cp = "cp -av";
+        cp = "cp -a";
         mkdir = "mkdir -vp";
         dir = "dir --color=auto";
         vdir = "vdir --color=auto";

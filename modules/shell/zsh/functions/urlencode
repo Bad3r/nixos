@@ -15,6 +15,9 @@ if [[ -z $opts[(r)-P] ]]; then spaces_as_plus=1; fi
 local str="$in_str"
 
 local encoding=$langinfo[CODESET]
+# Bytes from here on: the x below could join the last one in the caller's encoding.
+local LC_ALL=C
+export LC_ALL
 local safe_encodings
 safe_encodings=(UTF-8 utf8 US-ASCII)
 if [[ -z ${safe_encodings[(r)$encoding]} ]]; then
@@ -26,8 +29,7 @@ if [[ -z ${safe_encodings[(r)$encoding]} ]]; then
   str=${str%x}
 fi
 
-local i byte ord LC_ALL=C
-export LC_ALL
+local i byte ord
 local reserved=';/?:@&=+$,'
 local mark='_.!~*''()-'
 local dont_escape="[A-Za-z0-9"

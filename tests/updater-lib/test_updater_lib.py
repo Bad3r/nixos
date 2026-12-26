@@ -6,10 +6,8 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -58,11 +56,6 @@ class FakeResponse:
 
 class UpdaterLibTest(unittest.TestCase):
     """Exercise http, hash, nix, version, and platforms helpers."""
-
-    def setUp(self) -> None:
-        """Create an isolated temporary directory for each test."""
-        self.root = Path(tempfile.mkdtemp(prefix="updater-lib-"))
-        self.addCleanup(shutil.rmtree, self.root)
 
     def _expect_eq(self, actual: object, expected: object, label: str) -> None:
         if actual != expected:
@@ -311,7 +304,7 @@ class UpdaterLibTest(unittest.TestCase):
             )
         with unittest.mock.patch.object(version, "fetch_json", return_value=mixed_tags):
             self._expect_eq(
-                version.fetch_github_latest_tag("o", "r", r"^v(?P<version>[0-9]+(?:\.[0-9]+)*)$"),
+                version.fetch_github_latest_tag("o", "r", r"^v(?P<version>\d+(?:\.\d+)*(?:.+)?)$"),
                 "1.0.0",
                 "nested group stable pattern",
             )

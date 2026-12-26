@@ -11,6 +11,7 @@
     -p, --pages <pages>: Limit OCR to pages, ranges, or comma-separated selectors such as `3`, `2-5`, or `1,3,7-10`.
     -o, --output <file>: Write recognized text to a file instead of stdout.
     -h, --help: Print usage information.
+    --: End the options, for a file name that starts with `-`.
 
   Notes:
     * Aliases: `pdf-cat`, `cat-pdf`.
@@ -47,6 +48,7 @@ let
                                 Examples: 3, 2-5, 1,3,7-10.
           -o, --output FILE     Write recognized text to FILE instead of stdout.
           -h, --help            Print this help and exit.
+          --                    End the options, for a file name that starts with -.
 
         Examples:
           readpdf scan.pdf
@@ -135,6 +137,11 @@ let
           exit 1
         fi
 
+        # OCRmyPDF reads standard input for -.
+        if [[ "$input" == "-" ]]; then
+          input="./-"
+        fi
+
         page_args=()
         if [[ -n "$pages" ]]; then
           page_args=("--pages=$pages")
@@ -220,6 +227,10 @@ in
 
             "$readpdf" -- -scan.pdf
             printf '%s\n' -q --force-ocr --sidecar=- -- -scan.pdf /dev/null | diff -u - ocrmypdf.argv
+
+            : > -
+            "$readpdf" -- -
+            printf '%s\n' -q --force-ocr --sidecar=- -- ./- /dev/null | diff -u - ocrmypdf.argv
 
             "$readpdf" -o -out.txt -- -scan.pdf
             printf '%s\n' -q --force-ocr --sidecar=-out.txt -- -scan.pdf /dev/null | diff -u - ocrmypdf.argv
