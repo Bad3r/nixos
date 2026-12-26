@@ -128,10 +128,7 @@ def _open(path: str, parent: int | None = None) -> int | None:
         return None
 
 
-def main() -> int:
-    """Delete the expired entries, and report what stays for another reason."""
-    path = sys.argv[1]
-    writable = sys.argv[2] if len(sys.argv) > 2 else None  # noqa: PLR2004
+def _run(path: str, writable: str | None) -> int:
     # The home trash is normally a link to the store.
     if Path(path).is_symlink():
         _report(f"not emptying: {path} is a link")
@@ -150,6 +147,16 @@ def main() -> int:
     if files is None:
         return 0
     return _expire(path, files, info)
+
+
+def main() -> int:
+    """Delete the expired entries, and report what stays for another reason."""
+    # Without this, a link with a slash after it would be followed.
+    path = os.path.normpath(sys.argv[1])
+    if path.startswith("/"):
+        return _run(path, sys.argv[2] if len(sys.argv) > 2 else None)  # noqa: PLR2004
+    _report(f"not emptying {path}: not an absolute path")
+    return 1
 
 
 if __name__ == "__main__":

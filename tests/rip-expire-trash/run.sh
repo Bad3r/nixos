@@ -129,6 +129,7 @@ mkdir -p "$test_root/kept/files" "$test_root/kept/info" "$test_root/other"
 echo content >"$test_root/kept/files/file"
 ln -s "$test_root/kept" "$test_root/link"
 rip-expire-trash "$test_root/link" 2>/dev/null || fail 'a trash directory that is a link is an error'
+rip-expire-trash "$test_root/link/" 2>/dev/null || fail 'a trash directory that is a link is an error'
 ln -s "$test_root/kept/files" "$test_root/other/files"
 if rip-expire-trash "$test_root/other" 2>/dev/null; then fail 'a linked files directory went unreported'; fi
 touch "$test_root/no-directory"
