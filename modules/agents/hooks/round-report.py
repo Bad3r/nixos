@@ -132,12 +132,17 @@ ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
 # A line that says what went wrong: "error: ...", "ValueError: ...".
 ERROR_LINE = re.compile(
     r"(?:^|[\s:\]])[\w.]*(?:error|exception|fatal|panic)(?:\[\w+\])?:\s*\S"
-    r"|\bpanicked at\b",
+    r"|\bpanicked at\b|\bsyntax error\b|\b(?:unrecognized|unknown|invalid|illegal) option\b",
     re.IGNORECASE,
 )
 # A summary, or npm's report of one error over several lines. The first one counts, and
 # only when no line above it names the error.
 WEAK_ERROR_LINE = re.compile(r"^(?:failed\b|npm (?:error|err!) )", re.IGNORECASE)
+# What cargo, rustc and nix add after the error itself, or nix for each dependent.
+ERROR_SUMMARY = re.compile(
+    r"^error: (?:could not compile|test failed, to rerun|aborting due to|cannot build)\b",
+    re.IGNORECASE,
+)
 TRACEBACK = "Traceback (most recent call last):"
 # Dirty submodules and nested repositories whose own state is recorded at round start.
 NESTED_CAP = 20
@@ -505,15 +510,19 @@ def error_line(output: str, limit: int = 200) -> str:
     """The line of a failed command's output that names the error, or its last line."""
     last = named = ""
     traceback_indent: int | None = None
-    panicked = False
+    panicked = caused = False
     for line in ANSI_STYLE.sub("", output).splitlines():
         text = line.strip()
         if not text:
             continue
+        # The notice of a timeout comes before the output so far.
+        if not last and text.startswith("Command timed out"):
+            return text[:limit]
         last = text
         indent = len(line) - len(line.lstrip())
         if panicked:
             panicked = False
+            caused = True
             named = text
         elif text == TRACEBACK:
             traceback_indent = indent
@@ -521,12 +530,14 @@ def error_line(output: str, limit: int = 200) -> str:
             # The exception follows the deeper frames, whatever its name.
             if indent <= traceback_indent:
                 traceback_indent = None
+                caused = True
                 named = text
-        elif ERROR_LINE.search(text):
+        # A later "error: ..." only sums up the exception or panic above it.
+        elif not caused and ERROR_LINE.search(text) and not ERROR_SUMMARY.match(text):
             named = text
             # Rust puts the reason on the line after "thread 'main' panicked at src/main.rs:2:5:".
             panicked = "panicked at" in text and text.endswith(":")
-        elif not named and WEAK_ERROR_LINE.search(text):
+        elif not named and (WEAK_ERROR_LINE.search(text) or ERROR_SUMMARY.match(text)):
             named = text
     return (named or last)[:limit]
 

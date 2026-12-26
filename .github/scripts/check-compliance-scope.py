@@ -28,7 +28,6 @@ FULL_TRIGGER_PATHS: frozenset[str] = frozenset(
         "modules/hosts/common/custom-overlays-base.nix",
         "modules/meta/nixpkgs-allowed-unfree.nix",
         "modules/meta/systems.nix",
-        "modules/meta/output.nix",
         "modules/meta/flake-output.nix",
     }
 )

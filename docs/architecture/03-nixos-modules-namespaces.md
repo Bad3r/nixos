@@ -8,7 +8,7 @@ Both sit beside the `flake.nixosModules` aggregator described in [NixOS Modules]
 `modules/meta/flake-output.nix` declares each sub-namespace with its type and description, and individual modules populate them.
 `nixosBrowsers` is the exception, a freeform entry that `modules/meta/nixos-browser-helpers.nix` publishes.
 
-- `flake.lib.meta`: repo metadata, such as owner identity and input branch pins, and the source of the `metaOwner` argument.
+- `flake.lib.meta`: repo metadata, such as owner identity, and the source of the `metaOwner` argument.
 - `flake.lib.nixos`: app-registry helpers such as `hasApp` and `getApp`, and host-conditional flags under `hosts.<name>`.
 - `flake.lib.hostApps`: the `mk` builder that turns a host's rows into its `programs` and `services` overrides.
 - `flake.lib.nixosBrowsers`: browser-registry helpers such as `hasBrowser` and `getBrowser` for `modules/browsers/`.

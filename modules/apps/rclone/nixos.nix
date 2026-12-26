@@ -146,7 +146,7 @@ let
 
         (lib.mkIf (cfg.enable && gdriveSecretExists && (!repoSecretsEnabled)) {
           warnings = [
-            "programs.rclone.extended.enable is true and ${toString gdriveSecretFile} exists, but security.repoSecrets.enable is false on this host; skipping gdrive secret materialization. Manage rclone gdrive config manually or enable repo secrets after SOPS decryption is configured."
+            "programs.rclone.extended.enable is true and ${toString gdriveSecretFile} exists, but security.repoSecrets.enable is false on this host; skipping gdrive secret materialization. Activation rewrites ~/.config/rclone/rclone.conf, so put the remote in a separate file and use it with `rclone --config <file>`, or enable repo secrets after SOPS decryption is configured."
           ];
         })
 
@@ -188,7 +188,7 @@ let
           )
           {
             warnings = [
-              "programs.rclone.extended.protonDrive.enable is true and ${toString protondriveSecretFile} exists, but security.repoSecrets.enable is false on this host; skipping protondrive secret materialization. Manage rclone protondrive config manually or enable repo secrets after SOPS decryption is configured."
+              "programs.rclone.extended.protonDrive.enable is true and ${toString protondriveSecretFile} exists, but security.repoSecrets.enable is false on this host; skipping protondrive secret materialization. Activation rewrites ~/.config/rclone/rclone.conf, so put the remote in a separate file and use it with `rclone --config <file>`, or enable repo secrets after SOPS decryption is configured."
             ];
           }
         )
