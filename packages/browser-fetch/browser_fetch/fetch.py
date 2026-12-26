@@ -125,6 +125,8 @@ class Settings:
     documents: bool = True
     # The largest body curl accepts.
     max_bytes: int = MAX_BYTES
+    # The longest URL accepted, or None for any length.
+    max_url_length: int | None = urls.MAX_URL_LENGTH
     deadline: float = 240.0
     clock: Callable[[], float] = time.monotonic
 
@@ -382,7 +384,7 @@ def fetch(url: str, settings: Settings) -> Page:
     What each response did to the jar is written back as it arrives, and a
     failure carries the warnings as its notes.
     """
-    target = urls.check_url(url)
+    target = urls.check_url(url, settings.max_url_length)
     run = _Fetch(settings)
     run.load_identity()
     run.load_cookies()
@@ -410,7 +412,8 @@ def _follow(run: _Fetch, url: str, target: str) -> Page:
             location = (response.header("location") or "").strip()
             if not location:
                 return Page("http_error", url, response.status, final_url=current)
-            following = urljoin(current, location)
+            # Servers send raw spaces, which browsers encode and curl refuses.
+            following = urljoin(current, location.replace(" ", "%20"))
             if urls.redirect_allowed(current, following):
                 current = following
                 continue

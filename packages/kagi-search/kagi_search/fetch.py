@@ -162,6 +162,7 @@ def fetch_page(url: str, deadline: float | None = None) -> Page:
                 raw=True,
                 documents=False,
                 max_bytes=MAX_PDF_BYTES,
+                max_url_length=None,
                 deadline=until - time.monotonic(),
             )
             try:

@@ -41,6 +41,8 @@ class AddressTest(unittest.TestCase):
 
 TRICKLE_BYTES = 80
 TRICKLE_STEP = 0.05
+# Longer than the URLs that browser-fetch itself accepts.
+LONG_PATH = "a" * 3000
 PDF_BODY = b"%PDF-1.4\n" + b"x" * 200_000
 MARKER = "the marker"
 LONG_TEXT = b"x\n" * 65_536 + MARKER.encode()
@@ -64,6 +66,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             "/hop": f"http://localhost:{host.rsplit(':', 1)[-1]}/page",
             "/ftp": "ftp://example.test/x",
             "/fine": "/page",
+            "/space": "/my page",
+            "/hop-space": f"http://localhost:{host.rsplit(':', 1)[-1]}/my page",
+            "/hop-long": f"http://localhost:{host.rsplit(':', 1)[-1]}/{LONG_PATH}",
         }
         if self.path == "/trickle":
             self.trickle()
@@ -196,7 +201,13 @@ class FetchTest(unittest.TestCase):
     def test_redirects_are_followed_to_any_host(self) -> None:
         """A redirect on the same host and one to another host both end on the page."""
         other = self.base.replace("127.0.0.1", "localhost")
-        for path, final in (("/fine", f"{self.base}/page"), ("/hop", f"{other}/page")):
+        for path, final in (
+            ("/fine", f"{self.base}/page"),
+            ("/hop", f"{other}/page"),
+            ("/space", f"{self.base}/my%20page"),
+            ("/hop-space", f"{other}/my%20page"),
+            ("/hop-long", f"{other}/{LONG_PATH}"),
+        ):
             with self.subTest(path=path):
                 page = fetch.fetch_page(self.base + path)
                 self.assertEqual((page.url, page.redirected), (final, True))

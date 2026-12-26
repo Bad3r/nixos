@@ -99,13 +99,14 @@ def request_host(url: str) -> str:
     return _ascii_host(urlsplit(url).hostname or "")
 
 
-def check_url(url: str) -> str:
+def check_url(url: str, max_length: int | None = MAX_URL_LENGTH) -> str:
     """Return the URL to request, with its own scheme; raise UrlError otherwise.
 
     The host is written as the URL standard serializes it, so a Unicode name
-    becomes its A-labels and a numeric host its dotted address.
+    becomes its A-labels and a numeric host its dotted address. max_length is
+    WebFetch's limit; None is no limit.
     """
-    if len(url) > MAX_URL_LENGTH:
+    if max_length is not None and len(url) > max_length:
         msg = "Invalid URL"
         raise UrlError(msg)
     try:

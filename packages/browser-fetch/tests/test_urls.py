@@ -77,6 +77,13 @@ class CheckUrlTest(unittest.TestCase):
         with self.assertRaises(urls.UrlError):
             urls.check_url("https://1.2.3.999/")
 
+    def test_the_length_limit_is_the_callers(self) -> None:
+        """A URL past WebFetch's limit is refused, unless the caller sets no limit."""
+        long = "https://example.org/" + "a" * urls.MAX_URL_LENGTH
+        with self.assertRaises(urls.UrlError):
+            urls.check_url(long)
+        self.assertEqual(urls.check_url(long, None), long)
+
 
 class RedirectTest(unittest.TestCase):
     """Which redirects are followed and which are reported."""
