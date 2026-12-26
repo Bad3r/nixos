@@ -43,6 +43,21 @@ PORCELAIN_PREFIX = 3
 NO_MATCH = re.compile(
     r"(?:^|[|;&]\s*)(?:grep|rg|egrep|fgrep|diff|test|\[|git\s+(?:diff|grep))(?:\s|$)[^|;&]*$",
 )
+# Shell text whose characters are not operators, in the order bash reads them.
+# Possessive groups keep an unclosed quote from backtracking.
+SHELL_TEXT = re.compile(
+    r"""
+    (?P<continuation>\\\n)
+    | \\.
+    | \$'(?:\\.|[^'\\])*+'
+    | '[^']*+'
+    | "(?:\\.|\$\([^()]*+\)|[^"\\])*+"
+    | (?P<comment>(?<!\S)\#[^\n]*+)
+    | (?<!<)<<(?P<tabs>-?)[ \t]*(?P<quote>['"]?)(?P<tag>\w+)(?P=quote)
+      (?P<rest>[^\n]*+)\n(?:[^\n]*+\n)*?(?(tabs)\t*)(?P=tag)(?=\n|\Z)
+    """,
+    re.VERBOSE | re.DOTALL,
+)
 REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+|&>")
 INPUT_KEYS = ("command", "cmd", "file_path", "path", "url", "pattern", "code")
 SHELL_TOOLS = frozenset({"Bash", "run_command"})
@@ -421,6 +436,17 @@ def tool_command(tool_input: object) -> str:
     return ""
 
 
+def shell_syntax(command: str) -> str:
+    """The command with its quoted text masked and its comments and heredoc bodies dropped."""
+
+    def mask(match: re.Match[str]) -> str:
+        if match["continuation"] or match["comment"]:
+            return ""
+        return f"_{shell_syntax(match['rest'])}" if match["tag"] else "_"
+
+    return SHELL_TEXT.sub(mask, command)
+
+
 def log_failure(payload: Json) -> Json | None:
     """Append one failed tool call to the session log."""
     agent = str(payload.get("agent_type") or "main")
@@ -429,7 +455,7 @@ def log_failure(payload: Json) -> Json | None:
     error = str(payload.get("error") or "")
     tool_input: object = payload.get("tool_input")
     command = tool_command(tool_input)
-    last_command = REDIRECT.sub("", (command.strip().splitlines() or [""])[-1])
+    last_command = REDIRECT.sub("", (shell_syntax(command).strip().splitlines() or [""])[-1])
     exit_match = re.match(r"Exit code (\d+)", error)
     detail = error.split("\n", 1)[-1] if exit_match else error
     entry = {

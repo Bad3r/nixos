@@ -131,6 +131,25 @@ in
             got=$(stop done true)
             echo "$got" | jq -e '(has("decision") | not) and (.systemMessage | contains("Read"))' > /dev/null
 
+            # Operators inside quotes, comments and heredoc bodies do not hide a search
+            # without hits, nor pass another failed command off as one.
+            payload '{}' | hook round-start
+            fail "rg 'a|b' quoted-pipe" 1
+            fail 'rg \"a;b&c\" quoted-operators' 1
+            fail 'rg a\\|b escaped-pipe' 1
+            fail "rg 'a\nb|c' quoted-newline" 1
+            fail 'rg a \\\n  continued-line' 1
+            fail "rg a commented # it's a | b" 1
+            fail "cat <<EOF\ndon't | x\nEOF\nrg 'a|b' after-heredoc" 1
+            [ -z "$(stop done)" ]
+            fail "python3 -c 'x; grep quoted-code'" 1
+            fail "rg 'a|b' piped | head" 1
+            fail "rg 'a|b' listed; make listed" 1
+            fail "make commented # ; rg foo" 1
+            fail "python3 - <<EOF\nimport heredoc\ngrep foo\nEOF" 1
+            fail "rg 'a|b' bad-path" 2
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (6)"))' > /dev/null
+
             # Edits to a file already dirty, renames and commits are all listed.
             payload '{}' | hook round-start
             echo more >> "$repo/dirty-before.txt"
