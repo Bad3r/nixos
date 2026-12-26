@@ -64,11 +64,16 @@ worktree_state() {
 	sed_script="$2"
 	export sed_script
 
-	git -C "$1" status --porcelain=v1 --untracked-files=all --ignored=matching |
-		sed -E "${sed_script}"
+	{
+		git -C "$1" status --porcelain=v1 --untracked-files=all --ignored=matching ||
+			printf 'unreadable worktree status\n'
+	} | sed -E "${sed_script}"
 	# shellcheck disable=SC2016 # This body runs inside git-submodule foreach.
 	git -C "$1" submodule foreach --quiet --recursive '
-    git status --porcelain=v1 --untracked-files=all --ignored=matching |
+    {
+      git status --porcelain=v1 --untracked-files=all --ignored=matching ||
+        printf "?? unreadable submodule status\n"
+    } |
       sed -E "${sed_script}" |
       sed "s#^\(...\)#\1${displaypath}/#"
   ' || printf 'unreadable submodule status\n'

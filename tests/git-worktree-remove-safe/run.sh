@@ -201,7 +201,7 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 	submodule_source="$(make_submodule_source unpushed)"
 	add_submodule "${repo}" "${submodule_source}"
 
-	for kind in commit left-commit deinit-commit unreadable-commit stash; do
+	for kind in commit left-commit deinit-commit unreadable-commit stash unreadable-tree; do
 		git -C "${repo}" worktree add -q -b "unpushed-${kind}" "${worktree}"
 		git -C "${worktree}" -c protocol.file.allow=always submodule update -q --init --recursive
 		git -C "${sub}" config user.email tests@example.invalid
@@ -209,7 +209,11 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 		sub_git="$(git -C "${sub}" rev-parse --absolute-git-dir)"
 		message="commit in deps/sub: .*only copy"
 		printf '%s\n' secret >>"${sub}/README.md"
-		if [[ ${kind} != stash ]]; then
+		if [[ ${kind} == unreadable-tree ]]; then
+			parent="$(git -C "${sub}" rev-parse HEAD:)"
+			rm "${sub_git}/objects/${parent:0:2}/${parent:2}"
+			message="unreadable submodule status"
+		elif [[ ${kind} != stash ]]; then
 			# A message of its own keeps the hash different from the pushed ones.
 			commit_all "${sub}" "only copy, ${kind}"
 			commit="$(git -C "${sub}" rev-parse HEAD)"
