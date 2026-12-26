@@ -18,8 +18,9 @@ Runs from any directory against the repository that owns the worktree. Refuses
 the primary worktree, the worktree containing the current directory, and dirty,
 untracked, or non-disposable ignored files, in the worktree or any submodule.
 Also refuses a detached HEAD with commits that no branch, tag or remote holds,
-and a submodule commit or stash that is on no remote: a linked worktree has its
-own HEAD and submodule repositories, which go with it. Commits that a detached
+a submodule commit or stash that is on no remote, and uncommitted changes that a
+rebase or merge set aside: a linked worktree has its own HEAD, rebase state and
+submodule repositories, which go with it. Commits that a detached
 HEAD has already moved away from are not checked.
 Git itself refuses a locked worktree.
 
@@ -59,8 +60,8 @@ primary_worktree_root() {
 }
 
 # Porcelain status of the worktree and its submodules, submodule paths prefixed,
-# then the commits of a detached HEAD that no ref holds, and the submodule commits
-# and stashes that are on no remote.
+# then the commits of a detached HEAD that no ref holds, the changes that a rebase
+# or merge set aside, and the submodule commits and stashes that are on no remote.
 # Lines matching sed script $2 are dropped; an empty script keeps everything.
 worktree_state() {
 	local sed_script
@@ -85,7 +86,18 @@ worktree_state() {
 		git -C "$1" log --format='commit on no branch: %h %s' HEAD --not --branches --tags --remotes -- ||
 			printf 'unreadable history\n'
 	fi
+	set_aside_changes "$(git -C "$1" rev-parse --absolute-git-dir)" ""
 	submodule_history "$1"
+}
+
+# set_aside_changes <git dir> <suffix for the message>
+# Only these files name what an unfinished rebase or merge with autostash set
+# aside, and the worktree can be clean meanwhile.
+set_aside_changes() {
+	local file
+	for file in "$1"/rebase-{merge,apply}/autostash "$1/MERGE_AUTOSTASH"; do
+		[[ ! -s ${file} ]] || printf 'uncommitted changes set aside%s: %s\n' "$2" "$(<"${file}")"
+	done
 }
 
 # Submodule commits and stashes that are on no remote, also of submodules that
@@ -101,6 +113,7 @@ submodule_history() {
 		done
 	} | sort -u | while IFS= read -r git_dir; do
 		name="${git_dir#"${modules_dir}/"}"
+		set_aside_changes "${git_dir}" " in ${name}"
 		# core.worktree can name a directory that is gone.
 		(
 			export GIT_DIR="${git_dir}" GIT_WORK_TREE=/

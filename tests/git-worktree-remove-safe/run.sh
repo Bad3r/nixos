@@ -316,6 +316,41 @@ test_refuses_commits_only_on_a_detached_head() {
 	assert_worktree_removed "${repo}" "${worktree}"
 }
 
+test_refuses_changes_that_a_rebase_set_aside() {
+	local repo worktree stderr_file stashed
+	repo="${tmpdir}/autostash"
+	worktree="${tmpdir}/autostash-worktree"
+	stderr_file="${tmpdir}/autostash.stderr"
+
+	mkdir -p "${repo}"
+	init_repo "${repo}"
+	printf '%s\n' root >"${repo}/README.md"
+	commit_all "${repo}" "initial root"
+	git -C "${repo}" worktree add -q -b autostash-test "${worktree}"
+	printf '%s\n' one >"${worktree}/one"
+	commit_all "${worktree}" "one"
+	printf '%s\n' two >"${worktree}/two"
+	commit_all "${worktree}" "two"
+	printf '%s\n' changed >"${worktree}/README.md"
+	GIT_SEQUENCE_EDITOR='sed -i "1s/^pick/edit/"' git -C "${worktree}" rebase -q -i --autostash HEAD~2 >/dev/null 2>&1
+	stashed="$(<"$(git -C "${worktree}" rev-parse --absolute-git-dir)/rebase-merge/autostash")"
+	[[ -z $(git -C "${worktree}" status --porcelain) ]]
+
+	if (cd "${repo}" && "${SUT}" "${worktree}") 2>"${stderr_file}"; then
+		printf 'FAIL: removed changes that a rebase set aside\n' >&2
+		exit 1
+	fi
+	assert_worktree_kept "${repo}" "${worktree}"
+	grep -q "uncommitted changes set aside: ${stashed}" "${stderr_file}" || {
+		printf 'FAIL: the changes that a rebase set aside were not named\n' >&2
+		exit 1
+	}
+
+	(cd "${repo}" && "${SUT}" --force "${worktree}") 2>"${stderr_file}"
+	grep -q "uncommitted changes set aside: ${stashed}" "${stderr_file}"
+	assert_worktree_removed "${repo}" "${worktree}"
+}
+
 test_force_still_refuses_the_primary_worktree() {
 	local repo
 	repo="${tmpdir}/force-primary"
@@ -375,8 +410,9 @@ test_ignored_submodule_precommit_config_allows_removal
 test_force_removes_dirty_worktree_with_submodules
 test_refuses_unpushed_submodule_commits_and_stashes
 test_refuses_commits_only_on_a_detached_head
+test_refuses_changes_that_a_rebase_set_aside
 test_force_still_refuses_the_primary_worktree
 test_removes_from_outside_the_owning_repository
 test_refuses_the_worktree_containing_the_current_directory
 
-printf '9 passed\n'
+printf '10 passed\n'
