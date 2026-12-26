@@ -150,6 +150,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/kagi-search.nix",
         "modules/apps/browser-fetch.nix",
     ),
+    "apps/markitdown-formats": ("modules/apps/markitdown.nix",),
     "apps/qbittorrent-webui-add-dialog": ("modules/apps/qbittorrent-webui.nix",),
     "apps/rclone-proton-drive-sync": ("modules/apps/rclone/",),
     "apps/rclone-protondrive-otp": ("modules/apps/rclone/",),

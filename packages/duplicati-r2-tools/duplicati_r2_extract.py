@@ -401,17 +401,13 @@ def _short_hostname() -> str:
 
 
 def _resolve_endpoint_url(env: dict[str, str]) -> str | None:
-    """Match the backup script's R2_S3_ENDPOINT_URL fallback chain.
+    """Return the endpoint that the backup units write to.
 
-    Priority: ``R2_S3_ENDPOINT_URL`` (full URL with scheme) -> bare
-    ``R2_S3_ENDPOINT`` hostname (prepend ``https://``) -> derive
-    ``https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com``. Returns None only
-    when none of the three are set, in which case the caller surfaces a
-    missing-credential error.
+    Priority: ``R2_S3_ENDPOINT`` hostname -> the host derived from
+    ``R2_ACCOUNT_ID`` -> ``R2_S3_ENDPOINT_URL``. Returns None only when none of
+    the three are set, in which case the caller surfaces a missing-credential
+    error.
     """
-    url = env.get("R2_S3_ENDPOINT_URL")
-    if url:
-        return url
     host = env.get("R2_S3_ENDPOINT")
     if host:
         host = re.sub(r"^https?://", "", host.strip(), flags=re.IGNORECASE).rstrip("/")
@@ -419,7 +415,7 @@ def _resolve_endpoint_url(env: dict[str, str]) -> str | None:
     account = env.get("R2_ACCOUNT_ID")
     if account:
         return f"https://{account}.r2.cloudflarestorage.com"
-    return None
+    return env.get("R2_S3_ENDPOINT_URL") or None
 
 
 def resolve_bucket_layout(
