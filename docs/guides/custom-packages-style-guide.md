@@ -87,12 +87,11 @@ Before committing a new package, confirm that:
 - New files are staged or intent-to-added before flake or import-tree evaluation.
 - A user-facing or host-visible package has an app module, a baseline row, and host rows only for real divergences.
 
-These commands pass from the repository root, the updater ones only when an updater exists:
+These commands pass from the repository root, the updater one only when an updater exists:
 
 ```sh
 nix build ".#nixosConfigurations.<host>.pkgs.<name>"
 ./packages/<name>/update.py --force
-script=$(nix eval --accept-flake-config --raw ".#nixosConfigurations.<host>.pkgs.<name>.passthru.updateScript"); "$script" --force
 nix develop --no-write-lock-file -c hook-apps-catalog-sync
 nix flake check --accept-flake-config
 ```
