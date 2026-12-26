@@ -115,6 +115,7 @@ An untracked or ignored local file or directory conflicts with a path in upstrea
 A non-empty submodule directory also blocks an upstream revision that drops or replaces that submodule.
 The preceding `refusing to overwrite local path` line names the collision.
 The sync stops before stashing, so the checkout, index, and tracked edits stay as they were.
+After an interrupted update, the sync has already brought back the old files and may have staged the ones you edited since.
 
 Move the conflicting local path outside the mirror, then start a sync.
 Local files at unrelated paths need no action.
