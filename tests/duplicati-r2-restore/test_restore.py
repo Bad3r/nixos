@@ -3,12 +3,15 @@
 
 """Exercise the restore wrapper with generated manifests, SQLite files and a recording CLI."""
 
+import fcntl
 import json
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import tempfile
+import threading
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -240,6 +243,43 @@ class RestoreTests(unittest.TestCase):
             self._assert_impact(self._restore("--dry-run", "--time", "@200"), 2, 32, 57)
             self.assertEqual(self._db_path.read_bytes(), before)
             self.assertEqual(wal.read_bytes(), committed)
+
+    def test_dry_run_waits(self) -> None:
+        """A dry run reads the database only once a backup has released the target."""
+        with closing(sqlite3.connect(self._db_path)) as db:
+            self._create_database(db)
+        locks = self.root / "locks"
+        locks.mkdir()
+        with (locks / "photos.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            command = ["bash", self.subject, "--dry-run", "photos", ".*"]
+            with subprocess.Popen(
+                command,
+                env=self.env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+            ) as process:
+                assert process.stderr is not None  # noqa: S101
+                # Without this, a failure below would leave the script and its flock waiting.
+                watchdog = threading.Timer(30, os.killpg, (process.pid, signal.SIGKILL))
+                watchdog.start()
+                try:
+                    self.assertIn("Waiting for another operation", process.stderr.readline())
+                    with closing(sqlite3.connect(self._db_path)) as db:
+                        db.execute("UPDATE Fileset SET Timestamp = 200")
+                        db.execute("INSERT INTO Fileset VALUES (2, 100)")
+                        db.commit()
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+                    output, _ = process.communicate()
+                except BaseException:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    raise
+                finally:
+                    watchdog.cancel()
+        self.assertEqual(process.returncode, 0)
+        self.assertIn("Fileset        : ID=1 (1970-01-01 00:03:20 UTC)", output)
 
 
 if __name__ == "__main__":

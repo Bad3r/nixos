@@ -20,6 +20,7 @@ Options:
   --dry-run                Compute matching files, dblocks, plaintext bytes,
                            and encrypted-fetch ceiling. Read-only against the
                            per-target SQLite. No restore, no network I/O.
+                           Waits for any other operation on the target.
   --restore-path <dir>     Output directory.
                            Default: /tmp/duplicati-restore/<slug>-<utc-ts>
                            A pre-existing non-empty directory is refused
@@ -310,8 +311,9 @@ fi
 target_enabled=$(jq -r --arg slug "$slug" '.targets[$slug].enable | if . == null then true else . end' "$config_path")
 if [[ $target_enabled != "true" ]]; then
 	echo "target '$slug' is disabled (enable: $target_enabled). Refusing to restore." >&2
-	echo "  To restore it, copy the manifest to a root-only file, set enable: true there, and run:" >&2
+	echo "  To restore it, copy the manifest to a root-only file under /run, set enable: true there, and run:" >&2
 	echo "    sudo env DUPLICATI_R2_CONFIG=<copy> $0 $slug ..." >&2
+	echo "  Delete the copy afterwards: it is the decrypted manifest." >&2
 	echo "  Do not enable the deployed target first: that starts its backup timer, and a backup can delete old versions under the target's retention rule." >&2
 	exit 66
 fi
@@ -472,8 +474,29 @@ if [[ ${#passthrough[@]} -gt 0 ]]; then
 fi
 echo
 
+# modules/services/duplicati-r2.nix takes the same lock for backup and verify
+# units.
+lock_target() {
+	local lock_dir="${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2/locks}"
+	install -d -m 0700 "$lock_dir"
+	exec 9>>"$lock_dir/$db_slug.lock"
+	if ! flock --nonblock 9; then
+		echo "Waiting for another operation on ${slug} to finish." >&2
+		flock 9
+	fi
+}
+
 # === Dry-run path ===
 if "$dry_run"; then
+	if [[ -z $version_arg && -n $time_arg ]]; then
+		epoch=$(date -d "$time_arg" +%s 2>/dev/null) || {
+			echo "could not parse --time '$time_arg'" >&2
+			exit 64
+		}
+	fi
+
+	# The queries below each see their own state of the database.
+	lock_target
 	if [[ ! -r $db_path ]]; then
 		echo "db not readable at $db_path -- cannot perform dry-run analysis" >&2
 		echo "(without the local db, restore would trigger an implicit recreate)" >&2
@@ -485,10 +508,6 @@ if "$dry_run"; then
 		fileset_id=$(sqlite3 -readonly "$db_path" "SELECT ID FROM Fileset ORDER BY Timestamp DESC LIMIT 1 OFFSET ${version_arg};") ||
 			fileset_query_status=$?
 	elif [[ -n $time_arg ]]; then
-		epoch=$(date -d "$time_arg" +%s 2>/dev/null) || {
-			echo "could not parse --time '$time_arg'" >&2
-			exit 64
-		}
 		fileset_id=$(sqlite3 -readonly "$db_path" "SELECT ID FROM Fileset WHERE Timestamp <= ${epoch} ORDER BY Timestamp DESC LIMIT 1;") ||
 			fileset_query_status=$?
 	else
@@ -770,15 +789,8 @@ if [[ -L $restore_path ]]; then
 	exit 64
 fi
 
-# modules/services/duplicati-r2.nix takes the same lock for backup and verify
-# units. Taken before the restore marker, which must not include the wait.
-lock_dir="${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2/locks}"
-install -d -m 0700 "$lock_dir"
-exec 9>>"$lock_dir/$db_slug.lock"
-if ! flock --nonblock 9; then
-	echo "Waiting for another operation on ${slug} to finish." >&2
-	flock 9
-fi
+# Taken before the restore marker, which must not include the wait.
+lock_target
 
 if [[ ! -r $db_path ]]; then
 	echo "WARNING: local db at $db_path is missing or unreadable."
