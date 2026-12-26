@@ -246,7 +246,7 @@ writeShellApplication {
       trash-list "''${TRASH_DIR_ARGS[@]}" 2>/dev/null | ENTRY="''${1%/}" LC_ALL=C awk '
         function flush() {
           rest = substr(entry, 21 + length(path))
-          if (index(entry, path) == 21 && rest ~ /^(\/|$)/) print entry
+          if (substr(entry, 21, length(path)) == path && rest ~ /^(\/|$)/) print entry
         }
         BEGIN { path = ENVIRON["ENTRY"]; gsub(/\n/, "//", path) }
         /^[0-9?]+-[0-9?]+-[0-9?]+ [0-9?]+:[0-9?]+:[0-9?]+ \// { flush(); entry = $0; next }

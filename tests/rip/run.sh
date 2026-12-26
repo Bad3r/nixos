@@ -63,3 +63,10 @@ sleep 1
 { rip full/kept && echo 0; } | rip -u full || fail 'a restore into a directory that lost another file was not counted'
 [[ -e full/wanted ]] || fail 'the file in the directory was not restored'
 printf 'PASS only an entry of the wanted path counts as its restore\n'
+
+export XDG_DATA_HOME=$root/share-of-root
+touch from-root
+rip from-root
+rip -u / <<<0 || fail 'a restore from / was not counted'
+[[ -e from-root ]] || fail 'the file was not restored from /'
+printf 'PASS a restore from / counts\n'
