@@ -331,6 +331,12 @@ test_error_paths() {
 	pass
 }
 
+test_partial_copy() {
+	TMPDIR="${TMP_SANDBOX}" bash "${SCRIPT_DIR}/partial-copy.sh"
+	pass
+}
+
+test_partial_copy
 test_primary_repo_sync_and_idempotency
 test_pre_push_argument_forwarding
 test_linked_worktree_fallback_and_local_precedence

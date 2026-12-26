@@ -8,6 +8,7 @@ never writes below the owner's home.
 
 import argparse
 import errno
+import fcntl
 import json
 import os
 import pwd
@@ -173,6 +174,25 @@ def receive(
     """Write one export of a base from open golden files, unless the newest matches them."""
     _check_names(version, files)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(directory_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            msg = f"export in progress in {directory}; retry after it finishes"
+            raise ExportError(msg) from error
+        return _receive_locked(directory, version, files, source, min_free)
+    finally:
+        os.close(directory_fd)
+
+
+def _receive_locked(
+    directory: Path,
+    version: str,
+    files: list[tuple[int, str]],
+    source: list[list[object]],
+    min_free: int,
+) -> Path:
     current = sorted(
         entry
         for entry in directory.iterdir()

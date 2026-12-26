@@ -1,4 +1,5 @@
 emulate -L zsh
+setopt extended_glob
 zmodload zsh/langinfo
 
 local encoded_url=$1
@@ -7,19 +8,22 @@ local caller_encoding=$langinfo[CODESET]
 local LC_ALL=C
 export LC_ALL
 
+local -a match mbegin mend
 local tmp=${encoded_url:gs/+/ /}
 tmp=${tmp:gs/\\/\\\\/}
-tmp=${tmp:gs/%/\\x/}
-local decoded="$(printf -- "$tmp")"
+tmp=${tmp//(#b)%([0-9a-fA-F][0-9a-fA-F])/\\x${match[1]}}
+local decoded
+printf -v decoded '%b' "$tmp"
 
 local -a safe_encodings
 safe_encodings=(UTF-8 utf8 US-ASCII)
 if [[ -z ${safe_encodings[(r)$caller_encoding]} ]]; then
-  decoded=$(echo -E "$decoded" | iconv -f UTF-8 -t $caller_encoding)
+  decoded=$(print -rn -- "${decoded}x" | iconv -f UTF-8 -t "$caller_encoding")
   if [[ $? != 0 ]]; then
-    echo "Error converting string from UTF-8 to $caller_encoding" >&2
+    print -u2 -- "Error converting string from UTF-8 to $caller_encoding"
     return 1
   fi
+  decoded=${decoded%x}
 fi
 
-echo -E "$decoded"
+print -r -- "$decoded"

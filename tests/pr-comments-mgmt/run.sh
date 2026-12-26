@@ -1009,6 +1009,10 @@ test_usage_error_keeps_its_status_through_a_closed_reader() {
 	done
 }
 
+test_set_body_positional_count() {
+	TMPDIR="${tmpdir}" bash "${SCRIPT_DIR}/set-body.sh"
+}
+
 test_set_labels_keeps_option_like_names() {
 	local bin="${tmpdir}/labels-bin"
 	mkdir -p "${bin}"
@@ -1025,6 +1029,7 @@ SH
 }
 
 tests=(
+	test_set_body_positional_count
 	test_set_labels_keeps_option_like_names
 	test_help_json_is_a_document
 	test_json_flag_is_position_independent

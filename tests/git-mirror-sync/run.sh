@@ -84,6 +84,27 @@ sync_ok
 [[ $(cat "$mirror/CLAUDE.md") == 'local instructions' ]] || fail 'stashing tracked edits removed instructions'
 printf '%s\n' 'ok: tracked edits and staged additions are stashed without removing local files'
 
+new_case detached
+git -C "$mirror" checkout -q --detach
+git -C "$upstream" branch -m trunk
+advance
+# The remote goes away as soon as the fetch has stored its branches.
+cat >"$mirror/.git/hooks/reference-transaction" <<HOOK
+#!$(command -v bash)
+if [[ \$1 == committed && -d $upstream && \$(git rev-parse -q --verify refs/remotes/origin/trunk) == $(git -C "$upstream" rev-parse HEAD) ]]; then
+	mv "$upstream" "$upstream-away"
+fi
+HOOK
+chmod +x "$mirror/.git/hooks/reference-transaction"
+"$worker" "$spec" >"$case_root/sync.log" 2>&1 || {
+	cat "$case_root/sync.log" >&2
+	fail 'a detached mirror was not updated without a connection'
+}
+[[ -d "$upstream-away" ]] || fail 'the remote did not go away'
+mv "$upstream-away" "$upstream"
+[[ $(git -C "$mirror" rev-parse HEAD) == "$(git -C "$upstream" rev-parse HEAD)" ]] || fail 'a detached mirror did not follow a renamed default branch'
+printf '%s\n' 'ok: a detached mirror follows the default branch that the fetch found'
+
 new_case diverged
 printf 'local commit\n' >"$mirror/local.txt"
 git -C "$mirror" add local.txt
@@ -231,7 +252,8 @@ kill_in_checkout() {
 	"$worker" "$spec" >"$case_root/sync.log" 2>&1 &
 	local pid=$!
 	set +m
-	for _ in {1..100}; do
+	# The sync flushes the filesystem first, which takes long next to other builds.
+	for _ in {1..1200}; do
 		[[ ! -e $case_root/stalled ]] || break
 		sleep 0.1
 	done
