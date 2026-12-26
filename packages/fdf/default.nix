@@ -70,6 +70,7 @@ writeShellApplication {
           --bind "change:reload:sleep 0.1; $RG_PREFIX -e {q} -- $SEARCH_DIR || true" \
           --delimiter '\x00' \
           --with-nth '{1}:{2}:{3}:{4..}' \
+          --no-multi \
           --preview 'bat --style=numbers --color=always --terminal-width "$FZF_PREVIEW_COLUMNS" --highlight-line {2} {1} 2>/dev/null || echo "No preview available"' \
           --preview-window 'right:60%:+{2}-5:wrap' \
           --layout reverse \
@@ -87,6 +88,12 @@ writeShellApplication {
     # Exit if no selection
     if (( ''${#selected[@]} == 0 )); then
       exit 0
+    fi
+
+    # Ripgrep's notice about a binary file is not a match and has no fields
+    if (( ''${#selected[@]} < 4 )); then
+      echo "Error: Not a match: ''${selected[0]}" >&2
+      exit 1
     fi
 
     # The fields are path, line, column and content
