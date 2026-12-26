@@ -629,7 +629,7 @@ probe_release_stream_version() {
 		[[ -z $tag ]] && continue
 		strip="${tag#v}"
 		strip="${strip#V}"
-		[[ $strip =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] || continue
+		[[ $strip =~ ^[0-9]+(\.[0-9]+)*[a-z]?(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] || continue
 		cmp_ver="${strip%%+*}"
 		if ((target_is_prerelease == 0)) && [[ $cmp_ver == *-* ]]; then
 			continue
