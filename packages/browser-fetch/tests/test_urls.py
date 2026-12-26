@@ -86,6 +86,8 @@ class CheckUrlTest(unittest.TestCase):
             "\uff11\uff12\uff17.0.0.1": "127.0.0.1",
             "\u4f8b\u3048\u3002\u30c6\u30b9\u30c8": "xn--r8jz45g.xn--zckzah",
             "\u0915\u094d\u200d.example": "xn--11b6iy14e.example",
+            "xn--bcher-kva.b\u00fccher.example": "xn--bcher-kva.xn--bcher-kva.example",
+            "\u05d0.example": "xn--4db.example",
         }.items():
             with self.subTest(host=host):
                 self.assertEqual(urls.request_host(f"https://{host}/"), wanted)
@@ -99,6 +101,9 @@ class CheckUrlTest(unittest.TestCase):
             "\u05d0a.example",
             "\u0301a.example",
             "\U0001f469\u200d\U0001f469.ws",
+            "xn--\u00fc.example",
+            "xn--a-zhc.b\u00fccher.example",
+            "\u05d0.a-.example",
             "\u00ad",
         ):
             with self.subTest(host=host), self.assertRaises(urls.UrlError):

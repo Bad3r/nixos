@@ -6,6 +6,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import string
+import unicodedata
 from urllib.parse import SplitResult, quote, unquote, urljoin, urlsplit, urlunsplit
 
 import idna
@@ -91,15 +92,28 @@ def _whatwg_ipv6(host: str) -> str:
 _NOT_IN_A_NAME = re.compile(r"[\x00-\x20#%/:<>?@\[\\\]^|\x7f]")
 
 
-def _a_label(label: str) -> str:
-    """Return one mapped label in ASCII, or raise ValueError.
+def _u_label(label: str) -> str:
+    """Return one mapped label with its Punycode decoded, or raise ValueError."""
+    if not label.startswith("xn--"):
+        return label
+    decoded = label[4:].encode("ascii").decode("punycode")
+    if decoded.isascii() or idna.uts46_remap(decoded, std3_rules=False) != decoded:
+        msg = "Punycode for a label that is not written so"
+        raise ValueError(msg)
+    return decoded
 
-    idna.encode also refuses symbols such as emoji, which browsers accept.
+
+def _a_label(label: str, *, bidi: bool) -> str:
+    """Return one decoded label in ASCII, or raise ValueError.
+
+    idna.encode also refuses symbols such as emoji, which browsers accept. With
+    a right-to-left label in the name, its rule holds for every label.
     """
+    if bidi and label:
+        idna.check_bidi(label, check_ltr=True)
     if label.isascii():
         return label
     idna.check_initial_combiner(label)
-    idna.check_bidi(label)
     if any(c in "\u200c\u200d" and not idna.valid_contextj(label, i) for i, c in enumerate(label)):
         msg = "misplaced joiner"
         raise ValueError(msg)
@@ -112,7 +126,9 @@ def _ascii_name(host: str) -> str:
     if not mapped or _NOT_IN_A_NAME.search(mapped):
         msg = "a character that no name holds"
         raise ValueError(msg)
-    return ".".join(map(_a_label, mapped.split(".")))
+    labels = [_u_label(label) for label in mapped.split(".")]
+    bidi = any(unicodedata.bidirectional(c) in {"R", "AL", "AN"} for c in "".join(labels))
+    return ".".join(_a_label(label, bidi=bidi) for label in labels)
 
 
 def _ascii_host(host: str) -> str:
