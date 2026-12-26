@@ -81,9 +81,14 @@ writeShellApplication {
           --pointer '▶' \
           --bind 'ctrl-/:toggle-preview' \
           --bind 'ctrl-u:preview-page-up' \
-          --bind 'ctrl-f:preview-page-down' \
-      || true
+          --bind 'ctrl-f:preview-page-down'
     )
+    fzf_status=0
+    wait "$!" || fzf_status=$?
+    # 1 is no match, and 130 is cancelled
+    if (( fzf_status != 0 && fzf_status != 1 && fzf_status != 130 )); then
+      exit "$fzf_status"
+    fi
 
     # Exit if no selection
     if (( ''${#selected[@]} == 0 )); then

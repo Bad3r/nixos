@@ -10,6 +10,7 @@ yet been released. The pin is therefore a commit SHA plus the commit
 date encoded as ``unstable-YYYY-MM-DD``.
 """
 
+import argparse
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -47,8 +48,20 @@ def latest_main_commit() -> dict[str, Any]:
     return cast("dict[str, Any]", fetch_json(url))
 
 
+def parse_args() -> argparse.Namespace:
+    """Parse command-line arguments."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="recalculate hashes even when the commit is unchanged",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
     """Update tweakcc to the latest commit on ``main``."""
+    args = parse_args()
     data = load_hashes(HASHES_FILE)
     commit = latest_main_commit()
     sha = cast("str", commit["sha"])
@@ -57,7 +70,7 @@ def main() -> None:
     print(f"Current: {data['srcRev'][:12]} ({data['version']})")
     print(f"Latest:  {sha[:12]} (unstable-{date})")
 
-    if sha == data["srcRev"]:
+    if sha == data["srcRev"] and not args.force:
         print("Already up to date")
         return
 

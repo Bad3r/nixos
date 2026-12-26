@@ -103,6 +103,17 @@ def nvidia_mode_name(name: str, rate: str) -> str:
     return f"{name}_{Decimal(rate).to_integral_value(rounding=ROUND_HALF_UP)}"
 
 
+def with_mode(entry: str, current: str, wanted: str) -> str:
+    """Change the mode of a display's MetaMode entry and keep its other settings."""
+    entry = entry.replace(current, wanted, 1)
+    if current.partition("_")[0] != wanted.partition("_")[0]:
+        # These sizes belong to the old resolution; without them the driver picks its own.
+        entry = re.sub(r" @[0-9]+x[0-9]+", "", entry)
+        entry = re.sub(r"ViewPort(?:In|Out)=[^,}]*(?:,\s*)?", "", entry)
+        entry = re.sub(r",?\s*}$", "}", entry).removesuffix(" {}")
+    return with_gsync_compatible(entry)
+
+
 def run_nvidia_settings(nvidia_settings: str, *args: str) -> str:
     result = subprocess.run([nvidia_settings, *args], capture_output=True, text=True, check=True)
     # nvidia-settings exits 0 after rejecting a query or assignment.
@@ -134,15 +145,14 @@ def set_metamode(nvidia_settings: str, output: str, mode: str | None) -> None:
     current_mode = fields[0] if fields and fields[0] != "NULL" else None
     wanted = mode or current_mode or "nvidia-auto-select"
     updated = [with_gsync_compatible(entry) for entry in entries]
-    if current_mode != wanted:
-        position = next(
-            (field for field in fields if re.fullmatch(r"[+-][0-9]+[+-][0-9]+", field)), "+0+0"
-        )
-        entry = f"DPY-{device[1]}: {wanted} {position} {{AllowGSYNCCompatible=On}}"
+    if current_mode is None:
+        entry = f"DPY-{device[1]}: {wanted} +0+0 {{AllowGSYNCCompatible=On}}"
         if own is None:
             updated.append(entry)
         else:
             updated[own] = entry
+    elif current_mode != wanted:
+        updated[own] = with_mode(entries[own], current_mode, wanted)
     if updated == entries:
         return
     print(f"display-hotplug: assigning MetaMode {', '.join(updated)}", file=sys.stderr)
