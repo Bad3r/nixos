@@ -82,6 +82,7 @@ run_subject() {
 	: >"$test_root/calls"
 	local status=0
 	env -i PATH="$test_root/bin:$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
+		LC_ALL="${TEST_LC_ALL:-C}" \
 		TEST_CALLS="$test_root/calls" TEST_LIST_STATUS="${list_status:-0}" TEST_PURGE_STATUS="${purge_status:-0}" \
 		DUPLICATI_R2_CONFIG="$test_root/config.json" DUPLICATI_R2_LOCK_DIR="$test_root/lock" \
 		TEST_ENV_OUT="${TEST_ENV_OUT:-}" \
@@ -231,6 +232,21 @@ printf 'not a dotenv assignment\n' >>"$test_root/credentials"
 run_subject 78 photos
 grep -Fq 'malformed line in environment file' "$test_root/stderr" || fail 'malformed env line was not reported'
 [[ ! -s $test_root/calls ]] || fail 'repair ran with malformed env file'
+
+write_env R2_ACCOUNT_ID=test-account
+printf 'café=val\n' >>"$test_root/credentials"
+run_subject 78 photos
+grep -Fq 'malformed line in environment file' "$test_root/stderr" || fail 'non-ASCII env key was not rejected'
+if [[ -z $(LC_ALL=en_US.UTF-8 bash --norc --noprofile -n /dev/null 2>&1) ]]; then
+	TEST_LC_ALL=en_US.UTF-8 run_subject 78 photos
+	grep -Fq 'malformed line in environment file' "$test_root/stderr" || fail 'non-ASCII env key was not rejected under en_US.UTF-8'
+	write_env R2_ACCOUNT_ID=test-account
+	printf 'export café=val\n' >>"$test_root/credentials"
+	TEST_LC_ALL=en_US.UTF-8 run_subject 78 photos
+	grep -Fq 'malformed line in environment file' "$test_root/stderr" || fail 'exported non-ASCII env key was not rejected under en_US.UTF-8'
+else
+	printf 'SKIP en_US.UTF-8 non-ASCII env key check (locale unavailable)\n'
+fi
 printf 'PASS env file is parsed literally, preserves exports and quotes, and rejects malformed lines\n'
 
 # Execute the evaluated producer against identical fixtures. This comparison

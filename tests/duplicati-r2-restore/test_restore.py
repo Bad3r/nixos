@@ -5,6 +5,7 @@
 
 import fcntl
 import json
+import locale
 import os
 import shutil
 import signal
@@ -356,6 +357,28 @@ class RestoreTests(unittest.TestCase):
         err = self._restore(expected=78)
         self.assertIn("malformed line in environment file", err)
         self.assertFalse(self.calls.exists())
+
+    def test_env_file_rejects_non_ascii_key_in_utf8_locale(self) -> None:
+        """Non-ASCII keys and NBSP prefixes are rejected as malformed under en_US.UTF-8."""
+        prev = locale.setlocale(locale.LC_ALL)
+        try:
+            locale.setlocale(locale.LC_ALL, "en_US.UTF-8")
+        except locale.Error:
+            self.skipTest("en_US.UTF-8 locale unavailable")
+        finally:
+            locale.setlocale(locale.LC_ALL, prev)
+
+        orig_env = self.env
+        self.env = {**orig_env, "LC_ALL": "en_US.UTF-8"}
+        try:
+            for bad_line in ("café=val", "export café=val", "\u00a0# comment"):
+                self.calls.unlink(missing_ok=True)
+                self._write_settings("R2_ACCOUNT_ID=test-account", bad_line)
+                err = self._restore(expected=78)
+                self.assertIn("malformed line in environment file", err)
+                self.assertFalse(self.calls.exists())
+        finally:
+            self.env = orig_env
 
     def test_url_endpoint_path_stripped(self) -> None:
         """URL-only endpoints strip path components and reject path-only URLs."""

@@ -163,16 +163,26 @@ done
 
 # sops.templates renders raw KEY=value lines without shell quoting, so
 # sourcing the file would expand $, strip \, fail on quotes, or execute
-# metacharacters in passphrases.
-while IFS= read -r _duplicati_env_line || [[ -n $_duplicati_env_line ]]; do
-	_duplicati_env_line="${_duplicati_env_line%$'\r'}"
-	if [[ $_duplicati_env_line =~ ^[[:space:]]*(#.*)?$ ]]; then
-		continue
-	fi
-	if [[ $_duplicati_env_line =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+# metacharacters in passphrases. Match under LC_ALL=C so UTF-8 locales
+# cannot widen [A-Za-z] or [[:space:]] to non-ASCII characters.
+_duplicati_env_match() {
+	local LC_ALL=C
+	[[ $1 =~ ^[[:space:]]*(#.*)?$ ]] && return 2
+	if [[ $1 =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
 		_duplicati_env_export="${BASH_REMATCH[1]}"
 		_duplicati_env_key="${BASH_REMATCH[2]}"
 		_duplicati_env_val="${BASH_REMATCH[3]}"
+		return 0
+	fi
+	return 1
+}
+while IFS= read -r _duplicati_env_line || [[ -n $_duplicati_env_line ]]; do
+	_duplicati_env_line="${_duplicati_env_line%$'\r'}"
+	_duplicati_env_rc=0
+	_duplicati_env_match "$_duplicati_env_line" || _duplicati_env_rc=$?
+	if [[ $_duplicati_env_rc -eq 2 ]]; then
+		continue
+	elif [[ $_duplicati_env_rc -eq 0 ]]; then
 		if [[ -n $_duplicati_env_export ]]; then
 			export -- "$_duplicati_env_key=$_duplicati_env_val"
 		else

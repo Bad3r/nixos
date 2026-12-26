@@ -64,6 +64,7 @@ run_unit() {
 	local expected=$1 operation=$2 status=0
 	: >"$test_root/calls"
 	env -i PATH="$PATH" HOME="$test_root/home" TMPDIR="$test_root/tmp" \
+		LC_ALL="${TEST_LC_ALL:-C}" \
 		TEST_CLI="$test_root/bin/cli" TEST_REAL_CLI="$real_cli" \
 		TEST_REMOTE="$test_root/remote" TEST_CALLS="$test_root/calls" \
 		DUPLICATI_R2_CONFIG="$test_root/config.json" DUPLICATI_R2_TARGET=photos \
@@ -182,6 +183,21 @@ printf 'not a dotenv assignment\n' >>"$test_root/credentials"
 run_unit 1 verify
 grep -Fq 'malformed line in environment file' "$test_root/output" || fail 'malformed env line was not reported'
 [[ ! -s $test_root/calls ]] || fail 'verify ran with malformed env file'
+
+cp "$test_root/credentials.good" "$test_root/credentials"
+printf 'café=val\n' >>"$test_root/credentials"
+run_unit 1 verify
+grep -Fq 'malformed line in environment file' "$test_root/output" || fail 'non-ASCII env key was not rejected'
+if [[ -z $(LC_ALL=en_US.UTF-8 bash --norc --noprofile -n /dev/null 2>&1) ]]; then
+	TEST_LC_ALL=en_US.UTF-8 run_unit 1 verify
+	grep -Fq 'malformed line in environment file' "$test_root/output" || fail 'non-ASCII env key was not rejected under en_US.UTF-8'
+	cp "$test_root/credentials.good" "$test_root/credentials"
+	printf 'export café=val\n' >>"$test_root/credentials"
+	TEST_LC_ALL=en_US.UTF-8 run_unit 1 verify
+	grep -Fq 'malformed line in environment file' "$test_root/output" || fail 'exported non-ASCII env key was not rejected under en_US.UTF-8'
+else
+	printf 'SKIP en_US.UTF-8 non-ASCII env key check (locale unavailable)\n'
+fi
 mv "$test_root/credentials.good" "$test_root/credentials"
 printf 'PASS env file is parsed literally, preserves exports and quotes, and rejects malformed lines\n'
 
