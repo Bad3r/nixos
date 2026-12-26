@@ -198,7 +198,7 @@ pkgs.writeShellApplication {
       downloaded="$partial/.git/git-mirror-downloaded"
       if [ -e "$downloaded" ]; then
         # Left by a checkout that was killed. No other sync uses this directory.
-        find "$partial/.git" -name '*.lock' -type f -delete
+        find "$partial/.git" \( -name '*.lock' -o -name packed-refs.new \) -type f -delete
         # The downloaded commit may be one that cannot be checked out.
         retry_git "fetch" git -C "$partial" -c maintenance.auto=false fetch --prune origin || exit 1
         if git -C "$partial" update-ref HEAD '@{upstream}'; then
