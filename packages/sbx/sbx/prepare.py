@@ -153,11 +153,13 @@ class Prepare(Lifecycle):
             flat.chmod(0o400)
             with self.locked():
                 self._check_unused(image, name)
-                if target.exists():
-                    old = bases / f".{image}-{secrets.token_hex(4)}"
-                    target.rename(old)
-                    shutil.rmtree(old)
-                staged.rename(target)
+                if target.is_symlink():
+                    msg = f"cloud base directory {target} is a symbolic link"
+                    raise SbxError(msg, code="base-invalid")
+                if target.is_dir():
+                    flat.rename(target / cloud.DISK)
+                else:
+                    staged.rename(target)
         finally:
             if staged.exists():
                 shutil.rmtree(staged)
