@@ -123,6 +123,13 @@ stdenvNoCC.mkDerivation {
       --cache-dir "$work/cache" --output - test /tiny.txt) > "$work/tiny.via-stdout"
     cmp "$work/tiny.out" "$work/tiny.via-stdout"
 
+    # A reader that stops early ends the tool by SIGPIPE, without a traceback.
+    { "$bin" --db "$db" --source "file://$fixture" --passphrase-env FIX_PW \
+      --cache-dir "$work/cache" --output - test /big.bin 2>"$work/pipe.err" ||
+      echo "$?" >"$work/pipe.status"; } | head -c 1 >/dev/null
+    test "$(cat "$work/pipe.status")" -eq 141
+    test ! -s "$work/pipe.err"
+
     # JSON summary lands on stderr; plaintext still goes to the sink.
     summary=$( "$bin" --db "$db" --source "file://$fixture" --passphrase-env FIX_PW \
       --cache-dir "$work/cache" --json --output "$work/tiny.j.out" test /tiny.txt 2>&1 >/dev/null )

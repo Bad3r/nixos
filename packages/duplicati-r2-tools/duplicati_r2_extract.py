@@ -1259,8 +1259,10 @@ def _stdout_writer():
     out = sys.stdout.buffer
     try:
         yield out.write
-    finally:
         out.flush()
+    except BrokenPipeError:
+        # The reader, such as head, has read enough. Exit so that the caller cleans up.
+        sys.exit(128 + signal.SIGPIPE)
 
 
 def _validate_output_dir_target(output_dir: Path, src_path: str) -> Path:
@@ -1684,8 +1686,10 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except SystemExit as exc:
-        if exc.code == 128 + signal.SIGINT:
-            # A shell stops its loop or script only when the signal ended the tool.
-            signal.signal(signal.SIGINT, signal.SIG_DFL)
-            signal.raise_signal(signal.SIGINT)
+        if exc.code in (128 + signal.SIGINT, 128 + signal.SIGPIPE):
+            # A shell stops its loop or script only when SIGINT ended the tool.
+            # SIGPIPE also skips Python's last flush, which would fail again.
+            signum = exc.code - 128
+            signal.signal(signum, signal.SIG_DFL)
+            signal.raise_signal(signum)
         raise
