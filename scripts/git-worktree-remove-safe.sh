@@ -17,6 +17,11 @@ Remove a linked git worktree after checking that it holds no local state.
 Runs from any directory against the repository that owns the worktree. Refuses
 the primary worktree, the worktree containing the current directory, and dirty,
 untracked, or non-disposable ignored files, in the worktree or any submodule.
+Also refuses a detached HEAD with commits that no branch, tag or remote holds,
+a submodule commit or stash that is on no remote, and uncommitted changes that a
+rebase or merge set aside: a linked worktree has its own HEAD, rebase state and
+submodule repositories, which go with it. Commits that a detached
+HEAD has already moved away from are not checked.
 Git itself refuses a locked worktree.
 
 Options:
@@ -54,28 +59,98 @@ primary_worktree_root() {
 	readlink -f "${entry#worktree }"
 }
 
-# Porcelain status of the worktree and its submodules, submodule paths prefixed.
+# Porcelain status of the worktree and its submodules, submodule paths prefixed,
+# then the commits of a detached HEAD that no ref holds, the changes that a rebase
+# or merge set aside, and the submodule commits and stashes that are on no remote.
 # Lines matching sed script $2 are dropped; an empty script keeps everything.
 worktree_state() {
 	local sed_script
 	sed_script="$2"
 	export sed_script
 
-	git -C "$1" status --porcelain=v1 --untracked-files=all --ignored=matching |
-		sed -E "${sed_script}"
+	{
+		git -C "$1" status --porcelain=v1 --untracked-files=all --ignored=matching ||
+			printf 'unreadable worktree status\n'
+	} | sed -E "${sed_script}"
 	# shellcheck disable=SC2016 # This body runs inside git-submodule foreach.
 	git -C "$1" submodule foreach --quiet --recursive '
-    git status --porcelain=v1 --untracked-files=all --ignored=matching |
+    {
+      git status --porcelain=v1 --untracked-files=all --ignored=matching ||
+        printf "?? unreadable submodule status\n"
+    } |
       sed -E "${sed_script}" |
       sed "s#^\(...\)#\1${displaypath}/#"
-  '
+  ' || printf 'unreadable submodule status\n'
+	# The branch stays in the repository; a detached HEAD goes with the worktree.
+	if ! git -C "$1" symbolic-ref -q HEAD >/dev/null; then
+		git -C "$1" log --format='commit on no branch: %h %s' HEAD --not --branches --tags --remotes -- ||
+			printf 'unreadable history\n'
+	fi
+	set_aside_changes "$(git -C "$1" rev-parse --absolute-git-dir)" ""
+	submodule_history "$1"
+}
+
+# set_aside_changes <git dir> <suffix for the message>
+# Only these files name what an unfinished rebase or merge with autostash set
+# aside, and the worktree can be clean meanwhile.
+set_aside_changes() {
+	local file
+	for file in "$1"/rebase-{merge,apply}/autostash "$1/MERGE_AUTOSTASH"; do
+		[[ ! -s ${file} ]] || printf 'uncommitted changes set aside%s: %s\n' "$2" "$(<"${file}")"
+	done
+}
+
+# Submodule commits and stashes that are on no remote, also of submodules that
+# are not checked out now: their repositories stay in the worktree's git directory.
+submodule_history() {
+	local git_dir modules_dir head name commits pushed_tags
+	modules_dir="$(git -C "$1" rev-parse --absolute-git-dir)/modules"
+	{
+		git -C "$1" submodule foreach --quiet --recursive 'git rev-parse --absolute-git-dir' || true
+		shopt -s globstar nullglob dotglob
+		for head in "${modules_dir}"/**/HEAD; do
+			[[ ! -d ${head%/*}/objects ]] || printf '%s\n' "${head%/*}"
+		done
+	} | sort -u | while IFS= read -r git_dir; do
+		name="${git_dir#"${modules_dir}/"}"
+		set_aside_changes "${git_dir}" " in ${name}"
+		# core.worktree can name a directory that is gone.
+		(
+			export GIT_DIR="${git_dir}" GIT_WORK_TREE=/
+			# The reflog has the commits that a detached HEAD has moved away from.
+			# Git cannot read it while HEAD names a branch without commits, and
+			# then git log fails too.
+			# It ignores a reflog that it cannot open.
+			[[ ! -e ${git_dir}/logs || (-d ${git_dir}/logs && -x ${git_dir}/logs) ]] || exit 1
+			[[ ! -e ${git_dir}/logs/HEAD || (-f ${git_dir}/logs/HEAD && -r ${git_dir}/logs/HEAD) ]] || exit 1
+			mapfile -t commits < <(git reflog show --format=%H HEAD --)
+			# Tags of the remote can be on none of its branches. Without an answer
+			# from it, every tag counts as local.
+			pushed_tags=()
+			if [[ -n $(git tag) ]]; then
+				mapfile -t pushed_tags < <(GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs origin </dev/null |
+					cut -f1 | git cat-file --batch-check='%(objectname)' | sed '/ missing$/d')
+			fi
+			git log --format="unpushed commit in ${name}: %h %s" \
+				--exclude=refs/stash --all HEAD "${commits[@]}" --not --remotes "${pushed_tags[@]}" -- || exit 1
+			stashes="$(git stash list --format="stash in ${name}: %gs")" || exit 1
+			# The list comes from the reflog, which can be gone while the stash is not.
+			# A broken ref reads like a missing one.
+			if [[ -z ${stashes} ]] && git show-ref --verify --quiet refs/stash; then
+				stashes="$(git log -1 --format="stash in ${name}: %s" refs/stash --)" || exit 1
+			elif [[ -z ${stashes} && (-e ${git_dir}/refs/stash || -e ${git_dir}/logs/refs/stash) ]]; then
+				exit 1
+			fi
+			[[ -z ${stashes} ]] || printf '%s\n' "${stashes}"
+		) || printf 'unreadable history in %s\n' "${name}"
+	done
 }
 
 require_clean_worktree() {
 	local state
 	state="$(worktree_state "$1" "${disposable_status_sed_script}")"
 	if [[ -n ${state} ]]; then
-		error_msg "refusing to remove worktree with dirty, untracked, or ignored local state: $1"
+		error_msg "refusing to remove worktree with dirty, untracked, ignored, or unpushed local state: $1"
 		printf '%s\n' "${state}" >&2
 		exit 1
 	fi

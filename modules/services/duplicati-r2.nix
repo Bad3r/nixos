@@ -221,7 +221,17 @@ let
           dest_subpath="$slug"
         fi
 
-        mapfile -t extra_args < <(jq -r '.extraArgs // [] | .[] | select(. != "")' <<<"$target_json")
+        mapfile -d "" -t extra_args < <(jq --raw-output0 '
+          .extraArgs
+          | if . == null then empty
+            elif type == "array" and all(.[]; type == "string") then .[] | select(. != "")
+            else error("expected an array of strings") end
+        ' <<<"$target_json")
+        # mapfile succeeds on the partial list of a jq that failed.
+        if ! wait "$!"; then
+          echo "Duplicati R2: invalid extraArgs for target $slug: expected an array of strings without NUL" >&2
+          exit 1
+        fi
 
         state_dir=$(jq -r '.stateDir // empty' <<<"$target_json")
         if [ -z "$state_dir" ]; then

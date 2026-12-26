@@ -106,7 +106,6 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    before = HASHES_FILE.read_text()
     current = load_hashes(HASHES_FILE)
     latest = latest_pins()
     for name, new in latest.items():
@@ -119,11 +118,7 @@ def main() -> None:
 
     if args.force or data[SDK] != current[SDK]:
         attr = f"{host_package_attr(FLAKE_ROOT, PACKAGE_NAME)}.nvidiaPrebuilts"
-        try:
-            data[PREBUILTS] = calculate_dependency_hash(attr, PREBUILTS, HASHES_FILE, data)
-        except BaseException:
-            HASHES_FILE.write_text(before)
-            raise
+        data[PREBUILTS] = calculate_dependency_hash(attr, PREBUILTS, HASHES_FILE, data)
     save_hashes(HASHES_FILE, data)
     print(f"Updated {HASHES_FILE.relative_to(FLAKE_ROOT)}")
 

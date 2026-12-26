@@ -10,9 +10,9 @@
     * Supports non-interactive automation, session resume, Model Context Protocol servers, and configurable instructions through config.toml and AGENTS.md.
 
   Options:
-    --model <model>: Select the OpenAI model to use (default: o4-mini).
-    --approval-policy <mode>: Override the approval policy (suggest, auto-edit, full-auto).
-    --sandbox-mode <mode>: Adjust the sandbox level for commands (docker, seatbelt, none).
+    --model <model>: Override the model selected by programs.codex.extended.model.
+    --ask-for-approval <mode>: Set when commands need approval (on-request or never).
+    --sandbox <mode>: Select the command sandbox (read-only, workspace-write, or danger-full-access).
 
   Notes:
     * Package sourced from the llm-agents.nix fork (github:Bad3r/llm-agents.nix), which builds codex from Bad3r/codex releases.

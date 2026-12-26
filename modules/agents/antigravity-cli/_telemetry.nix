@@ -25,27 +25,6 @@ let
     autoCheckForUpdates = "false";
   };
 
-  # Known `agy` subcommands pinned against upstream `--help` output.
-  knownSubcommands = [
-    "acp"
-    "agent"
-    "agents"
-    "changelog"
-    "conversations"
-    "help"
-    "install"
-    "login"
-    "logout"
-    "mcp"
-    "mic-serve"
-    "models"
-    "plugin"
-    "plugins"
-    "remote-control"
-    "update"
-    "usage"
-  ];
-
   # Wrap `agy` with the controlled shell, disabled auto-updates and MCP checks,
   # local template overrides, proxy routing, and `--disable_telemetry` on `acp`
   # (rejecting falsy overrides before `--`).
@@ -123,7 +102,6 @@ in
   inherit
     cliEnv
     hubStorage
-    knownSubcommands
     languageServerFlags
     sharedEnv
     wrapAgy

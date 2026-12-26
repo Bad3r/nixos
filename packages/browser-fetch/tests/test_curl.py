@@ -4,7 +4,9 @@
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from browser_fetch import cookies as jar
@@ -34,7 +36,10 @@ class RequestTest(unittest.TestCase):
         shutil.rmtree(self.work)
 
     def run_request(
-        self, cookies: list[jar.Cookie] | None = None, identity: curl.Identity | None = IDENTITY
+        self,
+        cookies: list[jar.Cookie] | None = None,
+        identity: curl.Identity | None = IDENTITY,
+        max_bytes: int = curl.MAX_BYTES,
     ) -> curl.Response:
         """Request the test URL with the secret cookie."""
         return curl.request(
@@ -45,6 +50,7 @@ class RequestTest(unittest.TestCase):
             name="hop1",
             curl=self.fake.path,
             timeout=5,
+            max_bytes=max_bytes,
         )
 
     def test_cookie_travels_in_a_private_file(self) -> None:
@@ -106,6 +112,14 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(argv[argv.index("--connect-timeout") + 1], "5")
         self.assertEqual(argv[argv.index("--max-time") + 1], "5")
         self.assertNotIn("--location", argv)
+
+    def test_the_size_cap_is_the_callers(self) -> None:
+        """A caller's max_bytes replaces the default cap, in curl's option and in the error."""
+        self.fake.serve({"https://example.org/": {"status": 200, "body": "12345"}})
+        with self.assertRaisesRegex(curl.TransportError, "larger than 4 bytes"):
+            self.run_request(max_bytes=4)
+        argv = self.fake.calls()[0]["argv"]
+        self.assertEqual(argv[argv.index("--max-filesize") + 1], "4")
 
     def test_quotes_are_escaped(self) -> None:
         """A quoted cookie value stays one config string."""
@@ -350,3 +364,36 @@ class CurlAgreesTest(unittest.TestCase):
                 self.assertEqual(self.uses_proxy(host, environ), not direct)
                 chosen = curl.proxy(host, {"ALL_PROXY": PROXY, **environ})
                 self.assertEqual(chosen is not None, not direct)
+
+    def test_brackets_and_braces_are_requested_as_written(self) -> None:
+        """A URL that curl could read as a pattern is one request for that URL."""
+        requested: list[str] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                requested.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        for path in ("/search?filter[0]=a", "/items/{a,b}", "/unclosed{x"):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as work:
+                requested.clear()
+                response = curl.request(
+                    f"http://127.0.0.1:{server.server_port}{path}",
+                    cookies=[],
+                    identity=None,
+                    workdir=Path(work),
+                    name="h",
+                    curl=tools.CURL,
+                    timeout=5,
+                )
+                self.assertEqual(response.status, 200)
+                self.assertEqual(requested, [path])

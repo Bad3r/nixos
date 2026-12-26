@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(mktemp -d)" && pwd -P)
+trap 'chmod -R u+w "$root"; rm -r "$root"' EXIT
+export HOME=$root XDG_DATA_HOME=$root/share
+
+fail() {
+	printf 'FAIL: %s\n' "$*" >&2
+	exit 1
+}
+
+mkdir -p "$root/real/dir"
+ln -s real "$root/link"
+cd "$root/link"
+
+touch old.txt
+rip old.txt
+rip -s | grep -Fq "$root/real/old.txt" || fail 'a directory entered through a link lists nothing'
+printf 'PASS files trashed from a linked directory are listed\n'
+
+rip -u old.txt <<<0
+[[ -e $root/real/old.txt ]] || fail 'the file was not restored'
+printf 'PASS a file is restored through a linked directory\n'
+
+ln -s dir dir-link
+for path in dir-link dir old.txt missing; do
+	if rip -u "$path" >"$root/output" 2>&1; then fail "$path counted as restored"; fi
+	grep -Fxq "rip: '$path' was not restored" "$root/output" || fail "$path was not reported"
+done
+printf 'PASS a path without a trash entry is not reported as restored\n'
+
+touch dir/nested $'line\n'
+rip dir/nested $'line\n'
+rip -u dir <<<0
+[[ -e dir/nested ]] || fail 'the nested file was not restored'
+rip -u $'line\n' <<<0
+[[ -e $'line\n' ]] || fail 'the name with a newline was not restored'
+printf 'PASS nested files and odd names count as restored\n'
+
+echo new >taken
+rip taken
+echo other >taken
+if rip -u taken <<<0; then fail 'an occupied path counted as restored'; fi
+[[ $(<taken) == other ]] || fail 'an existing file was replaced'
+printf 'PASS a restore never replaces a file\n'
+
+touch wanted scratch
+rip wanted
+if { rip scratch && echo; } | rip -u wanted; then fail 'a declined restore counted as success'; fi
+printf 'PASS a trash that changes during the prompt does not hide a failed restore\n'

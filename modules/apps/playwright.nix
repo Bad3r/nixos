@@ -12,11 +12,12 @@
     test: Run end-to-end tests with Playwright Test.
     open: Launch an interactive browser session for manual inspection.
     codegen: Record interactions and generate Playwright scripts.
-    --channel <channel>: Choose a Chromium-based browser channel such as `chrome`.
+    --browser <browser>: Use Playwright's own `chromium`, `firefox` or `webkit`.
     --user-data-dir <directory>: Persist session data in a dedicated profile path.
 
   Notes:
     * `test` takes its browser from `playwright.config.*`.
+    * `--channel chrome` can't work, because Playwright looks for it only in /opt/google/chrome.
 */
 _:
 let
@@ -39,6 +40,7 @@ let
         name = "playwright";
         runtimeInputs = [
           pkgs.coreutils
+          pkgs.util-linux
           cfg.package
         ];
         text = /* bash */ ''
@@ -58,34 +60,36 @@ let
           has_flag() {
             local flag="$1"
             for arg in "''${args[@]}"; do
-              if [ "$arg" = "$flag" ]; then
+              # A short flag's value may follow directly, as in -bfirefox.
+              if [[ "$arg" == "$flag" || "$arg" == "$flag="* || ("$flag" == -? && "$arg" == "$flag"*) ]]; then
                 return 0
               fi
-              case "$arg" in
-                "$flag"=*)
-                  return 0
-                  ;;
-              esac
             done
             return 1
           }
 
           case "$command_name" in
             open|codegen)
-              # Playwright uses this path for any browser, so an explicit choice goes
-              # without it. --channel=chrome looks only in /opt/google/chrome.
-              if ! has_flag "--browser" && ! has_flag "-b" && ! has_flag "--channel"; then
+              # Playwright would use this path and profile for any browser, so a call
+              # that names one goes without them. --device names one too.
+              if ! has_flag "--browser" && ! has_flag "-b" && ! has_flag "--channel" && ! has_flag "--device"; then
                 extra_args+=("--browser=chromium")
                 export PWTEST_CLI_EXECUTABLE_PATH="${browserExecutable}"
-              fi
 
-              ${lib.optionalString cfg.useDedicatedProfile ''
-                if ! has_flag "--user-data-dir"; then
-                  profile_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/${cfg.profileDirectory}"
-                  mkdir -p "$profile_dir"
-                  extra_args+=("--user-data-dir=$profile_dir")
-                fi
-              ''}
+                ${lib.optionalString cfg.useDedicatedProfile ''
+                  if ! has_flag "--user-data-dir"; then
+                    profile_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/${cfg.profileDirectory}"
+                    mkdir -p "$profile_dir"
+                    # Playwright keeps the lock until it exits.
+                    exec 9<"$profile_dir"
+                    if flock -n 9; then
+                      extra_args+=("--user-data-dir=$profile_dir")
+                    else
+                      echo "playwright: the profile is in use, so this session starts with an empty one" >&2
+                    fi
+                  fi
+                ''}
+              fi
               ;;
           esac
 
@@ -124,10 +128,9 @@ let
           type = lib.types.bool;
           default = true;
           description = ''
-            Whether to pass `--user-data-dir` to `open` and `codegen`.
-            This keeps automation data in an isolated profile.
-            The browser allows one session per profile at a time.
-            Pass another `--user-data-dir` for a second one.
+            Whether `open` and `codegen` keep their data in a profile of their own.
+            It is used when the call names no browser, device or `--user-data-dir`.
+            One session at a time can use it; a second one starts with an empty profile.
           '';
         };
 

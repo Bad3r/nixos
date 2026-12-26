@@ -109,7 +109,7 @@ class RuntimeRules(unittest.TestCase):
         """Check that native matching leaves no private marks behind."""
         self.wait_for(
             lambda: (
-                not any(mark.startswith("__process_window_rule_") for mark in self.ipc.get_marks())
+                not any(mark.startswith("__process_window_rule") for mark in self.ipc.get_marks())
             ),
             "temporary rule marks to be removed",
         )
@@ -306,6 +306,15 @@ class RuntimeRules(unittest.TestCase):
         self.assert_tiled(window_id)
         self.start_rules()
         self.wait_for(lambda: self.floating(window_id), "startup scan after watcher restart")
+
+    def test_mark_left_by_a_stopped_watcher_is_removed(self) -> None:
+        """A watcher stopped in the middle of a rule can't leave its mark for good."""
+        window_id, _ = self.window()
+        self.ipc.command(f"[id={window_id}] mark --add __process_window_rule")
+        self.start_rules()
+        self.assert_tiled(window_id)
+        if marks := self.ipc.get_marks():
+            self.fail(f"Marks left after startup: {marks}")
 
 
 if __name__ == "__main__":

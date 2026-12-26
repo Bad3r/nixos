@@ -184,6 +184,23 @@ class FakeFetch:
         return page
 
 
+class FakeConvert:
+    """Give every PDF one fixed text, unless it is junk, and record the calls."""
+
+    def __init__(self) -> None:
+        """Record nothing yet."""
+        self.calls: list[bytes] = []
+
+    def __call__(self, data: bytes, until: float) -> str:
+        """Return the text, or fail for junk."""
+        del until
+        self.calls.append(data)
+        if data == b"junk":
+            msg = "the PDF's text could not be read: junk"
+            raise fetch.FetchError(msg)
+        return "Attention Is All You Need\n\nAbstract"
+
+
 class FakeRender:
     """Render every PDF as one of a fixed number of pages and record the calls."""
 
@@ -220,6 +237,7 @@ class Emulator:
         self.search = FakeSearch(hits)
         self.fetch = FakeFetch(pages)
         self.render = FakeRender()
+        self.convert = FakeConvert()
         self.images = True
         self.logged: list[str] = []
 
@@ -238,6 +256,7 @@ class Emulator:
             search=self.search,
             fetch=self.fetch,
             render=self.render,
+            convert=self.convert,
             images=self.images,
             directory=self.directory,
             now=lambda: NOW,
@@ -677,15 +696,31 @@ class ViewTest(WebRunTestCase):
         )
         self.assertTrue(any("HTTP 404 Not Found" in line for line in emulator.logged))
 
+    def test_a_long_pdf_text_is_cut_as_a_page_is(self) -> None:
+        """A PDF's text past the page limit is cut, and the answer says so."""
+        url = "https://x.org/a.pdf"
+        page = fetch.Page(url, "application/pdf", None, redirected=False, data=b"%PDF")
+        for limit, cut in ((5 * 1024 * 1024, False), (12, True)):
+            with (
+                self.subTest(limit=limit),
+                unittest.mock.patch.object(fetch, "MAX_PAGE_BYTES", limit),
+            ):
+                text = output(self.emulator(pages={url: page}).call({"open": [{"ref_id": url}]}))
+                self.assertEqual(("Page cut off" in text, "Abstract" in text), (cut, not cut))
+
     def test_plain_text_and_unshowable_types(self) -> None:
-        """Plain text keeps its lines, a PDF is not accessible, an image has no readable lines."""
+        """Plain text keeps its lines, an unreadable PDF fails, an image has no readable lines."""
         emulator = self.emulator(
             pages={
                 "https://x.org/a.txt": fetch.Page(
                     "https://x.org/a.txt", "text/plain", "a\n\nb", redirected=False
                 ),
                 "https://x.org/a.pdf": fetch.Page(
-                    "https://x.org/a.pdf", "application/pdf", None, redirected=False
+                    "https://x.org/a.pdf",
+                    "application/pdf",
+                    None,
+                    redirected=False,
+                    data=b"junk",
                 ),
                 "https://x.org/a.png": fetch.Page(
                     "https://x.org/a.png", "image/png", None, redirected=False
@@ -859,6 +894,43 @@ class ScreenshotTest(WebRunTestCase):
         self.assertEqual(images, [shot(PDF_BYTES, 0), shot(PDF_BYTES, 1)])
         self.assertTrue(output(response).endswith(f"Failed to fetch {PDF_URL}: Internal Error"))
         self.assertIn("the call's images would pass", emulator.logged[0])
+
+    def test_a_pdf_opens_as_its_text(self) -> None:
+        """Open and find read the PDF's text, fetched and converted once; a screenshot does not."""
+        emulator = self.pdf_emulator()
+        response = emulator.call(
+            {
+                "screenshot": [{"ref_id": PDF_URL, "pageno": 0}],
+                "open": [{"ref_id": PDF_URL}],
+                "find": [{"ref_id": PDF_URL, "pattern": "abstract"}],
+            }
+        )
+        _, opened, found = output(response).split(SEPARATOR)
+        self.assertIn("Content type: application/pdf", opened)
+        self.assertTrue(opened.endswith("L0: Attention Is All You Need\nL1: \nL2: Abstract\n"))
+        self.assertIn("L2: Abstract", found)
+        self.assertEqual((emulator.fetch.urls, emulator.convert.calls), ([PDF_URL], [PDF_BYTES]))
+        emulator.call({"screenshot": [{"ref_id": PDF_URL, "pageno": 0}]})
+        self.assertEqual(len(emulator.convert.calls), 1)
+
+    def test_an_unexpected_conversion_error_costs_one_page(self) -> None:
+        """The other page of the call still opens, and the log has the traceback."""
+        emulator = self.pdf_emulator()
+        emulator.convert = unittest.mock.Mock(side_effect=OSError("cannot fork"))
+        response = emulator.call({"open": [{"ref_id": PDF_URL}, {"ref_id": "https://x.org/"}]})
+        failed, opened = output(response).split(SEPARATOR)
+        self.assertIn(PDF_URL, failed)
+        self.assertIn("hello", opened)
+        self.assertTrue(any("OSError: cannot fork" in line for line in emulator.logged))
+
+    def test_fetch_warnings_are_logged(self) -> None:
+        """What browser-fetch could not do beside the page goes to the log, not the output."""
+        emulator = self.pdf_emulator()
+        page = emulator.fetch.pages[PDF_URL]
+        emulator.fetch.pages[PDF_URL] = dataclasses.replace(page, warnings=("not saved",))
+        response = emulator.call({"open": [{"ref_id": PDF_URL}]})
+        self.assertNotIn("not saved", output(response))
+        self.assertIn(f"fetching {PDF_URL}: warning: not saved", emulator.logged)
 
     def test_only_recent_pdfs_stay_in_memory(self) -> None:
         """PDFs past the kept-bytes limit are forgotten and fetched again when asked for."""
@@ -1114,6 +1186,7 @@ class StateTest(WebRunTestCase):
                 search=emulator.search,
                 fetch=emulator.fetch,
                 render=emulator.render,
+                convert=emulator.convert,
                 images=emulator.images,
                 directory=self.directory,
                 now=lambda: NOW,

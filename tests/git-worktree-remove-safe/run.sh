@@ -187,6 +187,174 @@ test_force_removes_dirty_worktree_with_submodules() {
 	done
 }
 
+test_refuses_unpushed_submodule_commits_and_stashes() {
+	local repo submodule_source worktree stderr_file sub sub_git kind commit message parent
+	repo="${tmpdir}/unpushed"
+	worktree="${tmpdir}/unpushed-worktree"
+	stderr_file="${tmpdir}/unpushed.stderr"
+	sub="${worktree}/deps/sub"
+
+	mkdir -p "${repo}"
+	init_repo "${repo}"
+	printf '%s\n' root >"${repo}/README.md"
+	commit_all "${repo}" "initial root"
+	submodule_source="$(make_submodule_source unpushed)"
+	# A tag of the remote on none of its branches.
+	git -C "${submodule_source}" checkout -q --detach
+	git -C "${submodule_source}" commit -q --allow-empty -m "release"
+	git -C "${submodule_source}" tag release
+	git -C "${submodule_source}" checkout -q -
+	add_submodule "${repo}" "${submodule_source}"
+
+	for kind in commit left-commit tag-commit unreadable-reflog-commit unreadable-logs-commit deinit-commit orphan-commit unreadable-commit stash expired-stash archived-stash broken-stash unreadable-tree; do
+		git -C "${repo}" worktree add -q -b "unpushed-${kind}" "${worktree}"
+		git -C "${worktree}" -c protocol.file.allow=always submodule update -q --init --recursive
+		git -C "${sub}" config user.email tests@example.invalid
+		git -C "${sub}" config user.name "git-worktree-remove-safe tests"
+		sub_git="$(git -C "${sub}" rev-parse --absolute-git-dir)"
+		message="commit in deps/sub: .*only copy"
+		printf '%s\n' secret >>"${sub}/README.md"
+		if [[ ${kind} == unreadable-tree ]]; then
+			parent="$(git -C "${sub}" rev-parse HEAD:)"
+			rm "${sub_git}/objects/${parent:0:2}/${parent:2}"
+			message="unreadable submodule status"
+		elif [[ ${kind} != *stash ]]; then
+			# A message of its own keeps the hash different from the pushed ones.
+			commit_all "${sub}" "only copy, ${kind}"
+			commit="$(git -C "${sub}" rev-parse HEAD)"
+			commit_all "${worktree}" "bump submodule"
+			# A branch switch moves the submodule's detached HEAD to another pin.
+			if [[ ${kind} == left-commit || ${kind} == tag-commit || ${kind} == unreadable-reflog-commit || ${kind} == unreadable-logs-commit ]]; then
+				git -C "${worktree}" checkout -q HEAD~
+				git -C "${worktree}" submodule update -q
+				if [[ ${kind} == tag-commit ]]; then
+					git -C "${sub}" tag keep "${commit}"
+					git -C "${sub}" reflog expire --expire=all --all
+				elif [[ ${kind} == unreadable-reflog-commit ]]; then
+					# The build user could be root, who reads any file.
+					rm "${sub_git}/logs/HEAD"
+					mkdir "${sub_git}/logs/HEAD"
+					message="unreadable history in deps/sub"
+				elif [[ ${kind} == unreadable-logs-commit ]]; then
+					rm -r "${sub_git}/logs"
+					: >"${sub_git}/logs"
+					message="unreadable history in deps/sub"
+				fi
+			elif [[ ${kind} == deinit-commit ]]; then
+				git -C "${worktree}" submodule deinit -q deps/sub
+			elif [[ ${kind} == orphan-commit ]]; then
+				# Back to the committed pin, on a branch without commits.
+				git -C "${worktree}" checkout -q HEAD~
+				git -C "${worktree}" submodule update -q
+				git -C "${sub}" symbolic-ref HEAD refs/heads/orphan
+				message="unreadable history in deps/sub"
+			elif [[ ${kind} == unreadable-commit ]]; then
+				parent="$(git -C "${sub}" rev-parse HEAD~)"
+				rm "${sub_git}/objects/${parent:0:2}/${parent:2}"
+				message="unreadable history in deps/sub"
+			fi
+		else
+			git -C "${sub}" stash push -q -m "only copy"
+			message="stash in deps/sub: .*only copy"
+			if [[ ${kind} == expired-stash ]]; then
+				git -C "${sub}" reflog expire --expire=now refs/stash
+			elif [[ ${kind} == archived-stash ]]; then
+				# The ref that prune-old-stashes keeps.
+				git -C "${sub}" update-ref refs/stash-archive/2026-01-01/only-copy 'stash@{0}'
+				git -C "${sub}" stash drop -q
+				message="unpushed commit in deps/sub: .*only copy"
+			elif [[ ${kind} == broken-stash ]]; then
+				# A crash can leave an empty file.
+				: >"${sub_git}/refs/stash"
+				message="unreadable history in deps/sub"
+			fi
+		fi
+
+		if (cd "${repo}" && "${SUT}" "${worktree}") 2>"${stderr_file}"; then
+			printf 'FAIL: removed a submodule with an unpushed %s\n' "${kind}" >&2
+			exit 1
+		fi
+		assert_worktree_kept "${repo}" "${worktree}"
+		grep -q "${message}" "${stderr_file}" || {
+			printf 'FAIL: the unpushed %s was not named\n' "${kind}" >&2
+			exit 1
+		}
+
+		if [[ ${kind} == *commit && ${kind} != orphan-commit && ${kind} != unreadable-* ]]; then
+			git --git-dir="${sub_git}" --work-tree="${tmpdir}" push -q origin "${commit}:refs/heads/pushed-${kind}"
+			# A file named HEAD in the current directory is not taken for a path.
+			(cd "${repo}/.git" && "${SUT}" "${worktree}")
+		else
+			(cd "${repo}" && "${SUT}" --force "${worktree}") 2>/dev/null
+		fi
+		assert_worktree_removed "${repo}" "${worktree}"
+	done
+}
+
+test_refuses_commits_only_on_a_detached_head() {
+	local repo worktree stderr_file
+	repo="${tmpdir}/detached"
+	worktree="${tmpdir}/detached-worktree"
+	stderr_file="${tmpdir}/detached.stderr"
+
+	mkdir -p "${repo}"
+	init_repo "${repo}"
+	printf '%s\n' root >"${repo}/README.md"
+	commit_all "${repo}" "initial root"
+	git -C "${repo}" worktree add -q --detach "${worktree}"
+	printf '%s\n' more >>"${worktree}/README.md"
+	commit_all "${worktree}" "only copy"
+
+	if (cd "${repo}" && "${SUT}" "${worktree}") 2>"${stderr_file}"; then
+		printf 'FAIL: removed a detached HEAD with a commit on no branch\n' >&2
+		exit 1
+	fi
+	assert_worktree_kept "${repo}" "${worktree}"
+	grep -q 'commit on no branch: .*only copy' "${stderr_file}" || {
+		printf 'FAIL: the commit on no branch was not named\n' >&2
+		exit 1
+	}
+
+	git -C "${repo}" branch keep "$(git -C "${worktree}" rev-parse HEAD)"
+	(cd "${repo}" && "${SUT}" "${worktree}")
+	assert_worktree_removed "${repo}" "${worktree}"
+}
+
+test_refuses_changes_that_a_rebase_set_aside() {
+	local repo worktree stderr_file stashed
+	repo="${tmpdir}/autostash"
+	worktree="${tmpdir}/autostash-worktree"
+	stderr_file="${tmpdir}/autostash.stderr"
+
+	mkdir -p "${repo}"
+	init_repo "${repo}"
+	printf '%s\n' root >"${repo}/README.md"
+	commit_all "${repo}" "initial root"
+	git -C "${repo}" worktree add -q -b autostash-test "${worktree}"
+	printf '%s\n' one >"${worktree}/one"
+	commit_all "${worktree}" "one"
+	printf '%s\n' two >"${worktree}/two"
+	commit_all "${worktree}" "two"
+	printf '%s\n' changed >"${worktree}/README.md"
+	GIT_SEQUENCE_EDITOR='sed -i "1s/^pick/edit/"' git -C "${worktree}" rebase -q -i --autostash HEAD~2 >/dev/null 2>&1
+	stashed="$(<"$(git -C "${worktree}" rev-parse --absolute-git-dir)/rebase-merge/autostash")"
+	[[ -z $(git -C "${worktree}" status --porcelain) ]]
+
+	if (cd "${repo}" && "${SUT}" "${worktree}") 2>"${stderr_file}"; then
+		printf 'FAIL: removed changes that a rebase set aside\n' >&2
+		exit 1
+	fi
+	assert_worktree_kept "${repo}" "${worktree}"
+	grep -q "uncommitted changes set aside: ${stashed}" "${stderr_file}" || {
+		printf 'FAIL: the changes that a rebase set aside were not named\n' >&2
+		exit 1
+	}
+
+	(cd "${repo}" && "${SUT}" --force "${worktree}") 2>"${stderr_file}"
+	grep -q "uncommitted changes set aside: ${stashed}" "${stderr_file}"
+	assert_worktree_removed "${repo}" "${worktree}"
+}
+
 test_force_still_refuses_the_primary_worktree() {
 	local repo
 	repo="${tmpdir}/force-primary"
@@ -244,8 +412,11 @@ test_ignored_root_precommit_config_allows_removal
 test_tracked_root_precommit_config_refuses_removal_with_submodules
 test_ignored_submodule_precommit_config_allows_removal
 test_force_removes_dirty_worktree_with_submodules
+test_refuses_unpushed_submodule_commits_and_stashes
+test_refuses_commits_only_on_a_detached_head
+test_refuses_changes_that_a_rebase_set_aside
 test_force_still_refuses_the_primary_worktree
 test_removes_from_outside_the_owning_repository
 test_refuses_the_worktree_containing_the_current_directory
 
-printf '7 passed\n'
+printf '10 passed\n'

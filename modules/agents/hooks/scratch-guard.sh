@@ -4,7 +4,9 @@
 # PreToolUse hook that keeps $scratch sorted: writes under /tmp, files loose in
 # $scratch, and new top-level dirs without a task-like name are denied. The
 # shell wrappers point $TMPDIR at $scratch/sessions/<root session id>; named
-# work lives in $scratch/<topic>/. Reads from /tmp stay allowed.
+# work lives in $scratch/<topic>/. Reads from /tmp stay allowed. A Claude session
+# that got no $TMPDIR from the launcher or settings.json has none in its shell,
+# so there the reasons name the session dir and an expanded "$TMPDIR/x" is denied.
 #
 # Bash detection is a heuristic over the command text that errs toward allowing:
 # it cannot see paths built at runtime or written by interpreters, and a /tmp
@@ -39,6 +41,25 @@ case "$sessionId" in
 *) sessionDir="$scratch/sessions/$sessionId" ;;
 esac
 
+# Claude's hooks and shell inherit its TMPDIR, set by the launcher or settings.json,
+# so an empty one here is empty in the shell too. Codex and agy set it in their shells either way.
+hasTmpdir=1
+if [ -n "${CLAUDE_PROJECT_DIR-}" ]; then
+	case "${TMPDIR-}" in
+	"$scratch" | "$scratch"/*) ;;
+	*) hasTmpdir="" ;;
+	esac
+fi
+if [ -n "$hasTmpdir" ]; then
+	tmpdirNote=" (\$TMPDIR in the shell)"
+	tmpdirArg="\"\$TMPDIR\""
+	mktempNote="A bare mktemp lands in \$TMPDIR."
+else
+	tmpdirNote=""
+	tmpdirArg="$sessionDir"
+	mktempNote="${sessionDir:+Pass mktemp -p $sessionDir, since a bare mktemp lands outside it.}"
+fi
+
 # agy documents a hook "allow" as auto-approving the call, so an allowed call
 # prints nothing for either harness.
 allow() {
@@ -46,6 +67,11 @@ allow() {
 }
 
 deny() {
+	# The wrappers normally create the session dir the reason points to. Without
+	# $scratch, its volume is not mounted and mkdir would write below the mount.
+	if [ -n "$sessionDir" ] && [ -d "$scratch" ]; then
+		mkdir -p -- "$sessionDir" 2>/dev/null || true
+	fi
 	if [ "$isAntigravity" = 1 ]; then
 		jq -n --arg reason "$1" '{
       decision: "deny",
@@ -65,7 +91,7 @@ deny() {
 
 topicHint="Reports and plans written for the user, files reused across sessions or cited in memory, and files the user runs or keeps go in $scratch/<topic>/, named after the PR, branch, or task."
 if [ -n "$sessionDir" ]; then
-	hint="Logs, build output, downloads, and intermediates go in this session's $sessionDir (\$TMPDIR in the shell), even when a report names them. $topicHint"
+	hint="Logs, build output, downloads, and intermediates go in this session's $sessionDir$tmpdirNote, even when a report names them. $topicHint"
 else
 	hint="$topicHint"
 fi
@@ -80,7 +106,7 @@ isTmp() {
 }
 
 # Random suffixes and IDs make a dir unfindable later; the tool-temp prefixes
-# are what the scratch sweep trashes after two idle days.
+# mark leftovers of nix, pyright and mktemp.
 badTopic() {
 	local name="$1"
 	case "$name" in
@@ -661,6 +687,38 @@ elideRemote() {
 	flushSegment
 }
 
+# Drops the text bash leaves unexpanded: bodies of here-documents with a quoted
+# delimiter, single-quoted strings, and comments. Double-quoted strings are
+# matched whole, so an apostrophe inside one does not start a string.
+expandedText() {
+	awk '
+    body { line = $0; sub(/^[ \t]+/, "", line); if (line == delim) body = 0; next }
+    {
+      print
+      line = $0
+      gsub(/<<</, "", line)
+      if (match(line, /<<-?[ \t]*(\047[^\047]+\047|"[^"]+"|\\[A-Za-z_]+)/)) {
+        delim = substr(line, RSTART, RLENGTH)
+        sub(/^<<-?[ \t]*/, "", delim)
+        gsub(/[\047"\\]/, "", delim)
+        body = 1
+      }
+    }
+  ' <<<"$1" | sed -zE "s/(\"([^\"\\\\]|\\\\.)*\")|'[^']*'|(^|[[:space:]])#[^\n]*/\1/g"
+}
+
+# An unset $TMPDIR turns "$TMPDIR/x" into /x. This precedes elideRemote because
+# the local shell also expands the arguments of sbx and ssh.
+# An assignment helps only as its own command or an export: bash expands the
+# arguments of `TMPDIR=dir cmd "$TMPDIR/x"` before it applies the prefix.
+value="(\"[^\"]*\"|'[^']*'|\\\$\([^)]*\)|[^[:space:];&|\"'])*"
+setsTmpdir="\bexport\b[^;&|]*[[:space:]]TMPDIR=|(^|[;&|({[:space:]])TMPDIR=${value}[[:space:]]*($|[;&|)])"
+if [ -z "$hasTmpdir" ] && [ -z "${TMPDIR-}" ] && [ -n "$sessionDir" ] && [[ $command == *TMPDIR* ]] &&
+	! grep -qE -- "$setsTmpdir" <<<"$command" &&
+	expandedText "$command" | grep -E "(^|[^\\\\])\\\$(TMPDIR|\{TMPDIR\})\"?/" >/dev/null; then
+	deny "\$TMPDIR is not set in this session, so \"\$TMPDIR/x\" would be /x. Use $sessionDir instead. $hint"
+fi
+
 if [[ $command == *s[bs][xh]* || $command == *'<<'* || $command == *'#'* ]] &&
 	elideRemote "$command"; then
 	command="$elided"
@@ -684,7 +742,7 @@ patterns=(
 )
 for pattern in "${patterns[@]}"; do
 	if grep -qE -- "$pattern" <<<"$text"; then
-		deny "This command writes under /tmp. $hint A bare mktemp lands in \$TMPDIR. If /tmp only appears in quoted text or as a read source, rephrase so no /tmp path sits in a write position. Arguments that run elsewhere (an sbx guest command, an ssh remote command) are not checked unless the command has an env prefix or holds a substitution."
+		deny "This command writes under /tmp. $hint${mktempNote:+ $mktempNote} If /tmp only appears in quoted text or as a read source, rephrase so no /tmp path sits in a write position. Arguments that run elsewhere (an sbx guest command, an ssh remote command) are not checked unless the command has an env prefix or holds a substitution."
 	fi
 done
 
@@ -711,11 +769,11 @@ patterns=(
 	"\bof=${leaf}"
 )
 if [ -n "$tarExtracting" ] && grep -qE -- "${tarDir}${rootEnd}" <<<"$tarExtracting"; then
-	deny "This command writes a file loose in $scratch.${sessionDir:+ Use \"\$TMPDIR\" or a path under it instead.} $hint"
+	deny "This command writes a file loose in $scratch.${sessionDir:+ Use $tmpdirArg or a path under it instead.} $hint"
 fi
 for pattern in "${patterns[@]}"; do
 	if grep -qE -- "$pattern" <<<"$command"; then
-		deny "This command writes a file loose in $scratch.${sessionDir:+ Use \"\$TMPDIR\" or a path under it instead.} $hint"
+		deny "This command writes a file loose in $scratch.${sessionDir:+ Use $tmpdirArg or a path under it instead.} $hint"
 	fi
 done
 
@@ -743,7 +801,7 @@ for pattern in "${writes[@]}" "TAR:${tarDir}${name}"; do
 	while IFS= read -r top; do
 		case "$top" in "" | sessions | *[*?[]*) continue ;; esac
 		if [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-			deny "$scratch/$top is not a findable name.${sessionDir:+ A log, build output, download, or intermediate goes in \"\$TMPDIR\" instead.} $topicRule $topicHint"
+			deny "$scratch/$top is not a findable name.${sessionDir:+ A log, build output, download, or intermediate goes in $tmpdirArg instead.} $topicRule $topicHint"
 		fi
 	done < <(grep -oE -- "$pattern" <<<"$text" | grep -oE "${scratchRe}/[^/[:space:]\"';|&)<>\$\`]+" | sed "s#^$scratch/##")
 done

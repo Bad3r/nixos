@@ -49,6 +49,26 @@ let
     };
 in
 {
+  # Follows the reasons with Claude's TMPDIR set and without one, as when its
+  # settings.json env was not applied: the dir they name must exist and pass the
+  # hook. The generic cases below run without CLAUDE_PROJECT_DIR, so they never
+  # reach the second.
+  perSystem =
+    { pkgs, ... }:
+    {
+      checks."agents/hooks/scratch-guard-tmpdir" =
+        pkgs.runCommandLocal "agent-hook-scratch-guard-tmpdir-check"
+          {
+            passthru.runtimeCheck = true;
+            nativeBuildInputs = [ pkgs.jq ];
+          }
+          ''
+            guard=${lib.getExe (config.flake.lib.agents._internal.hooks.raw.scratch-guard.package pkgs)}
+            bash ${./scratch-guard-tmpdir-test.sh} "$guard" ${lib.escapeShellArg scratchDir}
+            touch "$out"
+          '';
+    };
+
   flake.lib.agents._internal.hooks.raw.scratch-guard = {
     name = "scratch-guard";
     event = "PreToolUse";
@@ -59,6 +79,7 @@ in
         name = "agent-scratch-guard";
         runtimeInputs = [
           pkgs.coreutils
+          pkgs.gawk
           pkgs.gnugrep
           pkgs.gnused
           pkgs.jq
