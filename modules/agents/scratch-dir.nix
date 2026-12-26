@@ -1,5 +1,5 @@
 # The agent scratch root: harness temp, sessions/<root session id> (each agent
-# shell's TMPDIR), and named topic dirs, which the sweep never deletes.
+# shell's TMPDIR), and named topic dirs. Only sessions/ expires.
 {
   config,
   lib,
@@ -94,28 +94,6 @@ in
             done
           fi
 
-          trashToolTemp() {
-            local entry=$1
-            if { [ -f "$entry" ] || [ -d "$entry" ]; } && [ ! -L "$entry" ] && idleFor "$entry" 2; then
-              echo "trashing tool temp $entry"
-              trash-put -- "$entry" || {
-                echo "failed to trash $entry" >&2
-                failed=1
-              }
-            fi
-          }
-
-          for entry in "$scratch"/nix-shell.* "$scratch"/nix-develop-* "$scratch"/pyright-* "$scratch"/tmp.*; do
-            trashToolTemp "$entry"
-          done
-
-          # Antigravity Go os.MkdirTemp/os.CreateTemp produce numeric suffixes only,
-          # leaving persistent topic dirs like agy-plugin-cli-migration untouched.
-          for entry in "$scratch"/agy-plugin-cli-*; do
-            [[ $(basename "$entry") =~ ^agy-plugin-cli-([0-9]+|ca-[0-9]+\.pem)$ ]] || continue
-            trashToolTemp "$entry"
-          done
-
           for dir in "$scratch"/*/; do
             name="$(basename "$dir")"
             case "$name" in sessions | claude-* | codex-* | agy-plugin-cli-* | node-compile-cache | nix-shell.* | nix-develop-* | pyright-*) continue ;; esac
@@ -153,7 +131,7 @@ in
           };
         };
 
-        # Session dirs idle 7 days and stale tool temp go to the trash; topic dirs only get logged.
+        # Session dirs idle 7 days go to the trash. Nothing else in the scratch root expires; idle topic dirs only get logged.
         services.agents-scratch-sweep = {
           description = "Sweep idle agent session scratch";
           inherit (mountGate) after unitConfig;
