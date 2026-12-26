@@ -99,7 +99,7 @@ Drawing it starts Camoucat, so only a login or a render draws it, and a page cur
 Until one exists, or when it cannot be read, curl sends its Firefox profile's own User-Agent and Accept-Language; `BROWSER_FETCH_DEBUG=1` prints why.
 One render or login at a time uses the profile; another waits a bounded time, then fails.
 The render closes the browser before its deadline, which writes the cookies Firefox holds in memory to the jar for the next fetch.
-A jar read or write waits only `JAR_LOCK_SECONDS` of [browser.py](../../../packages/browser-fetch/browser_fetch/browser.py) for a render or login.
+A jar read or write waits only `JAR_LOCK_SECONDS` of [browser.py](../../../packages/browser-fetch/browser_fetch/browser.py) for a render or login, except that a [Kagi search](../kagi-search/README.md#searches) waits longer to read it.
 Past that the fetch goes on without the jar; a write that missed is tried again with the next response and by a render, and what none took is reported.
 Each warning is a `browser-fetch: warning:` line on stderr and an entry of the record's `warnings`.
 The profile keeps no disk cache.

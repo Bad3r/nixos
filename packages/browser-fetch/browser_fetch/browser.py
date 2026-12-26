@@ -156,11 +156,13 @@ class Camoucat:
         clock: Callable[[], float] = time.monotonic,
         environ: Mapping[str, str] | None = None,
         screenshot: Screenshot | None = None,
+        jar_wait: float | None = None,
     ) -> None:
         """Remember where the state lives; nothing is created yet.
 
         With screenshot, a render also returns an image: the part of the
-        page a window shows, or the full page.
+        page a window shows, or the full page. jar_wait replaces
+        JAR_LOCK_SECONDS for a caller that is no use without the jar.
         """
         self.tools = tools
         self.state = state
@@ -168,6 +170,7 @@ class Camoucat:
         self.clock = clock
         self.environ = dict(os.environ if environ is None else environ)
         self.screenshot = screenshot
+        self.jar_wait = JAR_LOCK_SECONDS if jar_wait is None else jar_wait
 
     @property
     def profile(self) -> Path:
@@ -251,13 +254,13 @@ class Camoucat:
     def jar(self, until: float) -> list[jar.Cookie]:
         """The cookies of the browser's profile, read under the profile lock.
 
-        The lock waits only JAR_LOCK_SECONDS: a busy profile is the caller's
-        to report, never a reason to wait out another fetch's render.
+        The lock waits only jar_wait: a busy profile past it is the caller's
+        to report.
         """
         database = self.profile / jar.DB_NAME
         if not database.exists():
             return []
-        lock = self._lock(until, JAR_LOCK_SECONDS)
+        lock = self._lock(until, self.jar_wait)
         try:
             return jar.read(database)
         finally:

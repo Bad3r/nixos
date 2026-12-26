@@ -20,6 +20,9 @@ SESSION_COOKIE = "kagi_session"
 SIGN_IN = "run `browser-fetch login https://kagi.com` and sign in"
 # Within the plugin's 60 s timeout for the whole command.
 DEADLINE_SECONDS = 45
+# Without the jar there is no session, so a search waits out most renders of
+# another fetch, and still has time for the request.
+JAR_WAIT_SECONDS = 25
 _REDIRECTS = range(300, 400)
 _OK = 200
 

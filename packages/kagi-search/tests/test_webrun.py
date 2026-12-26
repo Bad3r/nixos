@@ -913,6 +913,16 @@ class ScreenshotTest(WebRunTestCase):
         emulator.call({"screenshot": [{"ref_id": PDF_URL, "pageno": 0}]})
         self.assertEqual(len(emulator.convert.calls), 1)
 
+    def test_an_unexpected_conversion_error_costs_one_page(self) -> None:
+        """The other page of the call still opens, and the log has the traceback."""
+        emulator = self.pdf_emulator()
+        emulator.convert = unittest.mock.Mock(side_effect=OSError("cannot fork"))
+        response = emulator.call({"open": [{"ref_id": PDF_URL}, {"ref_id": "https://x.org/"}]})
+        failed, opened = output(response).split(SEPARATOR)
+        self.assertIn(PDF_URL, failed)
+        self.assertIn("hello", opened)
+        self.assertTrue(any("OSError: cannot fork" in line for line in emulator.logged))
+
     def test_fetch_warnings_are_logged(self) -> None:
         """What browser-fetch could not do beside the page goes to the log, not the output."""
         emulator = self.pdf_emulator()
