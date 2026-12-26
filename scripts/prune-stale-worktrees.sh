@@ -21,7 +21,9 @@ usage: ${prog_name} [options]
 
 Detects local branches whose upstream tracking branch is gone after
 'git fetch --all --prune', then removes the matching worktree under the
-scanned roots and deletes the local branch. Dry-run unless --apply.
+scanned roots and deletes the local branch. Also unregisters worktrees with a
+detached HEAD whose directory is gone, unless Git holds unsaved work of theirs.
+Dry-run unless --apply.
 
 options:
   --apply                     perform safe deletions (default: dry-run)
@@ -249,13 +251,17 @@ branch_matches_filters() {
 # Discovery: map worktree directories under the roots to their owning
 # repositories (the main worktree that holds the shared .git directory).
 declare -A repo_set=()
+declare -A found_git_dirs=() # Git directories of the worktrees that the scan found
 
 register_worktree_dir() {
-	local dir common_dir owner
+	local dir common_dir git_dir owner
 	dir="$1"
 	if ! common_dir="$(git -C "${dir}" rev-parse --git-common-dir 2>/dev/null)"; then
 		record_orphan "${dir}" broken-gitdir
 		return
+	fi
+	if git_dir="$(git -C "${dir}" rev-parse --absolute-git-dir)"; then
+		found_git_dirs["$(canonical "${git_dir}")"]=1
 	fi
 	if [[ ${common_dir} != /* ]]; then
 		common_dir="${dir}/${common_dir}"
@@ -871,7 +877,7 @@ process_branch() {
 # A missing worktree with a detached HEAD belongs to no branch, so the branches
 # never lead to it.
 process_detached() {
-	local repo path registered admin_dir operation commits commit history
+	local repo path registered admin_dir operation reason commits commit history
 	local -a pushed
 	repo="$1"
 	# --include asks for branches.
@@ -881,9 +887,12 @@ process_detached() {
 		is_under_roots "${path}" || continue
 		registered="${worktree_registered[${path}]}"
 		admin_dir="$(worktree_admin_dir "${repo}" "${registered}")" || continue
+		# Its directory was moved without "git worktree move" and still works.
+		[[ -z ${found_git_dirs["$(canonical "${admin_dir}")"]:-} ]] || continue
+		reason=""
 		# An unfinished operation also detaches HEAD, and its state is only there.
-		for operation in rebase-merge rebase-apply BISECT_START sequencer MERGE_HEAD; do
-			[[ ! -e ${admin_dir}${operation} ]] || continue 2
+		for operation in rebase-merge rebase-apply BISECT_START sequencer {MERGE,CHERRY_PICK,REVERT}_HEAD; do
+			[[ ! -e ${admin_dir}${operation} ]] || reason=in-use
 		done
 
 		if ! history="$(missing_worktree_history "${repo}" "${registered}")"; then
@@ -905,7 +914,10 @@ process_detached() {
 		[[ -z ${commits} ]] || history+="${history:+$'\n'}commits on no branch: ${commits}"
 		if [[ -n ${history} ]]; then
 			error_msg "keeping missing worktree ${path}: ${history}"
-			record_branch "${repo}" "(detached)" "${path}" skipped unsaved "" ""
+			reason="${reason:-unsaved}"
+		fi
+		if [[ -n ${reason} ]]; then
+			record_branch "${repo}" "(detached)" "${path}" skipped "${reason}" "" ""
 			count_blocked=$((count_blocked + 1))
 		elif [[ ${mode} == dry-run ]]; then
 			record_branch "${repo}" "(detached)" "${path}" would-remove "" "" ""

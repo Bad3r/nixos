@@ -47,8 +47,8 @@ only surface in the journal, not as a failed unit.
 
 ## Safety Model
 
-- Candidates are only branches whose configured upstream is `[gone]` after a
-  successful `git fetch --all --prune`. A failed fetch skips the whole
+- Candidates are branches whose configured upstream is `[gone]` after a
+  successful `git fetch --all --prune`, and missing worktrees with a detached HEAD. A failed fetch skips the whole
   repository for that run.
 - `main`, `master`, the repository default branch, and the branch checked out
   in the primary worktree are never touched.
@@ -62,7 +62,8 @@ only surface in the journal, not as a failed unit.
   When it has staged changes other than `flake.lock`, its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](worktree-recovery.md#missing-worktree).
 - A missing worktree with a detached HEAD is unregistered too, reported as `branch=(detached)`, or `null` in JSON.
   It is skipped as `reason=unsaved`, also with `--force`, when it has such state or its HEAD is or was on a commit that no branch, tag, remote or pull request has.
-  Locked ones, those outside the roots and those in an unfinished rebase, merge or bisect are left alone, and so are all of them with `--include`.
+  One in an unfinished rebase, merge, cherry-pick, revert or bisect is skipped as `reason=in-use`.
+  Locked ones, those outside the roots and those whose directory was moved within the roots are left alone, and so are all of them with `--include`.
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
