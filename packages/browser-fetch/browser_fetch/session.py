@@ -741,6 +741,9 @@ def _capture(page: Page, image: Path, until: float, *, full: bool) -> dict[str, 
         )
     # Playwright writes the file itself, so a full disk is an OSError.
     except (PlaywrightError, OSError) as error:
+        # A partial image would take the space that result.json needs.
+        with contextlib.suppress(OSError):
+            image.unlink(missing_ok=True)
         reason = str(error).partition("\n")[0][:200]
         return {"screenshot": False, "warnings": [f"no screenshot was taken: {reason}"]}
     return {"screenshot": True, "warnings": warnings}

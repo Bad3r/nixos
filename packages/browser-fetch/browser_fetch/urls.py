@@ -100,12 +100,32 @@ def request_host(url: str) -> str:
     return _ascii_host(urlsplit(url).hostname or "")
 
 
+def _resolve_dots(path: str) -> str:
+    """The path without its "." and ".." segments, as the URL standard parses them.
+
+    A browser requests that path, and a segment's dots may be spelled %2e.
+    """
+    segments = path.split("/")
+    kept: list[str] = []
+    for index, segment in enumerate(segments):
+        dots = segment.lower().replace("%2e", ".")
+        if dots not in {".", ".."}:
+            kept.append(segment)
+            continue
+        # The first segment is the empty one before the leading slash.
+        if dots == ".." and len(kept) > 1:
+            kept.pop()
+        if index == len(segments) - 1:
+            kept.append("")
+    return "/".join(kept)
+
+
 def check_url(url: str, max_length: int | None = MAX_URL_LENGTH) -> str:
     """Return the URL to request, with its own scheme; raise UrlError otherwise.
 
     The host is written as the URL standard serializes it, so a Unicode name
-    becomes its A-labels and a numeric host its dotted address. max_length is
-    WebFetch's limit; None is no limit.
+    becomes its A-labels and a numeric host its dotted address, and the path's
+    dot segments are resolved. max_length is WebFetch's limit; None is no limit.
     """
     if max_length is not None and len(url) > max_length:
         msg = "Invalid URL"
@@ -126,7 +146,7 @@ def check_url(url: str, max_length: int | None = MAX_URL_LENGTH) -> str:
     host = _ascii_host(host)
     named = f"[{host}]" if ":" in host else host
     netloc = named if port in {None, DEFAULT_PORTS[parts.scheme]} else f"{named}:{port}"
-    return urlunsplit(parts._replace(netloc=netloc))
+    return urlunsplit(parts._replace(netloc=netloc, path=_resolve_dots(parts.path)))
 
 
 # What stays unescaped once a path or query is decoded and encoded again.
@@ -134,13 +154,16 @@ _KEEP = "/!$&'()*+,;=:@~-._"
 
 
 def escape(url: str) -> str:
-    """The URL with spaces and non-ASCII characters encoded, as browsers do for a Location."""
+    """The URL as browsers request a Location: characters encoded, dot segments resolved.
+
+    Spaces and non-ASCII characters are the ones encoded.
+    """
     parts = urlsplit(url)
     path, query, fragment = (
         quote(part, safe=string.punctuation, errors="surrogateescape")
         for part in (parts.path, parts.query, parts.fragment)
     )
-    return urlunsplit(parts._replace(path=path, query=query, fragment=fragment))
+    return urlunsplit(parts._replace(path=_resolve_dots(path), query=query, fragment=fragment))
 
 
 def canonical(url: str, *, decode: bool = True) -> str:

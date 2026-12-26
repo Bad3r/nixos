@@ -77,6 +77,29 @@ class CheckUrlTest(unittest.TestCase):
         with self.assertRaises(urls.UrlError):
             urls.check_url("https://1.2.3.999/")
 
+    def test_dot_segments_are_resolved_as_the_url_standard_does(self) -> None:
+        """The URL names the path a browser requests, in the request and after a redirect."""
+        for given, wanted in (
+            ("/a/../b", "/b"),
+            ("/a/./b", "/a/b"),
+            ("/a/%2E%2e/b", "/b"),
+            ("/a/.%2e/b/%2e", "/b/"),
+            ("/a/b/..", "/a/"),
+            ("/a/..", "/"),
+            ("/../../a", "/a"),
+            ("/a//../b", "/a/b"),
+            ("/a/.../b/..c", "/a/.../b/..c"),
+            ("/a?x=/../y", "/a?x=/../y"),
+            ("", ""),
+        ):
+            with self.subTest(path=given):
+                self.assertEqual(
+                    urls.check_url(f"https://example.org{given}"), f"https://example.org{wanted}"
+                )
+                self.assertEqual(
+                    urls.escape(f"https://example.org{given}"), f"https://example.org{wanted}"
+                )
+
     def test_escape(self) -> None:
         """Spaces and non-ASCII characters are encoded, escapes and the host stay."""
         self.assertEqual(

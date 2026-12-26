@@ -344,6 +344,8 @@ class DriveTest(unittest.TestCase):
                 self.assertEqual((result["url"], result["status"]), (TARGET, 200))
                 self.assertIn(reason, result["warnings"][0])
                 self.assertFalse(result["screenshot"])
+                if during is not None:
+                    self.assertEqual(list(self.work.glob("*.png")), [])
 
     def test_navigation_blocked_during_the_screenshot_is_reported(self) -> None:
         """A page that leaves the host while it is captured is a redirect, not a page."""
