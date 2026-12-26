@@ -200,18 +200,22 @@ export const register: Register = (on, options) => {
 			timeoutMs: LOOKUP_TIMEOUT_MS,
 		});
 		const local =
-			ran.exitCode === 0 ? ran.stdout.split("\n").filter(Boolean) : [];
+			ran.exitCode === 0 ? ran.stdout.split("\n").filter(Boolean).sort() : [];
 		if (local.length === 0) return verdict;
 		if (e.tool_use_id !== undefined) allowed.set(e.tool_use_id, local);
 		const { hostname } = new URL(url);
-		if (THIS_MACHINE.test(hostname) && local.every((a) => LOOPBACK.test(a))) {
+		const own =
+			THIS_MACHINE.test(hostname) && local.every((a) => LOOPBACK.test(a));
+		if (own || approved.has(`${hostname} ${local}`)) {
+			// An ask that a rule, a hook or another plugin made stays one.
 			const isDefault =
-				verdict.decision === "ask" && !verdict.rule && !verdict.hook;
+				verdict.decision === "ask" &&
+				!verdict.rule &&
+				!verdict.hook &&
+				!verdict.plugin;
 			return isDefault ? { decision: "allow" } : verdict;
 		}
-		if (LOCAL_NAME.test(hostname) || approved.has(`${hostname} ${local}`)) {
-			return verdict;
-		}
+		if (LOCAL_NAME.test(hostname)) return verdict;
 		return {
 			decision: "ask",
 			reason: `${hostname} is on this machine or a local network (${local.join(", ")}).`,
@@ -235,7 +239,10 @@ export const register: Register = (on, options) => {
 		const offset = e.offset ?? 0;
 		const local = allowed.get(e.tool_use_id ?? "") ?? [];
 		allowed.delete(e.tool_use_id ?? "");
-		if (local.length > 0) approved.add(`${new URL(e.url).hostname} ${local}`);
+		const { hostname } = new URL(e.url);
+		if (local.length > 0 && !LOCAL_NAME.test(hostname)) {
+			approved.add(`${hostname} ${local}`);
+		}
 		const started = Date.now();
 		const argv = [
 			command,
