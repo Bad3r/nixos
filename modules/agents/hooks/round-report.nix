@@ -180,7 +180,7 @@ in
               "1 test -f x && echo yes" "1 set -eu; cd sub; cmp a b" "1 [ -d x ] || exit 1; cmp a b" \
               "1 f=src/a && rg foo \\\"\$f\\\"" "1 cd sub && (cd x; rg foo)" "1 (make; rg foo) && cd x" "1 hits=\$(rg foo) # comment" \
               "1 [[ -f x ]] && echo yes" "1 [[ -f x && -f y ]]" "1 LC_ALL=C grep foo f" "1 [ -d x ] && exit 0; cmp a b" \
-              "1 git add -N .; git diff --exit-code" "1 ls; cat f | rg pipefail" "1 set -e; echo start; hits=\$(rg foo);" \
+              "1 git add -N .; git diff --exit-code" "1 ls; cat f | rg pipefail" "1 set -e; echo start; hits=\$(rg foo);" "1 exec 2>&1; ls; cmp a b" \
               "1 (git log && git status) | rg foo" "1 (make && ls) 2>&1 | rg foo" \
               "1 for f in a b; do rg foo \$f; done" "1 { cd sub; rg foo; }" "1 while read -r f; do rg foo \$f; done < list" "1 n=\$(rg -c x f); [ \$n -gt 3 ] && echo many" "1 set -o pipefail; rg foo | head" "8 set -o pipefail; gh pr checks 12 | tail -20" \
               "1 STATUS=\$(gh pr view 12); [ \\\"\$STATUS\\\" = MERGED ]" "1 status=x; [ \$status = y ]" "1 cd x && f=a && [ -f \$f ]" \
@@ -200,7 +200,7 @@ in
               "1 f=\$(make) && rg foo" "1 f=\\\"x \$(make)\\\" && rg foo" "1 cd /nope 2>/dev/null && rg foo" "1 cd /nope &>/dev/null && rg foo" \
               "1 cd /nope >/dev/null 2>&1 && rg foo" "1 make && cat log | (cd sub; cmp a b)" "1 (rg foo; make) && rg foo" \
               "1 out=\$(make) # out=\$(rg foo)" "1 LC_ALL=C make" \
-              "1 set -o pipefail; (rg foo && make) | cmp - b" "1 make && (cd x && ls) | rg foo" "1 set -e; out=\$(make); out=\$(rg foo)" "1 set -e -o posix; out=\$(make; cmp a b)" \
+              "1 set -o pipefail; (rg foo && make) | cmp - b" "1 make && (cd x && ls) | rg foo" "1 set -e; out=\$(make); out=\$(rg foo)" "1 set -e -o posix; out=\$(make; cmp a b)" "1 exec make; cmp a b" \
               "1 make; if true; then exit 1; fi; cmp a b" \
               "1 bad=(); for t in a b; do make \$t || bad+=(\\\"\$t\\\"); done; [ \''${#bad[@]} -eq 0 ] && echo PASS" "1 make || let n+=1; [ \$n = 0 ]" \
               "1 n=0; for t in a b; do make \$t || { echo x; ((n++)); }; done; [ \$n -eq 0 ] && echo PASS" "1 if make; then echo built; ok=1; fi; [ -n \\\"\$ok\\\" ] && echo PASS" \
@@ -220,7 +220,7 @@ in
               payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && echo x > /nope/f && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
             done
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cmp a b | head /nope"}, error: "Exit code 1\nhead: cannot open /nope for reading: No such file or directory"}' | hook log-failure
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (76)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (77)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }

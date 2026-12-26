@@ -97,7 +97,8 @@ ERREXIT = re.compile(
 )
 # With one of these, a command can end before its last statement.
 ENDS_EARLY = re.compile(
-    ERREXIT.pattern + r"|(?:^|[;\n|&({]|\b(?:then|else|do)\s)\s*(?:exit|return)(?![\w-])",
+    ERREXIT.pattern + r"|(?:^|[;\n|&({]|\b(?:then|else|do)\s)\s*"
+    r"(?:(?:exit|return)(?![\w-])|exec\s+(?!\d*[<>])[-\w./$])",
     re.IGNORECASE,
 )
 PIPEFAIL = re.compile(r"\b(?:set|setopt|shopt)\s[^;\n|&]*\bpipe_?fail\b", re.IGNORECASE)
