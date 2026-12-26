@@ -319,6 +319,7 @@ done
 declare -A last_upstream=() # branch -> last-seen commit of its upstream
 declare -A pull_heads=()
 pull_heads_loaded=false
+declare -A branch_in_use=() # branch -> worktree that rebases or bisects it
 declare -A branch_worktree=()
 declare -A worktree_locked=()
 declare -A worktree_registered=() # resolved path -> path as Git has it
@@ -407,19 +408,53 @@ load_worktree_map() {
 			;;
 		esac
 	done < <(git -C "${repo}" worktree list --porcelain -z)
+	load_branches_in_use "${repo}"
+}
+
+# load_branches_in_use <repo>
+# Git refuses to delete a branch that a worktree is rebasing or bisecting, but
+# lists that worktree as detached.
+load_branches_in_use() {
+	local common_dir admin_dir file name worktree
+	branch_in_use=()
+	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"
+	for admin_dir in "${common_dir}/" "${common_dir}"/worktrees/*/; do
+		worktree="${main_worktree}"
+		[[ ${admin_dir} == "${common_dir}/" ]] || worktree="$(linked_worktree_path "${admin_dir}")" || continue
+		for file in rebase-merge/head-name rebase-apply/head-name rebase-merge/update-refs BISECT_START; do
+			[[ -f ${admin_dir}${file} ]] || continue
+			while IFS= read -r name; do
+				# update-refs also lists two commits for each ref.
+				[[ ${file} != */update-refs || ${name} == refs/heads/* ]] || continue
+				name="${name#refs/heads/}"
+				[[ -z ${name} ]] || branch_in_use["${name}"]="${worktree}"
+			done <"${admin_dir}${file}"
+		done
+	done
+}
+
+# linked_worktree_path <admin dir with a trailing slash>
+linked_worktree_path() {
+	local link
+	link="$(cat "$1gitdir" 2>/dev/null)" || return 1
+	# worktree.useRelativePaths stores the link relative to its directory.
+	[[ ${link} == /* ]] || link="$1${link}"
+	readlink -m -- "${link%/.git}"
 }
 
 # missing_worktree_history <repo> <registered path>
-# Commits and stashes that are on no remote, in the submodule repositories that
-# Git keeps for a missing worktree and deletes when it is unregistered.
+# What Git keeps for a missing worktree and deletes when it is unregistered: the
+# autostash of a rebase, and submodule commits and stashes that are on no remote.
 missing_worktree_history() {
-	local common_dir admin_dir link git_dir
+	local common_dir admin_dir worktree git_dir autostash
 	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 1
 	for admin_dir in "${common_dir}"/worktrees/*/; do
-		link="$(cat "${admin_dir}gitdir" 2>/dev/null)" || continue
-		# worktree.useRelativePaths stores the link relative to its directory.
-		[[ ${link} == /* ]] || link="${admin_dir}${link}"
-		[[ $(readlink -m -- "${link%/.git}") == "$(readlink -m -- "$2")" ]] || continue
+		worktree="$(linked_worktree_path "${admin_dir}")" || continue
+		[[ ${worktree} == "$(readlink -m -- "$2")" ]] || continue
+		# Only these files name what a rebase with rebase.autoStash set aside.
+		for autostash in "${admin_dir}"rebase-{merge,apply}/autostash; do
+			[[ ! -s ${autostash} ]] || printf 'uncommitted changes set aside by the rebase: %s\n' "$(<"${autostash}")"
+		done
 		[[ -d ${admin_dir}modules ]] || return 0
 		while IFS= read -r -d '' git_dir; do
 			git_dir="${git_dir%/HEAD}"
@@ -439,12 +474,20 @@ submodule_history() (
 	export GIT_DIR="$1" GIT_WORK_TREE=/
 	# Git cannot list the reflog of an unborn HEAD, which may still name commits.
 	git rev-parse --verify --quiet HEAD >/dev/null || return 1
+	# Git ignores a reflog that it cannot open.
+	[[ ! -e $1/logs || (-d $1/logs && -x $1/logs) ]] || return 1
+	[[ ! -e $1/logs/HEAD || (-f $1/logs/HEAD && -r $1/logs/HEAD) ]] || return 1
 	# The reflog has the commits that a detached HEAD has moved away from.
 	reflog="$(git reflog show --format=%H HEAD --)" || return 1
 	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
 	git log --format="unpushed commit in $2: %h %s" \
-		--exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- &&
-		git stash list --format="stash in $2: %gs"
+		--exclude=refs/stash --exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- || return 1
+	stashes="$(git stash list --format="stash in $2: %gs")" || return 1
+	# The list comes from the reflog, which can be gone while the stash is not.
+	if [[ -z ${stashes} ]] && git show-ref --verify --quiet refs/stash; then
+		stashes="$(git log -1 --format="stash in $2: %s" refs/stash --)" || return 1
+	fi
+	[[ -z ${stashes} ]] || printf '%s\n' "${stashes}"
 )
 
 default_branch_of() {
@@ -556,6 +599,21 @@ process_branch() {
 	worktree="${branch_worktree[${branch}]:-none}"
 	drift=""
 
+	if ! branch_matches_filters "${branch}"; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped excluded "" ""
+		return
+	fi
+
+	if [[ ${branch} == main || ${branch} == master || ${branch} == "${repo_default_branch}" ]]; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped protected "" ""
+		return
+	fi
+
+	if [[ ${branch} == "${main_branch}" || ${worktree} == "${main_worktree}" ]]; then
+		record_branch "${repo}" "${branch}" "${worktree}" skipped checked-out "" ""
+		return
+	fi
+
 	if [[ -n ${last_upstream[${branch}]:-} ]]; then
 		# A branch behind its upstream has nothing of its own.
 		if git -C "${repo}" merge-base --is-ancestor "${tip}" "${last_upstream[${branch}]}" 2>/dev/null; then
@@ -570,18 +628,16 @@ process_branch() {
 		pushed=verified
 	fi
 
-	if ! branch_matches_filters "${branch}"; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped excluded "${pushed}" ""
-		return
-	fi
-
-	if [[ ${branch} == main || ${branch} == master || ${branch} == "${repo_default_branch}" ]]; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped protected "${pushed}" ""
-		return
-	fi
-
-	if [[ ${branch} == "${main_branch}" || ${worktree} == "${main_worktree}" ]]; then
-		record_branch "${repo}" "${branch}" "${worktree}" skipped checked-out "${pushed}" ""
+	if [[ -n ${branch_in_use[${branch}]:-} ]]; then
+		worktree="${branch_in_use[${branch}]}"
+		if [[ ! -d ${worktree} ]]; then
+			if ! missing_history="$(missing_worktree_history "${repo}" "${worktree}")"; then
+				missing_history+="${missing_history:+$'\n'}unreadable submodule history"
+			fi
+			[[ -z ${missing_history} ]] || error_msg "missing worktree ${worktree}: ${missing_history}"
+		fi
+		record_branch "${repo}" "${branch}" "${worktree}" skipped in-use "${pushed}" ""
+		count_blocked=$((count_blocked + 1))
 		return
 	fi
 
@@ -725,7 +781,7 @@ process_repo() {
 		fi
 		process_branch "${repo}" "${branch}" "${tip}"
 	done < <(git -C "${repo}" for-each-ref \
-		--format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
+		--format='%(refname:lstrip=2)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
 
 	# No 'git worktree prune': the next run would take a skipped candidate whose
 	# worktree it unregistered for a branch without one, and delete it.
