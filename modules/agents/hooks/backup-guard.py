@@ -899,9 +899,13 @@ class InPlace:
 
     def read(self, args: list[str]) -> None:
         """Read a whole argument list."""
-        for word in args:
+        words = iter(args)
+        for word in words:
             if self.skip_next:
                 self.skip_next = False
+            elif word == "--":
+                self.files.extend(words)
+                break
             elif word.startswith("--in-place="):
                 self.suffix = word.partition("=")[2] or self.suffix
             elif word in {"--expression", "--file"}:

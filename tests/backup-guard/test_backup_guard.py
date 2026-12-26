@@ -251,6 +251,13 @@ class BackupGuardProperties(unittest.TestCase):
         copy_reason = GUARD.evaluate(bash("cp config config.bak"))
         self.assertIn("uncommitted", copy_reason)
 
+    def test_editor_filenames_after_double_dash(self) -> None:
+        """An editor can read a file literally named -i.bak."""
+        for command in ("sed -n -e p", "perl -ne 'print'"):
+            with self.subTest(command=command):
+                self.assertFalse(denied(bash(f"{command} -- -i.bak record.txt")))
+                self.assertTrue(denied(bash(f"{command} -i.bak -- -input")))
+
 
 if __name__ == "__main__":
     unittest.main()
