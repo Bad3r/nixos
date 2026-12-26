@@ -86,6 +86,49 @@ class ParsePageTest(unittest.TestCase):
         with self.assertRaisesRegex(UnrecognizedPageError, r"title: Maintenance\)"):
             parse_page("<title>Maintenance</title><p>down</p>")
 
+    def test_template_elements_are_ignored(self) -> None:
+        """Markup and text inside <template> never count as results, snippets, or no-results."""
+        fake_hit = (
+            '<template><div class="search-result"><h3>'
+            '<a class="__sri_title_link" href="https://fake.example/">Fake</a>'
+            "</h3></div></template>"
+        )
+        with self.assertRaises(UnrecognizedPageError):
+            parse_page(fake_hit)
+        with self.assertRaises(UnrecognizedPageError):
+            parse_page('<template><ul class="no-results-options"></ul></template>')
+        with self.assertRaisesRegex(UnrecognizedPageError, r"title: none\)"):
+            parse_page("<template><title>Wrong</title></template><p>down</p>")
+        with_real = (
+            fake_hit
+            + '<div class="search-result"><h3>'
+            + '<a class="__sri_title_link" href="https://nixos.org/">NixOS</a></h3>'
+            + '<div class="__sri-desc">Real<template><span>Hidden</span>'
+            + "<template><div>x</div></template><span>y</span></template> text</div></div>"
+        )
+        self.assertEqual(
+            parse_page(with_real),
+            [Hit("NixOS", "https://nixos.org/", "Real text")],
+        )
+        with self.assertRaises(UnrecognizedPageError):
+            parse_page(
+                '<html><body><template></body><div class="search-result"><h3>'
+                '<a class="__sri_title_link" href="https://fake.example/">Fake</a>'
+                "</h3></div></template></body></html>"
+            )
+        unmatched_close = (
+            '<div class="search-result"><h3>'
+            '<a class="__sri_title_link" href="https://nixos.org/">NixOS</a></h3>'
+            '<div class="__sri-desc">Real<template></div></div>'
+            '<div class="search-result"><h3>'
+            '<a class="__sri_title_link" href="https://fake.example/">Fake</a>'
+            "</h3></div></template> text</div></div>"
+        )
+        self.assertEqual(
+            parse_page(unmatched_close),
+            [Hit("NixOS", "https://nixos.org/", "Real text")],
+        )
+
 
 class HostTest(unittest.TestCase):
     """Hosts of plain and ambiguous URLs."""

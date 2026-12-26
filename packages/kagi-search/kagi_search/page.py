@@ -92,13 +92,24 @@ class _Parser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.stack: list[str] = []
+        self.skip_tag: str | None = None
+        self.skip_depth = 0
         self.frame: _Frame | None = None
         self.hits: list[Hit] = []
         self.no_results = False
         self.page_title: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        values = dict(attrs)
+        if self.skip_tag is not None:
+            if tag == self.skip_tag:
+                self.skip_depth += 1
+            return
+        if tag in RAW_TEXT:
+            self.skip_tag, self.skip_depth = tag, 1
+            return
+        self._open(tag, dict(attrs))
+
+    def _open(self, tag: str, values: dict[str, str | None]) -> None:
         classes = set((values.get("class") or "").split())
         if "no-results-options" in classes:
             self.no_results = True
@@ -123,6 +134,12 @@ class _Parser(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
+        if self.skip_tag is not None:
+            if tag == self.skip_tag:
+                self.skip_depth -= 1
+                if self.skip_depth == 0:
+                    self.skip_tag = None
+            return
         if tag not in self.stack:
             return
         while self.stack:
@@ -150,7 +167,7 @@ class _Parser(HTMLParser):
                 self.hits.append(Hit(_text(frame.title), frame.href, _text(frame.desc or [])))
 
     def handle_data(self, data: str) -> None:
-        if self.stack and self.stack[-1] in RAW_TEXT:
+        if self.skip_tag is not None:
             return
         if self.stack and self.stack[-1] == "title":
             self.page_title.append(data)
