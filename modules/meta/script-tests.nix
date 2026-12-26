@@ -38,6 +38,7 @@ let
       packages = _: [ nixosConfigurations.songbird.config.programs.rip.extended.expirePackage ];
       extraInputs = pkgs: [
         pkgs.trash-cli
+        pkgs.gnugrep
         pkgs.gnused
       ];
     };

@@ -44,6 +44,16 @@ let
         ];
         text = ''
           trash_dir=$1
+
+          # trash-put moves a directory together with the mounts inside it, and
+          # trash-empty would delete what is on them.
+          while read -r _ _ _ _ mount_point _; do
+            if [[ $mount_point == "$trash_dir/files/"* ]]; then
+              printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
+              exit 1
+            fi
+          done </proc/self/mountinfo
+
           trash-empty -f --trash-dir "$trash_dir" 10
 
           # trash-empty exits 0 when it cannot delete an entry, and drops its
@@ -211,7 +221,8 @@ let
             User = owner;
             # Trashed directories can be read-only, or hold files of another
             # user, such as those of a rootless container. These capabilities
-            # delete them, and only below the trash directory.
+            # delete them. The owner can replace a directory in the trash with a
+            # link, so everything outside it is read-only or hidden.
             AmbientCapabilities = [
               "CAP_DAC_OVERRIDE"
               "CAP_FOWNER"
@@ -223,6 +234,10 @@ let
             ProtectSystem = "strict";
             ReadWritePaths = [ cfg.trashPath ];
             PrivateTmp = true;
+            PrivateDevices = true;
+            InaccessiblePaths = [ "/dev/shm" ];
+            ProtectKernelTunables = true;
+            ProtectControlGroups = true;
             NoNewPrivileges = true;
             ExecStart = lib.escapeShellArgs [
               (lib.getExe cfg.expirePackage)
