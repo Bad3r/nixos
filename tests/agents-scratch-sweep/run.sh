@@ -59,7 +59,8 @@ touch "$sessions/partly-read/file"
 if agents-scratch-sweep-test-subject >"$output" 2>&1; then fail 'an unreadable session folder went unreported'; fi
 
 [[ ! -e $sessions/idle ]] || fail 'an idle session folder is left'
-[[ -d $SCRATCH_ROOT/.Trash-$UID/files/idle ]] || fail 'the idle session folder is not in the trash of the scratch root'
+trashed=("$SCRATCH_ROOT/.Trash-$UID"/files/idle.*/work)
+[[ -d ${trashed[0]} ]] || fail 'the idle session folder is not in the trash of the scratch root'
 printf 'PASS an idle session folder goes to the trash\n'
 [[ -e $sessions/fresh/work/file ]] || fail 'a session folder with a fresh file was trashed'
 printf 'PASS a session folder with a fresh file stays\n'
