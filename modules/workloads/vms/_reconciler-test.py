@@ -44,6 +44,62 @@ def run_stage(
     return output.getvalue()
 
 
+def check_wrong_source_hash(root: Path, media_dir: Path, manifest_path: Path) -> None:
+    """A source with the wrong hash fails and removes only an outdated copy."""
+    target = media_dir / "installer"
+    source = root / "source.iso"
+    source.write_bytes(b"new")
+    digest = (hashlib.sha256(b"new").hexdigest(), source.stat().st_mtime_ns)
+    manifest = {"installer": {"source": str(source), "sha256": hashlib.sha256(b"v2").hexdigest()}}
+    for staged, kept in ((b"v1", False), (b"v2", True)):
+        target.write_bytes(staged)
+        raised = False
+        with (
+            patch.object(reconciler, "copy_as_owner", return_value=digest),
+            patch.object(reconciler, "restore_ownership"),
+        ):
+            try:
+                run_stage(manifest, media_dir, manifest_path)
+            except reconciler.ReconcileError:
+                raised = True
+        expect(raised, "a source with the wrong hash did not fail")
+        expect(target.exists() == kept, f"staged copy {staged!r}: expected kept={kept}")
+
+
+def check_failure_isolation(root: Path, media_dir: Path, manifest_path: Path) -> None:
+    """A failed copy names every failure, drops outdated copies and still prunes."""
+    source = root / "source.iso"
+    source.write_bytes(b"new")
+    wanted = hashlib.sha256(b"v2").hexdigest()
+    manifest = {
+        "a-pinned": {"source": str(source), "sha256": wanted},
+        "b-pinned": {"source": str(source), "sha256": wanted},
+        "c-unpinned": {"source": str(source)},
+    }
+    for name in (*manifest, "undeclared"):
+        (media_dir / name).write_bytes(b"v1")
+    message = ""
+    with (
+        patch.object(reconciler, "copy_as_owner", side_effect=OSError("disk full")),
+        patch.object(reconciler, "restore_ownership"),
+    ):
+        try:
+            run_stage(manifest, media_dir, manifest_path)
+        except reconciler.ReconcileError as error:
+            message = str(error)
+    expected = "; ".join(f"{name}: disk full" for name in manifest)
+    expect(message == expected, f"failures not all reported: {message!r}")
+    left = [entry.name for entry in media_dir.iterdir()]
+    expect(left == ["c-unpinned"], f"unexpected staged files: {left}")
+    (media_dir / "c-unpinned").unlink()
+
+
+def check_present_sources(root: Path, media_dir: Path, manifest_path: Path) -> None:
+    """Exercise stage_media for present sources that cannot be staged."""
+    check_wrong_source_hash(root, media_dir, manifest_path)
+    check_failure_isolation(root, media_dir, manifest_path)
+
+
 def main() -> None:
     """Exercise stage_media for missing sources across staged file states."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -135,6 +191,8 @@ def main() -> None:
         )
         expect(not target.exists(), "absent file unexpectedly appeared")
         expect("is not staged" in out, f"missing not-staged warning: {out!r}")
+
+        check_present_sources(root, media_dir, manifest_path)
 
 
 if __name__ == "__main__":
