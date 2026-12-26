@@ -317,6 +317,8 @@ done
 
 # Per-repo working state, populated by load_repo_state.
 declare -A last_upstream=() # branch -> last-seen commit of its upstream
+declare -A remote_tips=()   # tracking ref -> its commit after the fetch
+declare -A dry_changes=()   # ref that a dry run did not change -> its commit or [gone]
 declare -A pull_heads=()
 pull_heads_loaded=false
 declare -A branch_in_use=() # branch -> worktree that rebases or bisects it
@@ -326,11 +328,23 @@ declare -A worktree_registered=() # resolved path -> path as Git has it
 main_worktree=""
 main_branch=""
 
-# Fetching with --prune deletes the tracking refs of the candidates, in a dry run
-# too. refs/prune-upstream keeps their commits for the runs that follow.
+# Fetching with --prune deletes the tracking refs of the candidates.
+# refs/prune-upstream keeps their commits for the runs that follow.
+# A dry run deletes none, so it only reads.
 remember_upstreams() {
 	local repo branch tracking_ref sha
 	repo="$1"
+	last_upstream=()
+	if [[ ${mode} == dry-run ]]; then
+		load_recorded_upstreams "${repo}"
+		while read -r branch tracking_ref; do
+			[[ ${tracking_ref} == refs/remotes/* ]] || continue
+			if sha="$(git -C "${repo}" rev-parse --verify --quiet "${tracking_ref}")"; then
+				last_upstream["${branch}"]="${sha}"
+			fi
+		done < <(git -C "${repo}" for-each-ref --format='%(refname:lstrip=2) %(upstream)' refs/heads)
+		return
+	fi
 	# First, because a leftover "a" would block recording "a/b".
 	while IFS= read -r branch; do
 		git -C "${repo}" show-ref --verify --quiet "refs/heads/${branch}" ||
@@ -344,11 +358,53 @@ remember_upstreams() {
 		fi
 	done < <(git -C "${repo}" for-each-ref --format='%(refname:lstrip=2) %(upstream)' refs/heads) |
 		git -C "${repo}" update-ref --stdin || return 1
+	load_recorded_upstreams "${repo}"
+}
 
-	last_upstream=()
+load_recorded_upstreams() {
+	local branch sha
 	while read -r branch sha; do
 		last_upstream["${branch}"]="${sha}"
-	done < <(git -C "${repo}" for-each-ref --format='%(refname:lstrip=2) %(objectname)' refs/prune-upstream)
+	done < <(git -C "$1" for-each-ref --format='%(refname:lstrip=2) %(objectname)' refs/prune-upstream)
+}
+
+# fetch_remotes <repo>
+# Sets remote_tips to the tracking refs as an apply run leaves them. A dry run
+# downloads new commits but changes no ref, and records the changes in dry_changes.
+fetch_remotes() {
+	local repo changes line ref sha symref
+	local -a options=(--all --prune --quiet)
+	repo="$1"
+	remote_tips=()
+	dry_changes=()
+	if [[ ${mode} == dry-run ]]; then
+		# --quiet would hide the changes.
+		options=(--all --prune --no-progress --dry-run --porcelain)
+	fi
+	# Automatic maintenance unregisters missing worktrees without a check.
+	changes="$(git -C "${repo}" -c maintenance.auto=false fetch "${options[@]}")" || return 1
+
+	while read -r ref sha symref; do
+		# <remote>/HEAD only repeats another ref.
+		[[ -n ${symref} ]] || remote_tips["${ref}"]="${sha}"
+	done < <(git -C "${repo}" for-each-ref --format='%(refname) %(objectname) %(symref)' refs/remotes)
+	[[ ${mode} == dry-run ]] || return 0
+
+	# Each line is "<flag> <old commit> <new commit> <ref>"; the flag can be a space.
+	while IFS= read -r line; do
+		read -r _ sha ref <<<"${line:2}"
+		# "!" marks a rejected change.
+		[[ -n ${ref} && ${line} != '!'* ]] || continue
+		[[ ${line} != -* ]] || sha="[gone]"
+		dry_changes["${ref}"]="${sha}"
+	done <<<"${changes}"
+	for ref in "${!dry_changes[@]}"; do
+		if [[ ${dry_changes[${ref}]} == "[gone]" ]]; then
+			unset "remote_tips[${ref}]"
+		elif [[ ${ref} == refs/remotes/* ]]; then
+			remote_tips["${ref}"]="${dry_changes[${ref}]}"
+		fi
+	done
 }
 
 # is_on_remote <repo> <tip>
@@ -356,11 +412,12 @@ remember_upstreams() {
 # head. GitHub keeps refs/pull/<n>/head after the branch is deleted, in the
 # repository that the pull request was opened against.
 is_on_remote() {
-	local repo remote tip containing heads sha
+	local repo remote tip missing heads sha
 	repo="$1"
 	tip="$2"
-	containing="$(git -C "${repo}" for-each-ref --count=1 --contains "${tip}" refs/remotes)" || return 1
-	[[ -z ${containing} ]] || return 0
+	missing="$(printf '%s\n' "${tip}" "${remote_tips[@]/#/^}" |
+		git -C "${repo}" rev-list --max-count=1 --stdin)" || return 1
+	[[ -n ${missing} ]] || return 0
 	if [[ ${pull_heads_loaded} == false ]]; then
 		pull_heads_loaded=true
 		while IFS= read -r remote; do
@@ -793,10 +850,8 @@ process_repo() {
 		return
 	fi
 
-	local fetch_err
-	# Automatic maintenance unregisters missing worktrees without a check.
-	if ! fetch_err="$(git -C "${repo}" -c maintenance.auto=false fetch --all --prune --quiet 2>&1)"; then
-		error_msg "fetch failed for ${repo}: ${fetch_err}"
+	if ! fetch_remotes "${repo}"; then
+		error_msg "fetch failed for ${repo}"
 		record_repo "${repo}" failed
 		count_blocked=$((count_blocked + 1))
 		return
@@ -810,6 +865,7 @@ process_repo() {
 	# IFS whitespace and shift fields for branches without an upstream.
 	while IFS=$'\x1f' read -r branch upstream track tip; do
 		[[ -n ${branch} ]] || continue
+		[[ -z ${upstream} ]] || track="${dry_changes[${upstream}]:-${track}}"
 		if [[ ${track} != "[gone]" ]]; then
 			if [[ -n ${upstream} ]]; then
 				count_still_remote=$((count_still_remote + 1))
@@ -820,7 +876,7 @@ process_repo() {
 		fi
 		process_branch "${repo}" "${branch}" "${tip}"
 	done < <(git -C "${repo}" for-each-ref \
-		--format='%(refname:lstrip=2)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
+		--format='%(refname:lstrip=2)%1f%(upstream)%1f%(upstream:track)%1f%(objectname)' refs/heads)
 
 	# No 'git worktree prune': the next run would take a skipped candidate whose
 	# worktree it unregistered for a branch without one, and delete it.

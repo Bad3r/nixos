@@ -176,6 +176,56 @@ test_dry_run_reports_and_preserves() {
 	pass
 }
 
+test_dry_run_changes_no_ref() {
+	local out before
+	make_fixture dryrefs
+	add_worktree_branch feat/gone "${root}/proj/gone"
+	add_worktree_branch feat/recreated "${root}/proj/recreated"
+	add_worktree_branch feat/merged "${root}/proj/merged"
+	git -C "${root}/proj/merged" commit -q --allow-empty -m "merged on the remote"
+	git -C "${root}/proj/merged" push -q origin feat/merged:main
+	git -C "${root}/proj/recreated" fetch -q origin
+	# The remote has these states, but the tracking refs do not show them yet.
+	git -C "${repo}" update-ref refs/remotes/origin/main main
+	git -C "${repo}" update-ref -d refs/remotes/origin/feat/recreated
+	delete_on_origin feat/gone
+	delete_on_origin feat/merged
+	before="$(git -C "${repo}" for-each-ref)"
+
+	out="${tmpdir}/dryrefs.out"
+	run_sut "${out}" --root "${root}"
+	[[ ${sut_status} -eq 0 ]] || fail "dry-refs: expected exit 0, got ${sut_status}" "${out}"
+	assert_contains "${out}" "branch=feat/gone .*state=would-remove .*pushed=verified" "dry-refs"
+	assert_contains "${out}" "branch=feat/merged .*state=would-remove .*pushed=verified" "dry-refs"
+	assert_not_contains "${out}" "branch=feat/recreated" "dry-refs"
+	[[ $(git -C "${repo}" for-each-ref) == "${before}" ]] || fail "dry-refs: the dry run changed a ref" "${out}"
+
+	run_sut "${out}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "dry-refs: apply: expected exit 0, got ${sut_status}" "${out}"
+	assert_branch_absent feat/gone "dry-refs"
+	assert_branch_absent feat/merged "dry-refs"
+	assert_branch_exists feat/recreated "dry-refs"
+	pass
+}
+
+# A tracking ref that the fetch would prune is not on the remote any more.
+test_dry_run_does_not_trust_a_ref_that_is_gone() {
+	local out
+	make_fixture drystale
+	add_worktree_branch feat/local "${root}/proj/local"
+	git -C "${root}/proj/local" commit -q --allow-empty -m "work"
+	git -C "${root}/proj/local" push -q origin feat/local:feat/copy
+	delete_on_origin feat/local
+	delete_on_origin feat/copy
+
+	out="${tmpdir}/drystale.out"
+	run_sut "${out}" --root "${root}"
+	assert_contains "${out}" "branch=feat/local .*state=skipped reason=unpushed" "dry-stale"
+	run_sut "${out}" --root "${root}" --apply
+	assert_contains "${out}" "branch=feat/local .*state=skipped reason=unpushed" "dry-stale"
+	pass
+}
+
 test_apply_removes_branch_worktree_and_backs_up() {
 	local out wt tip
 	make_fixture apply
@@ -340,8 +390,7 @@ test_removes_branch_behind_its_upstream() {
 	git -C "${wt}" reset -q --hard HEAD^
 	delete_on_origin feat/gamma
 
-	# The dry run deletes the tracking ref. A branch that is gone leaves a record
-	# in the way of a new one.
+	# A branch that is gone leaves a record in the way of a new one.
 	git -C "${repo}" update-ref refs/prune-upstream/feat HEAD
 	out="${tmpdir}/behind.out"
 	run_sut "${out}" --root "${root}"
@@ -956,6 +1005,8 @@ test_json_output_is_valid() {
 }
 
 test_dry_run_reports_and_preserves
+test_dry_run_changes_no_ref
+test_dry_run_does_not_trust_a_ref_that_is_gone
 test_apply_removes_branch_worktree_and_backs_up
 test_protects_master_branch
 test_protects_branch_checked_out_in_primary_worktree
