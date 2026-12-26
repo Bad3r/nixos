@@ -77,7 +77,7 @@ workloads.media.<name> = {
 `workloads-vm-media.service` copies each source to `/var/lib/workloads/media/<name>` as a root-owned file that QEMU can read.
 It reads the source with the owner's permissions and accepts only a regular file, so a symlink to a root-only file or a device stages nothing.
 It copies again only when the size or modification time changes, checks the optional hash on every run, and deletes staged files without a declaration.
-When a source is missing, the unit keeps a staged file that matches the declared hash or has none declared, and removes a mismatched file or a symlink; a present source with the wrong hash fails the unit.
+When a source is missing, the unit keeps a staged file that matches the declared hash or has none declared, and removes a mismatched file or a symlink; a present source with the wrong hash fails the unit and removes a mismatched staged file.
 A partial copy never stays behind, and a hash mismatch publishes nothing.
 libvirt hands an attached image to `qemu-libvirtd` and never gives it back; the next run of the unit, at boot or a switch, resets owner and mode.
 Names are lowercase letters, digits, `.`, `_`, and `-`, starting with a letter or digit.

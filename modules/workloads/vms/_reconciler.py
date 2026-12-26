@@ -711,14 +711,23 @@ def stage_media(manifest_path: Path, directory: Path, owner: str) -> None:
         if not source.exists():
             if keep_declared_staged(target, expected_sha256):
                 if expected_sha256 is None:
-                    warn(f"{source} is missing; retaining {target} without a declared SHA-256")
+                    warn(
+                        f"{source} is missing; retaining {target} without a declared SHA-256, "
+                        "possibly from an earlier source; put it in place and run "
+                        "`sudo systemctl restart workloads-vm-media.service`"
+                    )
                 continue
             warn(
                 f"{source} is missing, so '{name}' is not staged; put it in place and run "
                 "`sudo systemctl restart workloads-vm-media.service`"
             )
             continue
-        stage(name, source, target, expected_sha256, owner)
+        try:
+            stage(name, source, target, expected_sha256, owner)
+        except ReconcileError:
+            # Guests only check that the file exists, so an outdated copy must not stay.
+            keep_declared_staged(target, expected_sha256)
+            raise
 
     for entry in sorted(directory.iterdir()):
         if entry.name in manifest:
