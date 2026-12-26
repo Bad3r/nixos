@@ -181,7 +181,7 @@ in
               "1 f=src/a && rg foo \\\"\$f\\\"" "1 cd sub && (cd x; rg foo)" "1 (make; rg foo) && cd x" "1 hits=\$(rg foo) # comment" \
               "1 [[ -f x ]] && echo yes" "1 [[ -f x && -f y ]]" "1 LC_ALL=C grep foo f" "1 [ -d x ] && exit 0; cmp a b" \
               "1 git add -N .; git diff --exit-code" "1 ls; cat f | rg pipefail" "1 set -e; echo start; hits=\$(rg foo);" "1 exec 2>&1; ls; cmp a b" "1 cd sub || exit 1; git log -3; rg foo" "1 if [ -d a ]; then ls a; fi; [ -f y ]" "1 cat log | LC_ALL=C grep -q foo && echo hit; [ -f y ]" "1 n=\$(git log | grep -c x); [ \$n -gt 3 ]" "1 cd sub && ls; [ -f x ]" \
-              "1 i=0; for f in a b; do i=\$((i+1)); echo \$i; done; [ -f y ]" "1 rg foo; echo \$?; [ -f y ]" "1 ls -la; git status --short; test -f y" "1 f=a && ls; [ -f \$f ]" "1 grep -q foo x && echo hit; [ -f y ]" \
+              "1 i=0; for f in a b; do i=\$((i+1)); echo \$i; done; [ -f y ]" "1 rg foo; echo \$?; [ -f y ]" "1 ls -la; git status --short; test -f y" "1 while read -r f; do echo \$f; done < list; [ -f y ]" "1 (cd x; ls) > log 2>&1; [ -f y ]" "1 f=a && ls; [ -f \$f ]" "1 grep -q foo x && echo hit; [ -f y ]" \
               "1 (git log && git status) | rg foo" "1 (make && ls) 2>&1 | rg foo" \
               "1 for f in a b; do rg foo \$f; done" "1 { cd sub; rg foo; }" "1 while read -r f; do rg foo \$f; done < list" "1 n=\$(rg -c x f); [ \$n -gt 3 ] && echo many" "1 set -o pipefail; rg foo | head" "8 set -o pipefail; gh pr checks 12 | tail -20" \
               "1 STATUS=\$(gh pr view 12); [ \\\"\$STATUS\\\" = MERGED ]" "1 status=x; [ \$status = y ]" "1 cd x && f=a && [ -f \$f ]" \
@@ -210,7 +210,10 @@ in
               "1 [ \\\"\$(make 2>&1 >/dev/null && echo ok)\\\" = ok ] && echo PASS" "1 n=\$(pytest -q 2>&1 | grep -c FAILED); [ \$n -eq 0 ] && echo PASS" "1 [ -z \\\"\$(make 2>&1 | grep error)\\\" ]" \
               "1 make | grep -q ok && touch ok; [ -e ok ]" "1 bad=\$(for t in a b; do if ! make \$t >/dev/null 2>&1; then echo \$t; fi; done); [ -z \\\"\$bad\\\" ] && echo PASS" \
               "1 if [ -d x ]; then if make; then touch ok; fi; fi; [ -e ok ] && echo PASS" \
-              "1 errors=\$(ruff check . 2>&1); [ -z \\\"\$errors\\\" ] && echo PASS" "1 if make | grep -q ok; then touch ok; fi; [ -e ok ]" "1 if ! make; then touch bad; fi; [ ! -e bad ]" "1 r=\`make && echo ok\`; [ \\\"\$r\\\" = ok ]" "1 [ -z \\\"\$(for t in a b; do make \$t || echo \$t; done)\\\" ]" \
+              "1 errors=\$(ruff check . 2>&1); [ -z \\\"\$errors\\\" ] && echo PASS" "1 gh pr checks 12; [ \$? -eq 0 ] && echo green" \
+              "1 jq -e .x f; [ \$? = 0 ]" \
+              "1 n=0; until curl -sf localhost >/dev/null; do n=\$((n+1)); [ \$n -ge 30 ] && break; done; [ \$n -lt 30 ]" \
+              "1 read -r n < <(pytest -q 2>&1 | grep -c FAILED); [ \$n -eq 0 ]" "1 if make | grep -q ok; then touch ok; fi; [ -e ok ]" "1 if ! make; then touch bad; fi; [ ! -e bad ]" "1 r=\`make && echo ok\`; [ \\\"\$r\\\" = ok ]" "1 [ -z \\\"\$(for t in a b; do make \$t || echo \$t; done)\\\" ]" \
               "1 make; if true; then exit 1; fi; cmp a b" \
               "1 bad=(); for t in a b; do make \$t || bad+=(\\\"\$t\\\"); done; [ \''${#bad[@]} -eq 0 ] && echo PASS" "1 make || let n+=1; [ \$n = 0 ]" \
               "1 n=0; for t in a b; do make \$t || { echo x; ((n++)); }; done; [ \$n -eq 0 ] && echo PASS" "1 if make; then echo built; ok=1; fi; [ -n \\\"\$ok\\\" ] && echo PASS" \
@@ -236,10 +239,13 @@ in
               "set -o pipefail; pytest -q 2>&1 | grep -q passed && echo PASS" \
               "set -e; pytest -q > test.log; grep -q passed test.log && echo ok" \
               "tsc > tsc.log || exit 1; cmp a b" \
+              "gh pr checks 12 > checks.log || exit 1; cmp a b" \
+              "set -euo pipefail; pytest -q | tail -1 > summary.txt; grep -q passed summary.txt && echo ok" \
+              "set -e; { ruff check .; pytest -q; } > checks.log; grep -q passed checks.log && echo ok" \
               "out=\$(pytest -q 2>&1) || exit 1; cmp a b"; do
               payload "{tool_name: \"Bash\", tool_input: {command: \"$command\"}, error: \"Exit code 1\"}" | hook log-failure
             done
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (102)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (109)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }
