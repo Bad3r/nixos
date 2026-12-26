@@ -71,11 +71,35 @@ worktree_state() {
     git status --porcelain=v1 --untracked-files=all --ignored=matching |
       sed -E "${sed_script}" |
       sed "s#^\(...\)#\1${displaypath}/#"
-    # The reflog has the commits that a detached HEAD has moved away from.
-    git log --format="unpushed commit in ${displaypath}: %h %s" \
-      HEAD $(git reflog show --format=%H HEAD) --branches --not --remotes
-    git stash list --format="stash in ${displaypath}: %gs"
-  '
+  ' || printf 'unreadable submodule status\n'
+	submodule_history "$1"
+}
+
+# Submodule commits and stashes that are on no remote, also of submodules that
+# are not checked out now: their repositories stay in the worktree's git directory.
+submodule_history() {
+	local git_dir modules_dir head name
+	modules_dir="$(git -C "$1" rev-parse --absolute-git-dir)/modules"
+	{
+		git -C "$1" submodule foreach --quiet --recursive 'git rev-parse --absolute-git-dir' || true
+		shopt -s globstar nullglob dotglob
+		for head in "${modules_dir}"/**/HEAD; do
+			[[ ! -d ${head%/*}/objects ]] || printf '%s\n' "${head%/*}"
+		done
+	} | sort -u | while IFS= read -r git_dir; do
+		name="${git_dir#"${modules_dir}/"}"
+		# core.worktree can name a directory that is gone.
+		(
+			export GIT_DIR="${git_dir}" GIT_WORK_TREE=/
+			commits=(--branches)
+			if git rev-parse --verify --quiet HEAD >/dev/null; then
+				# The reflog has the commits that a detached HEAD has moved away from.
+				mapfile -t -O 1 commits < <(printf 'HEAD\n' && git reflog show --format=%H HEAD)
+			fi
+			git log --format="unpushed commit in ${name}: %h %s" "${commits[@]}" --not --remotes &&
+				git stash list --format="stash in ${name}: %gs"
+		) || printf 'unreadable history in %s\n' "${name}"
+	done
 }
 
 require_clean_worktree() {
