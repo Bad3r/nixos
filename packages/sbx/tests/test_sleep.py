@@ -297,6 +297,27 @@ class SleepTest(Fixture):
         self.assertIn({"sandbox": "a", "action": "restored"}, actions)
         self.assertFalse((self.state / "saved").exists())
 
+    def test_restore_skips_vanished_domain_during_job_wait(self) -> None:
+        """A domain destroyed while restore polls its save job does not stop restore."""
+        self.phase("save")
+        self.fake.domains_by_name["sbx-a"] = dataclasses.replace(
+            self.fake.domains_by_name["sbx-a"], active=True, managed_save=False
+        )
+        real_job_active = self.fake.job_active
+
+        def job_active(domain: str) -> bool:
+            if domain == "sbx-a":
+                msg = "no domain"
+                raise SbxError(msg, code="not-found")
+            return real_job_active(domain)
+
+        with mock.patch.object(self.fake, "job_active", side_effect=job_active):
+            actions, code = self.phase("restore")
+        self.assertEqual(code, 0)
+        self.assertNotIn({"sandbox": "a", "action": "restored"}, actions)
+        self.assertIn({"sandbox": "b", "action": "restored"}, actions)
+        self.assertFalse((self.state / "saved").exists())
+
     def test_restore_keeps_unresolved_names(self) -> None:
         """A save that outlasts the wait, or a failed restore, stays recorded and exits 1."""
         self.phase("save")

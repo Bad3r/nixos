@@ -247,10 +247,25 @@ class LibvirtBackend:
 
     def job_active(self, domain: str) -> bool:
         """Return whether a job, such as a managed save, runs on a domain."""
-        handle = self._lookup(domain)
+        try:
+            handle = self._conn.lookupByName(domain)
+        except libvirt.libvirtError as error:
+            if _gone(error):
+                return False
+            raise _error(error) from error
         try:
             return handle.jobInfo()[0] != libvirt.VIR_DOMAIN_JOB_NONE
         except libvirt.libvirtError as error:
+            if _gone(error):
+                return False
+            if error.get_error_code() == libvirt.VIR_ERR_OPERATION_INVALID:
+                try:
+                    if not handle.isActive():
+                        return False
+                except libvirt.libvirtError as active_error:
+                    if _gone(active_error):
+                        return False
+                    raise _error(active_error) from active_error
             raise _error(error) from error
 
     def abort_job(self, domain: str) -> None:

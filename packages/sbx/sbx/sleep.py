@@ -326,9 +326,14 @@ class Sleep:
     def _still_saving(self, backend: Backend, sandbox: Sandbox, deadline: float) -> bool:
         """Wait until a sandbox's job ends or the deadline passes; return whether it runs on."""
         domain = sandbox.domain.name
-        while backend.job_active(domain) and time.monotonic() < deadline:
-            time.sleep(1)
-        return backend.job_active(domain)
+        try:
+            while backend.job_active(domain) and time.monotonic() < deadline:
+                time.sleep(1)
+            return backend.job_active(domain)
+        except SbxError as failure:
+            if failure.code == "not-found":
+                return False
+            raise
 
     def _restore_one(self, backend: Backend, sandbox: Sandbox) -> bool:
         """Start one sandbox from its managed save; return False when it should be retried."""
