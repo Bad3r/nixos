@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import urllib.parse
 from dataclasses import dataclass
@@ -62,10 +63,10 @@ class Page:
 
 def normalize_url(url: str) -> str:
     """Return the URL ready to request; refuse anything but a plain http(s) URL."""
-    if "\\" in url or any(
+    if "\\" in re.split(r"[?#]", url, maxsplit=1)[0] or any(
         ord(char) <= LAST_CONTROL_CODE_POINT or ord(char) == DELETE_CODE_POINT for char in url
     ):
-        msg = "URLs with whitespace, control characters, or backslashes are refused"
+        msg = "URLs with whitespace, control characters, or a backslash in the address are refused"
         raise InvalidURLError(msg)
     try:
         parts = urllib.parse.urlsplit(url)
@@ -147,11 +148,20 @@ def fetch_page(url: str, deadline: float | None = None) -> Page:
     browser-fetch follows a redirect on the same host itself and reports one to
     another host, which is then fetched as a page of its own. The fetch ends by
     FETCH_DEADLINE_SECONDS or the caller's monotonic deadline, whichever comes first.
+    An error names the warnings of the requests before it.
     """
-    target = current = normalize_url(url)
+    target = normalize_url(url)
     own = time.monotonic() + FETCH_DEADLINE_SECONDS
     until = own if deadline is None else min(own, deadline)
     warnings: list[str] = []
+    try:
+        return _follow(target, until, warnings)
+    except FetchError as error:
+        raise type(error)("; ".join([str(error), *warnings])) from None
+
+
+def _follow(target: str, until: float, warnings: list[str]) -> Page:
+    current = target
     for _ in range(MAX_REDIRECTS + 1):
         with fetch_cli.workspace() as workdir:
             settings = browser_fetch.Settings(
@@ -168,14 +178,14 @@ def fetch_page(url: str, deadline: float | None = None) -> Page:
             try:
                 fetched = browser_fetch.fetch(current, settings)
             except _FAILURES as error:
-                notes = [*warnings, *getattr(error, "__notes__", [])]
-                raise FetchError("; ".join([str(error), *notes])) from None
+                warnings += getattr(error, "__notes__", [])
+                raise FetchError(str(error)) from None
             warnings += fetched.warnings
             if fetched.outcome == "ok":
                 return _page(target, fetched, warnings)
         if fetched.outcome == "http_error" or fetched.redirect_to is None:
             msg = f"HTTP {fetched.status} {fetched.status_text}"
-            raise FetchError("; ".join([msg, *warnings]))
+            raise FetchError(msg)
         current = normalize_url(fetched.redirect_to)
     msg = f"more than {MAX_REDIRECTS} redirects to other hosts"
     raise FetchError(msg)

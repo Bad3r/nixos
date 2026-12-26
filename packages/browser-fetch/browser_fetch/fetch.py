@@ -10,7 +10,6 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
-from urllib.parse import urljoin
 
 from browser_fetch import browser, challenge, convert, curl, urls
 from browser_fetch import cookies as jar
@@ -432,7 +431,7 @@ def _follow(run: _Fetch, url: str, target: str) -> Page:
             location = (response.header("location") or "").strip()
             if not location:
                 return Page("http_error", url, response.status, final_url=current)
-            following = urls.escape(urljoin(current, location))
+            following = urls.join(current, location)
             if urls.redirect_allowed(current, following):
                 current = following
                 continue

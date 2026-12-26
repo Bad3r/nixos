@@ -9,6 +9,7 @@ import io
 import os
 import pickle
 import re
+import resource
 import select
 import signal
 import time
@@ -37,6 +38,8 @@ if TYPE_CHECKING:
 HTML_LIMIT = 1048576
 TRUNCATED = "\n\n[Content truncated due to length...]"
 CONVERT_SECONDS = 60
+# A small document can unpack to far more than the machine has.
+MEMORY_LIMIT_BYTES = 4 * 1024**3
 # Removed before conversion, as WebFetch's Turndown removes them (template
 # content is never part of the document there).
 _DROPPED = frozenset({"noscript", "iframe", "template"})
@@ -208,6 +211,13 @@ def _child(  # pragma: no cover - the child
         die_with_parent()
         os.close(read_end)
         if os.getppid() == parent:
+            soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+            limit = (
+                MEMORY_LIMIT_BYTES
+                if soft == resource.RLIM_INFINITY
+                else min(MEMORY_LIMIT_BYTES, soft)
+            )
+            resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
             try:
                 outcome: tuple[bool, str] = (True, work())
                 status = 0

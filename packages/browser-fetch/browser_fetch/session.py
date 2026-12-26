@@ -707,10 +707,17 @@ def _shoot(
     image = Path(str(request["workdir"])) / browser.SCREENSHOT
     taken = _capture(page, image, until, full=request["screenshot"] == "full")
     _verify(page, policy, document)
-    if len(document) != shown:
+    if policy.blocked is not None or len(document) != shown:
+        _discard(image)
         moved = "no screenshot was kept: the page navigated while it was taken"
         return {"screenshot": False, "warnings": [moved]}
     return taken
+
+
+def _discard(image: Path) -> None:
+    """Delete an image that is not reported: result.json may need its space."""
+    with contextlib.suppress(OSError):
+        image.unlink(missing_ok=True)
 
 
 def _capture(page: Page, image: Path, until: float, *, full: bool) -> dict[str, Any]:
@@ -741,6 +748,7 @@ def _capture(page: Page, image: Path, until: float, *, full: bool) -> dict[str, 
         )
     # Playwright writes the file itself, so a full disk is an OSError.
     except (PlaywrightError, OSError) as error:
+        _discard(image)
         reason = str(error).partition("\n")[0][:200]
         return {"screenshot": False, "warnings": [f"no screenshot was taken: {reason}"]}
     return {"screenshot": True, "warnings": warnings}
