@@ -54,6 +54,19 @@ class KernelReportTest(unittest.TestCase):
         rc, report = self.report()
         self.assertEqual((rc, report["reboot_required"]), (0, False))
 
+    def test_symlinked_release(self) -> None:
+        """Only entries resolving to directories supply release names."""
+        (self.root / "image").touch()
+        target = self.root / "release-tree"
+        target.mkdir()
+        (self.modules / "6.12").symlink_to(target)
+        (self.modules / "unrelated-file").touch()
+        (self.modules / "dangling").symlink_to(self.root / "absent")
+        rc, report = self.report()
+        self.assertEqual((rc, report["reboot_required"]), (0, False))
+        for generation in ("activated", "booted"):
+            self.assertEqual(report[generation]["kernel_releases"], ["6.12"])
+
 
 if __name__ == "__main__":
     unittest.main()
