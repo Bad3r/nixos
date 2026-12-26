@@ -401,6 +401,38 @@ SHIM
 	pass
 }
 
+test_failed_final_stash_read_preserves_archives() {
+	local blob tree saved ref sha shim out
+	make_fixture verify-read-failure
+	blob=$(git -C "${repo}" hash-object -w --stdin <<<"archived work")
+	tree=$(printf '100644 blob %s\tsaved.txt\n' "${blob}" | git -C "${repo}" mktree)
+	saved=$(git -C "${repo}" commit-tree "${tree}" -m "old archived work")
+	ref="refs/stash-archive/2020-01-01/${saved:0:12}"
+	git -C "${repo}" update-ref "${ref}" "${saved}"
+	sha=$(git -C "${repo}" rev-parse HEAD)
+	shim="${tmpdir}/verify-read-bin"
+	mkdir -p "${shim}"
+	cat >"${shim}/git" <<SHIM
+${SHIM_SHEBANG}
+case "\$*" in
+  *' stash list --format=%gd|%ct|%H|%s') printf '%s\n' 'stash@{0}|1|${sha}|candidate' ;;
+  *' stash list --format=%H') printf '%s\n' '${sha}' ;;
+  *' rev-parse --verify --quiet stash@{0}') echo 'cannot read ref' >&2; exit 128 ;;
+  *' stash '*) echo 'unexpected stash operation' >&2; exit 97 ;;
+  *) exec "${REAL_GIT}" "\$@" ;;
+esac
+SHIM
+	chmod +x "${shim}/git"
+	out="${tmpdir}/verify-read.out"
+	PATH="${shim}:${PATH}" run_sut "${out}" "${repo}" --apply --sweep-archive
+	assert_status 1 "${out}" verify-read
+	[[ $(git -C "${repo}" show "${ref}:saved.txt") == "archived work" ]] ||
+		fail "old work is no longer recoverable through its archive ref" "${out}"
+	assert_contains "${out}" 'archive sweep skipped' verify-read
+	assert_not_contains "${out}" 'unexpected stash operation' verify-read
+	pass
+}
+
 test_drop_failure_keeps_the_archive_ref() {
 	local out shim
 	make_fixture drop-fail
@@ -1537,6 +1569,7 @@ test_unreadable_stash_list_fails_loudly
 test_unreadable_archive_refs_fail_loudly
 test_failed_archive_write_aborts_the_drop
 test_sha_mismatch_gate_blocks_the_drop
+test_failed_final_stash_read_preserves_archives
 test_drop_failure_keeps_the_archive_ref
 test_wrong_drop_is_caught_and_rescued
 test_archive_ref_deletion_failure_is_reported
