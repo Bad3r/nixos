@@ -444,28 +444,36 @@ linked_worktree_path() {
 
 # missing_worktree_history <repo> <registered path>
 # What Git keeps for a missing worktree and deletes when it is unregistered: the
-# autostash of a rebase, and submodule commits and stashes that are on no remote.
+# autostash of a rebase or merge, and submodule commits and stashes that are on no remote.
 missing_worktree_history() {
-	local common_dir admin_dir worktree git_dir autostash
+	local common_dir admin_dir worktree git_dir name
 	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 1
 	for admin_dir in "${common_dir}"/worktrees/*/; do
 		worktree="$(linked_worktree_path "${admin_dir}")" || continue
 		[[ ${worktree} == "$(readlink -m -- "$2")" ]] || continue
-		# Only these files name what a rebase with rebase.autoStash set aside.
-		for autostash in "${admin_dir}"rebase-{merge,apply}/autostash; do
-			[[ ! -s ${autostash} ]] || printf 'uncommitted changes set aside by the rebase: %s\n' "$(<"${autostash}")"
-		done
+		set_aside_changes "${admin_dir%/}" ""
 		[[ -d ${admin_dir}modules ]] || return 0
 		while IFS= read -r -d '' git_dir; do
 			git_dir="${git_dir%/HEAD}"
 			[[ -d ${git_dir}/objects ]] || continue
-			submodule_history "${git_dir}" "${git_dir#"${admin_dir}modules/"}" ||
+			name="${git_dir#"${admin_dir}modules/"}"
+			set_aside_changes "${git_dir}" " in ${name}"
+			submodule_history "${git_dir}" "${name}" ||
 				printf 'unreadable history in %s\n' "${git_dir}"
 		done < <(find "${admin_dir}modules" -name HEAD -print0)
 		wait "$!"
 		return
 	done
 	return 1
+}
+
+# set_aside_changes <git dir> <suffix for the message>
+# Only these files name what a rebase or merge with autostash set aside.
+set_aside_changes() {
+	local file
+	for file in "$1"/rebase-{merge,apply}/autostash "$1/MERGE_AUTOSTASH"; do
+		[[ ! -s ${file} ]] || printf 'uncommitted changes set aside%s: %s\n' "$2" "$(<"${file}")"
+	done
 }
 
 # submodule_history <git dir> <name>
@@ -484,8 +492,11 @@ submodule_history() (
 		--exclude=refs/stash --exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- || return 1
 	stashes="$(git stash list --format="stash in $2: %gs")" || return 1
 	# The list comes from the reflog, which can be gone while the stash is not.
+	# A broken ref reads like a missing one.
 	if [[ -z ${stashes} ]] && git show-ref --verify --quiet refs/stash; then
 		stashes="$(git log -1 --format="stash in $2: %s" refs/stash --)" || return 1
+	elif [[ -z ${stashes} && (-e $1/refs/stash || -e $1/logs/refs/stash) ]]; then
+		return 1
 	fi
 	[[ -z ${stashes} ]] || printf '%s\n' "${stashes}"
 )

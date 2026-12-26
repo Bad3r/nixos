@@ -5,8 +5,7 @@ tracking branch is gone after `git fetch --all --prune`, removes the worktree
 backing each branch under the scanned roots, and deletes the local branch. A
 Home Manager timer (`modules/git/worktree-prune.nix`, enabled for shared
 hosts by `modules/hosts/common/worktree-prune.nix`) runs the safe apply mode
-twice a month. Issue tracking:
-`https://github.com/Bad3r/nixos/issues/201`.
+twice a month. Issue tracking: `https://github.com/Bad3r/nixos/issues/201`.
 
 ## Manual Use
 
@@ -23,8 +22,7 @@ included, then apply:
 scripts/prune-stale-worktrees.sh --repo "$HOME/nixos" --apply
 ```
 
-The rebuilt user environment also installs the same script as
-`prune-stale-worktrees` on `PATH`.
+The rebuilt user environment also installs the same script as `prune-stale-worktrees` on `PATH`.
 
 ## Flags
 
@@ -55,11 +53,11 @@ only surface in the journal, not as a failed unit.
 - A branch that a worktree is rebasing or bisecting is skipped as `reason=in-use`, also with `--force`, because Git refuses to delete it.
   Finish or abort the operation in the reported worktree, or see [Missing worktree](#missing-worktree) when its directory is gone.
 - Worktree removal goes through `scripts/git-worktree-remove-safe.sh`, which refuses dirty, untracked, non-disposable-ignored, locked and dirty-submodule state.
-  It also refuses commits of a detached HEAD that are on no branch, tag or remote, and submodule commits or stashes that are on no remote.
+  It also refuses commits of a detached HEAD that are on no branch, tag or remote, submodule commits or stashes that are on no remote, and uncommitted changes that a rebase or merge set aside.
 - The helper is the final arbiter: a worktree the dry-run lists as removable can still be refused at apply time, reported as `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.
 - A worktree whose directory is gone is only unregistered, without the helper.
-  When its submodule repositories hold commits or stashes that are on no remote, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](#missing-worktree).
+  When its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](#missing-worktree).
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
@@ -130,10 +128,15 @@ journalctl --user -u worktree-prune.service
 `<git-common-dir>/worktrees/<name>` still holds the state of a worktree whose directory is gone, and unregistering the worktree deletes it.
 Save what you need, then run `git worktree remove <path>`:
 
-- The report lists submodule commits and stashes that are on no remote, including commits amended before their push. For an unreadable history, inspect the repositories under `modules` yourself.
-- `logs/HEAD` names the commits of an unfinished rebase. The report names the changes that the rebase set aside; keep them with `git stash store <commit>`.
+- The report lists submodule commits and stashes that are on no remote, including commits amended before their push.
+  For an unreadable history, inspect the repositories under `modules` yourself.
+- `logs/HEAD` names the commits of an unfinished rebase.
+  The report names the changes that a rebase or merge set aside; keep those of the worktree itself with `git stash store <commit>`.
+- What is reported `in <submodule>` exists only in `modules/<submodule>`; copy it to another clone of the submodule.
+  Run `GIT_DIR=<modules/submodule> GIT_WORK_TREE=/ git push <clone> <commit>:refs/heads/<new-branch>`, with `stash@{<n>}` as the commit for a stash.
+  Restore a stash or set-aside changes there with `git stash apply <new-branch>`.
 
-Don't wait long: Git's own maintenance unregisters a missing worktree after `gc.worktreePruneExpire`, three months by default.
+Unless `gc.worktreePruneExpire` is `never` for the repository, don't wait long: Git's own maintenance unregisters a missing worktree after that time, three months by default.
 
 ## Tests
 
