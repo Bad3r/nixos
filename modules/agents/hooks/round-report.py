@@ -73,11 +73,12 @@ KEYWORDS = re.compile(
 )
 # Commands that only read, without the options that change something or give a verdict.
 READER = re.compile(
-    r"(?!find\s.*-(?:exec|ok|delete)|sed\s(?:.*\s)?-(?:\w*i|-in-place)|sort\s(?:.*\s)?-\w*[cCo]"
-    r"|jq\s(?:.*\s)?-\w*e|gh\s+api\s(?:.*\s)?-(?:\w*[XfF]|-method|-field|-raw|-input)"
-    r"|gh\s.*2>\s*[^\s)]|.*--exit-status)"
-    r"(?:awk|basename|cat|cut|date|dirname|find|head|jq|ls|mktemp|nproc|ps|pwd|readlink|realpath"
-    r"|sed|sort|stat|tail|tr|uniq|wc|gh\s+(?:api|\w+\s+(?:list|view))"
+    r"(?!find\s.*-(?:exec|ok|delete)|sed\s(?:.*\s)?-(?:\w*i|-in-place)|sort\s(?:.*\s)?-(?:\w*[cCo]|-check|-output)"
+    r"|jq\s(?:.*\s)?-\w*e|gh\s+api\s(?!graphql\s|(?:.*\s)?(?:-X|--method)[\s=]*GET\b)"
+    r"(?:.*\s)?-(?:\w*[XfF]|-method|-field|-raw|-input)"
+    r"|gh\s.*(?:2>\s*[^\s)]|>.*2>)|.*--exit-status)"
+    r"(?:awk|basename|cat|cut|date|dirname|du|file|find|head|hostname|id|jq|ls|mktemp|nproc|ps|pwd"
+    r"|readlink|realpath|sed|seq|sort|stat|tail|tr|uname|uniq|wc|whoami|gh\s+(?:api|\w+\s+(?:list|view))"
     rf"|{GIT}(?:branch\s+--show-current|describe|log|ls-files|remote\s+(?:-v|get-url)"
     r"|rev-list|rev-parse|show|status))(?:[\s)]|$)"
 )
@@ -85,7 +86,7 @@ READER = re.compile(
 HARMLESS = re.compile(
     r"(?:(?:cd|pushd|popd|echo|printf|export|set|shopt|unset|true|false|:|let|read|shift|sleep"
     r"|exit|return|break|continue|exec\s+\d*[<>]\S*)(?:[\s)]|$)"
-    r"|(?:(?:local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?\w+(?:\+?=[^\s()]*|\+\+|--)[\s)]*$)"
+    r"|(?:(?:local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?\w+(?:\+?=(?:\([^()]*\)|[^\s()]*)|\+\+|--)[\s)]*$)"
 )
 # Between these brackets, "&&" and "||" belong to the test.
 CONDITION = re.compile(r"(?<![^\s;&|(])\[\[\s.*?\s\]\](?![^\s;&|)])", re.DOTALL)
@@ -105,14 +106,17 @@ COMMAND_ERROR = re.compile(
 FILTER_ERROR = re.compile(r"^(?:head|tail|sort|uniq|wc|cat|tee): ", re.MULTILINE)
 # When a test decides, an error from a command that only reads.
 READER_ERROR = re.compile(
-    r"^(?:(?:awk|cat|cut|date|error|fatal|find|gh|GraphQL|head|HTTP \d+): "
-    r"|(?:jq|ls|sed|sort|stat|tail|wc): "
+    r"^(?:(?:awk|cat|cut|error|fatal|gh|GraphQL|HTTP \d+|jq|ls|sed|stat|wc): "
+    r"|(?:date|find|head|sort|tail): (?:cannot|invalid|unknown|unrecognized|option|missing)\b"
+    r"|no pull requests found |failed to |could not "
     r"|error connecting to |[Uu]nknown (?:JSON field|flag|command)|(?:Get|Post) \"https?:"
     r"|\w+: .*: (?:No such file|Permission denied|Is a directory|Not a directory)\b)",
     re.MULTILINE,
 )
 # awk with a status of its own.
-AWK_EXIT = re.compile(r"\bawk\b[^\n]*\bexit\s+[^\s}'\"]")
+AWK_EXIT = re.compile(
+    r"\bawk\b(?:[^\n;|&'\"]|'[^']*'|\"[^\"]*\")*(?:'[^']*|\"[^\"]*)\bexit\b\s*[^\s;}'\"]"
+)
 ERREXIT = re.compile(
     r"\bset\s+(?:-\w*o\s+\w+\s+|-\w+\s+)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b",
     re.IGNORECASE,
@@ -136,7 +140,7 @@ LOOP = re.compile(
 )
 # Input for a loop or output of a group. Error output stays, since setup must not hide it.
 GROUP_INPUT = re.compile(r"\)[ \t]*0?<[ \t]*[^\s|;&()<>]+")
-GROUP_OUTPUT = re.compile(r"(?:\)|\b(?:fi|done|esac))[ \t]*[012]?>")
+GROUP_OUTPUT = re.compile(r"(?:\)|\b(?:fi|done|esac))[ \t]*[012]?>|\bexec\s+[1&]?>>?\s*[\w./~$]")
 # Under pipefail, a block that feeds a pipeline.
 BLOCK_PIPED = re.compile(r"\b(?:fi|done|esac)[ \t]*\|(?!\|)")
 GROUP_REDIRECT = re.compile(r"\)[ \t]*[01]?[<>][ \t]*[^\s|;&()<>]+")
@@ -658,7 +662,10 @@ def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, i
                 start, pos = pos, quoted_end(text, pos)
                 piece = "$_" if SUBSTITUTED.search(text, start, pos) else "_"
             elif match["substitution"]:
+                start = pos
                 _, pos = shell_code(text, pos, nested=True)
+                if text.startswith("(", start) and not SUBSTITUTED.search(text, start, pos):
+                    piece = "_"
         code.append(piece)
     return "".join(code), pos
 
@@ -790,7 +797,9 @@ def hides_failure(command: str, status: int | None) -> bool:
     pipefail = PIPEFAIL.search(code)
     if not early and not pipefail:
         return False
-    block = GROUP_OUTPUT.search(code) or (pipefail and BLOCK_PIPED.search(code))
+    if AWK_EXIT.search(command):
+        return True
+    block = (early and GROUP_OUTPUT.search(code)) or (pipefail and BLOCK_PIPED.search(code))
     answer = ANSWERED[status or 0]
     hidden = [
         stage
