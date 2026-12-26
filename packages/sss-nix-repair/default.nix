@@ -186,7 +186,14 @@ writeShellApplication {
             sudo nix-store --verify --check-contents --repair 2>&1 | tee "$VERIFY_LOG" || VERIFY_RC=$?
             # Nix reports neither a failed rebuild nor its exit status, so check
             # every path that it found damaged again.
-            sed -nE "s/.*path '([^']*)' (was modified|disappeared).*/\\1/p" "$VERIFY_LOG" | sort -u |
+            # Nix reports a path that it drops from its database only once, so
+            # check the generations' own paths every time.
+            {
+              sed -nE "s/.*path '([^']*)' (was modified|disappeared).*/\\1/p" "$VERIFY_LOG"
+              for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
+                readlink "$link" || true
+              done
+            } | sort -u |
               while IFS= read -r damaged; do
                 # Without sudo: a failed password prompt must not count as damage.
                 nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 || printf '%s\n' "$damaged"

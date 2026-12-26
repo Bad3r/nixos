@@ -49,7 +49,8 @@ sss-nix-repair --no-clean --no-verify
 sss-nix-repair --help # or -h
 ```
 
-`--trust` also reports paths without a trusted signature. It never deletes generations for them.
+`--trust` also reports paths without a trusted signature.
+It never deletes generations for them.
 
 ## Manual Fallback Commands
 
@@ -60,7 +61,9 @@ nh clean all --keep-since 14d --keep 3
 sudo nix-store --verify --check-contents --repair
 ```
 
-Nix does not report a failed rebuild. Check every path reported as `was modified` or `disappeared` again, then find the generations that use a path that still fails and handle them manually. A path removed from the database has no roots; compare it with `readlink` of the profile links instead:
+Nix does not report a failed rebuild.
+Check every path reported as `was modified` or `disappeared` again, then find the generations that use a path that still fails and handle them manually.
+A path removed from the database has no roots; compare it with `readlink` of the profile links instead:
 
 ```sh
 nix-store --verify-path /nix/store/<path>

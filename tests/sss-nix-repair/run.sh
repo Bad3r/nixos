@@ -107,7 +107,9 @@ nix-store --delete "$unbuildable" >/dev/null 2>&1
 rm -f "$profile-3-link"
 ln -s "$local_only" "$profile-3-link"
 rm -f "$test_root/root$local_only"
-repair 1
-grep -Fxq "  $local_only" "$test_root/output" || fail 'the missing generation was not listed'
-grep -Fxq ':: Corrupted user generations: 3' "$test_root/output" || fail 'generation 3 was not found'
-printf 'PASS a generation whose own path is missing is listed\n'
+for run in first second; do
+	repair 1
+	grep -Fxq "  $local_only" "$test_root/output" || fail "the $run run did not list the missing generation"
+	grep -Fxq ':: Corrupted user generations: 3' "$test_root/output" || fail "the $run run did not find generation 3"
+done
+printf 'PASS a generation whose own path is missing is listed on every run\n'
