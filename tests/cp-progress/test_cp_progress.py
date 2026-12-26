@@ -145,6 +145,8 @@ class CpProgressTest(unittest.TestCase):
             ["-a", "sparse", "copy"],
             ["-av", "tree", "copy"],
             ["new", "copy"],
+            ["new", "/dev/stdout"],
+            ["new", "/dev/null"],
             ["tree", "copy"],
             ["-a", "missing", "new", "dir"],
             ["-a", "new", "target", "missing"],
@@ -164,6 +166,13 @@ class CpProgressTest(unittest.TestCase):
                     results.append((status, terminal.output, snapshot(root)))
                     shutil.rmtree(root)
                 self.assertEqual(results[0], results[1])
+
+    def test_process_substitution(self) -> None:
+        """A source can be a file descriptor the shell opened."""
+        root = self.fixture("work")
+        script = f'"{SUBJECT}" <(echo generated) copy'
+        self.assertEqual(Terminal(["bash", "-c", script], root).finish(), 0)
+        self.assertEqual((root / "copy").read_text(), "generated\n")
 
     def test_prompt(self) -> None:
         """-i asks and obeys the answer."""

@@ -84,6 +84,14 @@ def run_plain_cp(args: list[str]) -> NoReturn:
     os.execvp("cp", ["cp", *args])  # noqa: S606
 
 
+def is_character_device(path: str) -> bool:
+    """Tell whether the path leads to a terminal or a similar device."""
+    try:
+        return stat.S_ISCHR(os.stat(path).st_mode)  # noqa: PTH116
+    except OSError:
+        return False
+
+
 class Sources:
     """What the operands add up to, counted while cp already runs."""
 
@@ -329,6 +337,9 @@ def main() -> int:
         run_plain_cp(args)
     if any(name in PLAIN_OPTIONS for name, _ in options):
         run_plain_cp(args)
+    # cp's own stdout is a pipe below, so /dev/stdout would lead to that.
+    if operands and is_character_device(operands[-1]):
+        run_plain_cp(args)
 
     # Ctrl+C reaches cp by itself; a signal sent to this process alone doesn't.
     received: list[int] = []
@@ -341,8 +352,9 @@ def main() -> int:
 
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
         signal.signal(number, forward)
+    # An operand such as <(command) names an open file descriptor.
     with subprocess.Popen(
-        ["cp", "-v", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ["cp", "-v", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=False
     ) as cp:
         running.append(cp)
         # One can arrive before cp exists.
