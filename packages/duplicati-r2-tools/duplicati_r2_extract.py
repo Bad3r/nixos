@@ -747,7 +747,7 @@ _HASH_BYTES_BY_NAME = {
 
 
 def base64url_name(hash_bytes: bytes) -> str:
-    return base64.urlsafe_b64encode(hash_bytes).rstrip(b"=").decode("ascii")
+    return base64.urlsafe_b64encode(hash_bytes).decode("ascii")
 
 
 def decode_db_hash(value: str | None, field: str) -> bytes:

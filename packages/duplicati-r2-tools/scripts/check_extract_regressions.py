@@ -450,6 +450,23 @@ def check_volume_manifest_validation() -> None:
     )
 
 
+def check_duplicati_dblock_format() -> None:
+    # These ZIP member names and manifest encoding come from a Duplicati 2.4.1.0 backup.
+    content = b"fixture-data\n"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "manifest",
+            b'\xef\xbb\xbf{"Blocksize":1048576,"BlockHash":"SHA256","FileHash":"SHA256"}',
+        )
+        zf.writestr("g6j9VVbjBNOdDe66PUUhW597BQFOejrXLphuMqUN58s=", content)
+    volume = OpenedVolume("fixture.dblock.zip.aes", buf.getvalue(), 1048576, "SHA256", "SHA256")
+    try:
+        assert volume.block_bytes(hashlib.sha256(content).digest()) == content
+    finally:
+        volume.close()
+
+
 def check_blocklist_lookup_batches_sql_vars() -> None:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
@@ -822,6 +839,7 @@ def main(argv: list[str] | None = None) -> int:
     check_cache_partial_symlink_not_followed(args.work)
     check_block_hash_before_sink()
     check_volume_manifest_validation()
+    check_duplicati_dblock_format()
     check_blocklist_lookup_batches_sql_vars()
     check_blocksetentry_invalid_hash_exit_code()
     check_include_pattern_normalization()

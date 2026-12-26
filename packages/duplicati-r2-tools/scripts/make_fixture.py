@@ -67,7 +67,7 @@ def b64(raw: bytes) -> str:
 
 
 def base64url_name(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+    return base64.urlsafe_b64encode(raw).decode("ascii")
 
 
 def manifest_dict() -> dict:
