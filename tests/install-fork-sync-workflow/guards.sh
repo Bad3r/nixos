@@ -3,7 +3,7 @@
 # Exercises scripts/install-fork-sync-workflow.sh against local bare git remotes
 # and stubbed gh/sleep binaries. A tiny git shim overrides only
 # `remote get-url origin` when FAKE_ORIGIN_URL is set so real git handles
-# rev-parse, pull, add, commit, diff, and push while GitHub URL parsing is
+# rev-parse, fetch, merge, add, commit, diff, and push while GitHub URL parsing is
 # still tested across https://, ssh://, and SCP forms.
 set -euo pipefail
 export LC_ALL=C
@@ -37,6 +37,9 @@ cat >"${BIN_DIR}/git" <<EOF_GIT
 if [[ -n \${FAKE_ORIGIN_URL:-} && " \$* " == *" remote get-url origin " ]]; then
 	printf '%s\n' "\${FAKE_ORIGIN_URL}"
 	exit 0
+fi
+if [[ " \$* " == *" push origin "* ]]; then
+	printf 'git push\n' >>"\${GH_LOG}"
 fi
 exec "${REAL_GIT}" "\$@"
 EOF_GIT
@@ -75,6 +78,10 @@ if [[ ${1:-} == "api" ]]; then
 	done
 	case "${method} ${endpoint}" in
 	"GET repos/"*"/actions/permissions")
+		if [[ ${GH_ACTIONS_ENABLED:-true} == "unreadable" ]]; then
+			printf 'stub gh: HTTP 502\n' >&2
+			exit 1
+		fi
 		printf '%s\n' "${GH_ACTIONS_ENABLED:-true}"
 		;;
 	"PUT repos/"*"/actions/permissions")
@@ -124,6 +131,9 @@ if [[ ${1:-} == "workflow" ]]; then
 		jq -r "${jq_expr}" "${GH_WORKFLOWS_JSON}"
 		;;
 	disable)
+		jq --argjson id "$1" 'map(if .id == $id then .state = "disabled_manually" else . end)' \
+			"${GH_WORKFLOWS_JSON}" >"${GH_WORKFLOWS_JSON}.new"
+		mv "${GH_WORKFLOWS_JSON}.new" "${GH_WORKFLOWS_JSON}"
 		exit 0
 		;;
 	run)
@@ -358,6 +368,9 @@ EOF_WF
 	assert_contains "enabled actions stdout" "${out}" "Enabled GitHub Actions on Bad3r/fork-a"
 	assert_contains "actions PUT call" "${GH_LOG}" "api --method PUT repos/Bad3r/fork-a/actions/permissions -F enabled=true"
 	assert_contains "disabled pages workflow" "${GH_LOG}" "workflow disable 2 -R Bad3r/fork-a"
+	local order
+	order="$(grep -E '^(git push|workflow disable 2|api --method PUT)' "${GH_LOG}" | cut -d ' ' -f 1,2 | paste -sd,)"
+	[[ ${order} == 'api --method,workflow disable,git push' ]] || fail "inherited workflow disabled after the push: ${order}"
 	assert_not_contains "kept sync-upstream active" "${GH_LOG}" "workflow disable 1"
 	assert_not_contains "skipped already disabled" "${GH_LOG}" "workflow disable 3"
 	assert_not_contains "skipped dynamic workflow" "${GH_LOG}" "workflow disable 4"
@@ -380,6 +393,21 @@ EOF_WF
 	assert_not_contains "no PUT when enabled" "${GH_LOG}" "PUT "
 	after_count="$("${REAL_GIT}" --git-dir="${BARE_REPO}" rev-list --count main)"
 	[[ ${before_count} -eq ${after_count} ]] || fail "idempotent rerun created a commit (${before_count} -> ${after_count})"
+	unset FAKE_ORIGIN_URL
+
+	pass
+}
+
+test_unreadable_actions_settings_change_nothing() {
+	local out="${TMP_SANDBOX}/unread.out" err="${TMP_SANDBOX}/unread.err"
+	reset_gh unread
+	make_clone_and_bare unread
+	export FAKE_ORIGIN_URL="https://github.com/Bad3r/fork-a.git"
+	export GH_ACTIONS_ENABLED="unreadable"
+
+	run_sut "${out}" "${err}" "${CLONE_DIR}"
+	assert_rc "unreadable settings" 1 "${err}"
+	assert_no_remote_changes "${CLONE_DIR}" "${BARE_REPO}" "${GH_LOG}"
 	unset FAKE_ORIGIN_URL
 
 	pass
@@ -408,6 +436,7 @@ test_git_preconditions
 test_fork_and_branch_guards
 test_url_formats_normalized
 test_installs_workflow_pushes_and_applies_hygiene
+test_unreadable_actions_settings_change_nothing
 test_dispatch_retry_exhaustion_fails
 
 missing=()

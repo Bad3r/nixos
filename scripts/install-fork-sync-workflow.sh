@@ -142,11 +142,33 @@ fi
 
 git -C "${clone_path}" merge --ff-only "${origin_ref}"
 
-if [[ "$(gh api "repos/${repo}/actions/permissions" --jq .enabled)" != "true" ]]; then
+# Inherited upstream workflows only fail on a fork (Pages deploys hit 403
+# or 404 without the upstream environment) or accumulate skipped runs, and
+# Dependabot security updates fail against manifests the fork never edits;
+# upstream fixes arrive through the sync instead. Keep sync-upstream as the
+# only active workflow. Re-enable a workflow later with:
+# gh workflow enable <id> -R <owner>/<repo>
+disable_inherited_workflows() {
+	gh workflow list --all -R "${repo}" --json id,name,state,path \
+		--jq '.[] | select(.state == "active")
+	    | select(.path | startswith(".github/workflows/"))
+	    | select(.path != ".github/workflows/sync-upstream.yml")
+	    | "\(.id)\t\(.name)"' |
+		while IFS=$'\t' read -r workflow_id workflow_name; do
+			gh workflow disable "${workflow_id}" -R "${repo}"
+			printf 'Disabled inherited workflow: %s\n' "${workflow_name}"
+		done
+}
+
+# A failed read has to stop here: the change below also lifts a limit on the allowed actions.
+actions_enabled="$(gh api "repos/${repo}/actions/permissions" --jq .enabled)"
+if [[ ${actions_enabled} != "true" ]]; then
 	gh api --method PUT "repos/${repo}/actions/permissions" \
 		-F enabled=true -f allowed_actions=all >/dev/null
 	printf 'Enabled GitHub Actions on %s\n' "${repo}"
 fi
+# The push below would start them.
+disable_inherited_workflows
 
 mkdir -p "${clone_path}/.github/workflows"
 canonical_workflow >"${clone_path}/${workflow_rel_path}"
@@ -178,21 +200,8 @@ if [[ ${origin_blob} != "${canonical_blob}" ]]; then
 	git -C "${clone_path}" push origin "${branch}"
 fi
 
-# Inherited upstream workflows only fail on a fork (Pages deploys hit 403
-# or 404 without the upstream environment) or accumulate skipped runs, and
-# Dependabot security updates fail against manifests the fork never edits;
-# upstream fixes arrive through the sync instead. Keep sync-upstream as the
-# only active workflow. Re-enable a workflow later with:
-# gh workflow enable <id> -R <owner>/<repo>
-gh workflow list --all -R "${repo}" --json id,name,state,path \
-	--jq '.[] | select(.state == "active")
-    | select(.path | startswith(".github/workflows/"))
-    | select(.path != ".github/workflows/sync-upstream.yml")
-    | "\(.id)\t\(.name)"' |
-	while IFS=$'\t' read -r workflow_id workflow_name; do
-		gh workflow disable "${workflow_id}" -R "${repo}"
-		printf 'Disabled inherited workflow: %s\n' "${workflow_name}"
-	done
+# GitHub can list a workflow only after the push.
+disable_inherited_workflows
 gh api --method DELETE "repos/${repo}/automated-security-fixes" >/dev/null
 printf 'Disabled Dependabot security updates on %s\n' "${repo}"
 
