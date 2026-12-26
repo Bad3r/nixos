@@ -443,7 +443,7 @@ submodule_history() (
 	reflog="$(git reflog show --format=%H HEAD --)" || return 1
 	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
 	git log --format="unpushed commit in $2: %h %s" \
-		--exclude=refs/stash --exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- &&
+		--exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- &&
 		git stash list --format="stash in $2: %gs"
 )
 
@@ -699,7 +699,8 @@ process_repo() {
 	fi
 
 	local fetch_err
-	if ! fetch_err="$(git -C "${repo}" fetch --all --prune --quiet 2>&1)"; then
+	# Automatic maintenance unregisters missing worktrees without a check.
+	if ! fetch_err="$(git -C "${repo}" -c maintenance.auto=false fetch --all --prune --quiet 2>&1)"; then
 		error_msg "fetch failed for ${repo}: ${fetch_err}"
 		record_repo "${repo}" failed
 		count_blocked=$((count_blocked + 1))
