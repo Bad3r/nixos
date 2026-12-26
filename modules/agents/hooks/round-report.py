@@ -41,10 +41,21 @@ HASH_COUNT_CAP = 200
 UNTRACKED_DIR_CAP = 200
 UNTRACKED_CAP = 500
 PORCELAIN_PREFIX = 3
-# Exit 1 from these as the last command means "no match" or "differs".
-NO_MATCH = re.compile(
-    r"(?:^|[|;&]\s*)(?:grep|rg|egrep|fgrep|diff|test|\[|git\s+(?:diff|grep))(?:\s|$)[^|;&]*$",
-)
+GIT = r"git(?:\s+(?:-[Cc]\s+\S+|-(?![Cc]\s)\S+))*\s+"
+# Exit statuses that are these commands' documented answer, not an error, when
+# they run last: no match, differs, not found, not enabled, checks pending.
+# An inactive unit (systemctl exit 3) is left out, since it may have failed.
+ANSWERS = {
+    status: re.compile(rf"(?:^|[|;&]\s*)(?:{'|'.join(commands)})(?:\s|$)[^|;&]*$")
+    for status, commands in {
+        1: (
+            r"grep|rg|egrep|fgrep|diff|cmp|test|\[|pgrep|which|command\s+-v",
+            rf"{GIT}(?:diff|grep|check-ignore|merge-base\s+--is-ancestor)",
+            r"systemctl(?:\s+-\S+)*\s+is-(?:enabled|failed)",
+        ),
+        8: (r"gh\s+pr\s+checks",),
+    }.items()
+}
 # Shell text whose characters are not operators, in the order bash reads them.
 # Possessive groups keep an unclosed quote from backtracking.
 SHELL_TEXT = re.compile(
@@ -491,6 +502,8 @@ def log_failure(payload: Json) -> Json | None:
     command = tool_command(tool_input)
     last_command = REDIRECT.sub("", (shell_syntax(command).strip().splitlines() or [""])[-1])
     exit_match = re.match(r"Exit code (\d+)", error)
+    status = int(exit_match.group(1)) if exit_match else None
+    answer = ANSWERS.get(status) if status is not None else None
     # A command's error follows its other output; any other tool leads with it.
     detail = error_line(error.partition("\n")[2]) if exit_match else first_line(error)
     entry = {
@@ -499,12 +512,11 @@ def log_failure(payload: Json) -> Json | None:
         "tool": payload.get("tool_name"),
         "input": describe_input(tool_input),
         "error": detail or first_line(error),
-        "exit": int(exit_match.group(1)) if exit_match else None,
+        "exit": status,
         "benign": bool(
             payload.get("tool_name") in SHELL_TOOLS
-            and exit_match
-            and exit_match.group(1) == "1"
-            and NO_MATCH.search(last_command.strip()),
+            and answer
+            and answer.search(last_command.strip()),
         ),
     }
     with (state_dir(payload) / "failures.jsonl").open("a", encoding="utf-8") as handle:
