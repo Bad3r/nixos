@@ -80,7 +80,7 @@ isTmp() {
 }
 
 # Random suffixes and IDs make a dir unfindable later; the tool-temp prefixes
-# are what the scratch sweep trashes after two idle days.
+# mark leftovers of nix, pyright and mktemp.
 badTopic() {
 	local name="$1"
 	case "$name" in
