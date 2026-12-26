@@ -566,6 +566,11 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	printf '%s\n' root >"${source}/README.md"
 	git -C "${source}" add README.md
 	git -C "${source}" commit -q -m "initial submodule"
+	# A tag of the remote on none of its branches.
+	git -C "${source}" checkout -q --detach
+	git -C "${source}" commit -q --allow-empty -m "release"
+	git -C "${source}" tag release
+	git -C "${source}" checkout -q main
 	make_fixture missingsub
 	git -C "${repo}" -c protocol.file.allow=always submodule add -q "${source}" deps/sub
 	# Git names the submodule's repository after its path.
