@@ -65,6 +65,7 @@ SHELL_ERROR = re.compile(
     r"^(?:(?:\S*/)?(?:ba|da|z)?sh: |(?:\(eval\)|(?:\S*/)?zsh):(?:\w+:)?\d+: )", re.MULTILINE
 )
 STATEMENT_END = re.compile(r";|\|\||(?<![&|])&(?!&)")
+GUARDED_GROUP = re.compile(r"&&\s*\(")
 PIPE = re.compile(r"\|&?")
 # A line that ends in one of these goes on in the next line.
 CONTINUED = re.compile(r"(&&|\|)\s*\n\s*")
@@ -562,6 +563,9 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     code = CONTINUED.sub(r"\1 ", shell_code(command)[0].strip())
     last_line = REDIRECT.sub("", (code.splitlines() or [""])[-1])
     statement = STATEMENT_END.split(last_line)[-1]
+    # In "make && (cd x; rg y)" the last statement ends a group that may never have run.
+    if statement.count(")") > statement.count("(") and GUARDED_GROUP.search(code):
+        return False
     pipelines = [
         [stage.lstrip(" \t(") for stage in PIPE.split(part)] for part in statement.split("&&")
     ]
