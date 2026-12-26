@@ -24,6 +24,7 @@ BROKEN_PIPE_EXIT = 141
 INTERRUPT_EXIT = 130
 COMMANDS = ("list", "history")
 VALUE_FLAGS = ("--account-id-file", "--token-file", "--hours")
+VALUELESS_FLAGS = ("--help", "--json", "--color", "--no-color", "--ipv6", "--user", "--all")
 CREDENTIAL_PATTERN = re.compile(r"[\x21-\x7e]+")
 CREDENTIAL_SOURCE = (
     "the warp-devices app renders $XDG_RUNTIME_DIR/warp-devices/{account-id,api-token} from"
@@ -155,8 +156,12 @@ def build_parser() -> Parser:
 
 
 def _takes_value(arg: str) -> bool:
-    """Tell whether a flag consumes the next argument, abbreviations included."""
-    return len(arg) > len("--") and any(flag.startswith(arg) for flag in VALUE_FLAGS)
+    """Tell whether a flag unambiguously consumes the next argument, abbreviations included."""
+    return (
+        len(arg) > len("--")
+        and any(flag.startswith(arg) for flag in VALUE_FLAGS)
+        and not any(flag.startswith(arg) for flag in VALUELESS_FLAGS)
+    )
 
 
 def with_default_command(argv: Sequence[str]) -> list[str]:
