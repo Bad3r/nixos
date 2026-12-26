@@ -8,12 +8,20 @@ A crash or power loss while `/portal` is mounted can leave its NTFS volume dirty
 
 ```sh
 journalctl -b -u portal.mount
+journalctl -b -k -g ntfs3
 ```
 
-When the log says the volume is dirty, clear the flag and mount it again.
-`ntfsfix -d` discards the pending journal instead of replaying it, so check the files written just before the crash.
+When the kernel log says `volume is dirty` or `failed to replay log file`, mount the volume read-only, which the driver still allows, and copy off anything important:
 
 ```sh
+sudo mount -o ro /portal
+```
+
+Then unmount it, clear the flag, and mount it again.
+`ntfsfix -d` discards the pending journal and repairs only basic errors, unlike `chkdsk`, so damage from the crash can remain.
+
+```sh
+sudo umount /portal
 sudo ntfsfix -d /dev/disk/by-id/nvme-Samsung_SSD_970_PRO_512GB_S469NF0K509254D-part1
 sudo systemctl start portal.mount
 ```

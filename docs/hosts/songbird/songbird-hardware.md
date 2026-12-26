@@ -60,12 +60,11 @@
 | Setting                          | Value                        | Why                        |
 | -------------------------------- | ---------------------------- | -------------------------- |
 | Secure Boot                      | Off                          | systemd-boot is unsigned   |
-| Intel PTT                        | On                           | No NixOS module needs it   |
 | Above 4G Decoding, Resizable BAR | On                           | GPU requires it            |
 | VT-x, VT-d                       | On                           | KVM                        |
 | DRAM frequency                   | DDR5-8000                    | XMP 8400 is unstable       |
 | Fast Boot                        | Off                          | USB and initrd reliability |
-| Boot order                       | systemd-boot on disk A first | default OS                 |
+| Boot order                       | systemd-boot on disk A first | the only OS                |
 
 ## Sources
 
