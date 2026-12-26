@@ -184,7 +184,11 @@ in
     in
     {
       checks."songbird/qbittorrent-webui-root" =
-        pkgs.runCommand "qbittorrent-webui-root-check" { passthru.runtimeCheck = true; }
+        pkgs.runCommand "qbittorrent-webui-root-check"
+          {
+            passthru.runtimeCheck = true;
+            nativeBuildInputs = [ pkgs.nodejs-slim ];
+          }
           ''
             test -e ${root}/private/scripts/index-hooks.js
             expect() {
@@ -199,6 +203,8 @@ in
             expect scripts/client.js 'windowId: id'
             expect scripts/client.js '"addtorrent_metadata"'
             expect scripts/addtorrent.js '"api/v2/torrents/fetchMetadata"'
+            expect addwebseeds.html 'encodeURIComponent'
+            node ${./qbittorrent-webui/_addtorrent-hooks-test.mjs} ${root}/private/scripts/addtorrent-hooks.js
             # The theme overrides these and replaces the favicon in place.
             for var in $(grep -o -- '--color-[a-z-]*:' ${./qbittorrent-webui/theme.css.mustache} | sort -u); do
               expect css/style.css "$var"
