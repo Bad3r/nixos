@@ -1,0 +1,7 @@
+{
+	"status": 200,
+	"body": [
+		{ "tag_name": "1.0.0", "draft": false, "prerelease": false },
+		{ "tag_name": "1.0.0rc1", "draft": false, "prerelease": true }
+	]
+}

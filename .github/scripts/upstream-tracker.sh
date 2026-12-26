@@ -27,6 +27,9 @@ BLOCKED_LABEL="status(blocked-upstream)"
 READY_LABEL="status(ready-to-unblock)"
 MARKER_DIGEST="<!-- upstream-tracker v1 -->"
 MARKER_PARSE="<!-- upstream-tracker v1 parse -->"
+# Tag shapes accepted by the release-stream and tag-stream version filters.
+RELEASE_VERSION_RE='^[0-9]+(\.[0-9]+)*[a-z]?(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+TAG_VERSION_RE='^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$'
 
 # ----- shared helpers ---------------------------------------------------------
 
@@ -142,7 +145,8 @@ gh_api() {
 # section is empty for content above the first `### <label>` heading.
 split_sections() {
 	awk 'BEGIN { section = "" }
-    /^### / { section = substr($0, 5); next }
+    { sub(/\r$/, "") }
+    /^### / { section = substr($0, 5); sub(/[[:space:]]+$/, "", section); next }
     { print section "\t" $0 }'
 }
 
@@ -150,7 +154,10 @@ split_sections() {
 extract_section() {
 	local body="$1" label="$2"
 	printf '%s\n' "$body" | split_sections |
-		awk -F '\t' -v lbl="$label" '$1 == lbl { print $2 }'
+		awk -v lbl="$label" '{
+      i = index($0, "\t")
+      if (i > 0 && substr($0, 1, i - 1) == lbl) print substr($0, i + 1)
+    }'
 }
 
 # split_url_and_note takes "<url> - <note>" and emits two US-separated tokens.
@@ -294,8 +301,9 @@ parse_issue_body() {
 		local -a raw_lines=()
 		local line
 		while IFS= read -r line; do
-			local trimmed="${line## }"
-			trimmed="${trimmed%% }"
+			local trimmed="$line"
+			trimmed="${trimmed#"${trimmed%%[![:space:]]*}"}"
+			trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
 			[[ -z $trimmed ]] && continue
 			case "$trimmed" in
 			"_No response_") : ;;
@@ -354,6 +362,9 @@ parse_issue_body() {
 					continue
 					;;
 				esac
+				if [[ $sub_kind == "version" && ! $target_version =~ $RELEASE_VERSION_RE ]]; then
+					warnings+=("$section: releases URL \`$url\` target \`$target_version\` is not in a supported version form; use a stable version or a hyphenated prerelease like \`1.0.0-rc.1\`")
+				fi
 				if [[ $sub_kind == "version" && -n $contains_sha ]]; then
 					warnings+=("$section: releases URL \`$url\` has both \`target $target_op\` and \`contains @sha\`; using \`target $target_op\`")
 				fi
@@ -370,6 +381,9 @@ parse_issue_body() {
 				if [[ -n $tag_prefix ]] && ! ref_fragment_ok "$tag_prefix"; then
 					warnings+=("$section: tags URL \`$url\` has an invalid \`prefix\` \`$tag_prefix\`; skipping")
 					continue
+				fi
+				if [[ ! ${target_version%%+*} =~ $TAG_VERSION_RE ]]; then
+					warnings+=("$section: tags URL \`$url\` target \`$target_version\` is not in a supported version form; use a stable version or a hyphenated prerelease like \`1.0.0-rc.1\`")
 				fi
 				if [[ -n $contains_sha ]]; then
 					warnings+=("$section: tags URL \`$url\` ignores \`contains @sha\`; checking \`target $target_op\` only")
@@ -615,20 +629,29 @@ probe_release_stream_version() {
 		return 0
 	fi
 	# Prereleases count only when the target itself is a prerelease.
-	local target_is_prerelease=0
-	[[ $target == *-* ]] && target_is_prerelease=1
+	local target_is_prerelease=0 allow_pre=false cmp_ver
+	if [[ ${target%%+*} == *-* ]]; then
+		target_is_prerelease=1
+		allow_pre=true
+	fi
 	while IFS= read -r tag; do
 		[[ -z $tag ]] && continue
 		strip="${tag#v}"
 		strip="${strip#V}"
-		if ((target_is_prerelease == 0)) && [[ $strip == *-* ]]; then
+		[[ $strip =~ $RELEASE_VERSION_RE ]] || continue
+		cmp_ver="${strip%%+*}"
+		if ((target_is_prerelease == 0)) && [[ $cmp_ver == *-* ]]; then
 			continue
 		fi
-		if semver_satisfies "$op" "$strip" "$target"; then
+		if semver_satisfies "$op" "$cmp_ver" "$target"; then
 			printf 'released:%s\n' "$tag"
 			return 0
 		fi
-	done < <(printf '%s' "$out" | jq -r '.[].tag_name // empty')
+	done < <(printf '%s' "$out" | jq -r --argjson allow_pre "$allow_pre" '
+		.[]
+		| select(((.draft // false) | not) and ($allow_pre or ((.prerelease // false) | not)))
+		| .tag_name // empty
+	')
 	printf 'pending\n'
 }
 
@@ -679,7 +702,7 @@ probe_tag_stream_version() {
 		ver="${ver#/}"
 		ver="${ver#v}"
 		ver="${ver#V}"
-		[[ $ver =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$ ]] || continue
+		[[ $ver =~ $TAG_VERSION_RE ]] || continue
 		if ((target_is_prerelease == 0)) && [[ $ver == *-* ]]; then
 			continue
 		fi

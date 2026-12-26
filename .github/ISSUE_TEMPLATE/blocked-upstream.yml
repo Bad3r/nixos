@@ -205,7 +205,11 @@ body:
           note is **required** so automation has a concrete version floor
           to check against. Use `target >` when the named version itself
           is the broken release and only a strictly-newer tag unblocks
-          the work.
+          the work. A `target` note ignores drafts and tags that are not
+          plain versions (an optional single trailing letter such as `3.5a` and
+          SemVer build metadata such as `+build.1` are allowed). Releases
+          marked as prereleases count only when the target is itself a
+          hyphenated prerelease (`x.y.z-rc.1`).
         - **Tag stream** — `https://github.com/<owner>/<repo>/tags`
           Use when upstream pushes version tags without release objects
           (for example a mirror). A `target >= x.y.z` or `target > x.y.z`

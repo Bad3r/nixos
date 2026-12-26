@@ -1,0 +1,55 @@
+{
+	"blockers_resolved": 0,
+	"blockers_total": 1,
+	"comment_body": null,
+	"issue": null,
+	"refs": [
+		{
+			"contains_sha": "",
+			"identifier": "",
+			"kind": "release-stream-version",
+			"label": "pending",
+			"note": "target >= 1.0.0rc1",
+			"owner": "example",
+			"ref_type": "",
+			"repo": "proj",
+			"resolved": false,
+			"role": "blocker",
+			"section": "Upstream releases and channels",
+			"sig": "5dbbcfd31185",
+			"state": "pending",
+			"sub_kind": "version",
+			"target_op": ">=",
+			"target_version": "1.0.0rc1",
+			"url": "https://github.com/example/proj/releases"
+		},
+		{
+			"contains_sha": "",
+			"identifier": "",
+			"kind": "tag-stream-version",
+			"label": "pending",
+			"note": "target >= 1.0.0rc1",
+			"owner": "example",
+			"ref_type": "",
+			"repo": "proj",
+			"resolved": false,
+			"role": "related",
+			"section": "Upstream releases and channels",
+			"sig": "ba111e6d33b2",
+			"state": "pending",
+			"sub_kind": "version",
+			"target_op": ">=",
+			"target_version": "1.0.0rc1",
+			"url": "https://github.com/example/proj/tags"
+		}
+	],
+	"timestamp": "2026-04-20T18:17Z",
+	"warnings": [
+		"Upstream releases and channels: releases URL `https://github.com/example/proj/releases` target `1.0.0rc1` is not in a supported version form; use a stable version or a hyphenated prerelease like `1.0.0-rc.1`",
+		"Upstream releases and channels: tags URL `https://github.com/example/proj/tags` target `1.0.0rc1` is not in a supported version form; use a stable version or a hyphenated prerelease like `1.0.0-rc.1`"
+	],
+	"warnings_body": "<!-- upstream-tracker v1 parse --> sig=ac59b1d9eca3\nTemplate drift detected on 2026-04-20T18:17Z:\n\n- Upstream releases and channels: releases URL `https://github.com/example/proj/releases` target `1.0.0rc1` is not in a supported version form; use a stable version or a hyphenated prerelease like `1.0.0-rc.1`\n- Upstream releases and channels: tags URL `https://github.com/example/proj/tags` target `1.0.0rc1` is not in a supported version form; use a stable version or a hyphenated prerelease like `1.0.0-rc.1`",
+	"would_comment": false,
+	"would_transition_label": false,
+	"would_warn": true
+}
