@@ -392,7 +392,7 @@ def login(argv: list[str]) -> int:
         return _unexpected(error)
     _warn(warnings)
     if stored is not None:
-        kept = jar.for_request(stored, url, jar.now_us() // 1000)
+        kept = jar.for_request(stored, urls.canonical(url, decode=False), jar.now_us() // 1000)
         print(f"{len(kept)} cookies for {host} are in {database}")
     return 0
 
