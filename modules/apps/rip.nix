@@ -49,6 +49,7 @@ let
           pkgs.findutils
         ];
         text = ''
+          # The second argument is the directory that the service may change.
           trash_dir=$1
           # The home trash is normally a link to the store.
           if [[ -L $trash_dir ]]; then
@@ -65,17 +66,31 @@ let
           # trash-put moves a directory together with the mounts inside it, and
           # trash-empty would delete what is on them. mountinfo has resolved paths
           # with backslash, space, tab and newline as octal escapes.
-          enc="$(realpath -m -- "$trash_dir")"
-          enc="''${enc//\\/\\134}"
-          enc="''${enc// /\\040}"
-          enc="''${enc//$'\t'/\\011}"
-          enc="''${enc//$'\n'/\\012}"
+          escape() {
+            local path=$1
+            path="''${path//\\/\\134}"
+            path="''${path// /\\040}"
+            path="''${path//$'\t'/\\011}"
+            printf '%s\n' "''${path//$'\n'/\\012}"
+          }
+          enc="$(escape "$(realpath -m -- "$trash_dir")")"
+          writable="$(escape "''${2-}")"
+          writable_mounted=0
           while read -r _ _ _ _ mount_point _; do
             if [[ $mount_point == "$enc/files" || $mount_point == "$enc/files/"* ]]; then
               printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
               exit 1
             fi
+            [[ $mount_point != "$writable" ]] || writable_mounted=1
           done </proc/self/mountinfo
+
+          # systemd mounts the one writable directory at its resolved path. With a
+          # link in its place, the service could change another directory.
+          if [[ $# -gt 1 && $writable_mounted == 0 ]]; then
+            [[ -e $2 ]] || exit 0
+            printf 'not emptying: %s is behind a link\n' "$2" >&2
+            exit 1
+          fi
 
           trash-empty -f --trash-dir "$trash_dir" 10
 
@@ -133,6 +148,7 @@ let
             "--map-auto"
             (lib.getExe cfg.expirePackage)
             trashDir
+            writableDir
           ];
         };
       };
@@ -237,7 +253,7 @@ let
             `rip-expire-trash-<name>.timer` does the same for each directory in
             `extraTrash`, from ten days after its first run.
           '';
-          example = "/home/alice/.local/share/Trash";
+          example = "/home/alice/.cache/Trash";
         };
 
         extraTrash = lib.mkOption {

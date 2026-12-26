@@ -53,7 +53,15 @@ if unshare -rm true 2>/dev/null; then
 		[[ -e $test_root/volume/file && -e $trash/files/mounted ]] || fail "files on a mount on $mount_point were deleted"
 	done
 	printf 'PASS a mount on or below the files directory is left alone\n'
-	rip-expire-trash "$trash" || fail 'the entry was not deleted after the unmount'
+
+	if rip-expire-trash "$trash" "$trash" 2>"$test_root/output"; then fail 'a writable directory elsewhere went unreported'; fi
+	grep -qF "$trash is behind a link" "$test_root/output" || fail "$(<"$test_root/output")"
+	[[ -e $trash/files/mounted ]] || fail 'an entry was deleted although another directory is writable'
+	# shellcheck disable=SC2016 # Expanded by the inner shell.
+	unshare -rm bash -c 'mount --bind "$1" "$1" && exec rip-expire-trash "$1" "$1"' _ "$trash" ||
+		fail 'the entry was not deleted after the unmount'
+	[[ ! -e $trash/files/mounted ]] || fail 'the entry is left'
+	printf 'PASS nothing is deleted when another directory is writable\n'
 else
 	printf 'SKIP a mount on or below the files directory: no mount namespace here\n'
 fi
