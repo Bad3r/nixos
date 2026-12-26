@@ -339,6 +339,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/i3-window-rules/",
         "modules/apps/i3wm/",
     ),
+    "script-tests-install-fork-sync-workflow": (
+        "modules/meta/script-tests.nix",
+        "tests/install-fork-sync-workflow/",
+        "scripts/install-fork-sync-workflow.sh",
+    ),
     "script-tests-kitty-ssh-url-handler": (
         "modules/meta/script-tests.nix",
         "tests/kitty-ssh-url-handler/",
