@@ -374,6 +374,24 @@ in
             done
             stop done true > /dev/null
 
+            # A repository's first commit has nothing before it to compare with.
+            for reply in FILE COMMIT neither; do
+              git init -q "$repo/fresh"
+              payload '{}' | hook round-start
+              echo x > "$repo/fresh/created.txt"
+              git -C "$repo/fresh" add created.txt
+              git -C "$repo/fresh" -c user.name=t -c user.email=t@t commit -q -m first
+              said=''${reply/FILE/created.txt}
+              got=$(stop "Added ''${said/COMMIT/$(git -C "$repo/fresh" rev-parse --short HEAD)}.")
+              if [ "$reply" = neither ]; then
+                echo "$got" | jq -e '.decision == "block" and (.reason | contains("    fresh/"))' > /dev/null
+              else
+                echo "$got" | jq -e '(has("decision") | not) and (.systemMessage | contains("  fresh/"))' > /dev/null
+              fi
+              rm -rf "$repo/fresh"
+            done
+            stop done true > /dev/null
+
             # Codex rounds are keyed by turn; a stop from another turn sees no snapshot.
             payload '{turn_id: "t1"}' | hook round-start
             echo turn > "$repo/turn.txt"
