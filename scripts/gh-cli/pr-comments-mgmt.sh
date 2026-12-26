@@ -1276,7 +1276,7 @@ set_labels() {
 		return 2
 
 	local desired
-	desired=$(jq -n --args '$ARGS.positional | unique' "$@")
+	desired=$(jq -n --args '$ARGS.positional | unique' -- "$@") || return 2
 
 	local diff
 	diff=$(jq -nc --argjson c "${current}" --argjson d "${desired}" \
