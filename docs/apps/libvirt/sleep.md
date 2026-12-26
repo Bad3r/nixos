@@ -85,3 +85,10 @@ A guest that was paused when it was saved comes back paused:
 virsh -c qemu:///system start <name>
 virsh -c qemu:///system resume <name>
 ```
+
+A guest restored by hand keeps the clock of its save.
+If it has a guest agent, set the clock once the host's is synchronized:
+
+```sh
+virsh -c qemu:///system domtime <name> --now
+```

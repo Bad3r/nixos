@@ -113,6 +113,13 @@ virsh -c qemu:///session start sbx-<name>
 virsh -c qemu:///session resume sbx-<name>
 ```
 
+The guest still has the clock of its save.
+Once `timedatectl` reports the host clock synchronized and the guest agent is up, set it:
+
+```sh
+virsh -c qemu:///session domtime sbx-<name> --now
+```
+
 ## Hibernation aborts at a sandbox save
 
 Cause: a sandbox failed its save, the phase ran out of time, or the save images would breach the free-space floor.
