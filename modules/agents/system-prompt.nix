@@ -60,10 +60,11 @@ let
           upstream source. The list is in
           `~/nixos/modules/hosts/common/mirrors.nix`.
         - `$TMPDIR` is this session's scratch dir, shared with subagents and swept
-          after a week idle. Logs, build output, downloads, and intermediates go there,
-          even when a report names them. Reports and plans written for the user, files
-          reused across sessions or cited in memory, and files the user runs or keeps go
-          in `${config.flake.lib.agents.scratchDir}/<topic>/`, named after the PR,
+          after a week idle. Reports, builds, throwaway checkouts, and downloads go
+          there. Put results that must outlast it in the reply, PR, or issue.
+          A checkout that holds work goes in the repo's worktree location instead.
+        - Only finished files the user asked to keep or memory must cite go in
+          `${config.flake.lib.agents.scratchDir}/<topic>/`, named after the PR,
           branch, or task.
       ''
       + lib.optionalString vars.sbx ''

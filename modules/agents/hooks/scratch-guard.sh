@@ -3,8 +3,8 @@
 # shellcheck disable=SC2154
 # PreToolUse hook that keeps $scratch sorted: writes under /tmp, files loose in
 # $scratch, and new top-level dirs without a task-like name are denied. The
-# shell wrappers point $TMPDIR at $scratch/sessions/<root session id>; named
-# work lives in $scratch/<topic>/. Reads from /tmp stay allowed. A Claude session
+# shell wrappers point $TMPDIR at $scratch/sessions/<root session id>; files
+# the user keeps live in $scratch/<topic>/. Reads from /tmp stay allowed. A Claude session
 # that got no $TMPDIR from the launcher or settings.json has none in its shell,
 # so there the reasons name the session dir and an expanded "$TMPDIR/x" is denied.
 #
@@ -89,9 +89,9 @@ deny() {
 	exit 0
 }
 
-topicHint="Reports and plans written for the user, files reused across sessions or cited in memory, and files the user runs or keeps go in $scratch/<topic>/, named after the PR, branch, or task."
+topicHint="Only finished files the user asked to keep or memory must cite go in $scratch/<topic>/, named after the PR, branch, or task; builds, checkouts, and downloads never do."
 if [ -n "$sessionDir" ]; then
-	hint="Logs, build output, downloads, and intermediates go in this session's $sessionDir$tmpdirNote, even when a report names them. $topicHint"
+	hint="Reports, builds, throwaway checkouts, and downloads go in this session's $sessionDir$tmpdirNote. $topicHint"
 else
 	hint="$topicHint"
 fi
@@ -173,7 +173,7 @@ checkPath() {
 			deny "$scratch/sessions/${rest%%/*} is not this session's dir; the shell wrappers create those. $hint"
 		fi
 	elif [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-		deny "$scratch/$top is not a findable name.${sessionDir:+ A log, build output, download, or intermediate goes in $sessionDir/${rest#*/} instead.} $topicRule $topicHint"
+		deny "$scratch/$top is not a findable name.${sessionDir:+ Write to $sessionDir/${rest#*/} instead.} $topicRule $topicHint"
 	fi
 }
 
@@ -192,7 +192,7 @@ checkCitation() {
 	*) path="${cwd:-/}/$path" ;;
 	esac
 	if isInstructionFile "$path" && grep -qF -- "$scratch/sessions/" <<<"$2"; then
-		deny "$1 would cite a path under $scratch/sessions/, which is swept after a week idle. Move the file to $scratch/<topic>/ and cite that."
+		deny "$1 would cite a path under $scratch/sessions/, which is swept after a week idle. Copy the finished file to $scratch/<topic>/ and cite that."
 	fi
 }
 
@@ -801,7 +801,7 @@ for pattern in "${writes[@]}" "TAR:${tarDir}${name}"; do
 	while IFS= read -r top; do
 		case "$top" in "" | sessions | *[*?[]*) continue ;; esac
 		if [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-			deny "$scratch/$top is not a findable name.${sessionDir:+ A log, build output, download, or intermediate goes in $tmpdirArg instead.} $topicRule $topicHint"
+			deny "$scratch/$top is not a findable name.${sessionDir:+ Use $tmpdirArg instead.} $topicRule $topicHint"
 		fi
 	done < <(grep -oE -- "$pattern" <<<"$text" | grep -oE "${scratchRe}/[^/[:space:]\"';|&)<>\$\`]+" | sed "s#^$scratch/##")
 done
