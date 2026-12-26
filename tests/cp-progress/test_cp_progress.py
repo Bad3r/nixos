@@ -295,6 +295,39 @@ class CpProgressTest(unittest.TestCase):
         self.assertEqual(terminal.finish(), 1)
         self.assertRegex(terminal.output, r"\r\x1b\[Kcp: cannot stat 'missing': [^\r\n]+\r\n$")
 
+    def test_hard_links(self) -> None:
+        """Hard links count once only if cp preserves them."""
+        root = self.slow_job([b"x" * MIB])
+        (root / "1").hardlink_to(root / "0")
+        for options, total in (("-d", "1"), ("-p", "2")):
+            command = [SUBJECT, options, "--copy-contents", "0", "1", "fifo", "dir"]
+            if options == "-d":
+                command.insert(2, "-L")
+            terminal = Terminal(command, root)
+            terminal.read(rf"cp  99%  {total}\.0 MiB of {total}\.0 MiB")
+            (root / "fifo").write_text("")
+            self.assertEqual(terminal.finish(), 0)
+
+    def test_killed(self) -> None:
+        """A cp killed outright ends the wrapper the same way."""
+        root = self.slow_job([b"x" * MIB])
+        terminal = Terminal([SUBJECT, "0", "fifo", "dir"], root)
+        terminal.read("MiB of")
+        child = Path(f"/proc/{terminal.pid}/task/{terminal.pid}/children").read_text()
+        os.kill(int(child), signal.SIGKILL)
+        self.assertEqual(terminal.finish(), -signal.SIGKILL)
+
+    def test_ignored_signal(self) -> None:
+        """A signal the shell ignores doesn't stop the copy."""
+        root = self.slow_job([b"x" * MIB])
+        script = f'trap "" HUP; exec "{SUBJECT}" 0 fifo dir'
+        terminal = Terminal(["bash", "-c", script], root)
+        terminal.read("MiB of")
+        os.kill(terminal.pid, signal.SIGHUP)
+        time.sleep(0.5)
+        (root / "fifo").write_text("")
+        self.assertEqual(terminal.finish(), 0)
+
     def test_interrupt(self) -> None:
         """Ctrl+C and a signal to cp-progress alone both stop cp."""
         root = self.slow_job([b"x" * MIB])

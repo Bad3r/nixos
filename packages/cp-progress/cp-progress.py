@@ -106,7 +106,14 @@ class Sources:
         self.paths = operands if has_target_directory else operands[:-1]
         self.recursive = not names.isdisjoint({"-a", "--archive", "-r", "-R", "--recursive"})
         self.follow_operands = self.follow_nested = not self.recursive
-        for name, _ in options:
+        self.preserve_links = False
+        for name, value in options:
+            if name in {"-a", "--archive", "-d"}:
+                self.preserve_links = True
+            elif name in {"--preserve", "--no-preserve"} and not {"links", "all"}.isdisjoint(
+                value.split(",")
+            ):
+                self.preserve_links = name == "--preserve"
             if name in {"-L", "--dereference"}:
                 self.follow_operands = self.follow_nested = True
             elif name == "-H":
@@ -145,8 +152,8 @@ class Sources:
             if not self.recursive or identity in parents:
                 return
             pending.append((path, parents | {identity} if self.follow_nested else parents))
-        elif info.st_nlink > 1:
-            # cp -a copies the data of hard links once.
+        elif self.preserve_links and info.st_nlink > 1:
+            # cp then copies the data of hard links once.
             if identity in self._hard_links:
                 self.files += 1
                 return
@@ -364,7 +371,9 @@ def send(cp: subprocess.Popen[bytes], number: int) -> None:
 def die_from(signal_number: int) -> NoReturn:
     """End the way cp ended, so the shell sees an interrupt as one."""
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    signal.signal(signal_number, signal.SIG_DFL)
+    # The handling of SIGKILL can't be set, and is always the default.
+    with contextlib.suppress(OSError):
+        signal.signal(signal_number, signal.SIG_DFL)
     os.kill(os.getpid(), signal_number)
     sys.exit(128 + signal_number)
 
@@ -379,10 +388,10 @@ def main() -> int:
     except getopt.GetoptError:
         # cp explains what is wrong.
         run_plain_cp(args)
-    if any(name in PLAIN_OPTIONS for name, _ in options):
-        run_plain_cp(args)
     # cp's own stdout is a pipe below, so /dev/stdout would lead to that.
-    if operands and is_character_device(operands[-1]):
+    if any(name in PLAIN_OPTIONS for name, _ in options) or (
+        operands and is_character_device(operands[-1])
+    ):
         run_plain_cp(args)
 
     # Ctrl+C reaches cp by itself; a signal sent to this process alone doesn't.
@@ -395,7 +404,9 @@ def main() -> int:
             send(process, number)
 
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
-        signal.signal(number, forward)
+        # An ignored signal stays ignored, for cp too.
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, forward)
     # An operand such as <(command) names an open file descriptor.
     with subprocess.Popen(
         ["cp", "-v", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=False
