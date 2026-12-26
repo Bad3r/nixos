@@ -18,10 +18,8 @@
 age-plugin-fido2prf*
 librepods*
 snixembed*
-subjack*
 
 # overrideAttrs fixes carried in app modules.
-cewl* # modules/apps/cewl.nix
 normcap* # modules/apps/normcap.nix
 zap* # modules/apps/zap.nix
 

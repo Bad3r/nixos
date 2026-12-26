@@ -16,7 +16,7 @@ import unittest.mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from browser_fetch import cli, fetch
+from browser_fetch import browser, cli, fetch
 from browser_fetch import cookies as jar
 
 from tests.fakes import FakeBrowser, fake_curl
@@ -136,6 +136,71 @@ class MainTest(unittest.TestCase):
         status, out, _ = self.run_main("--offset", "2", "--max-chars", "2", "https://example.org/")
         self.assertEqual((status, out), (0, "?b\n"))
 
+    def test_raw_prints_the_source(self) -> None:
+        """--raw prints an HTML page's source; without it the page is Markdown."""
+        url = "https://example.org/"
+        body = "<h1>Hi</h1><p>" + "words " * 40 + "</p>"
+        headers = {"Content-Type": "text/html"}
+        self.fake.serve({url: {"status": 200, "headers": headers, "body": body}})
+        self.assertEqual(self.run_main("--raw", url)[:2], (0, f"{body}\n"))
+        status, out, _ = self.run_main("--json", url)
+        self.assertEqual(status, 0)
+        self.assertIn("# Hi", json.loads(out)["text"])
+        self.assertNotIn("finalUrl", json.loads(out))
+
+    def test_raw_keeps_an_http_error_off_stdout(self) -> None:
+        """With --raw, a page that failed is an error, so stdout holds only a page's source."""
+        url = "https://example.org/"
+        self.fake.serve({url: {"status": 404}})
+        status, out, err = self.run_main("--raw", url)
+        self.assertEqual((status, out), (cli.FETCH_EXIT, ""))
+        self.assertIn(f"{url} answered HTTP 404 Not Found", err)
+
+    def test_final_url_names_only_a_redirects_end(self) -> None:
+        """Another spelling of the URL is no redirect; an HTTP error after one is."""
+        self.fake.serve(
+            {
+                "https://example.org": {"status": 200, "headers": {"Content-Type": "text/plain"}},
+                "https://example.org/old": {"status": 301, "headers": {"Location": "/new"}},
+                "https://example.org/new": {"status": 404},
+                "https://example.org/a%2Fb": {"status": 301, "headers": {"Location": "/a/b"}},
+                "https://example.org/a/b": {"status": 404},
+                "https://example.org/a%2Fb/c": {"status": 301, "headers": {"Location": "/a/b%2Fc"}},
+                "https://example.org/a/b%2Fc": {"status": 404},
+                "https://example.org/?q=a%26b": {"status": 301, "headers": {"Location": "/?q=a&b"}},
+                "https://example.org/?q=a&b": {"status": 404},
+            }
+        )
+        _, out, _ = self.run_main("--json", "https://Example.org")
+        self.assertNotIn("finalUrl", json.loads(out))
+        _, out, _ = self.run_main("--json", "https://example.org/old")
+        self.assertEqual(json.loads(out)["finalUrl"], "https://example.org/new")
+        for escaped, plain in (("a%2Fb", "a/b"), ("a%2Fb/c", "a/b%2Fc"), ("?q=a%26b", "?q=a&b")):
+            _, out, _ = self.run_main("--json", f"https://example.org/{escaped}")
+            self.assertEqual(json.loads(out)["finalUrl"], f"https://example.org/{plain}")
+
+    def test_firefoxs_escaped_apostrophe_is_no_redirect(self) -> None:
+        """Firefox writes an apostrophe in a query as %27, which is the URL asked for."""
+        url = "https://example.org/?q=it's"
+        rendered = url.replace("'", "%27")
+        self.browser.rendered = browser.Rendered(rendered, 200, "text/html", "<p>hi</p>")
+        _, out, _ = self.run_main("--json", "--browser", "always", url)
+        self.assertEqual(json.loads(out)["via"], "browser")
+        self.assertNotIn("finalUrl", json.loads(out))
+
+    def test_raw_failure_still_prints_the_warnings(self) -> None:
+        """A page that failed under --raw keeps the warnings of its fetch."""
+        page = fetch.Page("http_error", "https://example.org/", 404, warnings=["not saved"])
+        page.notes = ["no fingerprint"]
+        with (
+            unittest.mock.patch.object(fetch, "fetch", return_value=page),
+            unittest.mock.patch.dict(os.environ, {"BROWSER_FETCH_DEBUG": "1"}),
+        ):
+            status, out, err = self.run_main("--raw", page.url)
+        self.assertEqual((status, out), (cli.FETCH_EXIT, ""))
+        self.assertIn("warning: not saved", err)
+        self.assertIn("note: no fingerprint", err)
+
     def test_failure_leaves_no_work_directory_and_no_cookie(self) -> None:
         """A failed fetch exits 4, masks the cookie and removes its work directory."""
         self.fake.serve(
@@ -182,6 +247,79 @@ class MainTest(unittest.TestCase):
             os.close(cli.claim(workdir))
         self.assertEqual(named_at_lock, [False])
         self.assertTrue((workdir / cli.OWNER).exists())
+
+    def test_screenshot_renders_and_saves_the_image(self) -> None:
+        """--screenshot always renders, saves the PNG as binary bodies are and prints its path."""
+        url = "https://example.org/"
+        saved = self.runtime / "cache" / "browser-fetch"
+
+        def camoucat(_workdir: Path, screenshot: str | None = None) -> FakeBrowser:
+            image = b"PNG " + str(screenshot).encode()
+            self.browser.rendered = dataclasses.replace(answer, screenshot=image)
+            return self.browser
+
+        answer = browser.Rendered(url, 200, "text/html", "<p>hi</p>")
+        environ = {"XDG_CACHE_HOME": str(saved.parent)}
+        with (
+            unittest.mock.patch.object(cli, "camoucat", camoucat),
+            unittest.mock.patch.dict(os.environ, environ),
+        ):
+            status, out, _ = self.run_main("--screenshot", url)
+            (image,) = saved.iterdir()
+            self.assertEqual((status, out), (0, f"{image}\n"))
+            self.assertEqual((image.suffix, image.read_bytes()), (".png", b"PNG window"))
+            self.assertEqual(image.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(self.fake.calls(), [])
+            _, out, _ = self.run_main("--json", "--full-page", "--screenshot", url)
+            self.assertEqual(Path(json.loads(out)["screenshot"]).read_bytes(), b"PNG full")
+            answer = browser.Rendered(url, 404, "text/html", "<p>no</p>")
+            status, out, _ = self.run_main("--screenshot", url)
+            self.assertEqual((status, out), (0, f"{url} answered HTTP 404 Not Found\n"))
+            self.assertEqual(len(list(saved.iterdir())), 2)
+
+    def test_a_missing_screenshot_is_a_failure(self) -> None:
+        """No image exits 5 after the reason; the JSON record keeps the page and the warning."""
+        url = "https://example.org/"
+        self.browser.rendered = browser.Rendered(
+            url, 200, "text/html", "<p>hi</p>", warnings=("no screenshot was taken: refused",)
+        )
+
+        def camoucat(_workdir: Path, _screenshot: str | None = None) -> FakeBrowser:
+            return self.browser
+
+        with unittest.mock.patch.object(cli, "camoucat", camoucat):
+            status, out, err = self.run_main("--screenshot", url)
+            self.assertEqual((status, out), (cli.BROWSER_EXIT, ""))
+            self.assertIn("no screenshot was taken: refused", err)
+            status, out, _ = self.run_main("--json", "--screenshot", url)
+        self.assertEqual((status, json.loads(out)["text"]), (0, "hi"))
+        self.assertEqual(json.loads(out)["warnings"], ["no screenshot was taken: refused"])
+
+    def test_an_unsaved_screenshot_is_a_failure(self) -> None:
+        """An image that cannot be saved exits 5 and says why, with the fetch's other warnings."""
+        url = "https://example.org/"
+        self.browser.rendered = browser.Rendered(
+            url, 200, "text/html", "<p>hi</p>", screenshot=b"PNG", warnings=("not closed",)
+        )
+
+        def camoucat(_workdir: Path, _screenshot: str | None = None) -> FakeBrowser:
+            return self.browser
+
+        full = OSError(28, "No space left on device")
+        with (
+            unittest.mock.patch.object(cli, "camoucat", camoucat),
+            unittest.mock.patch.object(fetch, "_save_binary", side_effect=full),
+        ):
+            status, out, err = self.run_main("--screenshot", url)
+        self.assertEqual((status, out), (cli.BROWSER_EXIT, ""))
+        self.assertIn("not closed", err)
+        self.assertIn("No space left on device", err)
+
+    def test_screenshot_options_that_contradict(self) -> None:
+        """A full page without a screenshot, or a screenshot without the browser, is refused."""
+        for given in (["--full-page"], ["--screenshot", "--browser", "never"]):
+            with self.subTest(given=given), self.assertRaises(SystemExit):
+                self.run_main(*given, "https://example.org/")
 
     def test_invalid_url(self) -> None:
         """An invalid URL exits 2 before any request."""

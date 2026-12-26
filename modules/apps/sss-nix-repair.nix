@@ -6,15 +6,15 @@
   Repository: https://github.com/Bad3r/nixos
 
   Summary:
-    * Runs `nh clean all` and `nix store verify --repair` using host-safe defaults for routine recovery.
+    * Runs `nh clean all` and `nix-store --verify --check-contents --repair` using host-safe defaults for routine recovery.
     * Maps corrupted store paths to user and system generations, then prompts before deleting non-current affected generations.
 
   Options:
     --keep-since: Override retention window passed to `nh clean all`.
     --keep: Override generation count kept by `nh clean all`.
     --no-clean: Skip the `nh clean` phase.
-    --no-verify: Skip the `nix store verify` phase.
-    --trust: Include trust/signature checks during verify.
+    --no-verify: Skip store verification and repair.
+    --trust: Also report store paths without a trusted signature.
     --yes: Auto-approve deletion prompts.
     --dry-run: Print mutating commands without executing them.
 */

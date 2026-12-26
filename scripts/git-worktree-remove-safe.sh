@@ -17,6 +17,8 @@ Remove a linked git worktree after checking that it holds no local state.
 Runs from any directory against the repository that owns the worktree. Refuses
 the primary worktree, the worktree containing the current directory, and dirty,
 untracked, or non-disposable ignored files, in the worktree or any submodule.
+Also refuses a submodule commit or stash that is on no remote: a linked
+worktree has its own submodule repositories, which go with it.
 Git itself refuses a locked worktree.
 
 Options:
@@ -54,28 +56,61 @@ primary_worktree_root() {
 	readlink -f "${entry#worktree }"
 }
 
-# Porcelain status of the worktree and its submodules, submodule paths prefixed.
+# Porcelain status of the worktree and its submodules, submodule paths prefixed,
+# then the submodule commits and stashes that are on no remote.
 # Lines matching sed script $2 are dropped; an empty script keeps everything.
 worktree_state() {
 	local sed_script
 	sed_script="$2"
 	export sed_script
 
-	git -C "$1" status --porcelain=v1 --untracked-files=all --ignored=matching |
-		sed -E "${sed_script}"
+	{
+		git -C "$1" status --porcelain=v1 --untracked-files=all --ignored=matching ||
+			printf 'unreadable worktree status\n'
+	} | sed -E "${sed_script}"
 	# shellcheck disable=SC2016 # This body runs inside git-submodule foreach.
 	git -C "$1" submodule foreach --quiet --recursive '
-    git status --porcelain=v1 --untracked-files=all --ignored=matching |
+    {
+      git status --porcelain=v1 --untracked-files=all --ignored=matching ||
+        printf "?? unreadable submodule status\n"
+    } |
       sed -E "${sed_script}" |
       sed "s#^\(...\)#\1${displaypath}/#"
-  '
+  ' || printf 'unreadable submodule status\n'
+	submodule_history "$1"
+}
+
+# Submodule commits and stashes that are on no remote, also of submodules that
+# are not checked out now: their repositories stay in the worktree's git directory.
+submodule_history() {
+	local git_dir modules_dir head name
+	modules_dir="$(git -C "$1" rev-parse --absolute-git-dir)/modules"
+	{
+		git -C "$1" submodule foreach --quiet --recursive 'git rev-parse --absolute-git-dir' || true
+		shopt -s globstar nullglob dotglob
+		for head in "${modules_dir}"/**/HEAD; do
+			[[ ! -d ${head%/*}/objects ]] || printf '%s\n' "${head%/*}"
+		done
+	} | sort -u | while IFS= read -r git_dir; do
+		name="${git_dir#"${modules_dir}/"}"
+		# core.worktree can name a directory that is gone.
+		(
+			export GIT_DIR="${git_dir}" GIT_WORK_TREE=/
+			# The reflog has the commits that a detached HEAD has moved away from.
+			# Git cannot read it while HEAD names a branch without commits, and
+			# then git log fails too.
+			mapfile -t commits < <(git reflog show --format=%H HEAD --)
+			git log --format="unpushed commit in ${name}: %h %s" --branches HEAD "${commits[@]}" --not --remotes -- &&
+				git stash list --format="stash in ${name}: %gs"
+		) || printf 'unreadable history in %s\n' "${name}"
+	done
 }
 
 require_clean_worktree() {
 	local state
 	state="$(worktree_state "$1" "${disposable_status_sed_script}")"
 	if [[ -n ${state} ]]; then
-		error_msg "refusing to remove worktree with dirty, untracked, or ignored local state: $1"
+		error_msg "refusing to remove worktree with dirty, untracked, ignored, or unpushed local state: $1"
 		printf '%s\n' "${state}" >&2
 		exit 1
 	fi

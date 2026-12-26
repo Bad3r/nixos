@@ -48,7 +48,8 @@ class InvalidURLError(FetchError):
 class Page:
     """A fetched page: final URL, media type, decoded body (None when not text).
 
-    A PDF keeps its bytes in data, for its pages to be rendered from.
+    A PDF keeps its bytes in data, for its pages to be rendered from. cut tells
+    that the body is only the first MAX_PAGE_BYTES of a larger page.
     """
 
     url: str
@@ -56,6 +57,7 @@ class Page:
     body: str | None
     redirected: bool
     data: bytes | None = None
+    cut: bool = False
 
 
 def resolve(host: str, port: int) -> list[str]:
@@ -300,12 +302,13 @@ def normalize_url(url: str) -> str:
     )
 
 
-def _read(
-    response: http.client.HTTPResponse, deadline: float, limit: int = MAX_PAGE_BYTES
-) -> bytes:
-    """Return the body's first limit bytes; a body that ends short of its declared length fails."""
+def _read(response: http.client.HTTPResponse, deadline: float, limit: int) -> tuple[bytes, bool]:
+    """Return the body's first limit bytes and whether the body goes on after them.
+
+    A body that ends short of its declared length fails.
+    """
     body = bytearray()
-    while len(body) < limit:
+    while len(body) <= limit:
         if time.monotonic() >= deadline:
             raise FetchError(_deadline_message())
         chunk = response.read1(READ_CHUNK)
@@ -315,16 +318,7 @@ def _read(
                 raise FetchError(msg)
             break
         body += chunk
-    return bytes(body[:limit])
-
-
-def _read_pdf(response: http.client.HTTPResponse, deadline: float) -> bytes:
-    """Return the whole PDF; a cut-off PDF has lost its page index, so a larger one fails."""
-    data = _read(response, deadline, MAX_PDF_BYTES + 1)
-    if len(data) > MAX_PDF_BYTES:
-        msg = f"the PDF is larger than {MAX_PDF_BYTES} bytes"
-        raise FetchError(msg)
-    return data
+    return bytes(body[:limit]), len(body) > limit
 
 
 def _text_codec(name: str) -> str | None:
@@ -348,6 +342,17 @@ def _charset(declared: str | None, body: bytes) -> str:
         if codec is not None:
             return codec
     return "utf-8"
+
+
+def decode_body(body: bytes, codec: str, *, cut: bool) -> str:
+    """Return the body's text, without the character a cut body may end inside of."""
+    if not cut:
+        return body.decode(codec, errors="replace")
+    try:
+        return codecs.getincrementaldecoder(codec)(errors="replace").decode(body)
+    except UnicodeError:
+        # The incremental UTF-16 and UTF-32 decoders refuse a body without a byte order mark.
+        return body.decode(codec, errors="replace")
 
 
 def is_text(content_type: str) -> bool:
@@ -392,8 +397,15 @@ def fetch_page(url: str, deadline: float | None = None) -> Page:
             final = response.url or target
             content_type = response.headers.get_content_type()
             declared = response.headers.get_content_charset()
-            body = _read(response, deadline) if is_text(content_type) else None
-            data = _read_pdf(response, deadline) if content_type == PDF_TYPE else None
+            body = data = None
+            cut = False
+            if is_text(content_type):
+                body, cut = _read(response, deadline, MAX_PAGE_BYTES)
+            elif content_type == PDF_TYPE:
+                data, cut = _read(response, deadline, MAX_PDF_BYTES)
+                if cut:
+                    msg = f"the PDF is larger than {MAX_PDF_BYTES} bytes"
+                    raise FetchError(msg)
     except urllib.error.HTTPError as error:
         error.close()
         msg = f"HTTP {error.code} {error.reason}".rstrip()
@@ -403,8 +415,8 @@ def fetch_page(url: str, deadline: float | None = None) -> Page:
     except (OSError, http.client.HTTPException) as error:
         raise _failure(str(error) or type(error).__name__, deadline) from None
     try:
-        text = None if body is None else body.decode(_charset(declared, body), errors="replace")
+        text = None if body is None else decode_body(body, _charset(declared, body), cut=cut)
     except (LookupError, UnicodeError, ValueError) as error:
         msg = f"cannot decode the page: {error}"
         raise FetchError(msg) from None
-    return Page(final, content_type, text, redirected=final != target, data=data)
+    return Page(final, content_type, text, redirected=final != target, data=data, cut=cut)

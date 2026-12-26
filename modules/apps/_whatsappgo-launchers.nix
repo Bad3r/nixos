@@ -172,9 +172,11 @@ let
             title, body = json.loads(line)
             if not isinstance(title, str) or not isinstance(body, str):
                 raise ValueError("unexpected notification")
+            # The title is plain text. The body is markup, and notify-send decodes
+            # its backslash escapes.
             subprocess.run(
                 ["${pkgs.libnotify}/bin/notify-send", "--app-name=WhatsAppGo", "--",
-                 html.escape(title[:256]), html.escape(body[:2048])],
+                 title[:256], html.escape(body[:2048]).replace("\\", "\\\\")],
                 check=True, timeout=5,
             )
         except (ValueError, TypeError, subprocess.SubprocessError) as error:

@@ -318,7 +318,7 @@ Validation: nix flake check --accept-flake-config --no-build --offline"
 
 - [ ] **Step 1: Update the cache coverage reference**
 
-In `docs/reference/binary-cache-coverage.md`, change the parenthetical on line 73 from `(firefoxpwa policy injection, john patches)` to `(john patches)`, and delete the `firefoxpwa` table row.
+In `docs/reference/binary-cache-coverage.md`, change the parenthetical on line 73 from `(firefoxpwa policy injection, proton-vpn tray icons)` to `(proton-vpn tray icons)`, and delete the `firefoxpwa` table row.
 
 - [ ] **Step 2: Drop the module-check cross-reference**
 
