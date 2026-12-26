@@ -84,7 +84,9 @@ READER = re.compile(
     r"|rev-list|rev-parse|show|status))(?:[\s)]|$)"
 )
 # These can fail without a message.
-QUIET_READER = re.compile(r"readlink\b|.*(?:2>|\s-(?:q|-quiet)\b)")
+QUIET_READER = re.compile(r"(?:ps|readlink)\b|git\s.*\s-(?:q|-quiet)\b")
+# These fail with a message that READER_ERROR knows.
+LOUD_READER = re.compile(r"(?:cat|date|git|ls|nproc|pwd)\b")
 # Commands whose failure a later test cannot stand for.
 HARMLESS = re.compile(
     r"(?:(?:cd|pushd|popd|echo|printf|export|set|shopt|unset|true|false|:|let|read|shift|sleep"
@@ -111,7 +113,8 @@ FILTER_ERROR = re.compile(r"^(?:head|tail|sort|uniq|wc|cat|tee): ", re.MULTILINE
 READER_ERROR = re.compile(
     r"^(?:(?:awk|cat|cut|error|fatal|gh|GraphQL|HTTP \d+|jq|ls|sed|stat|wc): "
     r"|(?:date|find|head|sort|tail): (?:cannot|invalid|unknown|unrecognized|option|missing)\b"
-    r"|(?:grep|rg|diff|pgrep): |no pull requests found |failed to |could not "
+    r"|(?:grep|rg|diff|pgrep): (?!warning: |.*: binary file matches$)"
+    r"|no pull requests found |failed to |could not "
     r"|error connecting to |[Uu]nknown (?:JSON field|flag|command)|(?:Get|Post) \"https?:"
     r"|\w+: .*: (?:No such file|Permission denied|Is a directory|Not a directory)\b)",
     re.MULTILINE,
@@ -173,11 +176,13 @@ SHELL_TOKEN = re.compile(
 )
 # The rest of a double-quoted string, up to its end or its next command substitution.
 QUOTED_TEXT = re.compile(
-    r'(?:\\.|\$(?!\()|[^"\\$])*+(?:(?P<substitution>\$\()|"|\\?\Z)',
+    r'(?:\\.|\$(?!\()|[^"\\$`])*+'
+    r'(?:(?P<substitution>\$\()|(?P<backticks>`(?:\\.|[^`\\])*+(?:`|\Z))|"|\\?\Z)',
     re.DOTALL,
 )
+# Error output that goes elsewhere.
+ERRORS_AWAY = re.compile(r"2>(?!&1)|&>")
 BACKTICKS = re.compile(r"`((?:\\.|[^`\\])*)`", re.DOTALL)
-ARITHMETIC = re.compile(r"\$\(\(.*\)\)\Z", re.DOTALL)
 SUBSTITUTED = re.compile(r"(?<!\\)(?:\$\(|`)")
 REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+")
 ERROR_REDIRECT = re.compile(r"(?<!\d)2>&\d+|&>")
@@ -631,11 +636,29 @@ def tool_command(tool_input: object) -> str:
     return ""
 
 
+def add_backticks(text: str, bodies: list[str] | None) -> None:
+    """Add the code inside each `...` of some text, and inside its own substitutions."""
+    if bodies is not None:
+        for body in BACKTICKS.findall(text):
+            bodies.append(body)
+            shell_code(body, bodies=bodies)
+
+
+def is_arithmetic(text: str, start: int, end: int) -> bool:
+    """Tell $((...)) from a substitution that opens with a subshell."""
+    depth = 0
+    for bracket in re.compile(r"[()]").finditer(text, start + 2, end):
+        depth += 1 if bracket[0] == "(" else -1
+        if depth == 0:
+            return text.startswith("$((", start) and bracket.end() == end - 1
+    return False
+
+
 def substitution_end(text: str, opening: re.Match[str], bodies: list[str] | None) -> int:
     """The position after a substitution. Adds the code inside it to bodies."""
     end = shell_code(text, opening.end(), nested=True, bodies=bodies)[1]
     # Arithmetic runs no command itself.
-    if bodies is not None and not ARITHMETIC.match(text, opening.end("substitution") - 2, end):
+    if bodies is not None and not is_arithmetic(text, opening.start("substitution"), end):
         bodies.append(text[opening.end() : end - 1])
     return end
 
@@ -644,19 +667,30 @@ def quoted_end(text: str, pos: int, bodies: list[str] | None) -> int:
     """The position after the double-quoted string whose text starts at pos."""
     while match := QUOTED_TEXT.match(text, pos):
         pos = match.end()
-        if bodies is not None:
-            bodies += BACKTICKS.findall(match[0])
-        if not match["substitution"]:
+        if match["substitution"]:
+            pos = substitution_end(text, match, bodies)
+        elif match["backticks"]:
+            add_backticks(match["backticks"], bodies)
+        else:
             break
-        pos = substitution_end(text, match, bodies)
     return pos
 
 
-def heredoc_end(text: str, pos: int, heredoc: re.Match[str]) -> int:
-    """The position after a heredoc body that starts at pos, or pos when nothing ends it."""
+def heredoc_end(text: str, pos: int, heredoc: re.Match[str], bodies: list[str] | None) -> int:
+    """The position after a heredoc body that starts at pos, or pos when nothing ends it.
+
+    Substitutions in the body run, unless its tag is quoted.
+    """
     indent = r"\t*" if heredoc["tabs"] else ""
     end = re.compile(rf"^{indent}{re.escape(heredoc['tag'])}$", re.MULTILINE).search(text, pos)
-    return end.end() if end else pos
+    if not end:
+        return pos
+    if not heredoc["quote"] and "\\" not in heredoc[0]:
+        body = text[pos : end.start()]
+        read = 0
+        while read < len(body):
+            read = quoted_end(body, read, bodies)
+    return end.end()
 
 
 def shell_code(
@@ -681,12 +715,12 @@ def shell_code(
                 break
         elif match["newline"]:
             for heredoc in heredocs:
-                pos = heredoc_end(text, pos, heredoc)
+                pos = heredoc_end(text, pos, heredoc, bodies)
             heredocs.clear()
         else:
             piece = "" if match["dropped"] else "$_" if piece.startswith(("$(", "`")) else "_"
-            if bodies is not None and piece == "$_" and match["masked"]:
-                bodies += BACKTICKS.findall(match[0])
+            if piece == "$_" and match["masked"]:
+                add_backticks(match[0], bodies)
             if match["heredoc"]:
                 heredocs.append(match)
             elif match["quoted"]:
@@ -695,7 +729,7 @@ def shell_code(
             elif match["substitution"]:
                 start, pos = match.start(), substitution_end(text, match, bodies)
                 runs = SUBSTITUTED.search(text, start + 2, pos)
-                piece = "_" if ARITHMETIC.match(text, start, pos) and not runs else piece
+                piece = "_" if is_arithmetic(text, start, pos) and not runs else piece
         code.append(piece)
     return "".join(code), pos
 
@@ -800,8 +834,10 @@ def substituted(command: str, status: int | None) -> list[str]:
 
 def only_reads(command: str, status: int | None, error: str) -> bool:
     """Tell whether the substitutions of a command only read, and none of them failed."""
-    return not READER_ERROR.search(error) and all(
-        READER.match(stage) and not QUIET_READER.match(stage)
+    if READER_ERROR.search(error) or ERRORS_AWAY.search(command):
+        return False
+    return all(
+        READER.match(stage) and LOUD_READER.match(stage) and not QUIET_READER.match(stage)
         for stage in substituted(command, status)
     )
 
@@ -848,7 +884,11 @@ def hides_failure(command: str, status: int | None) -> bool:
     return not all(
         SETUP.match(stage)
         or answer.match(stage)
-        or ((READER.match(stage) or HARMLESS.match(stage)) and "2>" not in stage)
+        or (
+            (READER.match(stage) or HARMLESS.match(stage))
+            and "2>" not in stage
+            and not QUIET_READER.match(stage)
+        )
         for stage in hidden
     )
 
