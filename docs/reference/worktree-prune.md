@@ -134,7 +134,7 @@ Save what you need, then run `git worktree remove <path>`:
   The report names the changes that a rebase or merge set aside; keep those of the worktree itself with `git stash store <commit>`.
 - What is reported `in <submodule>` exists only in `modules/<submodule>`; copy it to another clone of the submodule.
   Run `GIT_DIR=<modules/submodule> GIT_WORK_TREE=/ git push <clone> <commit>:refs/heads/<new-branch>`, with `stash@{<n>}` as the commit for a stash.
-  Restore a stash or set-aside changes there with `git stash apply <new-branch>`.
+- Restore a stash or set-aside changes in that clone with `git stash apply <new-branch>`.
 
 Unless `gc.worktreePruneExpire` is `never` for the repository, don't wait long: Git's own maintenance unregisters a missing worktree after that time, three months by default.
 
