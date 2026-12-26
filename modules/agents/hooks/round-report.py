@@ -180,17 +180,18 @@ ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
 # A line that says what went wrong: "error: ...", "ValueError: ...".
 ERROR_LINE = re.compile(
     r"(?:^|[\s:\]])[\w.]*(?:error|exception|fatal|panic)(?:\[\w+\])?:\s*\S"
-    r"|^failed\b(?!\s*\()|\bpanicked at\b"
+    r"|^failed (?:to\b|\S+ - \S)|\bpanicked at\b"
     r"|\bsyntax error\b|\b(?:unrecognized|unknown|invalid|illegal) option\b",
     re.IGNORECASE,
 )
 # A summary, or npm's report of one error over several lines. The first one counts, and
 # only when no line above it names the error.
-WEAK_ERROR_LINE = re.compile(r"^(?:failed\s*\(|npm (?:error|err!) )", re.IGNORECASE)
+WEAK_ERROR_LINE = re.compile(r"^(?:failed\b|npm (?:error|err!) )", re.IGNORECASE)
 # What cargo, rustc and nix add after the error itself, or nix for each dependent.
 ERROR_SUMMARY = re.compile(
-    r"^error: (?:could not compile|test failed, to rerun|\d+ targets? failed|aborting due to"
-    r"|cannot build)\b",
+    r"^(?:error: (?:could not (?:compile|build wheels)|test failed, to rerun|\d+ targets? failed"
+    r"|aborting due to|cannot build|metadata-generation-failed|failed-wheel-build-for-install"
+    r"|recipe `[^`]*` failed)|(?:error: )?failed (?:to build|building wheel))\b",
     re.IGNORECASE,
 )
 # A warning, or a line of a diff, can quote an error.
@@ -246,8 +247,9 @@ class Changes(NamedTuple):
     files: list[str]
     # Changed paths another session's edit tools left as they are.
     elsewhere: list[str]
-    # Files and commits that changed inside each submodule or nested repository.
-    nested: dict[str, tuple[list[str], list[str]]]
+    # Files and commits that changed inside each submodule or nested repository, and
+    # whether files are missing from the list.
+    nested: dict[str, tuple[list[str], list[str], bool]]
 
 
 GIT_TIMEOUT_S = 15
@@ -573,7 +575,7 @@ def error_line(output: str, limit: int = 200) -> str:
     """The line of a failed command's output that names the error, or its last line."""
     last = named = ""
     traceback_indent: int | None = None
-    panicked = False
+    panicked = caused = False
     for line in ANSI_STYLE.sub("", output).splitlines():
         text = line.strip()
         if not text:
@@ -585,6 +587,7 @@ def error_line(output: str, limit: int = 200) -> str:
         indent = len(line) - len(line.lstrip())
         if panicked:
             panicked = False
+            caused = True
             named = text
         elif text == TRACEBACK:
             traceback_indent = indent
@@ -592,9 +595,13 @@ def error_line(output: str, limit: int = 200) -> str:
             # The exception follows the deeper frames, whatever its name.
             if indent <= traceback_indent:
                 traceback_indent = None
+                caused = True
                 named = text
         elif ERROR_LINE.search(text) and not (
-            ERROR_SUMMARY.match(text) or QUOTED_ERROR.match(text)
+            ERROR_SUMMARY.match(text)
+            or QUOTED_ERROR.match(text)
+            # A tool's own "error: ..." only sums up the exception or panic above it.
+            or (caused and text.lower().startswith("error: "))
         ):
             named = text
             # Rust puts the reason on the line after "thread 'main' panicked at src/main.rs:2:5:".
@@ -1156,16 +1163,28 @@ def nested_start(start: Json, name: str) -> Json | None:
     return {"top": str(repo_path(top, name)), "head": head, "files": {}, "pins": [pinned, pinned]}
 
 
-def nested_changes(start: Json, name: str) -> tuple[list[str], list[str]]:
-    """Files and commits that changed inside a submodule or nested repository this round."""
+def nested_changes(start: Json, name: str) -> tuple[list[str], list[str], bool]:
+    """Files and commits that changed inside a submodule or nested repository this round.
+
+    Also tells whether files are missing from the list, because there are too many.
+    """
     repo = repo_path(Path(str(start["top"])), name)
     before = nested_start(start, name) if (repo / ".git").exists() else None
     if before is None:
-        return [], []
+        return [], [], False
     # A repository without a commit at round start got all of its commits this round.
     revisions = f"{before['head']}..HEAD" if before["head"] else "HEAD"
     commits = git(repo, "rev-list", f"--max-count={NESTED_COMMIT_CAP}", revisions)
-    return changed_files(before, end_snapshot(before)), (commits or "").split()
+    after = end_snapshot(before)
+    partial = any(
+        state.get("untracked_end")
+        or any(
+            entry.startswith("tree:") for entry in cast("dict[str, str]", state["files"]).values()
+        )
+        for state in (before, after)
+        if state
+    )
+    return changed_files(before, after), (commits or "").split(), partial
 
 
 def round_changes(directory: Path, start: Json) -> Changes:
@@ -1177,21 +1196,19 @@ def round_changes(directory: Path, start: Json) -> Changes:
     nested = {
         name: inner
         for name in changed | recorded.keys()
-        if any(inner := nested_changes(start, name))
+        if any((inner := nested_changes(start, name))[:2])
     }
     changed |= nested.keys()
     elsewhere = edited_elsewhere(directory, sorted(changed), start)
     top = Path(str(start["top"]))
-    for name, (files, _) in nested.items():
+    for name, (files, _, partial) in nested.items():
         before = nested_start(start, name) or {}
         inside: Json = {"top": str(repo_path(top, name)), "time": start.get("time")}
         # No edit tool moves the submodule's own commit or the one its parent records.
         moved = (
             git(repo_path(top, name), "rev-parse", "-q", "--verify", "HEAD") or ""
         ).strip() != before.get("head") or pins(top, name, "HEAD") != before.get("pins")
-        # Past the cap on untracked files, the list can lack some of this session's.
-        partial = moved or before.get("untracked_end")
-        if not partial and edited_elsewhere(directory, files, inside) == set(files):
+        if not (moved or partial) and edited_elsewhere(directory, files, inside) == set(files):
             elsewhere.add(name)
     return Changes(sorted(changed - elsewhere), sorted(elsewhere), nested)
 
@@ -1202,13 +1219,13 @@ def nested_mentioned(start: Json, name: str, message: str, changes: Changes) -> 
     A file name that also changed in the outer or another nested repository could mean
     either, so it does not count.
     """
-    changed, commits = changes.nested.get(name, ([], []))
+    changed, commits, _ = changes.nested.get(name, ([], [], False))
     taken = {*changes.files, *changes.elsewhere}
     # Staging an untracked repository lists it a second time, without the slash.
     taken.update(
         *(
             files
-            for other, (files, _) in changes.nested.items()
+            for other, (files, *_) in changes.nested.items()
             if other.rstrip("/") != name.rstrip("/")
         )
     )

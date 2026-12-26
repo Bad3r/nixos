@@ -279,12 +279,13 @@ in
             failed 'bad syntax' 'Exit code 2\nbash: -c: line 1: syntax error near unexpected token `)`\nbash: -c: line 1: `echo )`'
             failed 'unit start' 'Exit code 1\nFailed to connect to bus, retrying\nFailed to start foo.service: not found.'
             failed 'pytest log' 'Exit code 1\nTraceback (most recent call last):\n  File \"b.py\", line 1, in f\nValueError: handled\nFAILED t.py::test_a - AssertionError: 1 == 2'
-            failed 'nix build retry' 'Exit code 1\nwarning: error: unable to download x; retrying\nerror: Cannot build bar.drv.'
+            failed 'nix build retry' 'Exit code 1\nwarning: error: unable to download x; retrying\nerror: Cannot build bar.drv.\nerror: Recipe `t` failed on line 2 with exit code 1\nfailed fixtures: a'
+            failed 'pip wheel' 'Exit code 1\nTraceback (most recent call last):\n  File \"s.py\", line 1, in f\nModuleNotFoundError: No module named x\nERROR: Failed to build p when getting requirements to build wheel'
             failed 'unittest diff' 'Exit code 1\nTraceback (most recent call last):\n  File \"t.py\", line 5, in test_a\nAssertionError: a != b\n- error: a\n+ error: b\nFAILED (failures=1)'
             failed 'pytest slow' 'Exit code 143\nCommand timed out after 2m 0s\ntest_a PASSED'
             payload '{tool_name: "Edit", tool_input: {file_path: "/e"}, error: "String not found.\nerror: file text"}' | hook log-failure
             got=$(stop done)
-            echo "$got" | jq -e '.decision == "block" and (.reason | contains("python3 a.py -> queue.Empty: no items\n") and contains("pip install p -> mod.Missing: no x\n") and contains("nix build -> error: builder failed\n") and contains("tool.sh -> disk quota exceeded\n") and contains("silent -> Exit code 4\n") and contains("unittest -> AssertionError: 1 != 2\n") and contains("npm install -> npm error code E404\n") and contains("cargo run -> index out of bounds\n") and contains("cargo build -> error[E0308]: mismatched types\n") and contains("cargo test -> left != right\n") and contains("nix build top -> error: Cannot build foo.drv.\n") and contains("grep --nope -> grep: unrecognized option --nope\n") and contains("bad syntax -> bash: -c: line 1: syntax error near") and contains("unit start -> Failed to start foo.service: not found.\n") and contains("pytest log -> FAILED t.py::test_a - AssertionError: 1 == 2\n") and contains("nix build retry -> error: Cannot build bar.drv.\n") and contains("unittest diff -> AssertionError: a != b\n") and contains("pytest slow -> Command timed out after 2m 0s\n") and contains("/e -> String not found.\n"))' > /dev/null
+            echo "$got" | jq -e '.decision == "block" and (.reason | contains("python3 a.py -> queue.Empty: no items\n") and contains("pip install p -> mod.Missing: no x\n") and contains("nix build -> error: builder failed\n") and contains("tool.sh -> disk quota exceeded\n") and contains("silent -> Exit code 4\n") and contains("unittest -> AssertionError: 1 != 2\n") and contains("npm install -> npm error code E404\n") and contains("cargo run -> index out of bounds\n") and contains("cargo build -> error[E0308]: mismatched types\n") and contains("cargo test -> left != right\n") and contains("nix build top -> error: Cannot build foo.drv.\n") and contains("grep --nope -> grep: unrecognized option --nope\n") and contains("bad syntax -> bash: -c: line 1: syntax error near") and contains("unit start -> Failed to start foo.service: not found.\n") and contains("pytest log -> FAILED t.py::test_a - AssertionError: 1 == 2\n") and contains("nix build retry -> error: Cannot build bar.drv.\n") and contains("pip wheel -> ModuleNotFoundError: No module named x\n") and contains("unittest diff -> AssertionError: a != b\n") and contains("pytest slow -> Command timed out after 2m 0s\n") and contains("/e -> String not found.\n"))' > /dev/null
 
             # Edits to a file already dirty, renames and commits are all listed.
             payload '{}' | hook round-start
@@ -586,14 +587,19 @@ in
             done
 
             # New files past the cap on untracked ones are not listed, so nobody is credited.
-            for i in $(seq 501); do : > "$repo/sub/many-$i"; done
-            payload '{}' | hook round-start
-            echo capped >> "$repo/sub/shared.txt"
-            edited other '{tool_name: "Edit", tool_input: {file_path: "sub/shared.txt"}}'
-            echo own > "$repo/sub/zzz.txt"
-            stop done | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null
-            stop done true > /dev/null
-            rm "$repo"/sub/many-* "$repo/sub/zzz.txt"
+            # The cap can be reached before or during the round, or by one directory.
+            for case in "501 t-" "499 t-" "201 t-dir/"; do
+              mkdir -p "$repo/sub/t-dir"
+              for i in $(seq "''${case% *}"); do : > "$repo/sub/''${case#* }$i"; done
+              payload '{}' | hook round-start
+              echo capped >> "$repo/sub/shared.txt"
+              edited other '{tool_name: "Edit", tool_input: {file_path: "sub/shared.txt"}}'
+              if [ "''${case#* }" = t-dir/ ]; then echo own > "$repo/sub/t-dir/zzz"; else echo own > "$repo/sub/zzz.txt"; fi
+              stop done | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null
+              stop done true > /dev/null
+              rm -r "$repo"/sub/t-*
+              rm -f "$repo/sub/zzz.txt"
+            done
 
             # Before its first commit, a repository records submodules only in its index.
             for made in nothing commit; do
