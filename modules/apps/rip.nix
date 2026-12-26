@@ -100,7 +100,7 @@ let
           stamp=$1
           [[ -e $stamp ]] || touch "$stamp"
           [[ ! $(find "$stamp" -mtime +9) ]] || exit 0
-          printf 'expired entries are kept until %s\n' "$(date -d "$(date -r "$stamp") + 10 days")"
+          printf 'expired entries are kept until %s\n' "$(date -d "@$(($(date -r "$stamp" +%s) + 864000))")"
           exit 1
         '';
       };
