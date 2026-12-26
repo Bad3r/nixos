@@ -1,13 +1,9 @@
 // Checks that addtorrent-hooks.js percent-encodes webseed URLs before joining
 // them with "|", matching stock addwebseeds.html and addWebSeedsAction().
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import vm from "node:vm";
+import { createRequire } from "node:module";
 
-const source = fs.readFileSync(
-	new URL("addtorrent-hooks.js", import.meta.url),
-	"utf8",
-);
+const require = createRequire(import.meta.url);
 
 async function runMerge(search, emit) {
 	const posts = [];
@@ -55,25 +51,22 @@ async function runMerge(search, emit) {
 		fetch: fakeFetch,
 		addEventListener: (type, fn) => listeners.set(type, fn),
 	};
-	const context = vm.createContext({
+	Object.assign(globalThis, {
 		window: fakeWindow,
 		fetch: fakeFetch,
 		location: {
 			search,
 			href: `http://127.0.0.1:8989/addtorrent.html${search}`,
 		},
-		URL,
-		URLSearchParams,
-		AbortSignal,
-		Request,
 		confirm: () => true,
 		alert: (message) => {
 			throw new Error(`unexpected alert: ${message}`);
 		},
-		console,
 	});
-	vm.runInContext(source, context);
-	await emit(listeners, context);
+	// Evaluate the script again for each case, as a page load does.
+	delete require.cache[require.resolve("./addtorrent-hooks.js")];
+	require("./addtorrent-hooks.js");
+	await emit(listeners);
 	await new Promise((resolve) => setTimeout(resolve, 25));
 	const webseedPost = posts.find(
 		(post) => post.url === "api/v2/torrents/addWebSeeds",
@@ -113,8 +106,8 @@ const magnet =
 	encodeURIComponent("https://example.com/My%20File.iso");
 const fromMagnet = await runMerge(
 	`?windowId=uploadPage-2&source=${encodeURIComponent(magnet)}`,
-	async (_listeners, context) => {
-		await context.window.fetch("api/v2/torrents/fetchMetadata");
+	async () => {
+		await window.fetch("api/v2/torrents/fetchMetadata");
 	},
 );
 assert.deepEqual(fromMagnet, ["https://example.com/My%20File.iso"]);
