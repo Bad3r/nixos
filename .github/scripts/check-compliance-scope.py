@@ -422,6 +422,15 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/_rip-expire-trash.py",
         "modules/hosts/songbird/",
     ),
+    "script-tests-update-gecko-userscripts": (
+        "modules/meta/script-tests.nix",
+        "tests/update-gecko-userscripts/",
+        "flake.nix",
+        "scripts/update-gecko-userscripts.py",
+        "modules/browsers/_gecko-nixpkgs-review-gha.user.js",
+        "modules/browsers/_gecko-userscripts.json",
+        "scripts/updater/",
+    ),
     "script-tests-run-packages-updaters": (
         "modules/meta/script-tests.nix",
         "tests/run-packages-updaters/",
