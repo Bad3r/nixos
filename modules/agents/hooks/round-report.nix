@@ -360,6 +360,20 @@ in
             inSub commit -q -a -m clean-start
             stop "Pushed $(inSub rev-parse --short HEAD)." | jq -e 'has("decision") | not' > /dev/null
 
+            # A file in a new directory counts, one that was dirty before and did not change does not.
+            for reply in "Added new/deep.txt." "Checked old.txt."; do
+              echo old > "$repo/sub/old.txt"
+              payload '{}' | hook round-start
+              mkdir -p "$repo/sub/new"
+              echo "$reply" > "$repo/sub/new/deep.txt"
+              case $reply in
+                *deep*) stop "$reply" | jq -e 'has("decision") | not' > /dev/null ;;
+                *) stop "$reply" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null ;;
+              esac
+              rm -r "$repo/sub/new"
+            done
+            stop done true > /dev/null
+
             # Codex rounds are keyed by turn; a stop from another turn sees no snapshot.
             payload '{turn_id: "t1"}' | hook round-start
             echo turn > "$repo/turn.txt"
