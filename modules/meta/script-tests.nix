@@ -32,6 +32,26 @@ let
       packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
       extraInputs = pkgs: [ pkgs.nixVersions.latest ];
     };
+    rip = {
+      dir = ../../tests/rip;
+      subjects = [ ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/rip { }) ];
+      extraInputs = pkgs: [
+        pkgs.trash-cli
+        pkgs.gnugrep
+      ];
+    };
+    rip-expire-trash = {
+      dir = ../../tests/rip-expire-trash;
+      subjects = [ ];
+      packages = _: [ nixosConfigurations.songbird.config.programs.rip.extended.expirePackage ];
+      extraInputs = pkgs: [
+        pkgs.trash-cli
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.util-linux
+      ];
+    };
     backup-guard = {
       dir = ../../tests/backup-guard;
       subjects = [
@@ -96,7 +116,11 @@ let
             };
           })
         ];
-      extraInputs = pkgs: [ pkgs.gnugrep ];
+      extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
     };
     duplicati-r2-repair = {
       dir = ../../tests/duplicati-r2-repair;
@@ -184,6 +208,7 @@ let
       extraInputs = pkgs: [
         pkgs.util-linux
         pkgs.jq
+        pkgs.findutils
         pkgs.gnused
       ];
     };
@@ -196,6 +221,15 @@ let
         }
       ];
       extraInputs = pkgs: [ pkgs.gnused ];
+    };
+    sss-nix-repair = {
+      dir = ../../tests/sss-nix-repair;
+      subjects = [ ];
+      extraInputs = pkgs: [
+        pkgs.nixVersions.latest
+        pkgs.gnugrep
+      ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/sss-nix-repair { }) ];
     };
     sync-pre-commit-hooks = {
       dir = ../../tests/sync-pre-commit-hooks;
@@ -247,10 +281,6 @@ let
           dest = "scripts/updater/__init__.py";
         }
         {
-          src = ../../scripts/updater/bun.py;
-          dest = "scripts/updater/bun.py";
-        }
-        {
           src = ../../scripts/updater/deps.py;
           dest = "scripts/updater/deps.py";
         }
@@ -269,10 +299,6 @@ let
         {
           src = ../../scripts/updater/nix.py;
           dest = "scripts/updater/nix.py";
-        }
-        {
-          src = ../../scripts/updater/npm.py;
-          dest = "scripts/updater/npm.py";
         }
         {
           src = ../../scripts/updater/platforms.py;

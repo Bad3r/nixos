@@ -1,0 +1,130 @@
+"""hashes.json keeps its contents when a dependency hash cannot be calculated."""
+
+from __future__ import annotations
+
+import signal
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from updater import calculate_dependency_hash, load_hashes, restored_on_error, save_hashes
+from updater.hash import DUMMY_SHA256_HASH
+from updater.nix import NixCommandError
+
+BEFORE = '{\n\t"version": "1.0",\n\t"vendorHash": "sha256-old"\n}\n'
+FOUND = "sha256-" + "B" * 43 + "="
+
+
+class DependencyHashTest(unittest.TestCase):
+    """calculate_dependency_hash with a stubbed Nix build."""
+
+    def setUp(self) -> None:
+        """Create a hashes.json with the old version."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.hashes = Path(directory.name) / "hashes.json"
+        self.hashes.write_text(BEFORE)
+
+    def calculate(self, error: BaseException) -> str:
+        """Update to 2.0 with a build that raises error."""
+
+        def build(*_args: object, **_kwargs: object) -> None:
+            during = load_hashes(self.hashes)
+            self.assertEqual(during, {"version": "2.0", "vendorHash": DUMMY_SHA256_HASH})
+            raise error
+
+        with mock.patch("updater.deps.nix_build", build):
+            data = {"version": "2.0", "vendorHash": "sha256-old"}
+            return calculate_dependency_hash(".#x", "vendorHash", self.hashes, data)
+
+    def test_returns_the_hash(self) -> None:
+        """The hash comes from the build error."""
+        error = NixCommandError(f"specified: {DUMMY_SHA256_HASH}\n     got:    {FOUND}")
+        self.assertEqual(self.calculate(error), FOUND)
+        self.assertEqual(self.hashes.read_text(), BEFORE)
+
+    def test_other_failures_restore_the_file(self) -> None:
+        """Neither a failed download nor Ctrl-C leaves the new version behind."""
+        for error, raised in (
+            (NixCommandError("HTTP error 503"), ValueError),
+            (KeyboardInterrupt(), KeyboardInterrupt),
+        ):
+            with self.subTest(raised=raised), self.assertRaises(raised):
+                self.calculate(error)
+            self.assertEqual(self.hashes.read_text(), BEFORE)
+
+    def test_a_signal_restores_the_file(self) -> None:
+        """SIGTERM and SIGHUP end the updater only after the file is back."""
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            before = signal.getsignal(signum)
+
+            def build(*_args: object, signum: int = signum, **_kwargs: object) -> None:
+                signal.raise_signal(signum)
+
+            with (
+                self.subTest(signum=signum),
+                mock.patch("updater.deps.nix_build", build),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                calculate_dependency_hash(".#x", "vendorHash", self.hashes, {"version": "2.0"})
+            self.assertEqual(raised.exception.code, 128 + signum)
+            self.assertEqual(self.hashes.read_text(), BEFORE)
+            self.assertEqual(signal.getsignal(signum), before)
+
+    def test_a_second_signal_does_not_stop_the_restore(self) -> None:
+        """A hangup from both the kernel and the shell still restores the file."""
+        write_text = Path.write_text
+
+        # While the file is written, and just before signals are blocked for it.
+        for target, name in ((Path, "write_text"), (signal, "pthread_sigmask")):
+            for first in (signal.SIGHUP, None):
+                original = getattr(target, name)
+                second = [signal.SIGHUP]
+
+                def interrupted(*args: Any, original: Any = original, second: Any = second) -> Any:
+                    if second:
+                        signal.raise_signal(second.pop())
+                    return original(*args)
+
+                write_text(self.hashes, "new")
+                with (
+                    self.subTest(name=name, first=first),
+                    self.assertRaises(SystemExit),
+                    mock.patch.object(target, name, interrupted),
+                    restored_on_error(self.hashes),
+                ):
+                    write_text(self.hashes, "")
+                    if first is None:
+                        raise ValueError
+                    signal.raise_signal(first)
+                self.assertEqual(self.hashes.read_text(), "new")
+
+    def test_a_signal_waits_for_the_save(self) -> None:
+        """Ctrl-C during a save leaves the complete new file."""
+        write_text = Path.write_text
+
+        def interrupted(path: Path, text: str) -> int:
+            signal.raise_signal(signal.SIGINT)
+            self.assertEqual(self.hashes.read_text(), BEFORE)
+            return write_text(path, text)
+
+        with (
+            self.assertRaises(KeyboardInterrupt),
+            mock.patch.object(Path, "write_text", interrupted),
+        ):
+            save_hashes(self.hashes, {"version": "2.0"})
+        self.assertEqual(load_hashes(self.hashes), {"version": "2.0"})
+
+    def test_an_ignored_signal_stays_ignored(self) -> None:
+        """A run under nohup survives the hangup."""
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        with restored_on_error(self.hashes):
+            signal.raise_signal(signal.SIGHUP)
+            self.hashes.write_text("new")
+        self.assertEqual(self.hashes.read_text(), "new")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -18,7 +18,7 @@
   Notes:
     * `rm` is aliased to `rip`; the agent `rm` shim runs it with rm's own flags only.
     * An operand that is itself a mount point is skipped: trash-put cannot move it intact.
-    * Home-filesystem trash entries expire after ten days.
+    * Home-filesystem trash entries expire ten days after they were trashed.
 */
 let
   ripModule =
@@ -34,6 +34,47 @@ let
       owner = metaOwner.username;
 
       ripWrapper = pkgs.rip.override { trash-cli = cfg.package; };
+
+      expireTrash = pkgs.writeShellApplication {
+        name = "rip-expire-trash";
+        runtimeInputs = [
+          cfg.package
+          pkgs.coreutils
+          pkgs.findutils
+        ];
+        text = ''
+          trash_dir=$1
+
+          # trash-put moves a directory together with the mounts inside it, and
+          # trash-empty would delete what is on them. mountinfo has resolved paths
+          # with backslash, space, tab and newline as octal escapes.
+          enc="$(realpath -m -- "$trash_dir")"
+          enc="''${enc//\\/\\134}"
+          enc="''${enc// /\\040}"
+          enc="''${enc//$'\t'/\\011}"
+          enc="''${enc//$'\n'/\\012}"
+          while read -r _ _ _ _ mount_point _; do
+            if [[ $mount_point == "$enc/files/"* ]]; then
+              printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
+              exit 1
+            fi
+          done </proc/self/mountinfo
+
+          trash-empty -f --trash-dir "$trash_dir" 10
+
+          # trash-empty exits 0 when it cannot delete an entry, and drops its
+          # .trashinfo file all the same.
+          [[ -d $trash_dir/files ]] || exit 0
+          status=0
+          while IFS= read -r -d "" entry; do
+            if [[ ! -e $trash_dir/info/''${entry##*/}.trashinfo ]]; then
+              printf 'left in the trash: %s\n' "$entry" >&2
+              status=1
+            fi
+          done < <(find "$trash_dir/files" -mindepth 1 -maxdepth 1 -print0)
+          exit "$status"
+        '';
+      };
 
       ripCompletion = pkgs.writeTextFile {
         name = "rip-zsh-completion";
@@ -124,15 +165,25 @@ let
             skipped if anything (real directory, file, or stale symlink with
             a different target) already exists at `~/.local/share/Trash`.
             Changing this option will not retarget an existing symlink:
-            remove `~/.local/share/Trash` manually, then rebuild, to pick up
-            the new value.
+            `unlink ~/.local/share/Trash`, then rebuild before trashing
+            anything. `trash-cli` creates a real directory there when the
+            symlink is missing, also after `rip` moved the symlink itself to
+            the trash.
 
-            The directory is created via `systemd.tmpfiles` with the `10d`
-            age qualifier, so entries older than ten days are cleaned up
-            automatically. Override that rule directly if longer retention is
-            required.
+            `rip-expire-trash.timer` deletes entries daily, ten days after they
+            were trashed. It empties this path only, not a real directory at
+            `~/.local/share/Trash`. Files in the store without a `.trashinfo`
+            record cannot be restored, and it deletes them at any age.
           '';
           example = "/home/alice/.local/share/Trash";
+        };
+
+        expirePackage = lib.mkOption {
+          type = lib.types.package;
+          internal = true;
+          readOnly = true;
+          default = expireTrash;
+          description = "Script that deletes expired entries from the trash directory in its first argument.";
         };
       };
 
@@ -145,31 +196,65 @@ let
           ripCompletion
         ];
 
-        # Bootstrap the trash store and point the XDG home trash at it. The
-        # store sits on the same filesystem as the files being trashed (see
-        # `trashPath` above), so it survives reboots outside the `/tmp` tmpfs.
-        systemd.tmpfiles.settings."rip-trash" = {
-          # Create the trash directory; clean entries older than 10 days.
-          ${cfg.trashPath}.d = {
-            mode = "0700";
-            user = owner;
-            group = "users";
-            age = "10d";
+        systemd = {
+          # Bootstrap the trash store and point the XDG home trash at it. The
+          # store sits on the same filesystem as the files being trashed (see
+          # `trashPath` above), so it survives reboots outside the `/tmp` tmpfs.
+          tmpfiles.settings."rip-trash" = {
+            # No age: tmpfiles ages each nested file by its own timestamps, which
+            # trashing a directory does not change, so it would empty a directory
+            # of old files right after it was trashed.
+            ${cfg.trashPath}.d = {
+              mode = "0700";
+              user = owner;
+              group = "users";
+            };
+            # Bootstrap the XDG data parent so the symlink below can be placed
+            # on freshly provisioned users. Without this, `L` is a no-op when
+            # `~/.local/share` does not yet exist and `trash-cli` later
+            # materialises `Trash` as a real directory.
+            "/home/${owner}/.local/share".d = {
+              mode = "0755";
+              user = owner;
+              group = "users";
+            };
+            # Point home-partition trash at the configured path. Use `L` (not
+            # `L+`) so any existing entry at that path is preserved; users
+            # migrating from another trash implementation must move it aside
+            # before this symlink takes effect.
+            "/home/${owner}/.local/share/Trash".L.argument = cfg.trashPath;
           };
-          # Bootstrap the XDG data parent so the symlink below can be placed
-          # on freshly provisioned users. Without this, `L` is a no-op when
-          # `~/.local/share` does not yet exist and `trash-cli` later
-          # materialises `Trash` as a real directory.
-          "/home/${owner}/.local/share".d = {
-            mode = "0755";
-            user = owner;
-            group = "users";
+
+          services.rip-expire-trash = {
+            description = "Delete trash entries older than ten days";
+            # For newuidmap and newgidmap.
+            path = [ "/run/wrappers" ];
+            serviceConfig = {
+              Type = "oneshot";
+              User = owner;
+              # The owner can replace a directory in the trash with a link, so the
+              # service gets no capabilities. In a user namespace, as with
+              # `podman unshare`, the owner can delete read-only directories and
+              # files of rootless containers.
+              ProtectSystem = "strict";
+              ReadWritePaths = [ "\"${cfg.trashPath}\"" ];
+              PrivateTmp = true;
+              ExecStart = lib.escapeShellArgs [
+                (lib.getExe' pkgs.util-linux "unshare")
+                "--map-root-user"
+                "--map-auto"
+                (lib.getExe cfg.expirePackage)
+                cfg.trashPath
+              ];
+            };
           };
-          # Point home-partition trash at the configured path. Use `L` (not
-          # `L+`) so any existing entry at that path is preserved; users
-          # migrating from another trash implementation must move it aside
-          # before this symlink takes effect.
-          "/home/${owner}/.local/share/Trash".L.argument = cfg.trashPath;
+          timers.rip-expire-trash = {
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnCalendar = "daily";
+              Persistent = true;
+            };
+          };
         };
       };
     };

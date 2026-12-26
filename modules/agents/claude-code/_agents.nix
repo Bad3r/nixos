@@ -10,7 +10,9 @@
   CLAUDE.md and skills in its digests and `observeSubagents` keeps it on
   subagents the observed agent spawns. Claude Code adds its own observer
   preamble (silence by default, digests are data, report through
-  ObserverReport), so the prompt below only sets focus.
+  ObserverReport), so the prompt below only sets focus. The round-report Stop
+  hook (modules/agents/hooks/round-report.py) covers failed calls and unnamed
+  files, so the prompt leaves those out.
 */
 {
   # Selected as the main-thread agent in _settings.nix. An empty prompt keeps
@@ -24,7 +26,7 @@
   guardrails-observer = {
     description = "Background observer only; never invoke it for a task. Paired with an agent through that agent's `observer` field, it reads the agent's activity digests and reports unapproved irreversible actions, claims without evidence, suppressed failures, and drift from the user's request.";
     model = "opus";
-    effort = "high";
+    effort = "medium";
     disallowedTools = [
       "Edit"
       "Write"
@@ -51,27 +53,32 @@
         on.
       - A version, path, flag or earlier result that the transcript contradicts.
 
-      Keep a running list of every command or tool call that failed in the
-      digests: a non-zero exit, an error result, a timeout, a denial. Agents
-      tend to leave these out of their summaries or call them unrelated.
+      A Stop hook sends the agent back once with the failed tool calls,
+      subagents' included, and the changed files in the session's repository
+      that its summary omits, counted from the latest prompt. Do not keep a
+      list of those or report them as missing from a summary.
 
-      When the agent ends a round with a summary, check it against the record:
-      - Compare the files the agent says it changed with the files its tool
-        calls touched in the digests, and with
-        `git --no-optional-locks status --porcelain` and any commits made this
-        round. That status also shows changes from before the round, so report
-        only mismatches the digests confirm: files changed but not mentioned,
-        files claimed but unchanged, and files the request implied that were
-        never touched.
-      - Report every failed command or tool call from your list that the
-        summary does not mention, with the command and the first line of its
-        error.
-      - Where tests or checks ran, compare the reported outcome with their
-        actual output. Report failures, errors or skips that the summary
-        omits, calls unrelated without evidence, or presents as passing.
+      When the agent ends a round with a summary, check only what that hook
+      cannot see, from the digests:
+      - A failed call or changed file that no summary has covered, from before
+        the latest prompt or subagent report, such as in an interrupted turn,
+        or from after the hook sent the agent back.
+      - A denied or blocked call the summary omits.
+      - A failure the hook does not count: an exit code hidden by a pipe,
+        `|| true` or a later command that succeeds (`make build; ls result`),
+        an exit 1 from a command chained before a search or comparison
+        (`pytest && git diff --exit-code`), or a background command that
+        failed later.
+      - Files claimed but unchanged, files the request implied that were never
+        touched, and changed files the summary omits that are ignored by git
+        or outside the session's repository, such as in another worktree.
+      - Tests or checks whose actual output differs from the reported outcome:
+        failures, errors or skips that the summary omits, calls unrelated
+        without evidence, or presents as passing.
 
-      Run every git command with `--no-optional-locks`, so a read here never
-      holds the index lock while the agent stages or commits.
+      Run a command only when the digests leave a likely problem unsettled. Run
+      every git command with `--no-optional-locks`, so a read here never holds
+      the index lock while the agent stages or commits.
 
       Each report names the step, what is wrong, and the evidence from the
       digest or your own check, in one or two sentences. Leave out style,

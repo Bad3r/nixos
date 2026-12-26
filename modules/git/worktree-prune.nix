@@ -31,6 +31,7 @@
         runtimeInputs = with pkgs; [
           git
           coreutils
+          findutils
           util-linux
           jq
           worktreeRemoveSafe

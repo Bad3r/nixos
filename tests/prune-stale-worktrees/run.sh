@@ -241,8 +241,79 @@ test_skips_unpushed_commits_without_force() {
 
 	[[ ${sut_status} -eq 2 ]] || fail "unpushed: expected exit 2, got ${sut_status}" "${out}"
 	assert_contains "${out}" "branch=feat/gamma .*state=skipped .*reason=unpushed" "unpushed"
+
+	# The first run pruned the tracking ref, but recorded its commit.
+	run_sut "${out}" --root "${root}" --apply
+	[[ ${sut_status} -eq 2 ]] || fail "unpushed, second run: expected exit 2, got ${sut_status}" "${out}"
+	assert_contains "${out}" "branch=feat/gamma .*state=skipped .*reason=unpushed" "unpushed, second run"
 	assert_dir_exists "${wt}" "unpushed"
 	assert_branch_exists feat/gamma "unpushed"
+	pass
+}
+
+test_removes_branch_behind_its_upstream() {
+	local out wt
+	make_fixture behind
+	wt="${root}/proj/feat-gamma"
+	add_worktree_branch feat/gamma "${wt}"
+	git -C "${wt}" commit -q --allow-empty -m "commit on the branch"
+	git -C "${wt}" commit -q --allow-empty -m "commit added on the remote"
+	git -C "${wt}" push -q origin feat/gamma
+	git -C "${wt}" reset -q --hard HEAD^
+	delete_on_origin feat/gamma
+
+	# The dry run deletes the tracking ref. A branch that is gone leaves a record
+	# in the way of a new one.
+	git -C "${repo}" update-ref refs/prune-upstream/feat HEAD
+	out="${tmpdir}/behind.out"
+	run_sut "${out}" --root "${root}"
+	assert_contains "${out}" "branch=feat/gamma .*state=would-remove .*pushed=verified" "behind"
+	run_sut "${out}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "behind: expected exit 0, got ${sut_status}" "${out}"
+	assert_contains "${out}" "branch=feat/gamma .*pushed=verified" "behind"
+	assert_dir_absent "${wt}" "behind"
+	assert_branch_absent feat/gamma "behind"
+	[[ -z $(git -C "${repo}" for-each-ref refs/prune-upstream/feat) ]] || fail "behind: the upstream record was left behind"
+	pass
+}
+
+test_removes_branch_with_pull_request_on_another_remote() {
+	local out wt
+	make_fixture forkpr
+	wt="${root}/proj/feat-gamma"
+	add_worktree_branch feat/gamma "${wt}"
+	git -C "${wt}" commit -q --allow-empty -m "commit on the branch"
+	git -C "${wt}" push -q origin feat/gamma
+	git clone -q --bare "${origin}" "${tmpdir}/forkpr-parent.git"
+	git -C "${tmpdir}/forkpr-parent.git" update-ref refs/pull/7/head refs/heads/feat/gamma
+	git -C "${tmpdir}/forkpr-parent.git" update-ref -d refs/heads/feat/gamma
+	git -C "${repo}" remote add parent "${tmpdir}/forkpr-parent.git"
+	delete_on_origin feat/gamma
+	git -C "${repo}" fetch -q --prune origin
+
+	out="${tmpdir}/forkpr.out"
+	run_sut "${out}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "fork-pr: expected exit 0, got ${sut_status}" "${out}"
+	assert_branch_absent feat/gamma "fork-pr"
+	pass
+}
+
+test_skips_unpushed_commits_after_an_earlier_fetch() {
+	local out wt
+	make_fixture unpushedfetch
+	wt="${root}/proj/feat-gamma"
+	add_worktree_branch feat/gamma "${wt}"
+	git -C "${origin}" update-ref refs/pull/7/head refs/heads/feat/gamma
+	git -C "${wt}" commit -q --allow-empty -m "unpushed work"
+	delete_on_origin feat/gamma
+	git -C "${repo}" fetch -q --prune origin
+
+	out="${tmpdir}/unpushedfetch.out"
+	run_sut "${out}" --root "${root}" --apply
+	[[ ${sut_status} -eq 2 ]] || fail "unpushed-fetch: expected exit 2, got ${sut_status}" "${out}"
+	assert_contains "${out}" "branch=feat/gamma .*state=skipped .*reason=unverified" "unpushed-fetch"
+	assert_dir_exists "${wt}" "unpushed-fetch"
+	assert_branch_exists feat/gamma "unpushed-fetch"
 	pass
 }
 
@@ -360,6 +431,138 @@ test_gone_branch_without_worktree_is_deleted() {
 	pass
 }
 
+test_missing_worktree_directories_do_not_stop_the_run() {
+	local out branch
+	make_fixture missingdir
+	add_worktree_branch feat/dir-gone "${root}/proj/dir-gone"
+	add_worktree_branch feat/parent-gone "${root}/other/parent-gone"
+	rm -r "${root}/proj/dir-gone" "${root}/other"
+	delete_on_origin feat/dir-gone
+	delete_on_origin feat/parent-gone
+
+	out="${tmpdir}/missingdir.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}"
+	[[ ${sut_status} -eq 0 ]] || fail "missing-dir: dry run: expected exit 0, got ${sut_status}" "${out}"
+	for branch in feat/dir-gone feat/parent-gone; do
+		assert_contains "${out}" "branch=${branch} .*worktree=missing .*state=would-remove" "missing-dir"
+	done
+
+	run_sut "${out}" --repo "${repo}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "missing-dir: expected exit 0, got ${sut_status}" "${out}"
+	for branch in feat/dir-gone feat/parent-gone; do
+		assert_contains "${out}" "branch=${branch} .*state=removed" "missing-dir"
+		assert_branch_absent "${branch}" "missing-dir"
+	done
+	[[ ! -e "${root}/proj" ]] || fail "missing-dir: empty container left behind" "${out}"
+	pass
+}
+
+test_missing_worktree_below_a_moved_root_is_removed() {
+	local out
+	make_fixture movedroot
+	add_worktree_branch feat/moved "${root}/other/moved"
+	rm -r "${root}/other"
+	mv "${root}" "${root}-new"
+	ln -s "${root}-new" "${root}"
+	delete_on_origin feat/moved
+
+	out="${tmpdir}/movedroot.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "moved-root: expected exit 0, got ${sut_status}" "${out}"
+	assert_branch_absent feat/moved "moved-root"
+	pass
+}
+
+test_missing_worktree_with_unpushed_submodule_history_is_kept() {
+	local out wt source sub kind mode sub_git
+	source="${tmpdir}/missingsub-source"
+	git init -q -b main "${source}"
+	init_repo_config "${source}"
+	git -C "${source}" commit -q --allow-empty -m "initial submodule"
+	make_fixture missingsub
+	git -C "${repo}" -c protocol.file.allow=always submodule add -q "${source}" deps/sub
+	# Git names the submodule's repository after its path.
+	git -C "${repo}" -c protocol.file.allow=always submodule add -q "${source}" objects
+	git -C "${repo}" commit -q -m "add submodule"
+	git -C "${repo}" push -q origin main
+
+	for kind in commit left-commit tagged named-objects unborn stash archived unreadable pushed; do
+		wt="${root}/proj/feat-sub-${kind}"
+		add_worktree_branch "feat/sub-${kind}" "${wt}"
+		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
+		sub="${wt}/deps/sub"
+		[[ ${kind} != named-objects ]] || sub="${wt}/objects"
+		init_repo_config "${sub}"
+		sub_git="$(git -C "${sub}" rev-parse --absolute-git-dir)"
+		case "${kind}" in
+		commit | left-commit | tagged | named-objects | unborn)
+			git -C "${sub}" commit -q --allow-empty -m "only copy"
+			[[ ${kind} != left-commit ]] || git -C "${sub}" checkout -q origin/main
+			if [[ ${kind} == tagged ]]; then
+				git -C "${sub}" tag only-copy
+				git -C "${sub}" checkout -q origin/main
+				git -C "${sub}" reflog expire --expire=now --all
+			fi
+			[[ ${kind} != unborn ]] || git -C "${sub}" checkout -q --orphan scratch
+			;;
+		stash | archived)
+			printf '%s\n' secret >"${sub}/file"
+			git -C "${sub}" stash push -q --include-untracked -m "only copy"
+			if [[ ${kind} == archived ]]; then
+				# The ref that prune-old-stashes keeps.
+				git -C "${sub}" update-ref refs/stash-archive/20260101/only-copy 'stash@{0}'
+				git -C "${sub}" stash drop -q
+			fi
+			;;
+		unreadable)
+			printf '%s\n' 0123456789012345678901234567890123456789 >"${sub_git}/HEAD"
+			;;
+		esac
+		delete_on_origin "feat/sub-${kind}"
+		rm -r "${wt}"
+	done
+
+	out="${tmpdir}/missingsub.out"
+	for mode in --root --apply --force; do
+		if [[ ${mode} == --root ]]; then
+			run_sut "${out}" --root "${root}" --repo "${repo}"
+		else
+			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
+			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
+		fi
+		for kind in commit left-commit tagged named-objects unborn stash archived unreadable; do
+			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
+			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
+		done
+		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 8 ]] ||
+			fail "missing-sub ${mode}: submodule repository deleted" "${out}"
+		assert_contains "${out}" "unreadable history in .*/modules/deps/sub" "missing-sub ${mode}"
+	done
+	assert_branch_absent feat/sub-pushed "missing-sub"
+	pass
+}
+
+test_apply_skips_the_worktrees_that_the_dry_run_skips() {
+	local out mode
+	make_fixture sameskips
+	add_worktree_branch feat/outside-gone "${tmpdir}/outside/outside-gone"
+	add_worktree_branch feat/lost-gitfile "${root}/proj/lost-gitfile"
+	rm -r "${tmpdir}/outside"
+	rm "${root}/proj/lost-gitfile/.git"
+	delete_on_origin feat/outside-gone
+	delete_on_origin feat/lost-gitfile
+
+	out="${tmpdir}/sameskips.out"
+	for mode in "" --apply --apply; do
+		run_sut "${out}" --repo "${repo}" --root "${root}" ${mode:+"${mode}"}
+		assert_contains "${out}" "branch=feat/outside-gone .*state=skipped reason=outside-roots" "same-skips"
+		assert_contains "${out}" "branch=feat/lost-gitfile .*state=skipped reason=dirty" "same-skips"
+	done
+	assert_branch_exists feat/outside-gone "same-skips"
+	assert_branch_exists feat/lost-gitfile "same-skips"
+	pass
+}
+
 test_still_remote_and_no_upstream_branches_untouched() {
 	local out
 	make_fixture untouched
@@ -380,12 +583,15 @@ test_still_remote_and_no_upstream_branches_untouched() {
 	pass
 }
 
-test_already_gone_upstream_removed_with_unverified_backup() {
+test_already_gone_upstream_removed_when_a_pull_request_has_the_tip() {
 	local out wt tip
 	make_fixture alreadygone
 	wt="${root}/proj/feat-theta"
 	add_worktree_branch feat/theta "${wt}"
+	git -C "${wt}" commit -q --allow-empty -m "pushed work"
+	git -C "${wt}" push -q
 	tip="$(git -C "${repo}" rev-parse refs/heads/feat/theta)"
+	git -C "${origin}" update-ref refs/pull/7/head "${tip}"
 	delete_on_origin feat/theta
 	git -C "${repo}" fetch -q --prune origin
 
@@ -393,7 +599,7 @@ test_already_gone_upstream_removed_with_unverified_backup() {
 	run_sut "${out}" --root "${root}" --apply
 
 	[[ ${sut_status} -eq 0 ]] || fail "already-gone: expected exit 0, got ${sut_status}" "${out}"
-	assert_contains "${out}" "branch=feat/theta .*state=removed .*pushed=unverified" "already-gone"
+	assert_contains "${out}" "branch=feat/theta .*state=removed .*pushed=verified" "already-gone"
 	assert_dir_absent "${wt}" "already-gone"
 	assert_branch_absent feat/theta "already-gone"
 	assert_backup_ref feat/theta "${tip}" "already-gone"
@@ -591,14 +797,21 @@ test_apply_removes_branch_worktree_and_backs_up
 test_protects_master_branch
 test_protects_branch_checked_out_in_primary_worktree
 test_skips_unpushed_commits_without_force
+test_removes_branch_behind_its_upstream
+test_removes_branch_with_pull_request_on_another_remote
+test_skips_unpushed_commits_after_an_earlier_fetch
 test_force_removes_unpushed_with_backup
 test_skips_dirty_worktree_without_force
 test_force_stashes_dirty_and_removes
 test_flake_lock_only_drift_is_discarded_in_safe_apply
 test_flake_lock_plus_other_dirt_is_skipped
 test_gone_branch_without_worktree_is_deleted
+test_missing_worktree_directories_do_not_stop_the_run
+test_missing_worktree_below_a_moved_root_is_removed
+test_missing_worktree_with_unpushed_submodule_history_is_kept
+test_apply_skips_the_worktrees_that_the_dry_run_skips
 test_still_remote_and_no_upstream_branches_untouched
-test_already_gone_upstream_removed_with_unverified_backup
+test_already_gone_upstream_removed_when_a_pull_request_has_the_tip
 test_helper_is_final_arbiter_for_ignored_state
 test_multiple_roots_are_scanned
 test_orphan_directories_reported_not_deleted

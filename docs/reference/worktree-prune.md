@@ -10,7 +10,7 @@ twice a month. Issue tracking:
 
 ## Manual Use
 
-Dry-run report over `$HOME/trees` (default, changes nothing, exits 0):
+Dry-run report over `$HOME/trees` (default, removes no worktree or branch, exits 0):
 
 ```sh
 scripts/prune-stale-worktrees.sh
@@ -29,8 +29,8 @@ The rebuilt user environment also installs the same script as
 ## Flags
 
 - `--apply`: perform safe deletions. Default is dry-run.
-- `--force`: additionally prune candidates with unpushed commits or a dirty
-  worktree. Implies `--apply`. Never used by the timer.
+- `--force`: additionally prune candidates whose commits are not known to be on
+  the remote, or with a dirty worktree. Implies `--apply`. Never used by the timer.
 - `--root DIR` (repeatable): worktree roots to scan. Default `$HOME/trees`.
 - `--repo DIR` (repeatable): repositories to scan even without a worktree
   under the roots. Missing paths are reported and skipped.
@@ -54,19 +54,36 @@ only surface in the journal, not as a failed unit.
   in the primary worktree are never touched.
 - Worktree removal goes through `scripts/git-worktree-remove-safe.sh`, which
   refuses dirty, untracked, non-disposable-ignored, locked, and
-  dirty-submodule state. The helper is the final arbiter: a worktree the
+  dirty-submodule state, and submodule commits or stashes that are on no
+  remote. The helper is the final arbiter: a worktree the
   dry-run lists as removable can still be refused at apply time, reported as
   `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.
+- A worktree whose directory is gone still has its submodule repositories in the
+  main repository, and unregistering it deletes them. When one holds commits or
+  stashes that are on no remote, the candidate is skipped as
+  `reason=unpushed-submodule`, also with `--force`. A commit amended before its
+  push counts too. Check the listed commits, then clear the candidate with
+  `git worktree remove <path>`. If the script reports an unreadable history, it
+  may not list every commit. Inspect the repositories under
+  `<git-common-dir>/worktrees/<name>/modules` before you clear that candidate.
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
   backup ref instead, and deletion uses `-D` after the backup exists.
-- `pushed=verified` means the branch tip matched the last-seen upstream SHA
-  captured before the prune fetch. `pushed=unpushed` blocks the candidate
-  without `--force`. `pushed=unverified` means the tracking ref was already
-  pruned earlier, so the tip cannot be compared; the candidate is still
-  cleaned in apply mode because the backup ref keeps it recoverable.
+- `pushed=verified` means the remote has the branch tip: the last-seen
+  upstream commit contains it, a remote branch contains it, or it is the head of
+  a pull request on any remote (`refs/pull/<n>/head`, which GitHub keeps after
+  the branch is deleted).
+- Every run, dry runs included, fetches with `--prune`, which deletes the
+  tracking refs of the candidates. It first records each branch's upstream
+  commit as `refs/prune-upstream/<branch>`, so later runs can still compare.
+  The record is deleted together with the branch.
+- `pushed=unpushed` means the tip has commits that the last-seen upstream
+  commit lacks.
+  `pushed=unverified` means another fetch pruned the tracking ref before the
+  first run recorded it, so there is nothing to compare.
+  Both block the candidate without `--force`.
 - `--force` stashes dirty worktree state
   (`git stash push --include-untracked`) before removal, so even forced
   cleanup keeps the work recoverable via `git stash list`.

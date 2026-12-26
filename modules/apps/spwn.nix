@@ -150,7 +150,7 @@ let
             local context state line curcontext="$curcontext"
             typeset -A opt_args
 
-            _arguments -C -S \
+            _arguments -C -S -A '-*' \
               '(- *)'{-h,--help}'[print help and exit]' \
               '(-d --detached)'{-d,--detached}'[create a detached transient service]' \
               '(-v --verbose)'{-v,--verbose}'[print generated unit context]' \

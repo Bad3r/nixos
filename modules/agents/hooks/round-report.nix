@@ -2,7 +2,12 @@
 # snapshots the git tree when a user turn starts and, when the agent stops,
 # shows the files changed and calls failed that round and sends the agent
 # back once to lead with its change summary and append unmentioned files,
-# failure accounting, and test or check outcomes. Codex's PostToolUse carries
+# failure accounting, and test or check outcomes. Git cannot tell which session
+# changed a file in a shared checkout, so edit tools log the state they leave
+# each file in: a file still as another session's edit left it is listed apart
+# and needs no account. Changes made by commands are not logged and still count
+# for every session whose round they fall in, unless another session's edit tool
+# writes the same file afterwards, which credits the file to that session. Codex's PostToolUse carries
 # no exit code, so its rounds report files only. Antigravity's Stop reply has
 # no display-only field, so its report appears only when it sends the agent
 # back, and a command still running when run_command returns (past
@@ -43,6 +48,16 @@ in
       timeout = 10;
       package = pkgs: script pkgs "log-failure";
       antigravity.matcher = "*";
+    };
+
+    round-report-edits = {
+      name = "round-report-edits";
+      event = "PostToolUse";
+      timeout = 10;
+      package = pkgs: script pkgs "log-edit";
+      antigravity.matcher = "write_file|edit_file";
+      claude.matcher = "Write|Edit|MultiEdit|NotebookEdit";
+      codex.matcher = "apply_patch";
     };
 
     # Antigravity has no prompt event; a user turn starts at its first PreInvocation.
@@ -153,6 +168,27 @@ in
             fail "python3 - <<EOF\nimport heredoc\ngrep foo\nEOF" 1
             fail "rg 'a|b' bad-path" 2
             stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (8)"))' > /dev/null
+
+            # A failure shows the line that names the error, not a banner or a bare "Traceback".
+            failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }
+            payload '{}' | hook round-start
+            failed 'python3 a.py' 'Exit code 1\nloading\nTraceback (most recent call last):\n  File \"a.py\", line 1, in <module>\n    raise ValueError\nqueue.Empty: no items\ncleanup done'
+            failed 'pip install p' 'Exit code 1\nbuilding\n  Traceback (most recent call last):\n    File \"b.py\", line 1, in <module>\n  mod.Missing: no x\nnote: see the log'
+            failed 'nix build' 'Exit code 1\nwarning: dirty\n\u001b[31;1merror:\u001b[0m builder failed\n  see the log'
+            failed 'tool.sh' 'Exit code 3\n== tool 1.0 ==\ndisk quota exceeded\n'
+            failed 'silent' 'Exit code 4'
+            failed 'python3 -m unittest' 'Exit code 1\nTraceback (most recent call last):\n  File \"t.py\", line 5, in test_a\nAssertionError: 1 != 2\n\nRan 1 test in 0.001s\n\nFAILED (failures=1)'
+            failed 'npm install' 'Exit code 1\nnpm error code E404\nnpm error 404 Not Found\nnpm error A complete log of this run can be found in: /x.log'
+            failed 'cargo run' 'Exit code 101\nthread main panicked at src/main.rs:2:5:\nindex out of bounds\nnote: run with a backtrace'
+            failed 'cargo build' 'Exit code 101\nerror[E0308]: mismatched types\nerror: could not compile `x` (bin \"x\") due to 1 previous error'
+            failed 'cargo test' 'Exit code 101\nthread main panicked at src/lib.rs:2:5:\nleft != right\nerror: test failed, to rerun pass `--lib`'
+            failed 'nix build top' 'Exit code 1\nerror: Cannot build foo.drv.\n       Reason: builder failed with exit code 3.\nerror: Cannot build top.drv.\n       Reason: 1 dependency failed.'
+            failed 'grep --nope' 'Exit code 2\ngrep: unrecognized option --nope\nUsage: grep [OPTION]...\nTry grep --help for more information.'
+            failed 'bad syntax' 'Exit code 2\nbash: -c: line 1: syntax error near unexpected token `)`\nbash: -c: line 1: `echo )`'
+            failed 'pytest slow' 'Exit code 143\nCommand timed out after 2m 0s\ntest_a PASSED'
+            payload '{tool_name: "Edit", tool_input: {file_path: "/e"}, error: "String not found.\nerror: file text"}' | hook log-failure
+            got=$(stop done)
+            echo "$got" | jq -e '.decision == "block" and (.reason | contains("python3 a.py -> queue.Empty: no items\n") and contains("pip install p -> mod.Missing: no x\n") and contains("nix build -> error: builder failed\n") and contains("tool.sh -> disk quota exceeded\n") and contains("silent -> Exit code 4\n") and contains("unittest -> AssertionError: 1 != 2\n") and contains("npm install -> npm error code E404\n") and contains("cargo run -> index out of bounds\n") and contains("cargo build -> error[E0308]: mismatched types\n") and contains("cargo test -> left != right\n") and contains("nix build top -> error: Cannot build foo.drv.\n") and contains("grep --nope -> grep: unrecognized option --nope\n") and contains("bad syntax -> bash: -c: line 1: syntax error near") and contains("pytest slow -> Command timed out after 2m 0s\n") and contains("/e -> String not found.\n"))' > /dev/null
 
             # Edits to a file already dirty, renames and commits are all listed.
             payload '{}' | hook round-start
@@ -294,11 +330,134 @@ in
             stop "Updated $repo/app.py:12." | jq -e '.decision == "block" and (.reason | split("\n") | index("    tests/test_app.py") and (index("    app.py") | not))' > /dev/null
             HOME=$PWD stop "Updated ~/repo/app.py:12 and [test_app.py](file://$repo/tests/test_app.py#L1)." | jq -e 'has("decision") | not' > /dev/null
 
+            # A changed submodule is named by its own path or by one inside it; a plain
+            # directory, a similar name or a path that only contains the name does not count.
+            git init -q sub-origin
+            git -C sub-origin -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+            git -C "$repo" -c protocol.file.allow=always submodule --quiet add "$PWD/sub-origin" sub
+            commit -m add-submodule -- .gitmodules sub
+            for reply in "Edited sub/file.txt." "Edited $repo/sub/file.txt:3." "Edited sub/." "Edited sub." "Edited subs/file.txt." "Edited other/sub/file.txt." "Edited sub-x/file.txt."; do
+              payload '{}' | hook round-start
+              echo x > "$repo/sub/f$RANDOM$RANDOM.txt"
+              case $reply in
+                *subs/* | *other/* | *sub-x/*) stop "$reply" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null ;;
+                *) stop "$reply" | jq -e '(has("decision") | not) and (.systemMessage | contains("  sub"))' > /dev/null ;;
+              esac
+            done
+            stop done true > /dev/null
+
+            # So do the files and commits that changed inside it this round, whether the
+            # submodule was clean or dirty before, but not an older commit or another file.
+            inSub() { git -C "$repo/sub" -c user.name=t -c user.email=t@t "$@"; }
+            mkdir -p "$repo/sub/lib"
+            for change in 'Updated lib/one.nix.' 'Pushed COMMIT.' 'Updated lib/two.nix.' 'Built on OLD.' 'Updated one.nix.' done; do
+              old=$(inSub rev-parse HEAD)
+              payload '{}' | hook round-start
+              echo "$change" > "$repo/sub/lib/one.nix"
+              inSub add -A
+              inSub commit -q -m "$change"
+              new=$(inSub rev-parse --short HEAD)
+              reply=''${change/COMMIT/$new}
+              got=$(stop "''${reply/OLD/$old}")
+              case $change in
+                *lib/one* | *COMMIT*) echo "$got" | jq -e '(has("decision") | not) and (.systemMessage | contains("  sub"))' > /dev/null ;;
+                *) echo "$got" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null ;;
+              esac
+            done
+            stop done true > /dev/null
+            commit -m pin-submodule -- sub
+            payload '{}' | hook round-start
+            echo clean-start > "$repo/sub/lib/one.nix"
+            inSub commit -q -a -m clean-start
+            stop "Pushed $(inSub rev-parse --short HEAD)." | jq -e 'has("decision") | not' > /dev/null
+
+            # A file in a new directory counts, one that was dirty before and did not change does not.
+            for reply in "Added new/deep.txt." "Checked old.txt."; do
+              echo old > "$repo/sub/old.txt"
+              payload '{}' | hook round-start
+              mkdir -p "$repo/sub/new"
+              echo "$reply" > "$repo/sub/new/deep.txt"
+              case $reply in
+                *deep*) stop "$reply" | jq -e 'has("decision") | not' > /dev/null ;;
+                *) stop "$reply" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null ;;
+              esac
+              rm -r "$repo/sub/new"
+            done
+            stop done true > /dev/null
+
+            # A name shared with a changed outer file accounts for the outer file only.
+            payload '{}' | hook round-start
+            echo outer > "$repo/shared.txt"
+            echo inner > "$repo/sub/shared.txt"
+            stop 'Updated shared.txt.' | jq -e '.decision == "block" and (.reason | split("\n") | map(select(startswith("    "))) == ["    sub"])' > /dev/null
+            stop 'Updated shared.txt and sub/shared.txt.' | jq -e 'has("decision") | not' > /dev/null
+
+            # A repository's first commit has nothing before it to compare with.
+            for reply in FILE COMMIT neither; do
+              git init -q "$repo/fresh"
+              payload '{}' | hook round-start
+              echo x > "$repo/fresh/created.txt"
+              git -C "$repo/fresh" add created.txt
+              git -C "$repo/fresh" -c user.name=t -c user.email=t@t commit -q -m first
+              said=''${reply/FILE/created.txt}
+              got=$(stop "Added ''${said/COMMIT/$(git -C "$repo/fresh" rev-parse --short HEAD)}.")
+              if [ "$reply" = neither ]; then
+                echo "$got" | jq -e '.decision == "block" and (.reason | contains("    fresh/"))' > /dev/null
+              else
+                echo "$got" | jq -e '(has("decision") | not) and (.systemMessage | contains("  fresh/"))' > /dev/null
+              fi
+              rm -rf "$repo/fresh"
+            done
+            stop done true > /dev/null
+
             # Codex rounds are keyed by turn; a stop from another turn sees no snapshot.
             payload '{turn_id: "t1"}' | hook round-start
             echo turn > "$repo/turn.txt"
             [ -z "$(stop done false '{turn_id: "t2"}')" ]
             stop done false '{turn_id: "t1"}' | jq -e '.reason | contains("turn.txt")' > /dev/null
+
+            # A file another session's edit tool left as it is now needs no account from
+            # this session; one this session edited, or that changed since, does.
+            edited() { jq -nc --arg s "$1" --arg cwd "$repo" "{session_id: \$s, cwd: \$cwd} + $2" | hook log-edit; }
+            ln -s "$repo" "$PWD/repo-link"
+            payload '{}' | hook round-start
+            for f in theirs patched moved ours after shell; do echo "$f" > "$repo/$f.txt"; done
+            edited other "{tool_name: \"Write\", tool_input: {file_path: \"$PWD/repo-link/theirs.txt\"}}"
+            edited other '{tool_name: "apply_patch", tool_input: {command: "*** Begin Patch\n*** Update File: patched.txt\n+x\n*** Update File: gone.txt\n*** Move to: moved.txt\n*** End Patch"}}'
+            edited other '{tool_name: "Edit", tool_input: {file_path: "ours.txt"}}'
+            edited other '{tool_name: "Edit", tool_input: {file_path: "after.txt"}}'
+            edited s '{tool_name: "Edit", agent_id: "a1", tool_input: {file_path: "ours.txt"}}'
+            echo formatted >> "$repo/after.txt"
+            # Committing the other session's files moves HEAD without changing who edited them.
+            git -C "$repo" add theirs.txt patched.txt
+            commit -m theirs -- theirs.txt patched.txt
+            got=$(stop done)
+            echo "$got" | jq -e '.decision == "block" and (.reason | split("\n") | map(select(startswith("    "))) == ["    after.txt", "    ours.txt", "    shell.txt"])' > /dev/null
+            echo "$got" | jq -e '.systemMessage | contains("Files changed this round (3)") and contains("Files another session edited this round (3):\n  moved.txt\n  patched.txt\n  theirs.txt")' > /dev/null
+            stop done true > /dev/null
+
+            # With nothing of its own changed, the round ends without a block.
+            payload '{}' | hook round-start
+            echo again >> "$repo/theirs.txt"
+            edited other '{tool_name: "Edit", tool_input: {file_path: "theirs.txt"}}'
+            stop done | jq -e '(has("decision") | not) and (.systemMessage | contains("theirs.txt"))' > /dev/null
+
+            # A mode change after that edit is this session's to account for.
+            payload '{}' | hook round-start
+            echo script >> "$repo/theirs.txt"
+            edited other '{tool_name: "Edit", tool_input: {file_path: "theirs.txt"}}'
+            chmod +x "$repo/theirs.txt"
+            stop done | jq -e '.decision == "block" and (.reason | contains("    theirs.txt"))' > /dev/null
+            stop done true > /dev/null
+            chmod -x "$repo/theirs.txt"
+
+            # An edit from before the round credits nobody, even when the file returns to that state.
+            cp "$repo/theirs.txt" theirs-saved
+            echo interim >> "$repo/theirs.txt"
+            payload '{}' | hook round-start
+            cp theirs-saved "$repo/theirs.txt"
+            stop done | jq -e '.decision == "block" and (.reason | contains("    theirs.txt"))' > /dev/null
+            stop done true > /dev/null
 
             # Nothing runs inside CODEX_HOME (Codex memory consolidation).
             CODEX_HOME=$repo
@@ -417,6 +576,19 @@ in
             agyRan 'cat build.log' 0 'Command exited with code 1.' > /dev/null
             agy '{hookEventName: "PostToolUse", error: "", toolCall: {id: "b", name: "run_command", args: {CommandLine: "nix build"}}, result: "Task: c/task-1\nStatus: RUNNING\nLog: file:///x\n\nCommand output:\nCommand exited with code 1.\n"}' | hook log-failure > /dev/null
             [ "$(wc -l < "$agyState/failures.jsonl")" -eq 4 ]
+
+            # Edits by another session need no account; a failed edit credits nobody.
+            agyStart 0 > /dev/null
+            echo one > "$repo/agy-other.txt"
+            other='{conversationId: "other", rootConversationId: "other"}'
+            agyEdited() { agy "{hookEventName: \"PostToolUse\", error: \"$1\", toolCall: {id: \"e\", name: \"edit_file\", args: {Path: \"$repo/agy-other.txt\"}}, result: \"Edited.\"} + $other" | hook log-edit; }
+            respond done
+            agyEdited 'no match' > /dev/null
+            agyStop 0 | jq -e '.decision == "continue" and (.reason | contains("    agy-other.txt"))' > /dev/null
+            got=$(agyEdited "")
+            [ -z "$got" ]
+            got=$(agyStop 0)
+            [ -z "$got" ]
 
             # Subagents log failures into the root session but start and end no rounds:
             # a subagent's first invocation does not replace the turn's snapshot.
