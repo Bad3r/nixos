@@ -181,6 +181,17 @@ def resolve_db_path(args: argparse.Namespace) -> str:
     return candidates[0]
 
 
+# The file could not be read now, which says nothing about its content.
+_UNREADABLE = {
+    sqlite3.SQLITE_BUSY,
+    sqlite3.SQLITE_CANTOPEN,
+    sqlite3.SQLITE_IOERR,
+    sqlite3.SQLITE_LOCKED,
+    sqlite3.SQLITE_PERM,
+    sqlite3.SQLITE_READONLY,
+}
+
+
 def open_db(db_path: str) -> sqlite3.Connection:
     if not os.path.exists(db_path):
         fail(f"database not found: {db_path}")
@@ -195,7 +206,12 @@ def open_db(db_path: str) -> sqlite3.Connection:
     try:
         version_row = conn.execute("SELECT Version FROM Version").fetchone()
     except sqlite3.DatabaseError as exc:
-        fail(f"{db_path} cannot read schema version: {exc}", EXIT_DATA_ERR)
+        # The low byte of an extended result code is its primary code.
+        unreadable = exc.sqlite_errorcode & 0xFF in _UNREADABLE
+        fail(
+            f"{db_path} cannot read schema version: {exc}",
+            EXIT_OPEN_ERR if unreadable else EXIT_DATA_ERR,
+        )
     if version_row is None:
         fail(f"{db_path} missing Version row", EXIT_DATA_ERR)
     if version_row["Version"] not in SUPPORTED_SCHEMA_VERSIONS:

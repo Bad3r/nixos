@@ -1475,8 +1475,11 @@ def _load_manifest_for_layout(args: argparse.Namespace) -> dict | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Exit through SystemExit, so that a terminated restore removes its plaintext partial file.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+    # Exit through SystemExit, so that an interrupted restore removes its plaintext partial file.
+    # An ignored signal stays ignored: nohup relies on it.
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(signum) != signal.SIG_IGN:
+            signal.signal(signum, lambda received, _frame: sys.exit(128 + received))
     parser = build_parser()
     args = parser.parse_args(argv)
 
