@@ -237,6 +237,31 @@ class ServerTest(unittest.TestCase):
                 responses = self.exchange(message)
                 self.assertEqual(responses[None]["error"]["code"], mcp.INVALID_REQUEST)
 
+    def test_invalid_cancel_ids_are_ignored(self) -> None:
+        """Unhashable or null cancel requestIds do not crash the server."""
+        bad_ids: tuple[object, ...] = ([], {}, None)
+        for bad_id in bad_ids:
+            with self.subTest(request_id=bad_id):
+                responses = self.exchange(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "notifications/cancelled",
+                        "params": {"requestId": bad_id},
+                    },
+                    {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+                )
+                self.assertEqual(responses[1]["result"], {})
+
+    def test_falsy_non_object_params_rejected(self) -> None:
+        """Falsy non-object params such as [], '', 0, and false return INVALID_PARAMS."""
+        invalid_params: tuple[object, ...] = ([], "", 0, False)
+        for bad_params in invalid_params:
+            with self.subTest(params=bad_params):
+                responses = self.exchange(
+                    {"jsonrpc": "2.0", "id": 1, "method": "ping", "params": bad_params}
+                )
+                self.assertEqual(responses[1]["error"]["code"], mcp.INVALID_PARAMS)
+
     def test_cancel_during_boot_spares_a_namesake(self) -> None:
         """A run cancelled while booting leaves a sandbox later created under its name."""
         gate = threading.Event()

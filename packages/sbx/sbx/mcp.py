@@ -296,7 +296,8 @@ class Server:
     def handle(self, message: Json) -> None:
         """Answer a request or act on a notification; responses need nothing."""
         method = message.get("method")
-        params: object = message.get("params") or {}
+        raw_params = message.get("params")
+        params: object = {} if raw_params is None else raw_params
         if "id" not in message:
             if method == "notifications/cancelled" and isinstance(params, dict):
                 self.cancel(cast("Json", params).get("requestId"))
@@ -408,6 +409,8 @@ class Server:
 
     def cancel(self, request_id: object) -> None:
         """Drop the response to a call and destroy the sandbox of a cancelled run."""
+        if not _valid_id(request_id):
+            return
         with self._lock:
             call = self._calls.get(request_id)
             if call is None:
