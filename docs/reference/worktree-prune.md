@@ -10,7 +10,7 @@ twice a month. Issue tracking:
 
 ## Manual Use
 
-Dry-run report over `$HOME/trees` (default, changes nothing, exits 0):
+Dry-run report over `$HOME/trees` (default, removes no worktree or branch, exits 0):
 
 ```sh
 scripts/prune-stale-worktrees.sh
@@ -71,13 +71,17 @@ only surface in the journal, not as a failed unit.
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
   backup ref instead, and deletion uses `-D` after the backup exists.
 - `pushed=verified` means the remote has the branch tip: the last-seen
-  upstream SHA captured before the prune fetch contained it, a remote branch
-  contains it, or it is the head of a pull request (`refs/pull/<n>/head`, which
-  GitHub keeps after the branch is deleted).
-- `pushed=unpushed` means the tip has commits that the last-seen upstream SHA
-  lacks.
-  `pushed=unverified` means the tracking ref was already pruned by an earlier
-  fetch or run, so there is nothing to compare.
+  upstream commit contains it, a remote branch contains it, or it is the head of
+  a pull request on any remote (`refs/pull/<n>/head`, which GitHub keeps after
+  the branch is deleted).
+- Every run, dry runs included, fetches with `--prune`, which deletes the
+  tracking refs of the candidates. It first records each branch's upstream
+  commit as `refs/prune-upstream/<branch>`, so later runs can still compare.
+  The record is deleted together with the branch.
+- `pushed=unpushed` means the tip has commits that the last-seen upstream
+  commit lacks.
+  `pushed=unverified` means another fetch pruned the tracking ref before the
+  first run recorded it, so there is nothing to compare.
   Both block the candidate without `--force`.
 - `--force` stashes dirty worktree state
   (`git stash push --include-untracked`) before removal, so even forced

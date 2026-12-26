@@ -242,10 +242,10 @@ test_skips_unpushed_commits_without_force() {
 	[[ ${sut_status} -eq 2 ]] || fail "unpushed: expected exit 2, got ${sut_status}" "${out}"
 	assert_contains "${out}" "branch=feat/gamma .*state=skipped .*reason=unpushed" "unpushed"
 
-	# The first run pruned the tracking ref that the tip was compared with.
+	# The first run pruned the tracking ref, but recorded its commit.
 	run_sut "${out}" --root "${root}" --apply
 	[[ ${sut_status} -eq 2 ]] || fail "unpushed, second run: expected exit 2, got ${sut_status}" "${out}"
-	assert_contains "${out}" "branch=feat/gamma .*state=skipped .*reason=unverified" "unpushed, second run"
+	assert_contains "${out}" "branch=feat/gamma .*state=skipped .*reason=unpushed" "unpushed, second run"
 	assert_dir_exists "${wt}" "unpushed"
 	assert_branch_exists feat/gamma "unpushed"
 	pass
@@ -256,17 +256,43 @@ test_removes_branch_behind_its_upstream() {
 	make_fixture behind
 	wt="${root}/proj/feat-gamma"
 	add_worktree_branch feat/gamma "${wt}"
+	git -C "${wt}" commit -q --allow-empty -m "commit on the branch"
 	git -C "${wt}" commit -q --allow-empty -m "commit added on the remote"
 	git -C "${wt}" push -q origin feat/gamma
 	git -C "${wt}" reset -q --hard HEAD^
 	delete_on_origin feat/gamma
 
+	# The dry run deletes the tracking ref. A branch that is gone leaves a record
+	# in the way of a new one.
+	git -C "${repo}" update-ref refs/prune-upstream/feat HEAD
 	out="${tmpdir}/behind.out"
+	run_sut "${out}" --root "${root}"
+	assert_contains "${out}" "branch=feat/gamma .*state=would-remove .*pushed=verified" "behind"
 	run_sut "${out}" --root "${root}" --apply
 	[[ ${sut_status} -eq 0 ]] || fail "behind: expected exit 0, got ${sut_status}" "${out}"
 	assert_contains "${out}" "branch=feat/gamma .*pushed=verified" "behind"
 	assert_dir_absent "${wt}" "behind"
 	assert_branch_absent feat/gamma "behind"
+	[[ -z $(git -C "${repo}" for-each-ref refs/prune-upstream/feat) ]] || fail "behind: the upstream record was left behind"
+	pass
+}
+
+test_removes_branch_with_pull_request_on_another_remote() {
+	local out wt
+	make_fixture forkpr
+	wt="${root}/proj/feat-gamma"
+	add_worktree_branch feat/gamma "${wt}"
+	git clone -q --bare "${origin}" "${tmpdir}/forkpr-parent.git"
+	git -C "${tmpdir}/forkpr-parent.git" update-ref refs/pull/7/head refs/heads/feat/gamma
+	git -C "${tmpdir}/forkpr-parent.git" update-ref -d refs/heads/feat/gamma
+	git -C "${repo}" remote add parent "${tmpdir}/forkpr-parent.git"
+	delete_on_origin feat/gamma
+	git -C "${repo}" fetch -q --prune origin
+
+	out="${tmpdir}/forkpr.out"
+	run_sut "${out}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "fork-pr: expected exit 0, got ${sut_status}" "${out}"
+	assert_branch_absent feat/gamma "fork-pr"
 	pass
 }
 
@@ -770,6 +796,7 @@ test_protects_master_branch
 test_protects_branch_checked_out_in_primary_worktree
 test_skips_unpushed_commits_without_force
 test_removes_branch_behind_its_upstream
+test_removes_branch_with_pull_request_on_another_remote
 test_skips_unpushed_commits_after_an_earlier_fetch
 test_force_removes_unpushed_with_backup
 test_skips_dirty_worktree_without_force
