@@ -331,6 +331,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/flake-ref/",
         "scripts/lib/flake-ref.sh",
     ),
+    "script-tests-display-hotplug": (
+        "modules/meta/script-tests.nix",
+        "tests/display-hotplug/",
+        "modules/apps/i3wm/_display-hotplug.py",
+    ),
     "script-tests-git-mirror-sync": (
         "modules/meta/script-tests.nix",
         "tests/git-mirror-sync/",
