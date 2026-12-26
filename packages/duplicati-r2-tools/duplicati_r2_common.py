@@ -170,10 +170,10 @@ def resolve_db_path(args: argparse.Namespace) -> str:
     # The backup script resolves db_path from the per-target .stateDir when the
     # manifest provides one, otherwise from the top-level .stateDir, so probe
     # the candidate locations rooted at the default state dir before failing.
-    # The module names a per-target directory after the key, not its slug.
+    # The module names a per-target directory after the key. A directory named
+    # after the slug can belong to another target.
     candidates = [
         os.path.join(state_dir, slug, db_filename),
-        os.path.join(state_dir, db_slug, db_filename),
         os.path.join(state_dir, db_filename),
     ]
     for candidate in candidates:
