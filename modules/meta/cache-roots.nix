@@ -45,7 +45,6 @@ let
   # derivations no host consumes.
   hostPackageNames = [
     "browser-fetch"
-    "burpsuite"
     "charles"
     "czkawka-cli"
     "dropbox"

@@ -5,7 +5,7 @@
 The cache carries unfree packages. This rests on the cache being consumed by
 its operator alone, not on any redistribution grant: most entries below
 (vscode, google-chrome, webex, charles, obsidian, veracrypt, ventoy-full,
-dropbox, burpsuite) are `unfree` with
+dropbox) are `unfree` with
 `redistributable = false` in nixpkgs, so publishing them to an audience would
 violate their licenses. `nvidia-x11`, `firefox-bin`, and `steam` are the only
 unfree entries nixpkgs marks redistributable.
@@ -120,7 +120,7 @@ Residual local builds accepted with reasons:
 - pentest wrappers (`pentest-*`): the wrapper derivations embed the flake
   self path and change on every commit; their heavy runtime payloads are
   either Hydra-built (metasploit, nmap, sqlmap, ...) or covered by
-  cache-roots entries (wappalyzer-next, burpsuite, charles).
+  cache-roots entries (wappalyzer-next, charles).
 - nix-index-with-full-db: fetch-dominated assembly of a prebuilt database,
   negligible build cost.
 - host config and systemd unit text derivations: cheap by design.
