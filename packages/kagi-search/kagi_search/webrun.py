@@ -289,8 +289,10 @@ def _operation(kind: str, entry: dict[str, object]) -> Operation:
     return Operation(kind, ref, pageno=_required_integer(entry, "pageno", kind))
 
 
-def _group(commands: dict[str, object], key: str) -> Group:
+def _group(commands: dict[str, object], key: str) -> Group | None:
     entries = _entries(commands, key)
+    if not entries:
+        return None
     if key == "search_query":
         queries = [
             Query(
@@ -313,7 +315,11 @@ def parse_request(value: object) -> Request:
     request = _object(value, "the request")
     session = _string(request, "id", "request")
     commands = _object(request.get("commands"), "request.commands")
-    groups = [_group(commands, key) for key in commands if key != "response_length"]
+    groups = [
+        group
+        for key in commands
+        if key != "response_length" and (group := _group(commands, key)) is not None
+    ]
     raw_length = commands.get("response_length")
     length = DEFAULT_LENGTH if raw_length is None else raw_length
     if not isinstance(length, str) or length not in HITS_PER_LENGTH:

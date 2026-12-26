@@ -1179,6 +1179,22 @@ class OtherCommandsTest(WebRunTestCase):
         batched = emulator.call({**commands, "time": [{"utc_offset": "+00:00"}]})
         self.assertTrue(output(batched).startswith("\ue200cite\ue202turn1time0\ue201 The time"))
 
+    def test_empty_and_null_command_lists_are_ignored(self) -> None:
+        """A null or empty command list produces no output, empty search, or warning."""
+        emulator = self.emulator(GUIX_HITS)
+        cases: tuple[object, ...] = (None, [])
+        for empty in cases:
+            with self.subTest(empty=empty):
+                only = emulator.call({"search_query": empty})
+                self.assertEqual(output(only), webrun.NO_TOOL_RESPONSE)
+                batched = emulator.call({"search_query": empty, "time": [{"utc_offset": "+00:00"}]})
+                self.assertTrue(output(batched).startswith("\ue200cite\ue202turn"))
+                self.assertNotIn("Empty search results", output(batched))
+        self.assertEqual(emulator.search.calls, [])
+        emulator.logged.clear()
+        emulator.call({"finance": None, "time": [{"utc_offset": "+00:00"}]})
+        self.assertEqual(emulator.logged, [])
+
 
 class StateTest(WebRunTestCase):
     """The per-session state file."""
