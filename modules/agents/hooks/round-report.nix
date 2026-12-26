@@ -375,6 +375,13 @@ in
             done
             stop done true > /dev/null
 
+            # A name shared with a changed outer file accounts for the outer file only.
+            payload '{}' | hook round-start
+            echo outer > "$repo/shared.txt"
+            echo inner > "$repo/sub/shared.txt"
+            stop 'Updated shared.txt.' | jq -e '.decision == "block" and (.reason | split("\n") | map(select(startswith("    "))) == ["    sub"])' > /dev/null
+            stop 'Updated shared.txt and sub/shared.txt.' | jq -e 'has("decision") | not' > /dev/null
+
             # A repository's first commit has nothing before it to compare with.
             for reply in FILE COMMIT neither; do
               git init -q "$repo/fresh"

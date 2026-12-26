@@ -803,9 +803,13 @@ def nested_changes(start: Json, name: str) -> tuple[list[str], list[str]]:
     return changed_files(before, end_snapshot(before)), (commits or "").split()
 
 
-def nested_mentioned(start: Json, name: str, message: str) -> bool:
-    """Tell whether message names a file or commit that changed inside a nested repository."""
-    files, commits = nested_changes(start, name)
+def nested_mentioned(start: Json, name: str, message: str, outer: list[str]) -> bool:
+    """Tell whether message names a file or commit that changed inside a nested repository.
+
+    A file name that is also a changed path of the outer repository names that one only.
+    """
+    changed, commits = nested_changes(start, name)
+    files = [path for path in changed if path not in outer]
     repo = display_path(str(Path(str(start["top"])) / name))
     hashes = tuple(COMMIT_HASH.findall(message))
     return any(path_mentioned(display_path(path), message, repo) for path in files) or any(
@@ -860,7 +864,7 @@ def round_output(
         shown_name
         for name, shown_name in zip(files, display_files, strict=True)
         if not path_mentioned(shown_name, message, display_top)
-        and not (start and nested_mentioned(start, name, message))
+        and not (start and nested_mentioned(start, name, message, files + elsewhere))
     ]
     if not payload.get("stop_hook_active") and (unmentioned or failures):
         output["decision"] = "block"
