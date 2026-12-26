@@ -4,6 +4,7 @@
   i3,
   coreutils,
   jq,
+  util-linux,
 }:
 
 writeShellApplication {
@@ -36,6 +37,7 @@ writeShellApplication {
     i3
     coreutils
     jq
+    util-linux
   ];
 
   text = /* bash */ ''
@@ -64,23 +66,27 @@ writeShellApplication {
       return 1
     }
 
+    # A second key press waits for the window that the first one creates.
+    exec 9>"''${XDG_RUNTIME_DIR:-/tmp}/i3-scratchpad-''${I3_MARK//\//_}.lock"
+    flock 9
+
     if scratchpad_show; then
       exit 0
     fi
 
-    # One "<container id> <X window id>" line per window.
+    # X window ids, which survive an i3 restart, unlike container ids.
     list_windows() {
       i3-msg -t get_tree \
-        | jq -r '.. | objects | select(.window? != null) | "\(.id) \(.window)"' \
+        | jq -r '.. | objects | .window? // empty' \
         | sort
     }
 
     BEFORE="$(list_windows)"
-    eval "''${LAUNCH_CMD}" &
+    eval "''${LAUNCH_CMD}" 9>&- &
 
     WINDOW_ID=""
     for ((i = 0; i < 300; i++)); do
-      WINDOW_ID="$(comm -13 <(echo "''${BEFORE}") <(list_windows) | head -n1 | cut -d' ' -f1)"
+      WINDOW_ID="$(comm -13 <(echo "''${BEFORE}") <(list_windows) | head -n1)"
       [ -z "''${WINDOW_ID}" ] || break
       sleep 0.1
     done
@@ -90,7 +96,7 @@ writeShellApplication {
       exit 1
     fi
 
-    i3-msg "[con_id=''${WINDOW_ID}] mark \"''${I3_MARK}\", move scratchpad" >/dev/null
+    i3-msg "[id=''${WINDOW_ID}] mark \"''${I3_MARK}\", move scratchpad" >/dev/null
     scratchpad_show >/dev/null
   '';
 }
