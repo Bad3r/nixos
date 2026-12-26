@@ -73,7 +73,8 @@ KEYWORDS = re.compile(
 )
 # Commands that only read, without the options that change something or give a verdict.
 READER = re.compile(
-    r"(?!find\s.*-(?:exec|ok|delete)|sed\s(?:.*\s)?-(?:\w*i|-in-place)|sort\s(?:.*\s)?-(?:\w*[cCo]|-check|-output)"
+    r"(?!find\s.*-(?:exec|ok|delete)|awk\s(?:.*\s)?-(?:f|-file)"
+    r"|sed\s(?:.*\s)?-(?:\w*i|-in-place)|sort\s(?:.*\s)?-(?:\w*[cCo]|-check|-output)"
     r"|jq\s(?:.*\s)?-\w*e|gh\s+api\s(?!graphql\s|(?:.*\s)?(?:-X|--method)[\s=]*GET\b)"
     r"(?:.*\s)?-(?:\w*[XfF]|-method|-field|-raw|-input)"
     r"|gh\s.*(?:2>\s*[^\s)]|>.*2>)|.*--exit-status)"
@@ -82,6 +83,8 @@ READER = re.compile(
     rf"|{GIT}(?:branch\s+--show-current|describe|log|ls-files|remote\s+(?:-v|get-url)"
     r"|rev-list|rev-parse|show|status))(?:[\s)]|$)"
 )
+# These can fail without a message.
+QUIET_READER = re.compile(r"readlink\b|.*(?:2>|\s-(?:q|-quiet)\b)")
 # Commands whose failure a later test cannot stand for.
 HARMLESS = re.compile(
     r"(?:(?:cd|pushd|popd|echo|printf|export|set|shopt|unset|true|false|:|let|read|shift|sleep"
@@ -91,7 +94,7 @@ HARMLESS = re.compile(
 # Between these brackets, "&&" and "||" belong to the test.
 CONDITION = re.compile(r"(?<![^\s;&|(])\[\[\s.*?\s\]\](?![^\s;&|)])", re.DOTALL)
 # Variables set for one command only.
-ENVIRONMENT = re.compile(r"\A(?:\w+=(?:(?!\$_)[^\s)])*[ \t]+)+(?=[^\s)])")
+ENVIRONMENT = re.compile(r"\A(?:\w+=(?!\()(?:(?!\$_)[^\s)])*[ \t]+)+(?=[^\s)])")
 # An error from the shell itself, such as a failed cd, export or redirection, also exits 1:
 # "bash: line 1: cd: /x: ...", "zsh:cd:1: ...", "(eval):1: ...". So does git diff
 # --no-index when it cannot read a file. A shell's error with a line number can follow
@@ -108,14 +111,14 @@ FILTER_ERROR = re.compile(r"^(?:head|tail|sort|uniq|wc|cat|tee): ", re.MULTILINE
 READER_ERROR = re.compile(
     r"^(?:(?:awk|cat|cut|error|fatal|gh|GraphQL|HTTP \d+|jq|ls|sed|stat|wc): "
     r"|(?:date|find|head|sort|tail): (?:cannot|invalid|unknown|unrecognized|option|missing)\b"
-    r"|no pull requests found |failed to |could not "
+    r"|(?:grep|rg|diff|pgrep): |no pull requests found |failed to |could not "
     r"|error connecting to |[Uu]nknown (?:JSON field|flag|command)|(?:Get|Post) \"https?:"
     r"|\w+: .*: (?:No such file|Permission denied|Is a directory|Not a directory)\b)",
     re.MULTILINE,
 )
 # awk with a status of its own.
 AWK_EXIT = re.compile(
-    r"\bawk\b(?:[^\n;|&'\"]|'[^']*'|\"[^\"]*\")*(?:'[^']*|\"[^\"]*)\bexit\b\s*[^\s;}'\"]"
+    r"\bawk\b(?:[^\n;|&'\"]|'[^']*'|\"[^\"]*\")*(?:'[^']*|\"[^\"]*)\bexit\b\s*(?!0\b)[^\s;}'\"]"
 )
 ERREXIT = re.compile(
     r"\bset\s+(?:-\w*o\s+\w+\s+|-\w+\s+)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b",
@@ -173,6 +176,8 @@ QUOTED_TEXT = re.compile(
     r'(?:\\.|\$(?!\()|[^"\\$])*+(?:(?P<substitution>\$\()|"|\\?\Z)',
     re.DOTALL,
 )
+BACKTICKS = re.compile(r"`((?:\\.|[^`\\])*)`", re.DOTALL)
+ARITHMETIC = re.compile(r"\$\(\(.*\)\)\Z", re.DOTALL)
 SUBSTITUTED = re.compile(r"(?<!\\)(?:\$\(|`)")
 REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+")
 ERROR_REDIRECT = re.compile(r"(?<!\d)2>&\d+|&>")
@@ -615,13 +620,24 @@ def tool_command(tool_input: object) -> str:
     return ""
 
 
-def quoted_end(text: str, pos: int) -> int:
+def substitution_end(text: str, opening: re.Match[str], bodies: list[str] | None) -> int:
+    """The position after a substitution. Adds the code inside it to bodies."""
+    end = shell_code(text, opening.end(), nested=True, bodies=bodies)[1]
+    # Arithmetic runs no command itself.
+    if bodies is not None and not ARITHMETIC.match(text, opening.end("substitution") - 2, end):
+        bodies.append(text[opening.end() : end - 1])
+    return end
+
+
+def quoted_end(text: str, pos: int, bodies: list[str] | None) -> int:
     """The position after the double-quoted string whose text starts at pos."""
     while match := QUOTED_TEXT.match(text, pos):
         pos = match.end()
+        if bodies is not None:
+            bodies += BACKTICKS.findall(match[0])
         if not match["substitution"]:
             break
-        _, pos = shell_code(text, pos, nested=True)
+        pos = substitution_end(text, match, bodies)
     return pos
 
 
@@ -632,13 +648,15 @@ def heredoc_end(text: str, pos: int, heredoc: re.Match[str]) -> int:
     return end.end() if end else pos
 
 
-def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, int]:
+def shell_code(
+    text: str, pos: int = 0, *, nested: bool = False, bodies: list[str] | None = None
+) -> tuple[str, int]:
     """The shell code from pos, and where it ends: at its closing parenthesis when nested.
 
     Quoted text and process substitutions become "_", and command substitutions,
     quoted or not, "$_"; comments and heredoc bodies are dropped, so any operator left
     belongs to the code itself. Code quoted for another program, such as an ssh host's
-    shell, is not read.
+    shell, is not read. The code inside each command substitution goes to bodies.
     """
     code: list[str] = []
     heredocs: list[re.Match[str]] = []
@@ -656,16 +674,17 @@ def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, i
             heredocs.clear()
         else:
             piece = "" if match["dropped"] else "$_" if piece.startswith(("$(", "`")) else "_"
+            if bodies is not None and piece == "$_" and match["masked"]:
+                bodies += BACKTICKS.findall(match[0])
             if match["heredoc"]:
                 heredocs.append(match)
             elif match["quoted"]:
-                start, pos = pos, quoted_end(text, pos)
+                start, pos = pos, quoted_end(text, pos, bodies)
                 piece = "$_" if SUBSTITUTED.search(text, start, pos) else "_"
             elif match["substitution"]:
-                start = pos
-                _, pos = shell_code(text, pos, nested=True)
-                if text.startswith("(", start) and not SUBSTITUTED.search(text, start, pos):
-                    piece = "_"
+                start, pos = match.start(), substitution_end(text, match, bodies)
+                runs = SUBSTITUTED.search(text, start + 2, pos)
+                piece = "_" if ARITHMETIC.match(text, start, pos) and not runs else piece
         code.append(piece)
     return "".join(code), pos
 
@@ -763,12 +782,17 @@ def commands(code: str) -> list[str]:
 
 def substituted(command: str, status: int | None) -> list[str]:
     """Each command inside the substitutions of a command, such as $(...) and <(...)."""
-    bodies = [
-        command[opening.end() : shell_code(command, opening.end(), nested=True)[1] - 1]
-        for opening in re.finditer(r"[$<>]\((?!\()", command)
-    ]
-    bodies += re.findall(r"`([^`]*)`", command)
+    bodies: list[str] = []
+    shell_code(command, bodies=bodies)
     return [stage for body in bodies for stage in commands(flat_code(body, status, whole=True))]
+
+
+def only_reads(command: str, status: int | None, error: str) -> bool:
+    """Tell whether the substitutions of a command only read, and none of them failed."""
+    return not READER_ERROR.search(error) and all(
+        READER.match(stage) and not QUIET_READER.match(stage)
+        for stage in substituted(command, status)
+    )
 
 
 def stands_for_failure(command: str, status: int, error: str, deciding: Statements) -> bool:
@@ -863,8 +887,12 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     # must be setup or an answer too. A failure in the last two cases also leaves a message.
     first = 0 if pipefail and not silent else -1
     checked = [last] if silent else deciding
+    reads = only_reads(command, status, error)
     return all(
-        not stage or SETUP.match(stage) or answer.match(stage)
+        not stage
+        or SETUP.match(stage)
+        or answer.match(stage)
+        or (reads and ASSIGNMENT.fullmatch(stage))
         for statement in checked
         for part in statement
         for stage in part[first:]
