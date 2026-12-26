@@ -105,7 +105,7 @@ in
           }
 
           if ! logseq_window_exists; then
-            notify-send "Logseq" "Starting Logseq..."
+            notify-send "Logseq" "Starting Logseq..." || echo "notify-send failed; starting Logseq anyway" >&2
             logseq &
 
             for _ in $(seq 1 150); do
@@ -169,7 +169,7 @@ in
           }
 
           if ! raindrop_window_exists; then
-            notify-send "Raindrop" "Starting Raindrop..."
+            notify-send "Raindrop" "Starting Raindrop..." || echo "notify-send failed; starting Raindrop anyway" >&2
             raindrop &
 
             for _ in $(seq 1 150); do

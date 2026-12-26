@@ -404,6 +404,8 @@
 
 - [apps/browser-fetch/README.md](apps/browser-fetch/README.md)
   - Fetching pages with curl-impersonate and the cookie jar it shares with Camoucat and kagi-search, signing in to a site with `browser-fetch login`, the Camoucat fallback and its state, and the Claude Code WebFetch plugin.
+- [apps/browser-fetch/screenshots.md](apps/browser-fetch/screenshots.md)
+  - Saving a page as a PNG with `browser-fetch --screenshot`, the image's size, and where it is saved.
 
 ### Cloudflare
 
