@@ -359,9 +359,9 @@ probe_urls() {
 # fetch_narsize URL: print NarSize of a narinfo, empty when unavailable.
 fetch_narsize() {
 	local url="$1" body="${TMPDIR_ROOT}/narinfo.body"
-	if curl --silent --max-time "${CURL_MAX_TIME}" --retry 2 \
+	if curl --fail --silent --max-time "${CURL_MAX_TIME}" --retry 2 \
 		--output "${body}" "${url}" 2>/dev/null; then
-		awk '/^NarSize: / { print $2; exit }' "${body}"
+		awk '$1 == "NarSize:" && NF == 2 && $2 ~ /^[0-9]+$/ { print $2; exit }' "${body}"
 	fi
 	rm -f "${body}"
 }
@@ -407,6 +407,7 @@ TOTAL_UNEXPECTED_SIZE=0
 # diverged-uncached. Fatal (unlike a probe error on an output path, which
 # only ever over-reports a build and fails closed).
 STOCK_INCONCLUSIVE=0
+UNKNOWN_SIZES=0
 
 for host in "${HOSTS[@]}"; do
 	printf '\n== %s ==\n' "${host}"
@@ -425,11 +426,15 @@ for host in "${HOSTS[@]}"; do
 	# app modules such as doom-emacs append their caches through
 	# extra-substituters, so probe the union or their served outputs are
 	# walked and misreported as local builds.
-	mapfile -t substituters < <(nix_cmd eval --json \
+	if ! nix_cmd eval --json \
 		"${FLAKE_REF}#nixosConfigurations.${host}.config.nix.settings" \
 		--accept-flake-config \
 		--apply 's: (s.substituters or [ ]) ++ (s."extra-substituters" or [ ])' |
-		jq -r '.[]')
+		jq -r '.[]' >"${tmp}/substituters"; then
+		err "cannot read substituters for ${host}"
+		exit 2
+	fi
+	mapfile -t substituters <"${tmp}/substituters"
 	printf 'substituters (%s): %s\n' "${#substituters[@]}" "${substituters[*]}"
 
 	# Probe bases: host substituters plus cache.nixos.org (dedup by base).
@@ -460,8 +465,11 @@ for host in "${HOSTS[@]}"; do
 			"${host}" "${level}" "${#frontier[@]}" >&2
 		: >"${tmp}/level.json.parts"
 		for ((_i = 0; _i < ${#frontier[@]}; _i += DRV_SHOW_BATCH)); do
-			nix_cmd derivation show "${frontier[@]:_i:DRV_SHOW_BATCH}" \
-				>>"${tmp}/level.json.parts"
+			if ! nix_cmd derivation show "${frontier[@]:_i:DRV_SHOW_BATCH}" \
+				>>"${tmp}/level.json.parts"; then
+				err "cannot read derivations for ${host}"
+				exit 2
+			fi
 		done
 		jq -s '[.[].derivations] | add' "${tmp}/level.json.parts" >"${tmp}/level.json"
 		# drv, name, pname, version, fixed-output flag, system, space-joined
@@ -607,7 +615,7 @@ for host in "${HOSTS[@]}"; do
 	# name charset (no quotes, no dollar signs), so the quoting is safe.
 	names_nix="$(printf '%s\n' "${all_candidates[@]}" | sort -u | jq -R -r '@json' | paste -sd' ' -)"
 	# shellcheck disable=SC2016 # ${n} is nix antiquotation, not shell
-	nix_cmd eval --json --expr '
+	if ! nix_cmd eval --json --expr '
     let
       np = builtins.fetchTree {
         type = "github";
@@ -650,7 +658,10 @@ for host in "${HOSTS[@]}"; do
     in
     builtins.listToAttrs (map (n: { name = n; value = probe n; })
       [ '"${names_nix}"' ])
-  ' >"${tmp}/stock.json"
+  ' >"${tmp}/stock.json"; then
+		err "cannot evaluate the stock packages for ${host}"
+		exit 2
+	fi
 
 	# Preloaded maps: one jq pass instead of three jq processes per row.
 	declare -A STOCKP=() STOCKV=() STOCKN=()
@@ -780,7 +791,12 @@ for host in "${HOSTS[@]}"; do
 			allowlisted_entries+=("${entry}")
 		else
 			unexpected+=("${entry}")
-			[[ -n ${narsize} ]] && host_unexpected_size=$((host_unexpected_size + narsize))
+			if [[ -z ${narsize} ]]; then
+				err "cannot determine NarSize for unexpected ${name} from ${stock_url}"
+				UNKNOWN_SIZES=$((UNKNOWN_SIZES + 1))
+			else
+				host_unexpected_size=$((host_unexpected_size + 10#${narsize}))
+			fi
 		fi
 	done <"${tmp}/meta"
 
@@ -843,5 +859,10 @@ if [[ ${TOTAL_UNEXPECTED} -gt ${MAX_COUNT} || ${TOTAL_UNEXPECTED_SIZE} -gt ${MAX
 		"${TOTAL_UNEXPECTED}" "$(human "${TOTAL_UNEXPECTED_SIZE}")" \
 		"${MAX_COUNT}" "$(human "${MAX_SIZE}")"
 	exit 1
+fi
+if [[ ${UNKNOWN_SIZES} -gt 0 ]]; then
+	printf 'error: the size of %s unexpected-local packages is unknown, so the size threshold cannot be checked\n' \
+		"${UNKNOWN_SIZES}" >&2
+	exit 2
 fi
 printf 'result: OK (%s unexpected-local)\n' "${TOTAL_UNEXPECTED}"

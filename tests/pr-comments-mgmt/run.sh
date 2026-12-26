@@ -1009,7 +1009,23 @@ test_usage_error_keeps_its_status_through_a_closed_reader() {
 	done
 }
 
+test_set_labels_keeps_option_like_names() {
+	local bin="${tmpdir}/labels-bin"
+	mkdir -p "${bin}"
+	cat >"${bin}/gh" <<'SH'
+#!/bin/sh
+case "$1 $2" in
+	"pr view") printf '%s\n' '["-c"]' ;;
+	*) printf 'unexpected gh call: %s\n' "$*" >&2; exit 97 ;;
+esac
+SH
+	chmod +x "${bin}/gh"
+	PATH="${bin}:${PATH}" "${SUT}" --pr owner/repo#1 set-labels -- -c ||
+		fail "set-labels tried to edit a PR that already has exactly the requested label"
+}
+
 tests=(
+	test_set_labels_keeps_option_like_names
 	test_help_json_is_a_document
 	test_json_flag_is_position_independent
 	test_text_help_covers_the_document
