@@ -20,6 +20,11 @@ Each non-preview run refreshes the boot menu with switch-to-configuration boot.
 EOF
 }
 
+die() {
+	echo "nh-thin-generations: $*" >&2
+	exit 1
+}
+
 profile=/nix/var/nix/profiles/system
 booted=/run/booted-system
 windows=3
@@ -30,6 +35,9 @@ boot_update=1
 
 while (($#)); do
 	case $1 in
+	--profile | --booted | --windows | --floor | --now)
+		(($# > 1)) || die "$1 needs a value"
+		;;&
 	--profile)
 		profile=$2
 		shift 2
@@ -68,11 +76,6 @@ while (($#)); do
 		;;
 	esac
 done
-
-die() {
-	echo "nh-thin-generations: $*" >&2
-	exit 1
-}
 
 [[ -L $profile ]] || die "$profile is not a symlink"
 for value in "$windows" "$floor" "$now"; do

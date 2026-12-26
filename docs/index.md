@@ -229,7 +229,9 @@
 - [reference/useful-commands.md](reference/useful-commands.md)
   - Collection of handy general-purpose CLI commands not tied to NixOS or this repository.
 - [reference/worktree-prune.md](reference/worktree-prune.md)
-  - Pruning of local branches with gone upstreams and their worktrees, the scheduled cleanup timer, safety guarantees, and recovery paths.
+  - Pruning of local branches with gone upstreams and their worktrees, the scheduled cleanup timer, and safety guarantees.
+- [reference/worktree-recovery.md](reference/worktree-recovery.md)
+  - Getting back branches, stashes, and staged files after a worktree cleanup.
 - [reference/zsh.md](reference/zsh.md)
   - Layout of the owner's Home Manager zsh module, its startup order, where each kind of change goes, and its flake check.
 

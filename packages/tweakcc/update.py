@@ -38,6 +38,7 @@ from updater import (  # noqa: E402
 )
 
 HASHES_FILE = PACKAGE_DIR / "hashes.json"
+PACKAGE_ATTR = f"{FLAKE_ROOT}#tweakcc"
 
 
 def latest_main_commit() -> dict[str, Any]:
@@ -75,7 +76,7 @@ def main() -> None:
 
     with restored_on_error(HASHES_FILE):
         new_data["pnpmDepsHash"] = calculate_dependency_hash(
-            ".#tweakcc",
+            PACKAGE_ATTR,
             "pnpmDepsHash",
             HASHES_FILE,
             new_data,
@@ -83,7 +84,7 @@ def main() -> None:
         save_hashes(HASHES_FILE, new_data)
 
         print("Validating package build...")
-        nix_build(".#tweakcc", no_link=True, capture_output=False)
+        nix_build(PACKAGE_ATTR, no_link=True, capture_output=False)
 
     print(f"Updated to {new_data['version']} ({sha[:12]})")
 

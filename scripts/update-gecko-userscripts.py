@@ -77,9 +77,11 @@ def parse_userscript_meta(code: str) -> dict[str, Any]:
         value = item.group("value").strip()
 
         if key == "resource":
-            name, _, url = value.partition(" ")
-            if name and url:
-                cast("dict[str, str]", meta["resources"])[name] = url
+            match value.split(maxsplit=1):
+                case [name, url]:
+                    cast("dict[str, str]", meta["resources"])[name] = url
+                case _:
+                    pass
             continue
 
         if key in LIST_KEYS:

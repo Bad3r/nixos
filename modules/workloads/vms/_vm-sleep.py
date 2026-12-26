@@ -313,11 +313,22 @@ def graphical_users() -> set[int]:
     sessions = subprocess.run(listing, check=True, capture_output=True, text=True).stdout
     uids: set[int] = set()
     for line in sessions.splitlines():
-        show = ["loginctl", "show-session", line.split()[0], "-pType", "-pActive", "-pUser"]
-        output = subprocess.run(show, check=True, capture_output=True, text=True).stdout
+        fields = line.split()
+        if not fields:
+            continue
+        show = ["loginctl", "show-session", fields[0], "-pType", "-pActive", "-pUser"]
+        # A transient session may close between list-sessions and show-session.
+        try:
+            output = subprocess.run(show, check=True, capture_output=True, text=True).stdout
+        except subprocess.CalledProcessError as error:
+            warn(f"skipping session {fields[0]}: {error.stderr.strip() or error}")
+            continue
         props = dict(prop.split("=", 1) for prop in output.splitlines() if "=" in prop)
         if props.get("Type") in {"x11", "wayland"} and props.get("Active") == "yes":
-            uids.add(int(props["User"]))
+            try:
+                uids.add(int(props["User"]))
+            except (KeyError, ValueError) as error:
+                warn(f"skipping session {fields[0]} with invalid User: {error}")
     return uids
 
 
