@@ -71,13 +71,15 @@ STATUS_TEST = re.compile(r"(?:test|\[\[?)(?:[\s)]|$)")
 KEYWORDS = re.compile(
     r"\A(?:[\s()!]|[012]?>{1,2}(?:\s*[^\s;&|()<>]+)?|(?:if|elif|then|else|do|while|until)(?!\S)|(?:fi|done)\b)*"
 )
-# Commands that only read, unless an option makes their status a verdict.
+# Commands that only read, without the options that change something or give a verdict.
 READER = re.compile(
-    r"(?!(?:find\s.*-(?:exec|ok)|jq\s(?:.*\s)?-\w*e|.*--exit-status))"
+    r"(?!find\s.*-(?:exec|ok|delete)|sed\s(?:.*\s)?-(?:\w*i|-in-place)|sort\s(?:.*\s)?-\w*[cCo]"
+    r"|jq\s(?:.*\s)?-\w*e|gh\s+api\s(?:.*\s)?-(?:\w*[XfF]|-method|-field|-raw|-input)"
+    r"|gh\s.*2>\s*[^\s)]|.*--exit-status)"
     r"(?:awk|basename|cat|cut|date|dirname|find|head|jq|ls|mktemp|nproc|ps|pwd|readlink|realpath"
-    r"|sed|sort|stat|tail|tr|uniq|wc"
-    rf"|{GIT}(?:branch\s+--show-current|describe|log|ls-files|remote\s+(?:-v|get-url)|rev-list|rev-parse|show|status)"
-    r"|gh\s+\w+\s+(?:list|view)|gh\s+api)(?:[\s)]|$)"
+    r"|sed|sort|stat|tail|tr|uniq|wc|gh\s+(?:api|\w+\s+(?:list|view))"
+    rf"|{GIT}(?:branch\s+--show-current|describe|log|ls-files|remote\s+(?:-v|get-url)"
+    r"|rev-list|rev-parse|show|status))(?:[\s)]|$)"
 )
 # Commands whose failure a later test cannot stand for.
 HARMLESS = re.compile(
@@ -103,10 +105,14 @@ COMMAND_ERROR = re.compile(
 FILTER_ERROR = re.compile(r"^(?:head|tail|sort|uniq|wc|cat|tee): ", re.MULTILINE)
 # When a test decides, an error from a command that only reads.
 READER_ERROR = re.compile(
-    r"^(?:(?:fatal|error|gh|jq|GraphQL|HTTP \d+): |error connecting to "
+    r"^(?:(?:awk|cat|cut|date|error|fatal|find|gh|GraphQL|head|HTTP \d+): "
+    r"|(?:jq|ls|sed|sort|stat|tail|wc): "
+    r"|error connecting to |[Uu]nknown (?:JSON field|flag|command)|(?:Get|Post) \"https?:"
     r"|\w+: .*: (?:No such file|Permission denied|Is a directory|Not a directory)\b)",
     re.MULTILINE,
 )
+# awk with a status of its own.
+AWK_EXIT = re.compile(r"\bawk\b[^\n]*\bexit\s+[^\s}'\"]")
 ERREXIT = re.compile(
     r"\bset\s+(?:-\w*o\s+\w+\s+|-\w+\s+)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b",
     re.IGNORECASE,
@@ -131,6 +137,8 @@ LOOP = re.compile(
 # Input for a loop or output of a group. Error output stays, since setup must not hide it.
 GROUP_INPUT = re.compile(r"\)[ \t]*0?<[ \t]*[^\s|;&()<>]+")
 GROUP_OUTPUT = re.compile(r"(?:\)|\b(?:fi|done|esac))[ \t]*[012]?>")
+# Under pipefail, a block that feeds a pipeline.
+BLOCK_PIPED = re.compile(r"\b(?:fi|done|esac)[ \t]*\|(?!\|)")
 GROUP_REDIRECT = re.compile(r"\)[ \t]*[01]?[<>][ \t]*[^\s|;&()<>]+")
 # A guard that says why it ends the command.
 LOUD_EXIT = re.compile(r"\|\|\s*\(\s*(?:echo|printf)\s+[^\s;&|()>][^;&|()>]*;[^()]*\)")
@@ -763,7 +771,7 @@ def stands_for_failure(command: str, status: int, error: str, deciding: Statemen
     """
     if not any(STATUS_TEST.match(part[-1]) for parts in deciding for part in parts):
         return False
-    if READER_ERROR.search(error):
+    if READER_ERROR.search(error) or AWK_EXIT.search(command):
         return True
     code = flat_code(command, status, whole=True)
     return not all(
@@ -779,20 +787,24 @@ def hides_failure(command: str, status: int | None) -> bool:
     """
     code = flat_code(command, status, whole=True)
     early = ENDS_EARLY.search(code)
-    if not early and not PIPEFAIL.search(code):
+    pipefail = PIPEFAIL.search(code)
+    if not early and not pipefail:
         return False
+    block = GROUP_OUTPUT.search(code) or (pipefail and BLOCK_PIPED.search(code))
     answer = ANSWERED[status or 0]
     hidden = [
         stage
-        for text in (STATEMENT_END.split(code) if early else [last_statement(code)])
+        for text in (STATEMENT_END.split(code) if early or block else [last_statement(code)])
         for part in text.split("&&")
-        if GROUP_OUTPUT.search(code) or ">" in part or PIPE.search(part)
-        for stage in commands(part)
+        if block or ">" in part or PIPE.search(part)
+        for stage in commands(part)[0 if pipefail else -1 :]
     ]
     if early or "$_" in last_statement(code):
         hidden += substituted(command, status)
     return not all(
-        SETUP.match(stage) or answer.match(stage) or (READER.match(stage) and "2>" not in stage)
+        SETUP.match(stage)
+        or answer.match(stage)
+        or ((READER.match(stage) or HARMLESS.match(stage)) and "2>" not in stage)
         for stage in hidden
     )
 
