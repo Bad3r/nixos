@@ -238,5 +238,50 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.downloads, ["camoucat/0.5.10", "camoucore/0.8.1"])
 
 
+class VersionCompareTest(unittest.TestCase):
+    """Numeric prerelease suffix comparison and SemVer build metadata handling."""
+
+    def setUp(self) -> None:
+        """Import updater.version from the checkout under test."""
+        scripts = str(SOURCE / "scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        self.version = importlib.import_module("updater.version")
+
+    def test_prerelease_suffix_numeric_and_build_metadata(self) -> None:
+        """Numeric identifiers in suffixes compare numerically and +build metadata is ignored."""
+        self.assertEqual(self.version.compare_versions("1.0.0-beta.10", "1.0.0-beta.2"), 1)
+        self.assertEqual(self.version.compare_versions("1.0.0-beta.2", "1.0.0-beta.10"), -1)
+        self.assertEqual(self.version.compare_versions("1.0.0-rc10", "1.0.0-rc2"), -1)
+        self.assertEqual(self.version.compare_versions("1.0.0-rc02", "1.0.0-rc2"), -1)
+        self.assertEqual(self.version.compare_versions("1.0.0-1a", "1.0.0-2"), 1)
+        self.assertEqual(self.version.compare_versions("1.0.0", "1.0.0-beta.10"), 1)
+        self.assertEqual(self.version.compare_versions("1.0.0+build.1", "1.0.0"), 0)
+        self.assertEqual(
+            self.version.compare_versions("1.0.0-alpha.1+build.9", "1.0.0-alpha.2+build.1"),
+            -1,
+        )
+
+    def test_fetch_github_latest_tag_prerelease_ordering_and_build_metadata(self) -> None:
+        """Tag selection picks beta.10 over beta.2 and treats +build.1 as stable."""
+        pre_tags = [{"name": "v2.0.0-beta.2"}, {"name": "v2.0.0-beta.10"}]
+        with unittest.mock.patch.object(self.version, "fetch_json", return_value=pre_tags):
+            self.assertEqual(
+                self.version.fetch_github_latest_tag(
+                    "o", "r", r"^v(?P<version>\d+\.\d+\.\d+-beta\.\d+)$"
+                ),
+                "2.0.0-beta.10",
+            )
+
+        stable_tags = [{"name": "v1.0.0"}, {"name": "v2.0.0+build.1"}]
+        with unittest.mock.patch.object(self.version, "fetch_json", return_value=stable_tags):
+            self.assertEqual(
+                self.version.fetch_github_latest_tag(
+                    "o", "r", r"^v(?P<version>\d+\.\d+\.\d+(?:\+build\.\d+)?)$"
+                ),
+                "2.0.0+build.1",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
