@@ -47,15 +47,17 @@ The tool reads the object prefix that the backup units write to.
 
 A user who can't read the manifest gets the fallbacks.
 Set `DUPLICATI_R2_HOST` when the manifest names another host than the machine's own.
+A target with its own `destSubpath`, or a manifest `bucket` that differs from `R2_BUCKET`, needs `sudo`, or `--config` with a readable copy of the manifest.
 
 `--source file://` skips all of this and reads the volumes directly from that directory.
 
 ## Credentials
 
-The R2 keys and the passphrase come from `/etc/duplicati/r2.env`, or from the file that `--env-file` names.
-Users in `services.duplicati-r2.stateDirReadableBy` can read it; [security.md](security.md#state-directory-and-env-file-access) describes that access.
+The R2 keys and the passphrase come from the user's own copy of the credentials file, else from `/etc/duplicati/r2.env`.
+`--env-file` names another file.
+Users in `services.duplicati-r2.stateDirReadableBy` have a copy; [security.md](security.md#state-directory-and-env-file-access) describes that access.
 
-The tool refuses a symlink, so pass the real path of a linked file.
+`--env-file` refuses a symlink, so pass the real path of a linked file.
 `--passphrase-env <VAR>` takes the passphrase from an environment variable.
 With `--source file://` the credentials file is then not needed.
 

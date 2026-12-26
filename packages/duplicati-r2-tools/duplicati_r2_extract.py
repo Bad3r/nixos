@@ -23,6 +23,7 @@ import hashlib
 import io
 import json
 import os
+import pwd
 import re
 import signal
 import sqlite3
@@ -60,6 +61,8 @@ from duplicati_r2_common import (  # noqa: E402
 )
 
 DEFAULT_ENV_FILE = "/etc/duplicati/r2.env"
+# Prefix of the copies that the duplicati-r2 module renders for stateDirReadableBy.
+USER_ENV_FILE_PREFIX = "/run/secrets/rendered/duplicati-r2-env-"
 DEFAULT_CACHE_BYTES = 1 * 1024 * 1024 * 1024  # 1 GiB
 DEFAULT_CACHE_DIR = (
     os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")) + "/duplicati-r2-tools"
@@ -195,17 +198,28 @@ def _env_file_insecure_access_reason(fd: int, path: str, st_mode: int) -> str | 
     return _posix_acl_insecure_access_reason(acl_data, path)
 
 
+def default_env_file() -> str:
+    """Return the invoking user's own credentials file, else the host's.
+
+    sops-nix puts a symlink at ``DEFAULT_ENV_FILE``, which ``load_env_file``
+    refuses, so the host's file is resolved here. Only root can change that link.
+    """
+    try:
+        user_file = USER_ENV_FILE_PREFIX + pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return os.path.realpath(DEFAULT_ENV_FILE)
+    if os.path.exists(user_file):
+        return user_file
+    return os.path.realpath(DEFAULT_ENV_FILE)
+
+
 def load_env_file(path: str) -> dict[str, str]:
     """Parse a dotenv file produced by sops-nix.
 
     Refuses to read a file whose mode grants any group or world bits, or
-    whose owner is neither root nor the invoking user. The Cut B tool is
-    meant to be run by an operator listed in
-    ``services.duplicati-r2.stateDirReadableBy``; that ACL grants
-    ``u:<user>:r--`` on top of the underlying mode-0400 file. A base mode
-    widened beyond 0400 (group/world bits set) indicates manual tampering
-    and is refused loudly rather than silently sourced; the named-user grant
-    travels through the ACL, not through the group class.
+    whose owner is neither root nor the invoking user. An ACL entry that
+    lets a named user read is accepted. A base mode wider than 0400 is
+    refused loudly rather than silently sourced.
     """
     if not path:
         fail(f"env file not found: {path}", EXIT_OPEN_ERR)
@@ -1383,8 +1397,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--env-file",
-        default=DEFAULT_ENV_FILE,
-        help=f"Dotenv file with R2 credentials and DUPLICATI_PASSPHRASE (default: {DEFAULT_ENV_FILE}).",
+        help=(
+            "Dotenv file with R2 credentials and DUPLICATI_PASSPHRASE (default: "
+            f"{USER_ENV_FILE_PREFIX}<user> if it exists, else {DEFAULT_ENV_FILE})."
+        ),
     )
     parser.add_argument(
         "--passphrase-env",
@@ -1526,7 +1542,7 @@ def main(argv: list[str] | None = None) -> int:
     # Credentials and source.
     env: dict[str, str] = {}
     if _need_credentials(args):
-        env = load_env_file(args.env_file)
+        env = load_env_file(default_env_file() if args.env_file is None else args.env_file)
     passphrase = _resolve_passphrase(args, env)
     manifest = _load_manifest_for_layout(args)
     layout = resolve_bucket_layout(args, env, manifest)

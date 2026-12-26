@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import pwd
 import signal
 import sqlite3
 import stat
@@ -22,6 +23,7 @@ import time
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
+from unittest import mock
 
 import duplicati_r2_extract as extract_mod
 from duplicati_r2_extract import (
@@ -43,6 +45,7 @@ from duplicati_r2_extract import (
     _load_manifest_for_layout,
     _resolve_endpoint_url,
     build_source,
+    default_env_file,
     load_env_file,
     resolve_bucket_layout,
 )
@@ -192,6 +195,24 @@ def check_env_symlink_rejected(work: Path) -> None:
     os.symlink(env_file, env_link)
 
     expect_exit(EXIT_OPEN_ERR, load_env_file, str(env_link))
+
+
+def check_default_env_file(work: Path) -> None:
+    host_file = work / "host.env"
+    host_file.write_text("DUPLICATI_PASSPHRASE=host\n", encoding="utf-8")
+    host_file.chmod(0o400)
+    host_link = work / "host-link.env"
+    host_link.symlink_to(host_file)
+    user_prefix = str(work / "user-env-")
+    with (
+        mock.patch.object(extract_mod, "DEFAULT_ENV_FILE", str(host_link)),
+        mock.patch.object(extract_mod, "USER_ENV_FILE_PREFIX", user_prefix),
+    ):
+        assert load_env_file(default_env_file())["DUPLICATI_PASSPHRASE"] == "host"
+        user_file = Path(user_prefix + pwd.getpwuid(os.getuid()).pw_name)
+        user_file.write_text("DUPLICATI_PASSPHRASE=user\n", encoding="utf-8")
+        user_file.chmod(0o400)
+        assert load_env_file(default_env_file())["DUPLICATI_PASSPHRASE"] == "user"
 
 
 def _acl_data(entries: list[tuple[int, int, int]]) -> bytes:
@@ -918,6 +939,7 @@ def main(argv: list[str] | None = None) -> int:
     check_db_override_still_loads_layout_manifest(args.work)
     check_env_owner_mismatch_fails(args.work)
     check_env_symlink_rejected(args.work)
+    check_default_env_file(args.work)
     check_env_mode_group_grant_rejected(args.work)
     check_env_acl_mask_allows_named_user_read(args.work)
     check_env_acl_group_grant_rejected(args.work)

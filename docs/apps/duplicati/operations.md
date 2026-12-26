@@ -123,7 +123,7 @@ journalctl -xeu duplicati-r2-backup-<slug>.service
 sudo jq . /run/duplicati-r2/config.json
 ```
 
-A direct `duplicati-cli` call needs root, because `/etc/duplicati/r2.env` is only readable by root and the users in `stateDirReadableBy`.
+A direct `duplicati-cli` call needs root, because only root can take the target's lock and write its database.
 Run it under the target's lock, as [recovery.md](recovery.md#verification) describes.
 
 ## Post-deploy checks

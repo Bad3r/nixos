@@ -95,7 +95,7 @@ Use `purge-broken-files` to clean up the snapshot, then restore the rest.
 
 ## Verification
 
-`services.duplicati-r2.verify` turns on verification timers for every backup target.
+The manifest's `verify` field turns on verification timers for every backup target.
 On each `verify.onCalendar` tick the unit runs `duplicati-cli test <dest> <n>` with the target's database.
 Each sample downloads one random dlist, dindex and dblock, and checks their sizes and content hashes.
 
@@ -112,35 +112,35 @@ At 200 samples, a few runs find corruption in 0.5% of the volumes with high prob
 
 ## When the local DB is the problem
 
-Catastrophic DB corruption (file removed, drive replaced, inconsistent state after a crash) is fixable from R2 alone:
+A database that is damaged, lost or out of step after a crash can be rebuilt from R2 alone.
+Run these from the repository root.
+A target key that is not in [slug form](reference.md#slug-normalization) needs its slug in the unit, lock and file names:
 
 ```bash
-sudo flock "/run/duplicati-r2/locks/<slug>.lock" bash <<'RECREATE'
-set -euo pipefail
-set -a
-. /etc/duplicati/r2.env
-set +a
+slug=<slug>
+dir=$(sudo jq -r --arg slug "$slug" \
+  '.targets[$slug].stateDir // .stateDir // "/var/lib/duplicati-r2"' /run/duplicati-r2/config.json)
 
-# duplicati's S3 backend reads credentials from AUTH_USERNAME / AUTH_PASSWORD.
-# Without these, the operation fails with `S3NoAmzUserID: No S3 userID given`.
-export AUTH_USERNAME="$AWS_ACCESS_KEY_ID"
-export AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
-# An option on the command line would show the passphrase to every local user.
-export PASSPHRASE="$DUPLICATI_PASSPHRASE"
+# Keep the units from running without a database
+sudo systemctl stop duplicati-r2-{backup,verify}-"$slug".{timer,service}
 
-dest="s3://${R2_BUCKET}/$(hostname --short)/<slug>?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio&s3-server-name=${R2_S3_ENDPOINT}"
+# Keep a damaged database and its journal files for a later look; skip this if they are gone
+kept="$dir/damaged-$slug-$(date -u +%Y%m%d-%H%M%S)"
+sudo mkdir "$kept"
+sudo flock "/run/duplicati-r2/locks/$slug.lock" \
+  find "$dir" -maxdepth 1 -name "duplicati-r2-$slug.sqlite*" -exec mv -t "$kept" {} +
 
-# Keep a damaged DB for a later look.
-db=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite
-if [[ -e $db ]]; then
-  mv "$db" "/var/lib/duplicati-r2/backup-duplicati-r2-<slug>-$(date -u +%Y%m%d-%H%M%S).sqlite"
-fi
-
-duplicati-cli repair "$dest" --dbpath="$db"
-RECREATE
+sudo scripts/duplicati-r2-repair.sh "$slug" &&
+  sudo systemctl start duplicati-r2-{backup,verify}-"$slug".timer
 ```
 
-`repair` against a missing DB rebuilds it from the dlist and dindex files on R2. This is the heaviest recovery path and downloads every index file in the archive, plan accordingly.
+If the repair fails, the timers stay stopped until the next reboot or deploy.
+Run the whole block again before that: it moves the partial database aside, and a backup must not start on it.
+
+Without verification in the manifest, `systemctl` reports that the verify units do not exist.
+Users in `stateDirReadableBy` can read the new database after the next backup.
+
+A repair without a database downloads every dlist and dindex file of the archive, which makes it the slowest way to recover.
 
 ## Single-file recovery from R2
 
