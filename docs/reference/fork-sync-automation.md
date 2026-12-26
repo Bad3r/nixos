@@ -1,8 +1,7 @@
 # Fork Sync Automation
 
-Each flake-input fork carries a scheduled GitHub workflow,
-`.github/workflows/sync-upstream.yml`, that merges the same-named upstream
-branch into the fork branch every 8 hours. `git-fork-sync` from
+Each flake-input fork carries a scheduled GitHub workflow, `sync-upstream.yml`
+in its workflow folder, that merges the same-named upstream branch into the fork branch every 8 hours. `git-fork-sync` from
 `modules/apps/git-fork-utils.nix` remains the one-command manual sync and the
 conflict-recovery path.
 
@@ -90,8 +89,9 @@ branch:
 scripts/install-fork-sync-workflow.sh /data/projects/igit/<clone>
 ```
 
-The installer writes the canonical workflow, commits and pushes it, enables
-GitHub Actions when disabled, disables inherited upstream workflows and
+The installer enables GitHub Actions when disabled, disables inherited
+upstream workflows, and commits and pushes the canonical workflow. Then it
+disables inherited workflows that GitHub lists only after the push, disables
 Dependabot security updates, and dispatches a verification run. The
 canonical workflow content lives in the installer heredoc; keep changes to
 the workflow and the installer in one commit.

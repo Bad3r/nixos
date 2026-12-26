@@ -149,7 +149,7 @@ git -C "${clone_path}" merge --ff-only "${origin_ref}"
 # only active workflow. Re-enable a workflow later with:
 # gh workflow enable <id> -R <owner>/<repo>
 disable_inherited_workflows() {
-	gh workflow list --all -R "${repo}" --json id,name,state,path \
+	gh workflow list --all --limit 1000 -R "${repo}" --json id,name,state,path \
 		--jq '.[] | select(.state == "active")
 	    | select(.path | startswith(".github/workflows/"))
 	    | select(.path != ".github/workflows/sync-upstream.yml")
@@ -183,8 +183,10 @@ if [[ ${tracked} == true ]] && git -C "${clone_path}" diff --quiet HEAD -- "${wo
 else
 	git -C "${clone_path}" add "${workflow_rel_path}"
 	# Leave out what the user has staged for another commit.
+	# GitHub can list inherited workflows only after the push, which would start
+	# them. [skip ci] stops that; schedule and dispatch still work.
 	git -C "${clone_path}" commit \
-		-m 'ci: add scheduled upstream sync workflow' \
+		-m 'ci: add scheduled upstream sync workflow [skip ci]' \
 		-m 'Replaces the manual git-fork-sync cadence for this fork. The job calls
 POST /repos/{owner}/{repo}/merge-upstream every 8 hours to merge the
 same-named upstream branch server side. A merge conflict fails the run with
