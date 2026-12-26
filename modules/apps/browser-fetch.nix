@@ -15,6 +15,7 @@
     --raw: Give an HTML page's source, or its DOM after a render, instead of Markdown.
     --offset N / --max-chars N: Print the text from code unit N, at most N code units.
     --browser auto|never|always: When to render in Camoucat (default auto).
+    --screenshot / --full-page: Render, save a PNG of the window or the full page and print its path.
     --deadline SECONDS: How long the whole fetch may take (default 240).
     --no-cookies: Neither read nor write Camoucat's cookie jar.
     --save-dir DIR: Where binary bodies are saved (default ~/.cache/browser-fetch).

@@ -40,11 +40,6 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ cfg.package ];
-
-        # OpenSSH instead of the auto-selected paramiko backend; -x since the Mesh host entries set ForwardX11.
-        environment.etc."xpra/xpra.conf".text = ''
-          ssh = ssh -x
-        '';
       };
     };
 in

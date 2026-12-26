@@ -99,6 +99,8 @@ class Page:
     retry_after: str | None = None
     saved_path: str | None = None
     saved_bytes: int | None = None
+    # Where the render's image was saved.
+    screenshot: str | None = None
     # Whether a document converter wrote the text, rather than raw bytes.
     converted: bool = False
     # What the fetch did without, for BROWSER_FETCH_DEBUG.
@@ -302,6 +304,7 @@ class Client:
 
 
 def _save_binary(body: bytes, content_type: str, save_dir: Path) -> Path:
+    """Write a body, or a page's screenshot, to a new private file in save_dir."""
     save_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     extension = _EXTENSIONS.get(convert.media_type(content_type), "bin")
     name = f"webfetch-{time.time_ns() // 1_000_000}-{secrets.token_hex(3)}.{extension}"
@@ -310,6 +313,14 @@ def _save_binary(body: bytes, content_type: str, save_dir: Path) -> Path:
     with os.fdopen(fd, "wb") as handle:
         handle.write(body)
     return path
+
+
+def _keep_screenshot(run: _Fetch, page: Page, image: bytes) -> None:
+    """Save the render's image; the page stands without it."""
+    try:
+        page.screenshot = str(_save_binary(image, "image/png", run.settings.save_dir))
+    except OSError as error:
+        run.warnings.append(f"the screenshot could not be saved: {error}")
 
 
 def _html_text(run: _Fetch, html: str) -> str:
@@ -370,6 +381,8 @@ def _via_browser(run: _Fetch, url: str, page_url: str, reason: str) -> Page:
         via="browser",
         reason=reason,
     )
+    if rendered.screenshot is not None:
+        _keep_screenshot(run, page, rendered.screenshot)
     if rendered.html is not None:
         # The DOM is text already; its meta charset no longer applies.
         page.bytes = len(rendered.html.encode("utf-8", "surrogatepass"))

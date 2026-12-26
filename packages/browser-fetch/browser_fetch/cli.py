@@ -74,6 +74,16 @@ def _parser() -> argparse.ArgumentParser:
         help="when to render in Camoucat",
     )
     parser.add_argument(
+        "--screenshot",
+        action="store_true",
+        help="render in Camoucat, save a PNG of the page and print its path, not the text",
+    )
+    parser.add_argument(
+        "--full-page",
+        action="store_true",
+        help="with --screenshot, the whole page rather than the part a window shows",
+    )
+    parser.add_argument(
         "--no-cookies",
         action="store_true",
         help="neither read nor write Camoucat's cookie jar; the browser gets a throwaway profile",
@@ -195,12 +205,13 @@ def workspace() -> Generator[Path]:
         os.close(owner)
 
 
-def camoucat(workdir: Path) -> browser.Camoucat:
+def camoucat(workdir: Path, screenshot: browser.Screenshot | None = None) -> browser.Camoucat:
     """The fallback browser with its state under XDG_STATE_HOME."""
     return browser.Camoucat(
         browser.Tools(tools.UNSHARE, tools.SESSION, tools.CAMOUCAT_VERSION, tools.PASTA),
         state_dir(),
         workdir,
+        screenshot=screenshot,
     )
 
 
@@ -245,6 +256,7 @@ def record(page: fetch.Page, offset: int, max_chars: int | None) -> dict[str, An
         "retryAfter": page.retry_after,
         "savedPath": page.saved_path,
         "savedBytes": page.saved_bytes,
+        "screenshot": page.screenshot,
     }
     out.update({key: value for key, value in optional.items() if value is not None})
     return out
@@ -278,24 +290,45 @@ def _unexpected(error: BaseException) -> int:
     return _fail(f"unexpected {type(error).__name__}", INTERNAL_EXIT, error)
 
 
+def _arguments(given: list[str]) -> argparse.Namespace:
+    """The parsed command line; a screenshot always takes the browser."""
+    parser = _parser()
+    args = parser.parse_args(given)
+    if not args.screenshot:
+        if args.full_page:
+            parser.error("--full-page needs --screenshot")
+        return args
+    if args.browser == "never":
+        parser.error("--screenshot needs the browser")
+    args.browser = "always"
+    return args
+
+
+def _shot(args: argparse.Namespace) -> browser.Screenshot | None:
+    if not args.screenshot:
+        return None
+    return "full" if args.full_page else "window"
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per failure class
     """Run the command line and return its exit status."""
     os.umask(0o077)
     given = sys.argv[1:] if argv is None else argv
     if given[:1] == [LOGIN]:
         return login(given[1:])
-    args = _parser().parse_args(given)
+    args = _arguments(given)
     exit_on_signals()
     try:
         with workspace() as workdir:
             settings = fetch.Settings(
                 curl=tools.CURL,
-                browser=camoucat(workdir),
+                browser=camoucat(workdir, _shot(args)),
                 workdir=workdir,
                 save_dir=args.save_dir,
                 use_cookies=not args.no_cookies,
                 browser_mode=args.browser,
-                raw=args.raw,
+                # Only the record carries the text beside a screenshot.
+                raw=args.raw or (args.screenshot and not args.json),
                 deadline=args.deadline,
             )
             page = fetch.fetch(args.url, settings)
@@ -370,6 +403,10 @@ def _print(page: fetch.Page, args: argparse.Namespace) -> int:
     offset = max(args.offset, 0)
     if args.json:
         print(json.dumps(record(page, offset, args.max_chars)))
+    elif page.screenshot is not None:
+        print(page.screenshot)
+    elif args.screenshot and page.outcome == "ok":
+        return _fail("the page has no screenshot", BROWSER_EXIT)
     else:
         print(_render_text(page, offset, args.max_chars))
     return 0

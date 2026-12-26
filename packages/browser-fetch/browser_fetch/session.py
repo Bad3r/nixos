@@ -41,6 +41,15 @@ if TYPE_CHECKING:
 # canvas noise and reads as stock Firefox (README, "Canvas").
 FINGERPRINT_OPTIONS: dict[str, Any] = {"os": "linux", "locale": "en-US", "humanize": True}
 START_SECONDS = 60
+SCREENSHOT_SECONDS = 30
+# The longest side of an image Playwright's Firefox takes.
+SCREENSHOT_PIXELS = 32767
+# The full page as Playwright measures it, which waits for a body an SVG or XML document lacks.
+PAGE_SIZE = """() => document.body && [document.body, document.documentElement].reduce(
+  ([width, height], e) => [
+    Math.max(width, e.scrollWidth, e.offsetWidth, e.clientWidth),
+    Math.max(height, e.scrollHeight, e.offsetHeight, e.clientHeight),
+  ], [0, 0])"""
 LOAD_SECONDS = 60
 SETTLE_SECONDS = 30
 # Kept back from the session's deadline for closing the browser, which
@@ -591,7 +600,7 @@ def _render(
                 raise
             warnings = _close(context)
             if warnings:
-                result["warnings"] = warnings
+                result["warnings"] = [*result.get("warnings", []), *warnings]
             return result
     finally:
         server.shutdown()
@@ -682,7 +691,58 @@ def drive(
         return {"blocked": _blocked(policy.blocked, document), "cookies": added}
     result = _document(page, Path(str(request["workdir"])), state, document, failure)
     result["cookies"] = added
+    good = 200 <= result["status"] < 300  # noqa: PLR2004 - no page to show otherwise
+    if good and request.get("screenshot"):
+        result |= _shoot(page, request, policy, document, until)
+    if policy.blocked is not None:
+        return {"blocked": _blocked(policy.blocked, document), "cookies": added}
     return result
+
+
+def _shoot(
+    page: Page, request: dict[str, Any], policy: Policy, document: list[Response], until: float
+) -> dict[str, Any]:
+    """Take the screenshot asked for, and drop one of a page that moved on meanwhile."""
+    shown = len(document)
+    image = Path(str(request["workdir"])) / browser.SCREENSHOT
+    taken = _capture(page, image, until, full=request["screenshot"] == "full")
+    _verify(page, policy, document)
+    if len(document) != shown:
+        moved = "no screenshot was kept: the page navigated while it was taken"
+        return {"screenshot": False, "warnings": [moved]}
+    return taken
+
+
+def _capture(page: Page, image: Path, until: float, *, full: bool) -> dict[str, Any]:
+    """Write the page's PNG to image; return whether it is there and what it lacks."""
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
+    warnings: list[str] = []
+    clip = None
+    try:
+        if full:
+            size = cast("list[int] | None", page.evaluate(PAGE_SIZE))
+            if size is None:
+                full = False
+            elif max(size) > SCREENSHOT_PIXELS:
+                width, height = (min(side, SCREENSHOT_PIXELS) for side in size)
+                clip = {"x": 0, "y": 0, "width": width, "height": height}
+                warnings.append(
+                    f"the screenshot shows the first {width}x{height} pixels of a page of "
+                    f"{size[0]}x{size[1]}"
+                )
+        # In CSS pixels: the fingerprint's screen may be a dense one.
+        page.screenshot(
+            path=image,
+            full_page=full,
+            clip=clip,  # type: ignore[arg-type]
+            scale="css",
+            timeout=_ms(until, SCREENSHOT_SECONDS),
+        )
+    except PlaywrightError as error:
+        reason = str(error).partition("\n")[0][:200]
+        return {"screenshot": False, "warnings": [f"no screenshot was taken: {reason}"]}
+    return {"screenshot": True, "warnings": warnings}
 
 
 def _blocked(blocked: dict[str, Any], document: list[Response]) -> dict[str, Any]:
