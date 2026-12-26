@@ -79,6 +79,16 @@ fi
 
 git -C "${clone_path}" pull --ff-only origin "${branch}"
 
+# A push sends the whole branch. Commits that hold nothing but the workflow are
+# from an earlier run that could not push.
+unrelated=""
+while read -r commit; do
+	files="$(git -C "${clone_path}" diff-tree --no-commit-id --name-only -r "${commit}")"
+	if [[ ${files} != "${workflow_rel_path}" ]]; then
+		unrelated+="$(git -C "${clone_path}" log -1 --format='  %h %s' "${commit}")"$'\n'
+	fi
+done < <(git -C "${clone_path}" rev-list "refs/remotes/origin/${branch}..HEAD")
+
 mkdir -p "${clone_path}/.github/workflows"
 cat >"${clone_path}/${workflow_rel_path}" <<'EOF'
 ---
@@ -121,6 +131,15 @@ jobs:
             echo "- after: ${after}"
           } >>"$GITHUB_STEP_SUMMARY"
 EOF
+
+# Compared with a file that git may not track yet.
+if [[ -n ${unrelated} ]] &&
+	! git -C "${clone_path}" show "refs/remotes/origin/${branch}:${workflow_rel_path}" 2>/dev/null |
+	cmp -s - "${clone_path}/${workflow_rel_path}"; then
+	error_msg "${branch} has other commits that are not on origin, and pushing the workflow would publish them:"
+	printf '%s' "${unrelated}" >&2
+	die 'push them or move them to another branch, then run this again'
+fi
 
 tracked=false
 if git -C "${clone_path}" ls-files --error-unmatch "${workflow_rel_path}" >/dev/null 2>&1; then

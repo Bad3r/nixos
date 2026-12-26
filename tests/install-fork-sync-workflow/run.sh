@@ -54,6 +54,15 @@ if "$bash_path" "$subject" "$clone" >"$test_root/output" 2>&1; then fail 'a refu
 printf 'ok: the commit leaves out other staged files\n'
 
 rm "$remote/hooks/pre-receive"
+git -C "$clone" commit -qm draft
+head=$(git -C "$clone" rev-parse HEAD)
+if "$bash_path" "$subject" "$clone" >"$test_root/output" 2>&1; then fail 'a push with an unrelated commit succeeded'; fi
+grep -Eq '^  [0-9a-f]+ draft$' "$test_root/output" || fail 'the unrelated commit was not named'
+[[ $(git -C "$clone" rev-parse HEAD) == "$head" ]] || fail 'a refused run left a commit behind'
+if git -C "$remote" cat-file -e main:draft 2>/dev/null; then fail 'an unrelated commit was pushed with the workflow'; fi
+printf 'ok: a run that would publish an unrelated commit stops\n'
+
+git -C "$clone" reset -q --soft HEAD~
 "$bash_path" "$subject" "$clone" >"$test_root/output" 2>&1 || fail 'the second run failed'
 git -C "$remote" cat-file -e "main:$workflow" || fail 'the second run did not push the workflow'
 printf 'ok: a second run pushes what the first one could not\n'
