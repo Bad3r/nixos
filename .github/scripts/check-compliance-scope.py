@@ -265,6 +265,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/_harness-tmp.nix",
         "modules/agents/scratch-dir.nix",
     ),
+    "script-tests-codex-git-placeholder": (
+        "modules/meta/script-tests.nix",
+        "tests/codex-git-placeholder/",
+        "modules/agents/codex/git-placeholder.nix",
+    ),
     "script-tests-backup-guard": (
         "modules/meta/script-tests.nix",
         "tests/backup-guard/",

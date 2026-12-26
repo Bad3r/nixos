@@ -1,0 +1,68 @@
+# Codex puts an empty .git in a writable folder without one while a command runs,
+# so that the command cannot create it. A killed run leaves the folder behind, and
+# Claude's Remote Control cannot start a session in a folder with an empty .git.
+#
+# A write rule for .git would stop Codex from creating it, but the rule also grants
+# the target of a symlink that a sandboxed command puts there.
+{
+  config,
+  lib,
+  metaOwner,
+  ...
+}:
+let
+  mountGateFor =
+    config.flake.lib.nixos._localMirrorsMountGate
+      or (throw "modules/git/mirror-root.nix no longer exports flake.lib.nixos._localMirrorsMountGate");
+  folders = [
+    "/data/projects"
+    "/data/projects/igit"
+  ];
+in
+{
+  config.flake.nixosModules.hosts-common =
+    {
+      config,
+      pkgs,
+      utils,
+      ...
+    }:
+    let
+      cleanup = pkgs.writeShellApplication {
+        name = "codex-git-placeholder-cleanup";
+        runtimeInputs = [
+          pkgs.findutils
+          pkgs.gnugrep
+        ];
+        text = ''
+          folders=(${lib.escapeShellArgs folders})
+          for folder in "''${folders[@]}"; do
+            placeholder="$folder/.git"
+            [ -d "$placeholder" ] && [ ! -L "$placeholder" ] || continue
+            # A running sandbox has it mounted read-only, and removing it would
+            # let the command create a repository there.
+            if grep -Fqs " $placeholder " /proc/[0-9]*/mountinfo; then continue; fi
+            find "$placeholder" -maxdepth 0 -empty -mmin +1 -print -delete
+          done
+        '';
+      };
+      mountGate = mountGateFor (lib.head folders) config.fileSystems utils;
+    in
+    {
+      systemd = {
+        services.codex-git-placeholder-cleanup = {
+          description = "Remove empty .git folders left by killed Codex commands";
+          inherit (mountGate) after unitConfig;
+          serviceConfig = {
+            Type = "oneshot";
+            User = metaOwner.username;
+            ExecStart = lib.getExe cleanup;
+          };
+        };
+        timers.codex-git-placeholder-cleanup = {
+          wantedBy = [ "timers.target" ];
+          timerConfig.OnCalendar = "*:0/15";
+        };
+      };
+    };
+}
