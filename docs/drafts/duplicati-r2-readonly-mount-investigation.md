@@ -332,7 +332,7 @@ The maintainer gets read access to the SQLite file and to the WAL/SHM sidecar fi
 
 ### 4.1 Credential sourcing
 
-Reuse `/etc/duplicati/r2.env` (the existing rendered dotenv, base mode 0400 root:root). The env file already carries `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `R2_S3_ENDPOINT_URL`, `R2_REGION`, `R2_BUCKET`, `DUPLICATI_PASSPHRASE`. Cut B reads the env file directly (no `sudo -E`): the same `services.duplicati-r2.stateDirReadableBy` ACL that grants read on the state dir also grants `u:<user>:r--` on this file via a `systemd.tmpfiles` `A+` rule (see §9.6). Operator workflows on this repo's hosts therefore just run `duplicati-r2-extract <slug> ...`. Tests and offline forensics use `--source file:///mirror` plus `--passphrase-env <VAR>`, which skips the env file entirely.
+Reuse `/etc/duplicati/r2.env` (the existing rendered dotenv, base mode 0400 root:root). The env file already carries `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `R2_S3_ENDPOINT_URL`, `R2_REGION`, `R2_BUCKET`, `DUPLICATI_PASSPHRASE`. Cut B needs no `sudo -E`: each user in `services.duplicati-r2.stateDirReadableBy` gets their own copy of this file, a second `sops.templates` entry that they own. Operator workflows on this repo's hosts therefore just run `duplicati-r2-extract <slug> ...`. Tests and offline forensics use `--source file:///mirror` plus `--passphrase-env <VAR>`, which skips the env file entirely.
 
 Reasons not to issue a separate read-only Cloudflare key pair:
 
