@@ -58,6 +58,10 @@ only surface in the journal, not as a failed unit.
   dry-run lists as removable can still be refused at apply time, reported as
   `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.
+- A worktree whose directory is gone still has its submodule repositories in the
+  main repository, and unregistering it deletes them. When one holds commits or
+  stashes that are on no remote, the candidate is skipped as
+  `reason=unpushed-submodule`, also with `--force`.
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
