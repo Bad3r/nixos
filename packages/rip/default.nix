@@ -47,7 +47,7 @@ writeShellApplication {
             opens the global interactive picker. With one or more PATHs,
             restores each file by exact original location (relative paths
             resolve against the current directory; symlinks in parent
-            components are not followed, mirroring trash-cli's recorded
+            components are followed, mirroring trash-cli's recorded
             path). Multi-arg invocations are best-effort: the exit code
             is the first non-zero rc seen, and remaining files are still
             attempted.
@@ -317,16 +317,14 @@ writeShellApplication {
 
     if $EMPTY_TRASH; then
       if $FORCE; then
-        trash-empty "''${TRASH_DIR_ARGS[@]}"
+        trash-empty -f "''${TRASH_DIR_ARGS[@]}"
       else
         if [[ ! -t 0 ]]; then
           echo "rip: refusing to prompt with non-tty stdin; pass --force to confirm" >&2
           exit 1
         fi
-        read -r -p "Permanently delete all trashed files? [y/N] " confirm
-        if [[ "''${confirm,,}" == y ]]; then
-          trash-empty "''${TRASH_DIR_ARGS[@]}"
-        fi
+        # Lists the trash directories and asks.
+        trash-empty "''${TRASH_DIR_ARGS[@]}"
       fi
       exit 0
     fi
@@ -348,18 +346,34 @@ writeShellApplication {
 
     if $UNBURY; then
       if (( ''${#UNBURY_FILES[@]} == 0 )); then
-        trash-restore "''${TRASH_DIR_ARGS[@]}"
+        # Without a path trash-restore offers only what came from the current directory.
+        trash-restore "''${TRASH_DIR_ARGS[@]}" /
         exit 0
       fi
-      # `realpath -ms` mirrors `os.path.abspath` semantics used by
-      # `trash-put` when it records `original_location`: normalise `.`
-      # and `..` and tolerate missing components, but do not resolve
-      # symlinks in parent components (so `/home -> /mnt/home` style
-      # mounts still match the recorded path).
+      # trash-put records the path with the links in its parent directory
+      # resolved and the last component as given. `realpath -m` tolerates
+      # missing components.
       unbury_rc=0
       for f in "''${UNBURY_FILES[@]}"; do
         rc=0
-        trash-restore "''${TRASH_DIR_ARGS[@]}" -- "$(realpath -ms -- "$f")" || rc=$?
+        # NUL separators keep a newline at the end of a name.
+        if ! IFS= read -rd "" target < <(realpath -msz -- "$f") ||
+          ! IFS= read -rd "" parent < <(realpath -mz -- "''${target%/*}/"); then
+          unbury_rc=$(( unbury_rc ? unbury_rc : 1 ))
+          continue
+        fi
+        target="''${parent%/}/''${target##*/}"
+        # trash-restore exits 0 when the trash has no such file. It never replaces
+        # one that exists, but can restore into a directory.
+        occupied=false
+        if [[ ( -e "$target" || -L "$target" ) && ! -d "$target" ]]; then
+          occupied=true
+        fi
+        trash-restore "''${TRASH_DIR_ARGS[@]}" -- "$target" || rc=$?
+        if (( rc == 0 )) && { $occupied || [[ ! -e "$target" && ! -L "$target" ]]; }; then
+          echo "rip: '$f' was not restored" >&2
+          rc=1
+        fi
         # Preserve the first non-zero rc so the eventual exit status
         # matches the failure the operator is most likely debugging;
         # later failures are often cascades from the same root cause.

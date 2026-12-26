@@ -23,7 +23,7 @@ A replaced package is deleted, never kept as an underscore-prefixed copy.
 - `default.nix` stands alone unless patches or other files are required, as in `packages/dnsleak/`.
 - `hashes.json` holds several update-managed pins, such as `version`, `srcHash`, and `cargoHash`, as in `packages/searchfox-cli/`.
 - `update.py` updates the package mechanically from upstream release metadata, exposed with `passthru.updateScript = ./update.py;`.
-- Patches sit next to `default.nix`, as in `packages/wfuzz/`.
+- Patches sit next to `default.nix`, as in `packages/camoucat/`.
 
 `update.py` starts with a `nix-shell` shebang, so the script stays runnable on its own:
 

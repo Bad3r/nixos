@@ -20,7 +20,7 @@ Failure modes, repair flow, and the impact-analysis playbook for missing or dama
 A missing volume is fully replaced only when every constituent block can be located in still-present source data; only then does repair drop the old volume and its index files from the database. Blocks that cannot be recovered stay missing, and the files referencing them remain broken until `purge-broken-files` removes them from the snapshots.
 
 ```bash
-sudo bash <<'REPAIR'
+sudo flock "/run/duplicati-r2/locks/<slug>.lock" bash <<'REPAIR'
 set -euo pipefail
 set -a
 . /etc/duplicati/r2.env
@@ -44,18 +44,11 @@ REPAIR
 
 ## When repair cannot help
 
-If the source is gone or only partially present, repair logs which volumes it could not rebuild and exits with the affected files still marked broken in the snapshot. The supported escape hatch (`scripts/duplicati-r2-repair.sh` wraps both subcommands via its `--list-broken-files` and `--purge-broken-files` flags):
+If the source is gone or only partially present, repair logs which volumes it could not rebuild and exits with the affected files still marked broken in the snapshot. The supported escape hatch lists the affected paths and then removes them from the snapshots:
 
 ```bash
-# 1. Enumerate which file paths are unrecoverable.
-duplicati-cli list-broken-files "$dest" \
-  --dbpath=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite \
-  --passphrase="$DUPLICATI_PASSPHRASE"
-
-# 2. Rewrite affected dlist files, removing broken entries from the snapshot.
-duplicati-cli purge-broken-files "$dest" \
-  --dbpath=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite \
-  --passphrase="$DUPLICATI_PASSPHRASE"
+sudo scripts/duplicati-r2-repair.sh --list-broken-files <slug>
+sudo scripts/duplicati-r2-repair.sh --purge-broken-files <slug>
 ```
 
 `purge-broken-files` does not delete remote volumes by itself; orphan dblocks become eligible for the next compact pass. After it succeeds, regular `restore` works for everything else without the missing-file error.
@@ -114,7 +107,7 @@ The output row count is the exact number of damaged paths, and the `bad_blocks /
 
 ## Verification
 
-`services.duplicati-r2.verify` enables shared verification timers for every backup target. The unit calls `duplicati-cli test <dest> --samples=<n>` on each `verify.onCalendar` tick; each sample downloads one random dlist, dindex, and dblock and checks recorded sizes and content hashes (the AES Crypt HMAC-SHA256 tag is verified during decryption). Failures surface as a non-zero exit status in the journal (3 when sampled volumes fail verification) long before the next backup attempt. Caveat: upstream `duplicati-cli test` takes the sample count as a positional argument (`test <dest> <n>`) and recognizes no `--samples` option, so the unit's flag is ignored (one sample per tick) and manual runs must use the positional form.
+`services.duplicati-r2.verify` enables shared verification timers for every backup target. The unit calls `duplicati-cli test <dest> <n>` with the target's database on each `verify.onCalendar` tick; each sample downloads one random dlist, dindex, and dblock and checks recorded sizes and content hashes (the AES Crypt HMAC-SHA256 tag is verified during decryption). Failures surface as a non-zero exit status in the journal (3 or 100 when sampled volumes fail verification) long before the next backup attempt. A unit without a local database fails, since the test compares volumes with the hashes recorded there. A failed unit stays failed until the next tick, because a retry would pick other samples and could miss the damage. Backup, verification, `scripts/duplicati-r2-repair.sh` and `scripts/duplicati/duplicati-r2-restore.sh` take turns on that database through `/run/duplicati-r2/locks/<slug>.lock`; run a direct `duplicati-cli` call under `sudo flock /run/duplicati-r2/locks/<slug>.lock`.
 
 Recommended cadence:
 
@@ -131,7 +124,7 @@ Sample count rule of thumb: 200 samples is enough to catch ~0.5% volume corrupti
 Catastrophic DB corruption (file removed, drive replaced, inconsistent state after a crash) is fixable from R2 alone:
 
 ```bash
-sudo bash <<'RECREATE'
+sudo flock "/run/duplicati-r2/locks/<slug>.lock" bash <<'RECREATE'
 set -euo pipefail
 set -a
 . /etc/duplicati/r2.env

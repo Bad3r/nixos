@@ -27,7 +27,6 @@ in
     DisableFirefoxStudies = true;
     DisableTelemetry = true;
     DisableFeedbackCommands = true;
-    DisablePocket = true;
     ExtensionSettings = {
       "*" = {
         blocked_install_message = "Extensions are managed through Nix and cannot be installed from the browser.";
@@ -47,7 +46,10 @@ in
       BaselineExceptions = true;
       ConvenienceExceptions = false;
     };
-    # Kept through the shutdown wipe.
+    # Kept through the shutdown wipe. Firefox deprecates this use of Allow in
+    # favor of SanitizeOnShutdown.Exceptions, but that policy and
+    # ClearOnShutdown also turn the wipe on, and the firefoxpwa runtime reads
+    # these policies too (see modules/hosts/common/browser-gateway-doh.nix).
     Cookies.Allow = [
       "https://github.com"
       "https://kagi.com"
