@@ -1,4 +1,4 @@
-{ lib, ... }:
+_:
 let
   # IPv6 stays off because no workload here needs it. That reduces kernel attack
   # surface and removes a network path that could bypass the VPN or expose a
@@ -14,10 +14,12 @@ let
   # Revisit this when something needed requires IPv6. Before turning it back on,
   # check that the firewall and the VPN cover IPv6. The change takes effect only
   # after a reboot.
-  body = {
-    networking.enableIPv6 = lib.mkDefault false;
-    boot.kernelParams = [ "ipv6.disable=1" ];
-  };
+  body =
+    { config, lib, ... }:
+    {
+      networking.enableIPv6 = lib.mkDefault false;
+      boot.kernelParams = lib.mkIf (!config.networking.enableIPv6) [ "ipv6.disable=1" ];
+    };
 in
 {
   flake.nixosModules.hosts-common.imports = [ body ];
