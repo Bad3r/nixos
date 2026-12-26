@@ -120,15 +120,16 @@ REF_NAMESPACES = frozenset(
 )
 
 REPO_HINT = (
-    " Git history and the reflog already keep every commit; save uncommitted work as"
-    " a patch with `git diff --binary HEAD > $TMPDIR/<name>.patch`, and copy untracked"
-    " files into $TMPDIR, instead."
+    " Save staged changes with `git diff --cached --binary --no-textconv --no-ext-diff`"
+    " and unstaged changes with `git diff --binary --no-textconv --no-ext-diff`."
+    " Write each patch to a separate new file under"
+    " $TMPDIR. Copy any untracked files you need there too."
 )
 ASK_HINT = (
     " If this is not a backup, ask the user before retrying under another name;"
     " a backup the user asked for is theirs to run."
 )
-TRACKED_HINT = " A file git tracks needs no backup."
+TRACKED_HINT = " Git history preserves the committed version. Save uncommitted changes separately."
 
 
 @dataclass

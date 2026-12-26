@@ -236,6 +236,15 @@ class BackupGuardProperties(unittest.TestCase):
         )
         self.assertEqual(quiet.stdout, "")
 
+    def test_backup_advice_preserves_staged_changes(self) -> None:
+        """An index entry can differ from both HEAD and the working file."""
+        reason = GUARD.evaluate(bash("git branch snapshot"))
+        self.assertIn("`git diff --cached --binary --no-textconv --no-ext-diff`", reason)
+        self.assertIn("`git diff --binary --no-textconv --no-ext-diff`", reason)
+        self.assertIn("separate", reason)
+        copy_reason = GUARD.evaluate(bash("cp config config.bak"))
+        self.assertIn("uncommitted", copy_reason)
+
 
 if __name__ == "__main__":
     unittest.main()
