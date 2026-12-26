@@ -513,6 +513,49 @@ class WindowsTest(unittest.TestCase):
         self.assertEqual(str(host_error.exception), "disk error on second file")
         self.assertEqual(writes, 0)
 
+    def test_copy_out_rejects_malformed_pax_archive(self) -> None:
+        """PAX headers that make tarfile or extraction raise ValueError yield agent-reply."""
+        self.create()
+        (self.backend.drive / "out" / "dir").mkdir(parents=True)
+        real_powershell = self.backend.powershell
+
+        def pax_bytes(headers: dict[str, str]) -> bytes:
+            buffer = io.BytesIO()
+            with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
+                info = tarfile.TarInfo("dir/file")
+                info.size = 1
+                info.pax_headers = headers
+                tar.addfile(info, io.BytesIO(b"x"))
+            return buffer.getvalue()
+
+        cases = (
+            ("bad-sparse-realsize", {"GNU.sparse.realsize": "abc"}),
+            (
+                "bad-sparse-map",
+                {"GNU.sparse.major": "0", "GNU.sparse.minor": "1", "GNU.sparse.map": "abc"},
+            ),
+            ("embedded-nul-path", {"path": "dir/good\x00evil"}),
+        )
+        for label, headers in cases:
+            raw = pax_bytes(headers)
+
+            def powershell(
+                script: str, data: dict[str, str], *, payload: bytes = raw
+            ) -> dict[str, Any]:
+                if windows.PACK not in script:
+                    return real_powershell(script, data)
+                self.backend.host(data["archive"]).write_bytes(payload)
+                return {"exitcode": 0}
+
+            with (
+                self.subTest(case=label),
+                mock.patch.object(self.backend, "powershell", side_effect=powershell),
+            ):
+                with self.assertRaises(SbxError) as refused:
+                    self.sandboxes().copy(r"w:C:\out\dir", None)
+                self.assertEqual(refused.exception.code, "agent-reply")
+                self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+
     def test_gc_prunes_superseded_exports(self) -> None:
         """Pruning keeps the newest export and any a sandbox uses, and skips partial ones."""
         older, used = (self.base_dir / version for version in VERSIONS)
