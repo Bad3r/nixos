@@ -93,7 +93,7 @@ ENDS_EARLY = re.compile(
 )
 PIPEFAIL = re.compile(r"\b(?:set|setopt|shopt)\s[^;\n|&]*\bpipe_?fail\b", re.IGNORECASE)
 # A group whose output is piped on. Its commands do not decide the status one by one.
-PIPED_GROUP = re.compile(r"\([^()]*\)\s*(?:\d?[<>]+\s*[^\s|;&]*\s*)*(?=\|(?!\|))")
+PIPED_GROUP = re.compile(r"\([^()]*\)\s*(?:\d?[<>][^|;&()\n]*)?(?=\|(?!\|))")
 LOOP = re.compile(
     r"\b(?:for|while|until)\s[^;\n()]*[;\n]\s*do\s((?:(?!\bdo\s|\bdone\b).)*)(?<=[;\n\s])done\b",
     re.DOTALL,
