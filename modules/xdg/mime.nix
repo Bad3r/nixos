@@ -241,7 +241,7 @@ let
   ];
 
   # Desktop file mappings: app key → { desktop file name, app module name }
-  # Used by default-apps.nix for MIME configuration and by i3 for its file manager key
+  # Used by default-apps.nix for MIME configuration and by i3wm/services.nix for udiskie's file manager
   desktopFiles = {
     browser = {
       "brave-origin" = {
