@@ -54,7 +54,7 @@ The `builtins` patch ungates all Mendel-gated built-in skills and plugins (`unga
 The `internal_url_policy` patch disables the `InternalURLPolicy` blocklist checks in `urlutils` and `permissions`.
 The `template_overrides` patch runs in `local-first` mode, so a section's own template loads before server model prompt sections, `snapshotmendelfp`, and server Mendel overrides.
 The server text applies only when that load fails.
-Without server text, a failed load stops the conversation, except that `work_efficiently` silently uses its built-in text.
+Without server text, a failed load stops the conversation or, as with `work_efficiently`, silently uses the built-in text.
 A section whose file is missing from `TEMPLATE_DATA_DIR` uses the template embedded in `agy`, and an empty server section can still remove a section from the prompt.
 Edit prompts and assets directly in the [local template tree](../../../modules/agents/antigravity-cli/templates/).
 For text shared by several agents, edit the [included fragment](../../../modules/agents/antigravity-cli/templates/fragments/builtin_agents/).

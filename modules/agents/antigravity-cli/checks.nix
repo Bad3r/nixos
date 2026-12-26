@@ -1167,7 +1167,7 @@ in
                 ) >"$dir/out" 2>&1 || { cat "$dir/out" >&2; fail "$2: prompt failed"; }
                 kill "$server"
                 grep -q 'stub reply' "$dir/out" || { cat "$dir/out" >&2; fail "$2: no reply"; }
-                jq -r '.body.systemInstruction.parts[].text' "$dir/requests" >"$dir/system-prompt"
+                jq -r '.body.systemInstruction.parts[]?.text // empty' "$dir/requests" >"$dir/system-prompt"
                 [ -s "$dir/system-prompt" ] || fail "$2: no system prompt sent"
               }
 
@@ -1177,7 +1177,7 @@ in
                 || fail "unpatched: local templates already apply (test is blind)"
 
               prompt ${wrapped}/bin/agy patched
-              # work_efficiently also covers local templates winning over server sections.
+              # work_efficiently applies only with the template_overrides patch.
               for name in artifacts communication_style conversation_transcript guidelines \
                 identity skills slash_commands work_efficiently; do
                 grep -Fq "@@template:$name@@" "$TMPDIR/patched/system-prompt" \
