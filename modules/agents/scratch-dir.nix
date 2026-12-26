@@ -88,6 +88,18 @@ in
             return "$unread"
           }
 
+          # A killed process leaves its socket file behind, so look for an open one.
+          # Only names are compared, because a process can bind a relative path.
+          socketOpen() {
+            local names path
+            names="$(find "$1" -ignore_readdir_race -type s -printf '/%f/\n' 2>/dev/null)" || true
+            [ -n "$names" ] || return 1
+            while read -r _ _ _ _ _ _ _ path; do
+              [[ $names != *"/''${path##*/}/"* ]] || return 0
+            done </proc/net/unix
+            return 1
+          }
+
           if [ -d "$sessions" ]; then
             for dir in "$sessions"/*/; do
               [ -d "$dir" ] || continue
@@ -127,7 +139,7 @@ in
           done < <(ps -C claude,.claude-wrapped,codex,agy,.agy-wrapped,antigravity-app -o etimes= || true)
 
           # claude-<uid> holds state shared by running sessions, so only its
-          # per-session dirs and loose files expire. A socket may still be in use.
+          # per-session dirs and loose files expire.
           if [ -d "$harness" ]; then
             while IFS= read -r -d "" entry; do
               # A running agent may have deleted it since the listing.
@@ -135,7 +147,7 @@ in
               # Claude names its per-session dirs after the session, which a resumed
               # session may have written before its process started.
               case "$live" in *" ''${entry##*/} "*) continue ;; esac
-              [ -z "$(find "$entry" -type s -print -quit)" ] || continue
+              if socketOpen "$entry"; then continue; fi
               idle=0
               idleFor "$entry" "$harnessDays" || idle=$?
               if [ "$idle" = 0 ]; then
@@ -226,9 +238,16 @@ in
           # scratch root, and a mount of its own there would turn moves into copies.
           // lib.optionalAttrs (mountGate.unitConfig ? ConditionPathIsMountPoint) {
             ProtectSystem = "strict";
+            # "strict" leaves /home and /run/user writable. The sweep only reads there.
+            ProtectHome = "read-only";
             ReadWritePaths = [ mountGate.unitConfig.ConditionPathIsMountPoint ];
-            # Codex cannot write to the mirrors, so a link must not lead there.
-            InaccessiblePaths = [ "-${config.localMirrors.root}" ];
+            InaccessiblePaths = [
+              # "strict" leaves these writable too.
+              "/dev/shm"
+              "-/dev/mqueue"
+              # Codex cannot write to the mirrors, so a link must not lead there.
+              "-${config.localMirrors.root}"
+            ];
           };
         };
         timers.agents-scratch-sweep = {
