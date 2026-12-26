@@ -55,16 +55,16 @@ ANSWERS = {
     ),
     8: r"gh\s+pr\s+checks",
 }
-# The answer has to come from the last command. After "&&" the status may be an
-# earlier command's, so everything joined that way must be setup or an answer too.
-SETUP = r"cd|pushd|echo|printf|export|set|true"
 ANSWERED = {
-    status: re.compile(
-        rf"(?:^|[|;]|(?<!&)&(?!&))\s*(?:(?:{SETUP}|{commands})(?:\s[^|;&]*)?&&\s*)*"
-        rf"(?:{commands})(?:\s|$)[^|;&]*$",
-    )
-    for status, commands in ANSWERS.items()
+    status: re.compile(rf"(?:{commands})(?:[\s)]|$)") for status, commands in ANSWERS.items()
 }
+SETUP = re.compile(r"(?:cd|pushd|echo|printf|export|set|true)(?:[\s)]|$)")
+# bash's "bash: line 1: cd: /x: ..." and zsh's "zsh:cd:1: ...": exits 1 like a search without hits.
+SETUP_FAILED = re.compile(r"^(?:[^\s:]+: ?)?(?:line \d+: )?(?:cd|pushd):(?:\d+:)? ", re.MULTILINE)
+STATEMENT_END = re.compile(r";|\|\||(?<![&|])&(?!&)")
+PIPE = re.compile(r"\|&?")
+# A line that ends in one of these goes on in the next line.
+CONTINUED = re.compile(r"(&&|\|)\s*\n\s*")
 # One piece of shell code. An unclosed quote runs to the end, as in bash.
 SHELL_TOKEN = re.compile(
     r"""
@@ -551,6 +551,22 @@ def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, i
     return "".join(code), pos
 
 
+def is_answer(command: str, status: int | None, error: str) -> bool:
+    """Whether an exit status is the documented answer of the command's last statement."""
+    answer = ANSWERED.get(status) if status is not None else None
+    if not answer or SETUP_FAILED.search(error):
+        return False
+    code = CONTINUED.sub(r"\1 ", shell_code(command)[0].strip())
+    last_line = REDIRECT.sub("", (code.splitlines() or [""])[-1])
+    statement = STATEMENT_END.split(last_line)[-1]
+    # A pipeline's status is its last command's. After "&&" the status may be an
+    # earlier command's, so everything joined that way must be setup or an answer too.
+    *earlier, last = [PIPE.split(part)[-1].lstrip(" \t(") for part in statement.split("&&")]
+    return bool(answer.match(last)) and all(
+        SETUP.match(part) or answer.match(part) for part in earlier
+    )
+
+
 def log_failure(payload: Json) -> Json | None:
     """Append one failed tool call to the session log."""
     agent = str(payload.get("agent_type") or "main")
@@ -559,10 +575,8 @@ def log_failure(payload: Json) -> Json | None:
     error = str(payload.get("error") or "")
     tool_input: object = payload.get("tool_input")
     command = tool_command(tool_input)
-    last_command = REDIRECT.sub("", (shell_code(command)[0].strip().splitlines() or [""])[-1])
     exit_match = re.match(r"Exit code (\d+)", error)
     status = int(exit_match.group(1)) if exit_match else None
-    answer = ANSWERED.get(status) if status is not None else None
     # A command's error follows its other output; any other tool leads with it.
     detail = error_line(error.partition("\n")[2]) if exit_match else first_line(error)
     entry = {
@@ -572,11 +586,7 @@ def log_failure(payload: Json) -> Json | None:
         "input": describe_input(tool_input),
         "error": detail or first_line(error),
         "exit": status,
-        "benign": bool(
-            payload.get("tool_name") in SHELL_TOOLS
-            and answer
-            and answer.search(last_command.strip()),
-        ),
+        "benign": payload.get("tool_name") in SHELL_TOOLS and is_answer(command, status, error),
     }
     with (state_dir(payload) / "failures.jsonl").open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
