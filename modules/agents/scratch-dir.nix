@@ -95,6 +95,10 @@ in
           toTrash() (
             umask 077
             mkdir -p "$trash/files" "$trash/info" || exit 1
+            # Moving a folder also writes to it. Copies from the Nix store are read-only.
+            if [ -d "$1" ] && [ ! -L "$1" ] && [ ! -w "$1" ]; then
+              chmod u+w -- "$1" || exit 1
+            fi
             info="$(mktemp "$trash/info/''${1##*/}.XXXXXX.trashinfo")" || exit 1
             name="''${info##*/}"
             printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' \
