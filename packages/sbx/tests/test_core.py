@@ -2163,6 +2163,13 @@ class SandboxesTest(Fixture):
             owner.base_prepare("debian-13")
         self.assertEqual(refused.exception.code, "base-in-use")
         self.backend.remove("sbx-user")
+        link = self.paths.bases / "debian-13"
+        link.symlink_to(self.scratch, target_is_directory=True)
+        with self.assertRaises(SbxError) as refused:
+            owner.base_prepare("debian-13")
+        self.assertEqual(refused.exception.code, "base-invalid")
+        self.assertFalse((self.scratch / "nix.log").exists(), "refused before the download")
+        link.unlink()
         with (
             mock.patch.dict(os.environ, {"SBX_TEST_PROVISION_EXIT": "3"}),
             self.assertRaises(SbxError) as refused,
