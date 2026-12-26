@@ -334,25 +334,62 @@ printf '%s\n' 'ok: an update stopped before its first write is finished'
 new_case failing-update
 printf 'tracked edit\n' >"$mirror/source.txt"
 sync_ok
+git -C "$mirror" commit -q --allow-empty -m 'local commit'
 printf '*.bad filter=broken\n' >"$mirror/.git/info/attributes"
 printf 'added\n' >"$upstream/added"
 printf 'broken\n' >"$upstream/zz.bad"
-git -C "$upstream" add added zz.bad
+printf 'changed\n' >"$upstream/source.txt"
+git -C "$upstream" add .
 git -C "$upstream" commit -qm broken
 git config --global filter.broken.required true
 git config --global filter.broken.smudge false
-for _ in {1..5}; do
-	# Two equal stashes in one second are one commit.
+for run in {1..5}; do
+	[[ $run != 2 ]] || printf 'later edit\n' >"$mirror/source.txt"
+	# Names and equal stashes of one second are the same.
 	sleep 1
 	if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the broken update succeeded'; fi
 	grep -Fq 'update failed' "$case_root/sync.log" || fail "$(<"$case_root/sync.log")"
 done
+[[ $(<"$mirror/added") == added ]] || fail 'the broken update wrote no file'
 git config --global --remove-section filter.broken
-[[ $(git -C "$mirror" stash list | grep -c 'git-mirror-unfinished:') == 3 ]] || fail 'the stashes of failing updates are not capped'
-edit="$(git -C "$mirror" stash list | sed -n 's/^\(stash@{[0-9]*}\).* git-mirror: .*/\1/p')"
-[[ $(git -C "$mirror" show "$edit:source.txt") == 'tracked edit' ]] || fail 'failing updates pushed out a tracked edit'
+[[ $(git -C "$mirror" stash list | wc -l) == 2 ]] || fail 'failing updates were stashed'
+[[ $(git -C "$mirror" show stash@{0}:source.txt) == 'later edit' ]] || fail 'an edit made between failing updates was lost'
+[[ $(git -C "$mirror" show stash@{1}:source.txt) == 'tracked edit' ]] || fail 'failing updates pushed out a tracked edit'
+[[ $(git -C "$mirror" for-each-ref 'refs/heads/git-mirror/backup-*' | wc -l) == 1 ]] || fail 'failing updates repeated the backup branch'
 sync_ok
-printf '%s\n' 'ok: an update that keeps failing keeps earlier stashes'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after failing updates'
+printf '%s\n' 'ok: an update that keeps failing keeps earlier stashes and backups'
+
+new_case interrupted-file-directory
+printf 'file\n' >"$upstream/aa"
+printf 'file\n' >"$upstream/bb"
+ln -s source.txt "$upstream/cc"
+mkdir "$upstream/dd"
+printf 'nested\n' >"$upstream/dd/file"
+git -C "$upstream" add .
+git -C "$upstream" commit -qm files
+sync_ok
+printf '*.slow filter=stall\n' >"$mirror/.git/info/attributes"
+rm -r "$upstream"/{aa,bb,cc,dd}
+mkdir "$upstream"/{aa,bb,cc}
+printf 'nested\n' | tee "$upstream"/{aa,bb,cc}/file >/dev/null
+printf 'file\n' >"$upstream/dd"
+printf 'last\n' >"$upstream/zz.slow"
+git -C "$upstream" add -A
+git -C "$upstream" commit -qm 'swap files and directories'
+git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
+kill_in_checkout
+git config --global --remove-section filter.stall
+[[ -f $mirror/aa/file && -f $mirror/dd ]] || fail 'the killed update wrote no file'
+rm "$mirror/.git/index.lock"
+printf 'edited since\n' >"$mirror/bb/file"
+if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'an edited file in a new directory was replaced'; fi
+grep -Fq "refusing to overwrite local path 'bb/file'" "$case_root/sync.log" || fail "$(<"$case_root/sync.log")"
+[[ $(<"$mirror/bb/file") == 'edited since' ]] || fail 'an edited file in a new directory was lost'
+rm -r "$mirror/bb"
+sync_ok
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after swapped files and directories'
+printf '%s\n' 'ok: an interrupted swap of files and directories is finished'
 
 new_case failed-checkout
 rm -r "$mirror"

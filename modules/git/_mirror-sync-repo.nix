@@ -61,33 +61,6 @@ pkgs.writeShellApplication {
       git clone --no-checkout "$url" "$partial"
     }
 
-    stage_unfinished_update() {
-      # A killed reset has written files that upstream added, but not the index.
-      # Staged, they go into the stash instead of counting as local files.
-      target="$(cat "$update_mark")"
-      if git -C "$dir" cat-file -e "$target^{commit}"; then
-        # What is staged already goes into the stash as it is.
-        declare -A staged=()
-        while IFS= read -r -d "" path; do
-          staged[$path]=1
-        done < <(git -C "$dir" diff --cached --no-renames --ignore-submodules=all --name-only --diff-filter=A -z HEAD --)
-        git -C "$dir" diff --no-renames --ignore-submodules=all --name-only --diff-filter=A -z HEAD "$target" -- |
-          while IFS= read -r -d "" path; do
-            [ -z "''${staged[$path]:-}" ] || continue
-            # Behind a link is another file, not one that the reset wrote.
-            parent="$path"
-            while [[ $parent == */* ]]; do
-              parent="''${parent%/*}"
-              [ ! -L "$dir/$parent" ] || continue 2
-            done
-            if [ -f "$dir/$path" ] || [ -L "$dir/$path" ]; then
-              printf '%s\0' "$path"
-            fi
-          done |
-          git -C "$dir" update-index --add --replace -z --stdin
-      fi
-    }
-
     clear_stale_locks() {
       # A run killed mid-fetch or mid-reset leaves ref and index locks that git
       # never clears. A ref lock fails every later prune of its ref, the
@@ -242,11 +215,12 @@ pkgs.writeShellApplication {
     remote_sha=$(git -C "$dir" rev-parse "$tracking")
 
     update_mark="$dir/.git/git-mirror-update"
-    label=git-mirror
     if [ -e "$update_mark" ]; then
-      # Counted apart: an update that keeps failing adds a stash on every sync.
-      label=git-mirror-unfinished
-      stage_unfinished_update || { log "$spec: cannot stage the files of an unfinished update"; exit 1; }
+      # A killed or failed reset has changed files, but not the index.
+      target="$(cat "$update_mark")"
+      if git -C "$dir" cat-file -e "$target^{commit}"; then
+        python3 ${./_mirror-undo-update.py} "$dir" "$target" || { log "$spec: cannot undo an unfinished update"; exit 1; }
+      fi
     fi
 
     dirty=$(git -C "$dir" status --porcelain --untracked-files=no)
@@ -257,15 +231,16 @@ pkgs.writeShellApplication {
     fi
 
     if [ -n "$dirty" ]; then
-      git -C "$dir" -c submodule.recurse=false stash push -m "$label: $(date -u +%Y%m%dT%H%M%SZ)" || { log "$spec: stash failed"; exit 1; }
+      git -C "$dir" -c submodule.recurse=false stash push -m "git-mirror: $(date -u +%Y%m%dT%H%M%SZ)" || { log "$spec: stash failed"; exit 1; }
       # Prune old stashes (reverse order to avoid index shifting)
-      git -C "$dir" stash list | awk -F: -v label=" $label:" 'index($0, label) {print $1}' | tail -n +"$((max_backups + 1))" | \
+      git -C "$dir" stash list | awk -F: '/git-mirror:/ {print $1}' | tail -n +"$((max_backups + 1))" | \
         tac | xargs -r -I{} git -C "$dir" stash drop {} 2>/dev/null || true
     fi
 
     if [ "$local_sha" != "$remote_sha" ]; then
-      # Backup diverging history
-      if ! git -C "$dir" merge-base --is-ancestor HEAD "$tracking"; then
+      # Backup diverging history. An update that keeps failing needs only one.
+      if ! git -C "$dir" merge-base --is-ancestor HEAD "$tracking" &&
+        [ -z "$(git -C "$dir" for-each-ref --points-at HEAD 'refs/heads/git-mirror/backup-*')" ]; then
         backup="git-mirror/backup-$(date -u +%Y%m%dT%H%M%SZ)"
         git -C "$dir" branch "$backup" || { log "$spec: backup branch failed"; exit 1; }
         # A clock that stepped back would sort the new backup oldest.

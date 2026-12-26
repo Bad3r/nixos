@@ -55,8 +55,6 @@ def main() -> int:
     for path, mode in head.items():
         if mode == GITLINK and target.get(path) != GITLINK:
             local.update(_files_under(repo, path))
-    # An interrupted update can have staged some of them; the stash keeps those.
-    local -= _git_paths(repo, "ls-files", "--cached")
 
     upstream = {path for tree in trees for path in tree}
     # A gitlink only replaces a path itself; files under it stay in place.
