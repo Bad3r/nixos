@@ -236,7 +236,10 @@ kill_in_checkout() {
 		[[ ! -e $case_root/stalled ]] || break
 		sleep 0.1
 	done
-	[[ -e $case_root/stalled ]] || fail 'the sync did not reach its checkout'
+	[[ -e $case_root/stalled ]] || {
+		cat "$case_root/sync.log" >&2
+		fail 'the sync did not reach its checkout'
+	}
 	kill -KILL -- "-$pid"
 	wait "$pid" 2>/dev/null || true
 }

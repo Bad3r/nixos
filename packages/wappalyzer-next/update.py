@@ -30,6 +30,7 @@ from updater import (  # noqa: E402
     calculate_url_hash,
     fetch_github_latest_tag_version,
     nix_build,
+    package_lock,
     replace_text,
     restored_on_error,
 )
@@ -106,7 +107,7 @@ def main() -> None:
     """Update wappalyzer-next to the latest stable GitHub tag."""
     args = parse_args()
     # Another updater writes the new version before its build is known to work.
-    with restored_on_error(PACKAGE_FILE):
+    with package_lock(PACKAGE_FILE):
         update(args)
 
 
@@ -138,11 +139,12 @@ def update(args: argparse.Namespace) -> None:
         print(f"{PACKAGE_FILE.relative_to(FLAKE_ROOT)} already matches {latest}")
         return
 
-    replace_text(PACKAGE_FILE, updated)
-    print(f"Updated {PACKAGE_FILE.relative_to(FLAKE_ROOT)} to {latest}")
+    with restored_on_error(PACKAGE_FILE):
+        replace_text(PACKAGE_FILE, updated)
+        print(f"Updated {PACKAGE_FILE.relative_to(FLAKE_ROOT)} to {latest}")
 
-    print("Validating package build...")
-    nix_build(PACKAGE_ATTR, no_link=True, capture_output=False)
+        print("Validating package build...")
+        nix_build(PACKAGE_ATTR, no_link=True, capture_output=False)
 
 
 if __name__ == "__main__":
