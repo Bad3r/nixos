@@ -693,8 +693,12 @@ if [[ $command == *s[bs][xh]* || $command == *'<<'* || $command == *'#'* ]] &&
 fi
 
 # An unset $TMPDIR turns "$TMPDIR/x" into /x. Single-quoted text does not expand.
+# An assignment helps only as its own command or an export: bash expands the
+# arguments of `TMPDIR=dir cmd "$TMPDIR/x"` before it applies the prefix.
+value="(\"[^\"]*\"|'[^']*'|\\\$\([^)]*\)|[^[:space:];&|\"'])*"
+setsTmpdir="\bexport\b[^;&|]*[[:space:]]TMPDIR=|(^|[;&|({[:space:]])TMPDIR=${value}[[:space:]]*($|[;&|)])"
 if [ -z "$hasTmpdir" ] && [ -z "${TMPDIR-}" ] && [ -n "$sessionDir" ] &&
-	! grep -qE '(^|[^A-Za-z0-9_$])TMPDIR=' <<<"$command" &&
+	! grep -qE -- "$setsTmpdir" <<<"$command" &&
 	sed -E "s/'[^']*'//g" <<<"$command" | grep -E "(^|[^\\\\])\\\$(TMPDIR|\{TMPDIR\})\"?/" >/dev/null; then
 	deny "\$TMPDIR is not set in this session, so \"\$TMPDIR/x\" would be /x. Use $sessionDir instead. $hint"
 fi
