@@ -115,16 +115,18 @@ At 200 samples, a few runs find corruption in 0.5% of the volumes with high prob
 A database that is damaged, lost or out of step after a crash can be rebuilt from R2 alone.
 Run these from the repository root.
 The manifest and the repair script know a target by its key, and the unit, lock and file names use its [slug](reference.md#slug-normalization).
-For most targets both are the same, but the slug of `archive.2026` is `archive-2026`:
+For most targets all three values below are the same.
+The slug of `archive.2026` is `archive-2026`, and unit names also lose a `-` at either end:
 
 ```bash
 target=<target>
 slug=<slug>
+unit=<slug in unit names>
 dir=$(sudo jq -r --arg target "$target" \
   '.targets[$target].stateDir // .stateDir // "/var/lib/duplicati-r2"' /run/duplicati-r2/config.json)
 
 # Keep the units from running without a database
-sudo systemctl stop duplicati-r2-{backup,verify}-"$slug".{timer,service}
+sudo systemctl stop duplicati-r2-{backup,verify}-"$unit".{timer,service}
 
 # Keep a damaged database and its journal files for a later look; skip this if they are gone
 kept="$dir/damaged-$slug-$(date -u +%Y%m%d-%H%M%S)"
@@ -133,7 +135,7 @@ sudo flock "/run/duplicati-r2/locks/$slug.lock" \
   find "$dir" -maxdepth 1 -name "duplicati-r2-$slug.sqlite*" -exec mv -t "$kept" {} +
 
 sudo scripts/duplicati-r2-repair.sh "$target" &&
-  sudo systemctl start duplicati-r2-{backup,verify}-"$slug".timer
+  sudo systemctl start duplicati-r2-{backup,verify}-"$unit".timer
 ```
 
 If the repair fails, the timers stay stopped until the next reboot or deploy.

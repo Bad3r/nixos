@@ -106,11 +106,12 @@ The decrypted manifest is plain JSON. Top-level keys:
 
 ## Slug normalization
 
-Target attribute names are normalized into a slug used for both unit names and the per-target SQLite filename:
+Target attribute names are normalized into a slug used for unit names, the per-target SQLite filename and the lock:
 
 - Characters outside `[A-Za-z0-9_-]` are replaced with `-`.
-- Leading and trailing `-` are stripped.
-- An empty result becomes the literal string `target`.
+- Unit names also lose leading and trailing `-`, and an empty result becomes the literal string `target`.
+
+A target `photos (old)` has the units `duplicati-r2-backup-photos--old.*` and the database `duplicati-r2-photos--old-.sqlite`.
 
 Slugs collide deterministically: `bank/data` and `bank-data` both normalize to `bank-data`. Pick attribute names that already match the normalized form to keep manifest, units, and SQLite filenames identical.
 
