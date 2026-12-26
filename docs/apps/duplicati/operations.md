@@ -174,7 +174,7 @@ sudo jq . /run/duplicati-r2/config.json
 To restore a target into `/tmp/restore`:
 
 ```bash
-sudo bash <<'RESTORE'
+sudo flock "/run/duplicati-r2/locks/<slug>.lock" bash <<'RESTORE'
 set -euo pipefail
 umask 077
 
