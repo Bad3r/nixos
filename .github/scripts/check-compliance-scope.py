@@ -46,6 +46,11 @@ EVAL_EXEMPT_PATHS: frozenset[str] = frozenset(
     }
 )
 
+CODEX_EXEC_POLICY_INPUTS = (
+    "modules/agents/codex/",
+    "modules/agents/_rm-shim.nix",
+    "modules/agents/_session-tmpdir.nix",
+)
 CODEX_CONFIG_INPUTS = (
     "modules/agents/codex/",
     "modules/agents/_harness-tmp.nix",
@@ -214,6 +219,8 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/hooks/",
         "modules/agents/_notify.jq",
     ),
+    "codex/exec-policy-paths": CODEX_EXEC_POLICY_INPUTS,
+    "codex/trash-shims": (*CODEX_EXEC_POLICY_INPUTS, "packages/rip/"),
     "codex/web-run-contract": (
         "modules/agents/codex/",
         "packages/kagi-search/",

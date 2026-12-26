@@ -78,6 +78,7 @@ in
       execPolicy = import ./_exec-policy.nix {
         inherit lib pkgs;
         scratchDir = "/tmp/codex-config-check-scratch";
+        profileDirectory = "/etc/profiles/per-user/codex-config-check";
         # /build is the build folder in the Nix sandbox.
         ruledPaths = [ "/build/data/projects" ];
       };
@@ -317,6 +318,45 @@ in
               [ "$(decision rip x)" = allow ] || fail "rip is not allowed"
               for path in /build/data/projects/rip /run/current-system/sw/bin/rip; do
                 [ "$(decision "$path" x)" = none ] || fail "$path runs outside the sandbox"
+              done
+              touch "$out"
+            '';
+
+        # An allowed name must not cover a file that a sandboxed command can write.
+        "codex/exec-policy-paths" =
+          pkgs.runCommandLocal "codex-exec-policy-paths-check"
+            {
+              passthru.runtimeCheck = true;
+              nativeBuildInputs = [
+                codexPkg
+                pkgs.jq
+              ];
+            }
+            ''
+              export HOME="$TMPDIR/home" CODEX_HOME="$TMPDIR/home"
+              mkdir -p "$HOME"
+              rules=${execPolicy.execPolicyManagedRulesFile}
+              decision() {
+                codex execpolicy check --resolve-host-executables --rules "$rules" "$@" \
+                  | jq -r '.decision // "none"'
+              }
+              names=$(sed -nE 's/^prefix_rule\(pattern=\["([^"/]+)"\], decision="allow".*/\1/p' "$rules")
+              grep -qx cat <<<"$names" || { echo "FAIL: found no allow rule for cat" >&2; exit 1; }
+              for name in $names; do
+                if [ "$(decision "$name" x)" != allow ]; then
+                  echo "FAIL: $name is not allowed" >&2
+                  exit 1
+                fi
+                if [ "$(decision "/data/projects/$name" x)" != none ]; then
+                  echo "FAIL: /data/projects/$name runs outside the sandbox" >&2
+                  exit 1
+                fi
+              done
+              for path in /run/current-system/sw/bin/cat /etc/profiles/per-user/codex-config-check/bin/eza; do
+                [ "$(decision "$path" x)" = allow ] || {
+                  echo "FAIL: $path is not allowed" >&2
+                  exit 1
+                }
               done
               touch "$out"
             '';

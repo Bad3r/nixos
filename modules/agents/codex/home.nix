@@ -73,6 +73,7 @@ in
         inherit lib pkgs;
         inherit (agents) scratchDir;
         inherit (codexSettings) ruledPaths;
+        inherit (config.home) profileDirectory;
         sbx = if sbxEnabled then osConfig.programs.sbx.extended.finalPackage else null;
       };
 
