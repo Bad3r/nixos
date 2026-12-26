@@ -77,6 +77,33 @@ class CheckUrlTest(unittest.TestCase):
         with self.assertRaises(urls.UrlError):
             urls.check_url("https://1.2.3.999/")
 
+    def test_names_that_browsers_accept(self) -> None:
+        """Node's URL parser gives the same answers."""
+        for host, wanted in {
+            "i\u2764.ws": "xn--i-7iq.ws",
+            "my_shop.b\u00fccher.example": "my_shop.xn--bcher-kva.example",
+            "fa\u00df.example": "xn--fa-hia.example",
+            "\uff11\uff12\uff17.0.0.1": "127.0.0.1",
+            "\u4f8b\u3048\u3002\u30c6\u30b9\u30c8": "xn--r8jz45g.xn--zckzah",
+            "\u0915\u094d\u200d.example": "xn--11b6iy14e.example",
+        }.items():
+            with self.subTest(host=host):
+                self.assertEqual(urls.request_host(f"https://{host}/"), wanted)
+
+    def test_names_that_browsers_refuse(self) -> None:
+        """Signs and underscores in numbers, and characters no name can hold."""
+        for host in (
+            "-1.0.0.1",
+            "1_0.0.0.1",
+            "a\uff05b.example",
+            "\u05d0a.example",
+            "\u0301a.example",
+            "\U0001f469\u200d\U0001f469.ws",
+            "\u00ad",
+        ):
+            with self.subTest(host=host), self.assertRaises(urls.UrlError):
+                urls.request_host(f"https://{host}/")
+
     def test_dot_segments_are_resolved_as_the_url_standard_does(self) -> None:
         """The URL names the path a browser requests, in the request and after a redirect."""
         for given, wanted in (

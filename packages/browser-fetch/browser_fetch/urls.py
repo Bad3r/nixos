@@ -34,6 +34,10 @@ def _whatwg_ipv4(host: str) -> str | None:
         return None
     numbers: list[int] = []
     for label in labels:
+        # int() also reads signs and underscores.
+        if not re.fullmatch(r"[0-9]+|0[xX][0-9a-fA-F]*", label):
+            msg = "Invalid URL"
+            raise UrlError(msg)
         try:
             if label[:2].lower() == "0x":
                 numbers.append(int(label[2:] or "0", 16))
@@ -83,13 +87,41 @@ def _whatwg_ipv6(host: str) -> str:
     return f"{head}::{tail}"
 
 
+# ASCII characters that no host name holds; other characters can map to them.
+_NOT_IN_A_NAME = re.compile(r"[\x00-\x20#%/:<>?@\[\\\]^|\x7f]")
+
+
+def _a_label(label: str) -> str:
+    """Return one mapped label in ASCII, or raise ValueError.
+
+    idna.encode also refuses symbols such as emoji, which browsers accept.
+    """
+    if label.isascii():
+        return label
+    idna.check_initial_combiner(label)
+    idna.check_bidi(label)
+    if any(c in "\u200c\u200d" and not idna.valid_contextj(label, i) for i, c in enumerate(label)):
+        msg = "misplaced joiner"
+        raise ValueError(msg)
+    return "xn--" + label.encode("punycode").decode("ascii")
+
+
+def _ascii_name(host: str) -> str:
+    """Return a non-ASCII name as its A-labels, or raise ValueError."""
+    mapped = idna.uts46_remap(host, std3_rules=False)
+    if not mapped or _NOT_IN_A_NAME.search(mapped):
+        msg = "a character that no name holds"
+        raise ValueError(msg)
+    return ".".join(map(_a_label, mapped.split(".")))
+
+
 def _ascii_host(host: str) -> str:
     """Return the host as the URL standard serializes it: A-labels, numeric hosts dotted."""
     if ":" in host:
         return _whatwg_ipv6(host)
     try:
-        host = host if host.isascii() else idna.encode(host, uts46=True).decode("ascii")
-    except idna.IDNAError:
+        host = host if host.isascii() else _ascii_name(host)
+    except ValueError:
         msg = "Invalid URL"
         raise UrlError(msg) from None
     return _whatwg_ipv4(host) or host.lower()
