@@ -1,6 +1,6 @@
 # Songbird troubleshooting
 
-- [songbird-troubleshooting-windows.md](songbird-troubleshooting-windows.md)
+- [songbird-troubleshooting-portal.md](songbird-troubleshooting-portal.md)
 - [songbird-troubleshooting-file-sharing.md](songbird-troubleshooting-file-sharing.md)
 - [songbird-troubleshooting-local-ai.md](songbird-troubleshooting-local-ai.md)
 - [songbird-troubleshooting-storage.md](songbird-troubleshooting-storage.md)

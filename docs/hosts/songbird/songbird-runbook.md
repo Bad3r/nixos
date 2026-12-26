@@ -1,8 +1,6 @@
 # Songbird runbook
 
 - [songbird-runbook-reinstall.md](songbird-runbook-reinstall.md)
-- [songbird-runbook-windows.md](songbird-runbook-windows.md)
-- [songbird-runbook-portal.md](songbird-runbook-portal.md)
 - [songbird-runbook-vms.md](songbird-runbook-vms.md)
 - [songbird-runbook-win11.md](songbird-runbook-win11.md)
 - [songbird-runbook-win11-use.md](songbird-runbook-win11-use.md)

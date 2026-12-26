@@ -115,9 +115,9 @@ _: {
         };
 
         # Samsung SSD 970 PRO 512GB (chipset M.2, 0000:82:00.0): NTFS
-        # Mounts as /portal, shared with the Windows dual.
+        # Mounts as /portal.
         # Kernel ntfs3 with windows_names blocks names Windows cannot
-        # read; nofail keeps a dirty (unclean Windows exit) or absent volume
+        # read; nofail keeps a dirty (crash while mounted) or absent volume
         # from blocking boot. The masks are the /boot pair above: uid=/gid=
         # alone leave the mode at ~current_umask() of whatever mounted the
         # volume.
