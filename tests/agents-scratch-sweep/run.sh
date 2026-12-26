@@ -4,7 +4,8 @@ set -euo pipefail
 # Runs the daily sweep against a throwaway scratch root.
 SCRATCH_ROOT=$(mktemp -d)
 export SCRATCH_ROOT
-trap 'chmod -R u+rwx "$SCRATCH_ROOT"; rm -r "$SCRATCH_ROOT"' EXIT
+socket_owner=
+trap '[ -z "$socket_owner" ] || kill "$socket_owner"; chmod -R u+rwx "$SCRATCH_ROOT"; rm -r "$SCRATCH_ROOT"' EXIT
 export HOME="$SCRATCH_ROOT/home"
 sessions="$SCRATCH_ROOT/sessions"
 output="$SCRATCH_ROOT/output"
@@ -16,6 +17,23 @@ fail() {
 	printf 'FAIL: %s\n%s\n' "$*" "$(<"$output")" >&2
 	exit 1
 }
+
+mkdir "$harness"/{open-socket,dead-socket}
+cat >"$SCRATCH_ROOT/bind.py" <<'PY'
+import os, socket, sys, time
+
+# The relative path stays under the length limit of socket paths.
+os.chdir(sys.argv[1])
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[2])
+if sys.argv[3:] == ["stay"]:
+    print("bound", flush=True)
+    time.sleep(600)
+PY
+python3 "$SCRATCH_ROOT/bind.py" "$harness/dead-socket" dead.sock
+exec {bound}< <(exec python3 "$SCRATCH_ROOT/bind.py" "$harness/open-socket" open.sock stay)
+socket_owner=$!
+read -r -u "$bound" _
 
 for name in idle fresh unreadable partly-read; do
 	echo content >"$sessions/$name/work/file"
@@ -41,6 +59,7 @@ touch "$sessions/partly-read/file"
 if agents-scratch-sweep-test-subject >"$output" 2>&1; then fail 'an unreadable session folder went unreported'; fi
 
 [[ ! -e $sessions/idle ]] || fail 'an idle session folder is left'
+[[ -d $SCRATCH_ROOT/.Trash-$UID/files/idle ]] || fail 'the idle session folder is not in the trash of the scratch root'
 printf 'PASS an idle session folder goes to the trash\n'
 [[ -e $sessions/fresh/work/file ]] || fail 'a session folder with a fresh file was trashed'
 printf 'PASS a session folder with a fresh file stays\n'
@@ -59,6 +78,9 @@ printf 'PASS a session folder with a fresh file beside an unreadable one stays\n
 printf 'PASS idle harness temp goes to the trash\n'
 [[ -e $harness/claude-1000/project/live-session ]] || fail 'the idle scratchpad of a running session was trashed'
 printf 'PASS the idle scratchpad of a running session stays\n'
+[[ ! -e $harness/dead-socket ]] || fail 'idle harness temp with a socket that no process has open is left'
+[[ -e $harness/open-socket/open.sock ]] || fail 'idle harness temp with an open socket was trashed'
+printf 'PASS an open socket keeps idle harness temp, a dead one does not\n'
 [[ -e $harness/fresh/work/file ]] || fail 'harness temp with a fresh file was trashed'
 [[ -e $harness/claude-1000/bundled-skills/skill/file ]] || fail 'shared Claude files were trashed'
 printf 'PASS harness temp in use and shared Claude files stay\n'

@@ -88,6 +88,24 @@ in
             return "$unread"
           }
 
+          # The unit can only write to the scratch root, and trash-put would pick the
+          # trash of the whole volume.
+          toTrash() {
+            trash-put --trash-dir "$scratch/.Trash-$(id -u)" -- "$1"
+          }
+
+          # A killed process leaves its socket file behind, so look for an open one.
+          # Only names are compared, because a process can bind a relative path.
+          socketOpen() {
+            local names path
+            names="$(find "$1" -ignore_readdir_race -type s -printf '/%f/\n' 2>/dev/null)" || true
+            [ -n "$names" ] || return 1
+            while read -r _ _ _ _ _ _ _ path; do
+              [[ $names != *"/''${path##*/}/"* ]] || return 0
+            done </proc/net/unix
+            return 1
+          }
+
           if [ -d "$sessions" ]; then
             for dir in "$sessions"/*/; do
               [ -d "$dir" ] || continue
@@ -105,7 +123,7 @@ in
               idleFor "$dir" 7 || idle=$?
               if [ "$idle" = 0 ]; then
                 echo "trashing idle session dir ''${dir%/}"
-                trash-put -- "''${dir%/}" || {
+                toTrash "''${dir%/}" || {
                   echo "failed to trash ''${dir%/}" >&2
                   failed=1
                 }
@@ -127,7 +145,7 @@ in
           done < <(ps -C claude,.claude-wrapped,codex,agy,.agy-wrapped,antigravity-app -o etimes= || true)
 
           # claude-<uid> holds state shared by running sessions, so only its
-          # per-session dirs and loose files expire. A socket may still be in use.
+          # per-session dirs and loose files expire.
           if [ -d "$harness" ]; then
             while IFS= read -r -d "" entry; do
               # A running agent may have deleted it since the listing.
@@ -135,12 +153,12 @@ in
               # Claude names its per-session dirs after the session, which a resumed
               # session may have written before its process started.
               case "$live" in *" ''${entry##*/} "*) continue ;; esac
-              [ -z "$(find "$entry" -type s -print -quit)" ] || continue
+              if socketOpen "$entry"; then continue; fi
               idle=0
               idleFor "$entry" "$harnessDays" || idle=$?
               if [ "$idle" = 0 ]; then
                 echo "trashing idle harness temp $entry"
-                trash-put -- "$entry" || {
+                toTrash "$entry" || {
                   echo "failed to trash $entry" >&2
                   failed=1
                 }
@@ -220,15 +238,16 @@ in
             User = owner;
             Group = "users";
             ExecStart = lib.getExe sweep;
-          }
-          # The symlink checks run once, and a sandboxed agent could swap a folder
-          # after them. The whole volume stays writable: its trash is outside the
-          # scratch root, and a mount of its own there would turn moves into copies.
-          // lib.optionalAttrs (mountGate.unitConfig ? ConditionPathIsMountPoint) {
+            # The symlink checks run once, and a sandboxed agent could swap a folder
+            # after them. A link must not lead to anything Codex cannot write itself.
             ProtectSystem = "strict";
-            ReadWritePaths = [ mountGate.unitConfig.ConditionPathIsMountPoint ];
-            # Codex cannot write to the mirrors, so a link must not lead there.
-            InaccessiblePaths = [ "-${config.localMirrors.root}" ];
+            # "strict" leaves /home, /run/user and the two /dev folders writable.
+            ProtectHome = "read-only";
+            InaccessiblePaths = [
+              "/dev/shm"
+              "-/dev/mqueue"
+            ];
+            ReadWritePaths = [ "-${scratchDir}" ];
           };
         };
         timers.agents-scratch-sweep = {
