@@ -199,6 +199,11 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 	printf '%s\n' root >"${repo}/README.md"
 	commit_all "${repo}" "initial root"
 	submodule_source="$(make_submodule_source unpushed)"
+	# A tag of the remote on none of its branches.
+	git -C "${submodule_source}" checkout -q --detach
+	git -C "${submodule_source}" commit -q --allow-empty -m "release"
+	git -C "${submodule_source}" tag release
+	git -C "${submodule_source}" checkout -q -
 	add_submodule "${repo}" "${submodule_source}"
 
 	for kind in commit left-commit tag-commit unreadable-reflog-commit deinit-commit orphan-commit unreadable-commit stash unreadable-tree; do

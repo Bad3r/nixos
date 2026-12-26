@@ -19,7 +19,8 @@ the primary worktree, the worktree containing the current directory, and dirty,
 untracked, or non-disposable ignored files, in the worktree or any submodule.
 Also refuses a detached HEAD with commits that no branch, tag or remote holds,
 and a submodule commit or stash that is on no remote: a linked worktree has its
-own HEAD and submodule repositories, which go with it.
+own HEAD and submodule repositories, which go with it. Commits that a detached
+HEAD has already moved away from are not checked.
 Git itself refuses a locked worktree.
 
 Options:
@@ -90,7 +91,7 @@ worktree_state() {
 # Submodule commits and stashes that are on no remote, also of submodules that
 # are not checked out now: their repositories stay in the worktree's git directory.
 submodule_history() {
-	local git_dir modules_dir head name
+	local git_dir modules_dir head name commits pushed_tags
 	modules_dir="$(git -C "$1" rev-parse --absolute-git-dir)/modules"
 	{
 		git -C "$1" submodule foreach --quiet --recursive 'git rev-parse --absolute-git-dir' || true
@@ -109,7 +110,15 @@ submodule_history() {
 			# It ignores a reflog that it cannot open.
 			[[ ! -e ${git_dir}/logs/HEAD || (-f ${git_dir}/logs/HEAD && -r ${git_dir}/logs/HEAD) ]] || exit 1
 			mapfile -t commits < <(git reflog show --format=%H HEAD --)
-			git log --format="unpushed commit in ${name}: %h %s" --branches --tags HEAD "${commits[@]}" --not --remotes -- &&
+			# Tags of the remote can be on none of its branches. Without an answer
+			# from it, every tag counts as local.
+			pushed_tags=()
+			if [[ -n $(git tag) ]]; then
+				mapfile -t pushed_tags < <(GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs origin </dev/null |
+					cut -f1 | git cat-file --batch-check='%(objectname)' | sed '/ missing$/d')
+			fi
+			git log --format="unpushed commit in ${name}: %h %s" \
+				--branches --tags HEAD "${commits[@]}" --not --remotes "${pushed_tags[@]}" -- &&
 				git stash list --format="stash in ${name}: %gs"
 		) || printf 'unreadable history in %s\n' "${name}"
 	done
