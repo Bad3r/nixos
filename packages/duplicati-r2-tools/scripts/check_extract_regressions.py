@@ -346,7 +346,30 @@ def check_sink_partial_cleanup_not_following_symlink(work: Path) -> None:
         write(b"recovered")
     assert victim.read_text(encoding="utf-8") == "unchanged"
     assert output.read_bytes() == b"recovered"
-    assert not partial.exists()
+    assert partial.is_symlink()
+
+
+def check_output_preserves_siblings(work: Path) -> None:
+    output = work / "out"
+    sibling = work / "out.partial"
+    sibling.write_bytes(b"unrelated")
+    with _atomic_writer(output) as finish_last:
+        finish_last(b"first writer")
+        with _atomic_writer(output) as finish_first:
+            finish_first(b"second writer")
+        assert output.read_bytes() == b"second writer"
+    assert output.read_bytes() == b"first writer"
+    assert sibling.read_bytes() == b"unrelated"
+
+    try:
+        with _atomic_writer(output) as write:
+            write(b"incomplete")
+            raise OSError("interrupted")
+    except OSError as exc:
+        assert str(exc) == "interrupted"
+    assert output.read_bytes() == b"first writer"
+    assert sibling.read_bytes() == b"unrelated"
+    assert not list(work.glob(".duplicati-*.partial"))
 
 
 def check_cache_partial_symlink_not_followed(work: Path) -> None:
@@ -836,6 +859,7 @@ def main(argv: list[str] | None = None) -> int:
     check_endpoint_host_strips_pasted_scheme()
     check_private_output_dirs(args.work)
     check_sink_partial_cleanup_not_following_symlink(args.work)
+    check_output_preserves_siblings(args.work)
     check_cache_partial_symlink_not_followed(args.work)
     check_block_hash_before_sink()
     check_volume_manifest_validation()

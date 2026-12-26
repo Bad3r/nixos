@@ -28,6 +28,7 @@ import sqlite3
 import stat
 import struct
 import sys
+import tempfile
 import time
 import urllib.parse
 import zipfile
@@ -1228,29 +1229,17 @@ def _ensure_private_dir(path: Path) -> None:
 def _atomic_writer(dest: Path):
     """Yield a writer for ``dest``; commit-on-success, unlink-on-failure.
 
-    Stages bytes through a sibling ``<dest>.partial`` file (mode 0600) and
+    Stages bytes through a unique sibling file (mode 0600) and
     atomically renames into place only after the body completes without
     raising. If the body raises (including ``SystemExit`` from ``fail()``),
     the partial file is closed and unlinked so a glob-mode operator does
     not have to clean up after a mid-batch failure.
     """
     _ensure_private_dir(dest.parent)
-    tmp = dest.with_suffix(dest.suffix + ".partial")
     try:
-        tmp.unlink()
-    except FileNotFoundError:
-        pass
+        fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".duplicati-", suffix=".partial")
     except OSError as exc:
-        fail(f"failed to remove stale output partial {tmp}: {exc}", EXIT_OPEN_ERR)
-    # Atomic creation at mode 0600. O_EXCL and O_NOFOLLOW refuse planted
-    # partials and final-component symlinks instead of truncating through them.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(str(tmp), flags, 0o600)
-    except FileExistsError:
-        fail(f"temporary output path already exists: {tmp}", EXIT_OPEN_ERR)
-    except OSError as exc:
-        fail(f"failed to create temporary output path {tmp}: {exc}", EXIT_OPEN_ERR)
+        fail(f"failed to create temporary output for {dest}: {exc}", EXIT_OPEN_ERR)
     fh = os.fdopen(fd, "wb")
     committed = False
     try:
