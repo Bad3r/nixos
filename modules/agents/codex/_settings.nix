@@ -296,4 +296,7 @@ in
     baseSettings
     nixProjectSettings
     ;
+  ruledPaths = lib.filter (lib.hasPrefix "/") (
+    lib.attrNames baseSettings.permissions.workspace.filesystem
+  );
 }

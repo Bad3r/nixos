@@ -72,6 +72,7 @@ in
       execPolicy = import ./_exec-policy.nix {
         inherit lib pkgs;
         inherit (agents) scratchDir;
+        inherit (codexSettings) ruledPaths;
         sbx = if sbxEnabled then osConfig.programs.sbx.extended.finalPackage else null;
       };
 
