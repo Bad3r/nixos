@@ -34,8 +34,47 @@ rip-expire-trash "$trash" >"$test_root/output" 2>&1 || fail "exit $?: $(<"$test_
 [[ -e $trash/info/recent.trashinfo ]] || fail 'a recently trashed directory cannot be restored'
 printf 'PASS a recently trashed directory keeps its old files\n'
 
-[[ $(ls -A "$trash/files") == recent ]] || fail "expired entries are left: $(ls -A "$trash/files")"
-printf 'PASS expired entries and those without a record are deleted\n'
+[[ $(ls -A "$trash/files") == $'no-record\nrecent' ]] || fail "wrong entries are left: $(ls -A "$trash/files")"
+[[ $(ls -A "$trash/info") == recent.trashinfo ]] || fail "wrong records are left: $(ls -A "$trash/info")"
+printf 'PASS expired entries are deleted\n'
+
+[[ $(<"$trash/files/no-record/file") == content ]] || fail 'a file without a record was deleted'
+grep -q 'no record .*/no-record$' "$test_root/output" || fail "$(<"$test_root/output")"
+printf 'PASS an entry without a record is kept and reported\n'
+
+# trash-empty takes these for the files directory, or the trash itself.
+for record in .trashinfo ..trashinfo ...trashinfo; do
+	printf '[Trash Info]\nPath=x\nDeletionDate=2020-01-01T00:00:00\n' >"$trash/info/$record"
+done
+printf '[Trash Info]\nPath=x\nDeletionDate=yesterday\n' >"$trash/info/no-record.trashinfo"
+rip-expire-trash "$trash" >"$test_root/output" 2>&1 || fail "exit $?: $(<"$test_root/output")"
+[[ $(<"$trash/files/recent/src/file") == content ]] || fail 'a record without a name emptied the trash'
+[[ $(grep -c 'not the record of an entry' "$test_root/output") == 3 ]] || fail "$(<"$test_root/output")"
+[[ $(<"$trash/files/no-record/file") == content ]] || fail 'a file with an unreadable date was deleted'
+rm "$trash"/info/{.,..,...,no-record.}trashinfo
+printf 'PASS a record without a name or date deletes nothing\n'
+
+# A program that can write to the trash swaps its directories for links while the
+# script runs. Links to an entry of the same name show which one it deletes.
+mkdir -p "$test_root/swap/files" "$test_root/swap/info" "$test_root/victim"
+ln -s "$test_root/victim" "$test_root/swap/link"
+(
+	cd "$test_root/swap"
+	while :; do
+		mv -T files real && mv -T link files && mv -T files link && mv -T real files
+	done
+) &
+swapper=$!
+for _ in {1..60}; do
+	echo content >"$test_root/victim/entry"
+	printf '[Trash Info]\nPath=x\nDeletionDate=2020-01-01T00:00:00\n' >"$test_root/swap/info/entry.trashinfo"
+	rip-expire-trash "$test_root/swap" >/dev/null 2>&1 || true
+	[[ -e $test_root/victim/entry ]] || break
+done
+kill "$swapper"
+wait "$swapper" || true
+[[ -e $test_root/victim/entry ]] || fail 'a link that replaced the files directory led the deletion elsewhere'
+printf 'PASS a link that appears during the run is not followed\n'
 
 # Needs a mount namespace, which not every build sandbox allows.
 if unshare -rm true 2>/dev/null; then
@@ -49,9 +88,17 @@ if unshare -rm true 2>/dev/null; then
 			"$test_root/volume" "$mount_point" "$trash" >"$test_root/output" 2>&1; then
 			fail "a mount on $mount_point went unreported"
 		fi
-		grep -qF "not emptying: ${mount_point// /\\040} is still mounted" "$test_root/output" || fail "$(<"$test_root/output")"
+		grep -qF "not emptying: $mount_point is still mounted" "$test_root/output" || fail "$(<"$test_root/output")"
 		[[ -e $test_root/volume/file && -e $trash/files/mounted ]] || fail "files on a mount on $mount_point were deleted"
 	done
+
+	# A folder mounted on the trash itself hides the records.
+	mkdir -p "$test_root/folder/files"
+	echo content >"$test_root/folder/files/file"
+	# shellcheck disable=SC2016 # Expanded by the inner shell.
+	unshare -rm bash -c 'mount --bind "$1" "$2" && exec rip-expire-trash "$2"' _ \
+		"$test_root/folder" "$trash" 2>/dev/null || fail 'a mount on the trash directory is an error'
+	[[ -e $test_root/folder/files/file ]] || fail 'files on a mount on the trash directory were deleted'
 	printf 'PASS a mount on or below the files directory is left alone\n'
 
 	if rip-expire-trash "$trash" "$trash" 2>"$test_root/output"; then fail 'a writable directory elsewhere went unreported'; fi
@@ -73,7 +120,8 @@ sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$trash/info/read-
 if rip-expire-trash "$trash" >"$test_root/output" 2>&1; then
 	fail 'an entry that could not be deleted went unreported'
 fi
-grep -q 'left in the trash: .*/read-only$' "$test_root/output" || fail "$(<"$test_root/output")"
+grep -q 'left in the trash: .*/read-only: ' "$test_root/output" || fail "$(<"$test_root/output")"
+[[ -e $trash/info/read-only.trashinfo ]] || fail 'an entry that could not be deleted lost its record'
 printf 'PASS an entry that could not be deleted fails the run\n'
 
 mkdir -p "$test_root/kept/files" "$test_root/kept/info" "$test_root/other"

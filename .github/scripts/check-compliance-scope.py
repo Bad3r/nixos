@@ -394,6 +394,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/rip-expire-trash/",
         "modules/apps/rip.nix",
+        "modules/apps/_rip-expire-trash.py",
         "modules/hosts/songbird/",
     ),
     "script-tests-run-packages-updaters": (
