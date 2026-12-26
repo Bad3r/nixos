@@ -364,6 +364,15 @@ class SearchTest(WebRunTestCase):
             ],
         )
 
+    def test_null_response_length_uses_the_default(self) -> None:
+        """A response_length of null uses the default hit limit instead of failing."""
+        emulator = self.emulator(GUIX_HITS)
+        emulator.call({"search_query": [{"q": "a"}], "response_length": None})
+        self.assertEqual(
+            emulator.search.calls,
+            [("a", None, None, webrun.HITS_PER_LENGTH[webrun.DEFAULT_LENGTH])],
+        )
+
     def test_query_domains_narrow_the_allowed_domains(self) -> None:
         """A hit must match the configured allowlist and the query's domains, minus blocks."""
         hits = [

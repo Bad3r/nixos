@@ -314,7 +314,8 @@ def parse_request(value: object) -> Request:
     session = _string(request, "id", "request")
     commands = _object(request.get("commands"), "request.commands")
     groups = [_group(commands, key) for key in commands if key != "response_length"]
-    length = commands.get("response_length", DEFAULT_LENGTH)
+    raw_length = commands.get("response_length")
+    length = DEFAULT_LENGTH if raw_length is None else raw_length
     if not isinstance(length, str) or length not in HITS_PER_LENGTH:
         msg = f"commands.response_length is not one of {', '.join(HITS_PER_LENGTH)}"
         raise RequestError(msg)
