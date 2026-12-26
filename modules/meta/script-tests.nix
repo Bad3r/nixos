@@ -68,6 +68,18 @@ let
         pkgs.util-linux
       ];
     };
+    agents-scratch-sweep = {
+      dir = ../../tests/agents-scratch-sweep;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        [
+          (pkgs.writeShellScriptBin "agents-scratch-sweep-test-subject" ''
+            sed "s|^scratch=.*|scratch=$SCRATCH_ROOT|" ${nixosConfigurations.songbird.config.systemd.services.agents-scratch-sweep.serviceConfig.ExecStart} | bash
+          '')
+        ];
+      extraInputs = pkgs: [ pkgs.gnused ];
+    };
     backup-guard = {
       dir = ../../tests/backup-guard;
       subjects = [
@@ -226,7 +238,10 @@ let
           dest = "scripts/install-fork-sync-workflow.sh";
         }
       ];
-      extraInputs = _: [ ];
+      extraInputs = pkgs: [
+        pkgs.jq
+        pkgs.gnugrep
+      ];
     };
     prune-old-stashes = {
       dir = ../../tests/prune-old-stashes;
@@ -276,6 +291,44 @@ let
       ];
       packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/sss-nix-repair { }) ];
     };
+    updater-lib = {
+      dir = ../../tests/updater-lib;
+      subjects = [
+        {
+          src = ../../scripts/updater/__init__.py;
+          dest = "scripts/updater/__init__.py";
+        }
+        {
+          src = ../../scripts/updater/deps.py;
+          dest = "scripts/updater/deps.py";
+        }
+        {
+          src = ../../scripts/updater/hash.py;
+          dest = "scripts/updater/hash.py";
+        }
+        {
+          src = ../../scripts/updater/hashes_file.py;
+          dest = "scripts/updater/hashes_file.py";
+        }
+        {
+          src = ../../scripts/updater/http.py;
+          dest = "scripts/updater/http.py";
+        }
+        {
+          src = ../../scripts/updater/nix.py;
+          dest = "scripts/updater/nix.py";
+        }
+        {
+          src = ../../scripts/updater/platforms.py;
+          dest = "scripts/updater/platforms.py";
+        }
+        {
+          src = ../../scripts/updater/version.py;
+          dest = "scripts/updater/version.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     sync-pre-commit-hooks = {
       dir = ../../tests/sync-pre-commit-hooks;
       subjects = [
@@ -293,6 +346,30 @@ let
         pkgs.gnugrep
         pkgs.diffutils
       ];
+    };
+    update-gecko-userscripts = {
+      dir = ../../tests/update-gecko-userscripts;
+      subjects =
+        map
+          (dest: {
+            inherit dest;
+            src = ../.. + "/${dest}";
+          })
+          [
+            "flake.nix"
+            "scripts/update-gecko-userscripts.py"
+            "modules/browsers/_gecko-nixpkgs-review-gha.user.js"
+            "modules/browsers/_gecko-userscripts.json"
+            "scripts/updater/__init__.py"
+            "scripts/updater/deps.py"
+            "scripts/updater/hash.py"
+            "scripts/updater/hashes_file.py"
+            "scripts/updater/http.py"
+            "scripts/updater/nix.py"
+            "scripts/updater/platforms.py"
+            "scripts/updater/version.py"
+          ];
+      extraInputs = pkgs: [ pkgs.python3 ];
     };
     run-packages-updaters = {
       dir = ../../tests/run-packages-updaters;
@@ -356,6 +433,29 @@ let
       ];
       extraInputs = pkgs: [ pkgs.python3 ];
     };
+    restringer-update = {
+      dir = ../../tests/restringer-update;
+      subjects =
+        map
+          (dest: {
+            inherit dest;
+            src = ../.. + "/${dest}";
+          })
+          [
+            "packages/restringer/update.py"
+            "packages/restringer/default.nix"
+            "scripts/updater_bootstrap.py"
+            "scripts/updater/__init__.py"
+            "scripts/updater/deps.py"
+            "scripts/updater/hash.py"
+            "scripts/updater/hashes_file.py"
+            "scripts/updater/http.py"
+            "scripts/updater/nix.py"
+            "scripts/updater/platforms.py"
+            "scripts/updater/version.py"
+          ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     flake-ref = {
       dir = ../../tests/flake-ref;
       subjects = [
@@ -366,6 +466,12 @@ let
       ];
       # Neither the subject nor the suite runs an external.
       extraInputs = _: [ ];
+    };
+    generation-manager = {
+      dir = ../../tests/generation-manager;
+      subjects = [ ];
+      packages = { config, ... }: [ config.packages.generation-manager ];
+      extraInputs = pkgs: [ pkgs.gnugrep ];
     };
     secrets-guard = {
       dir = ../../tests/secrets-guard;
@@ -380,6 +486,16 @@ let
         pkgs.gawk
         pkgs.gnused
       ];
+    };
+    post-checkout = {
+      dir = ../../tests/post-checkout;
+      subjects = [
+        {
+          src = ../../scripts/hooks/git/post-checkout;
+          dest = "scripts/hooks/git/post-checkout";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.gnugrep ];
     };
     pr-comments-mgmt = {
       dir = ../../tests/pr-comments-mgmt;
@@ -548,6 +664,16 @@ let
         ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
     };
+    marktext = {
+      dir = ../../tests/marktext;
+      subjects = [
+        {
+          src = ../../modules/apps/marktext/_apply-settings.py;
+          dest = "modules/apps/marktext/_apply-settings.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     cache-coverage = {
       dir = ../../tests/cache-coverage;
       subjects = [
@@ -565,6 +691,7 @@ let
         }
       ];
       extraInputs = pkgs: [
+        pkgs.nix
         pkgs.python3
         pkgs.jq
         pkgs.gnused

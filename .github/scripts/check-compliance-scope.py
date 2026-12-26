@@ -152,6 +152,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "apps/markitdown-formats": ("modules/apps/markitdown.nix",),
     "apps/qbittorrent-webui-add-dialog": ("modules/apps/qbittorrent-webui.nix",),
+    "apps/readpdf": ("modules/apps/readpdf.nix",),
     "apps/rclone-proton-drive-sync": ("modules/apps/rclone/",),
     "apps/rclone-protondrive-otp": ("modules/apps/rclone/",),
     "apps/video-cache-tree-order": (
@@ -247,6 +248,16 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/lib/octicons/",
         "modules/stylix/",
     ),
+    "workloads-vm-sleep-unit": (
+        "modules/workloads/vms/sleep.nix",
+        "modules/workloads/vms/_vm-sleep.py",
+        "modules/workloads/vms/_vm-sleep-test.py",
+    ),
+    "script-tests-agents-scratch-sweep": (
+        "modules/meta/script-tests.nix",
+        "tests/agents-scratch-sweep/",
+        "modules/agents/scratch-dir.nix",
+    ),
     "script-tests-backup-guard": (
         "modules/meta/script-tests.nix",
         "tests/backup-guard/",
@@ -271,6 +282,14 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/camoucat-update/",
         "packages/camoucat/update.py",
         "packages/camoucat/default.nix",
+        "scripts/updater_bootstrap.py",
+        "scripts/updater/",
+    ),
+    "script-tests-restringer-update": (
+        "modules/meta/script-tests.nix",
+        "tests/restringer-update/",
+        "packages/restringer/update.py",
+        "packages/restringer/default.nix",
         "scripts/updater_bootstrap.py",
         "scripts/updater/",
     ),
@@ -336,6 +355,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/fdf/",
         "packages/fdf/",
     ),
+    "script-tests-generation-manager": (
+        "modules/meta/script-tests.nix",
+        "tests/generation-manager/",
+        "modules/apps/generation-manager.nix",
+    ),
     "script-tests-git-mirror-sync": (
         "modules/meta/script-tests.nix",
         "tests/git-mirror-sync/",
@@ -362,6 +386,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "packages/kitty-ssh-url-handler/",
         "modules/apps/kitty/",
     ),
+    "script-tests-marktext": (
+        "modules/meta/script-tests.nix",
+        "tests/marktext/",
+        "modules/apps/marktext/_apply-settings.py",
+    ),
     "script-tests-nh-thin-generations": (
         "modules/meta/script-tests.nix",
         "tests/nh-thin-generations/",
@@ -369,6 +398,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/hosts/common/nh.nix",
         "modules/hosts/common/nh-thin-generations.sh",
         "modules/hosts/songbird/",
+    ),
+    "script-tests-post-checkout": (
+        "modules/meta/script-tests.nix",
+        "tests/post-checkout/",
+        "scripts/hooks/git/post-checkout",
     ),
     "script-tests-pr-comments-mgmt": (
         "modules/meta/script-tests.nix",
@@ -406,7 +440,17 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/rip-expire-trash/",
         "modules/apps/rip.nix",
+        "modules/apps/_rip-expire-trash.py",
         "modules/hosts/songbird/",
+    ),
+    "script-tests-update-gecko-userscripts": (
+        "modules/meta/script-tests.nix",
+        "tests/update-gecko-userscripts/",
+        "flake.nix",
+        "scripts/update-gecko-userscripts.py",
+        "modules/browsers/_gecko-nixpkgs-review-gha.user.js",
+        "modules/browsers/_gecko-userscripts.json",
+        "scripts/updater/",
     ),
     "script-tests-run-packages-updaters": (
         "modules/meta/script-tests.nix",
@@ -423,10 +467,20 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
     ),
+    "workloads-reconciler-media": (
+        "modules/workloads/vms/units.nix",
+        "modules/workloads/vms/_reconciler.py",
+        "modules/workloads/vms/_reconciler-test.py",
+    ),
     "script-tests-sss-nix-repair": (
         "modules/meta/script-tests.nix",
         "tests/sss-nix-repair/",
         "packages/sss-nix-repair/",
+    ),
+    "script-tests-updater-lib": (
+        "modules/meta/script-tests.nix",
+        "tests/updater-lib/",
+        "scripts/updater/",
     ),
     "script-tests-sync-pre-commit-hooks": (
         "modules/meta/script-tests.nix",
