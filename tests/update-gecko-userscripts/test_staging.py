@@ -13,11 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-SOURCE = Path(
-    sys.argv.pop(1)
-    if len(sys.argv) > 1 and not sys.argv[1].startswith("-")
-    else Path(__file__).resolve().parents[2]
-)
+SOURCE = Path(__file__).resolve().parents[2]
 DATE = "2026-01-01T00:00:00Z"
 
 
