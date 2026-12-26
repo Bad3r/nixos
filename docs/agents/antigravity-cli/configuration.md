@@ -60,6 +60,8 @@ For text shared by several agents, edit the [included fragment](../../../modules
 For a change specific to one agent, edit its [template source](../../../modules/agents/antigravity-cli/templates/builtin_agents/).
 The CLI and Hub load the flat directory rendered from these files.
 The `antigravity-cli/binary-patches` check compares the rendered file list with the templates and assets extracted from the pinned CLI.
+The `antigravity-cli/prompt-templates` check sends a prompt through the wrapped CLI to a local stand-in for the Gemini API and looks for the local templates in the system prompt.
+A template that fails to load stops every conversation, so run it after a CLI update or a template edit.
 Set `templatesDir` to a Nix path or package to render a complete replacement tree.
 An absolute path string points directly to an existing flat runtime tree.
 A section without a template keeps its built-in string.
@@ -118,13 +120,14 @@ Configure overrides under `programs."antigravity-cli".extended.proxy` and `templ
 
 ## Validation
 
-Build the Antigravity activation, shim, binary patch, proxy, shell wrapper, and shared hook checks before switching:
+Build the Antigravity activation, shim, binary patch, prompt template, proxy, shell wrapper, and shared hook checks before switching:
 
 ```sh
 nix build --accept-flake-config --no-link \
   '.#checks.x86_64-linux."antigravity-cli/activation-merge"' \
   '.#checks.x86_64-linux."antigravity-cli/agentapi-shims"' \
   '.#checks.x86_64-linux."antigravity-cli/binary-patches"' \
+  '.#checks.x86_64-linux."antigravity-cli/prompt-templates"' \
   '.#checks.x86_64-linux."antigravity-cli/proxy-overrides"' \
   '.#checks.x86_64-linux."antigravity-cli/shell-wrapper"' \
   '.#checks.x86_64-linux."agents/hooks/backup-guard"' \

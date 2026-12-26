@@ -1066,6 +1066,125 @@ in
               echo "ok: agy binary patches ($expected bytes)" >$out
             '';
 
+        # Sends one prompt through the wrapped CLI to a local stand-in for the Gemini API. A template
+        # that fails to load stops every conversation, and only a real prompt shows it.
+        "antigravity-cli/prompt-templates" =
+          let
+            unpatched = inputs.llm-agents.packages.${system}.antigravity-cli;
+            wrap =
+              package:
+              telemetry.wrapAgy {
+                inherit
+                  lib
+                  pkgs
+                  package
+                  shell
+                  scratchDir
+                  ;
+                templatesDir = markedTemplates;
+              };
+            wrapped = wrap (
+              binaryPatches.patchAgy {
+                inherit pkgs;
+                gravityFalls = inputs.gravityfalls;
+                package = unpatched;
+                patches = binaryPatches.patchSets;
+              }
+            );
+            markedTemplates = pkgs.runCommandLocal "marked-agy-templates" { } ''
+              cp -r ${defaultTemplatesDir} "$out"
+              chmod -R u+w "$out"
+              for template in "$out"/system_prompts/*.tmpl; do
+                printf '\n@@template:%s@@\n' "$(basename "$template" .tmpl)" >>"$template"
+              done
+            '';
+            fakeGemini = pkgs.writeText "fake-gemini.py" ''
+              import http.server
+              import json
+              import pathlib
+              import sys
+
+              requests, port_file = map(pathlib.Path, sys.argv[1:])
+              REPLY = {
+                  "candidates": [
+                      {
+                          "content": {"role": "model", "parts": [{"text": "stub reply"}]},
+                          "finishReason": "STOP",
+                      }
+                  ],
+              }
+
+
+              class Handler(http.server.BaseHTTPRequestHandler):
+                  def do_POST(self):
+                      body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                      with requests.open("a") as log:
+                          log.write(json.dumps({"path": self.path, "body": body}) + "\n")
+                      reply = f"data: {json.dumps(REPLY)}\r\n\r\n".encode()
+                      self.send_response(200)
+                      self.send_header("Content-Type", "text/event-stream")
+                      self.send_header("Content-Length", str(len(reply)))
+                      self.end_headers()
+                      self.wfile.write(reply)
+
+
+              server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+              port_file.with_suffix(".tmp").write_text(str(server.server_port))
+              port_file.with_suffix(".tmp").rename(port_file)
+              server.serve_forever()
+            '';
+          in
+          pkgs.runCommandLocal "antigravity-cli-prompt-templates"
+            {
+              passthru.runtimeCheck = true;
+              nativeBuildInputs = [
+                pkgs.jq
+                pkgs.python3
+              ];
+            }
+            ''
+              set -euo pipefail
+              fail() { echo "FAIL: $*" >&2; exit 1; }
+
+              prompt() {
+                local agy="$1" dir="$TMPDIR/$2" server
+                mkdir -p "$dir/home/.gemini/antigravity-cli" "$dir/workspace"
+                printf '{"modelProvider":"gemini"}\n' >"$dir/home/.gemini/antigravity-cli/settings.json"
+                : >"$dir/requests"
+                python3 -I ${fakeGemini} "$dir/requests" "$dir/port" &
+                server=$!
+                for _ in $(seq 100); do
+                  [ -e "$dir/port" ] && break
+                  sleep 0.1
+                done
+                [ -e "$dir/port" ] || fail "$2: stand-in API did not start"
+                (
+                  cd "$dir/workspace"
+                  HOME="$dir/home" GEMINI_API_KEY=stub \
+                    GOOGLE_GEMINI_BASE_URL="http://127.0.0.1:$(cat "$dir/port")" \
+                    timeout 60 "$agy" -p hi --log-file "$dir/log" </dev/null
+                ) >"$dir/out" 2>&1 || { cat "$dir/out" >&2; fail "$2: prompt failed"; }
+                kill "$server"
+                grep -q 'stub reply' "$dir/out" || { cat "$dir/out" >&2; fail "$2: no reply"; }
+                jq -r '.body.systemInstruction.parts[].text' "$dir/requests" >"$dir/system-prompt"
+                [ -s "$dir/system-prompt" ] || fail "$2: no system prompt sent"
+              }
+
+              # The unpatched CLI ignores TEMPLATE_DATA_DIR, so a marker proves that a patch works.
+              prompt ${wrap unpatched}/bin/agy unpatched
+              ! grep '@@template:' "$TMPDIR/unpatched/system-prompt" \
+                || fail "unpatched: local templates already apply (test is blind)"
+
+              prompt ${wrapped}/bin/agy patched
+              # work_efficiently also covers local templates winning over server sections.
+              for name in identity guidelines communication_style work_efficiently; do
+                grep -Fq "@@template:$name@@" "$TMPDIR/patched/system-prompt" \
+                  || fail "patched: system prompt lacks the local $name template"
+              done
+
+              echo "ok: agy prompt templates" >$out
+            '';
+
         "antigravity-cli/agentapi-shims" =
           pkgs.runCommandLocal "antigravity-cli-agentapi-shims" { passthru.runtimeCheck = true; }
             ''

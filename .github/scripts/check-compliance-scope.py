@@ -103,6 +103,13 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/antigravity-cli/",
         "modules/apps/antigravity-hub/",
     ),
+    "antigravity-cli/prompt-templates": (
+        "modules/agents/antigravity-cli/",
+        "modules/agents/_rm-shim.nix",
+        "modules/agents/_session-tmpdir.nix",
+        "modules/agents/scratch-dir.nix",
+        "packages/rip/",
+    ),
     "antigravity-cli/proxy-overrides": (
         "modules/agents/antigravity-cli/",
         "modules/agents/_rm-shim.nix",
