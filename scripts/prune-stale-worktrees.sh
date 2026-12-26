@@ -385,27 +385,22 @@ fetch_remotes() {
 	# Automatic maintenance unregisters missing worktrees without a check.
 	changes="$(git -C "${repo}" -c maintenance.auto=false fetch "${options[@]}")" || return 1
 
+	if [[ ${mode} == dry-run ]]; then
+		# Each line is "<flag> <old commit> <new commit> <ref>"; the flag can be a space.
+		while IFS= read -r line; do
+			read -r _ sha ref <<<"${line:2}"
+			# "!" marks a rejected change.
+			[[ -n ${ref} && ${line} != '!'* ]] || continue
+			[[ ${line} != -* ]] || sha="[gone]"
+			dry_changes["${ref}"]="${sha}"
+			[[ ${sha} == "[gone]" || ${ref} != refs/remotes/* ]] || remote_tips["${ref}"]="${sha}"
+		done <<<"${changes}"
+	fi
+
 	while read -r ref sha symref; do
 		# <remote>/HEAD only repeats another ref.
-		[[ -n ${symref} ]] || remote_tips["${ref}"]="${sha}"
+		[[ -n ${symref} || -n ${dry_changes["${ref}"]:-} ]] || remote_tips["${ref}"]="${sha}"
 	done < <(git -C "${repo}" for-each-ref --format='%(refname) %(objectname) %(symref)' refs/remotes)
-	[[ ${mode} == dry-run ]] || return 0
-
-	# Each line is "<flag> <old commit> <new commit> <ref>"; the flag can be a space.
-	while IFS= read -r line; do
-		read -r _ sha ref <<<"${line:2}"
-		# "!" marks a rejected change.
-		[[ -n ${ref} && ${line} != '!'* ]] || continue
-		[[ ${line} != -* ]] || sha="[gone]"
-		dry_changes["${ref}"]="${sha}"
-	done <<<"${changes}"
-	for ref in "${!dry_changes[@]}"; do
-		if [[ ${dry_changes[${ref}]} == "[gone]" ]]; then
-			unset "remote_tips[${ref}]"
-		elif [[ ${ref} == refs/remotes/* ]]; then
-			remote_tips["${ref}"]="${dry_changes[${ref}]}"
-		fi
-	done
 }
 
 # is_on_remote <repo> <tip>

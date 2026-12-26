@@ -215,12 +215,18 @@ test_dry_run_does_not_trust_a_ref_that_is_gone() {
 	add_worktree_branch feat/local "${root}/proj/local"
 	git -C "${root}/proj/local" commit -q --allow-empty -m "work"
 	git -C "${root}/proj/local" push -q origin feat/local:feat/copy
+	# A name that runs a command when Bash expands it twice.
+	# shellcheck disable=SC2016
+	git -C "${root}/proj/local" push -q origin 'feat/local:feat/$(touch${IFS}pwned)'
 	delete_on_origin feat/local
 	delete_on_origin feat/copy
+	# shellcheck disable=SC2016
+	delete_on_origin 'feat/$(touch${IFS}pwned)'
 
 	out="${tmpdir}/drystale.out"
 	run_sut "${out}" --root "${root}"
 	assert_contains "${out}" "branch=feat/local .*state=skipped reason=unpushed" "dry-stale"
+	[[ ! -e pwned ]] || fail "dry-stale: a branch name was run as a command"
 	run_sut "${out}" --root "${root}" --apply
 	assert_contains "${out}" "branch=feat/local .*state=skipped reason=unpushed" "dry-stale"
 	pass
