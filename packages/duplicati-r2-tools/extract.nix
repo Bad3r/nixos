@@ -170,7 +170,8 @@ stdenvNoCC.mkDerivation {
       echo "must not leave a .partial sidecar after EXIT_DATA_ERR" >&2
       exit 1
     }
-    if compgen -G "$work/.duplicati-*.partial" >/dev/null; then
+    leftovers=$(find "$work" -maxdepth 1 -name '.duplicati-*.partial')
+    if [ -n "$leftovers" ]; then
       echo "must not leave a .duplicati-*.partial temp file after EXIT_DATA_ERR" >&2
       exit 1
     fi

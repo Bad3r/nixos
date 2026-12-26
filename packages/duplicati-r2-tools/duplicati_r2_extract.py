@@ -24,6 +24,7 @@ import io
 import json
 import os
 import re
+import signal
 import sqlite3
 import stat
 import struct
@@ -1474,6 +1475,8 @@ def _load_manifest_for_layout(args: argparse.Namespace) -> dict | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Exit through SystemExit, so that a terminated restore removes its plaintext partial file.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
     parser = build_parser()
     args = parser.parse_args(argv)
 

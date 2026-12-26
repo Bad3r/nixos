@@ -196,7 +196,7 @@ A `read(offset, length)` for a file backed by `n` blocks at default settings (`B
 
 ### 3.1 Tables required
 
-Schema source: `Duplicati/Library/Main/Database/Database schema/Schema.sql` (current version `19`). Relevant tables and the path-to-bytes responsibility of each:
+Schema source: `Duplicati/Library/Main/Database/Database schema/Schema.sql` (version `22` in Duplicati 2.4.1.0). Relevant tables and the path-to-bytes responsibility of each:
 
 | Table                                               | Role                                                                                                                                                                      |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -357,7 +357,7 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 ### 4.4 Zip-entry seek
 
 - After AES decryption, the inner bytes are a standard zip archive. Cut B opens it with `zipfile.ZipFile(io.BytesIO(...))` and reads each block via `.open(name).read()`. The first read of any volume parses and validates the `manifest` JSON entry; Cut C can cache central-directory byte ranges to avoid re-parsing on every block read.
-- Block-entry names are base64url of the block hash. The implementation in `duplicati_r2_extract.py:base64url_name` does `base64.urlsafe_b64encode(hash_bytes).rstrip(b'=').decode('ascii')`; the rstrip is required because Duplicati omits zip-name padding.
+- Block-entry names are base64url of the block hash. The implementation in `duplicati_r2_extract.py:base64url_name` does `base64.urlsafe_b64encode(hash_bytes).decode('ascii')`; Duplicati keeps the `=` padding in the zip names. The `manifest` entry starts with a UTF-8 byte-order mark.
 
 ### 4.5 FUSE mount runtime (Cut C only)
 
@@ -394,7 +394,7 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 
 ### 4.8 Per-invocation lifecycle (Cut B)
 
-- `duplicati-r2-extract <slug> <path> --output <dest>`: opens the SQLite DB (`mode=ro`), checks `Configuration.Version` is in the supported set, reads `Configuration.blockhash` / `Configuration.filehash` for the BlockHash and FileHash algorithms, sources `/etc/duplicati/r2.env` (or the file specified by `--env-file`) for credentials and the passphrase, then plans + fetches + decrypts + writes in one pass and exits. No background daemon, no mount, no FUSE.
+- `duplicati-r2-extract <slug> <path> --output <dest>`: opens the SQLite DB (`mode=ro`), checks that the version in the `Version` table is supported (19 or 22), reads `Configuration.blockhash` / `Configuration.filehash` for the BlockHash and FileHash algorithms, sources `/etc/duplicati/r2.env` (or the file specified by `--env-file`) for credentials and the passphrase, then plans + fetches + decrypts + writes in one pass and exits. No background daemon, no mount, no FUSE.
 - The encrypted-dblock cache persists between invocations under `$XDG_CACHE_HOME/duplicati-r2-tools/<host>/<slug>/`. Move that directory aside with `rip` to drop it; subsequent runs re-fetch.
 - Cut C lifecycle is the foreground `duplicati-r2-mount mount ...` process plus `duplicati-r2-mount unmount <mountpoint>`, optionally supervised by the NixOS systemd service described above. The managed service keeps existing mounts across activation with `restartIfChanged=false` and `stopIfChanged=false`, and restarts after unexpected failures with `Restart=on-failure`. If `--allow-other` is passed, it must be visible in the CLI invocation and backed by the NixOS `services.duplicati-r2.mount.allowOther` gate.
 
@@ -659,7 +659,7 @@ A 44-path `*.torrent` restore from `bankdata` (~10 MiB plaintext) was performed 
 
 ### Upstream Duplicati (cited by file + symbol)
 
-- `Duplicati/Library/Main/Database/Database schema/Schema.sql` (current schema, version 19).
+- `Duplicati/Library/Main/Database/Database schema/Schema.sql` (current schema, version 22 in Duplicati 2.4.1.0).
 - `Duplicati/Library/Main/Database/Database schema/9. Refactor Paths.sql` (path-prefix optimisation).
 - `Duplicati/Library/Main/Volumes/VolumeBase.cs:ParseFilename` (filename grammar).
 - `Duplicati/Library/Main/Volumes/{BlockVolumeReader,IndexVolumeReader,FilesetVolumeReader}.cs` (zip-entry layout).
