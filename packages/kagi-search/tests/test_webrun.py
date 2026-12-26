@@ -510,6 +510,27 @@ class SearchTest(WebRunTestCase):
         self.assertIn('search_query({"q":"late"})', skipped)
         self.assertEqual(empty, 'Empty search results\nNo results were found for "ran"')
 
+    def test_an_empty_search_beside_hits_and_a_skipped_one(self) -> None:
+        """The query without hits is named even when another query has some."""
+        emulator = self.emulator(GUIX_HITS)
+        search = emulator.search
+        clock = unittest.mock.Mock(return_value=0.0)
+
+        def slow(query: str, **options: object) -> list[Hit]:
+            hits = search(query, **options)  # pyright: ignore[reportArgumentType]
+            if query == "hits":
+                return hits
+            clock.return_value = webrun.CALL_DEADLINE_SECONDS
+            return []
+
+        emulator.search = cast("FakeSearch", slow)
+        queries = [{"q": "hits"}, {"q": "nothing"}, {"q": "late"}]
+        with unittest.mock.patch.object(webrun.time, "monotonic", clock):
+            blocks = output(emulator.call({"search_query": queries})).split(SEPARATOR)
+        self.assertIn('search_query({"q":"late"})', blocks[0])
+        self.assertEqual(len(blocks), len(GUIX_HITS) + 2)
+        self.assertTrue(blocks[1].endswith('No results were found for "nothing"'))
+
 
 class ViewTest(WebRunTestCase):
     """open, click, and find."""

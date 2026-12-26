@@ -954,11 +954,11 @@ def _search(call: _Call, request: Request, search: Searcher, group: Group) -> No
             call.blocks.append(search_block(hit, ref_id))
             call.results.append(text_result(ref_id, hit.url, hit.title, hit.snippet))
             call.new_refs[ref_id] = Ref(hit.url, hit.title)
+    if skipped and empty:
+        skipped.append(empty_search_block(empty))
     call.put_first(skipped)
     if not skipped and not found:
         call.blocks.append(EMPTY_SEARCH)
-    elif not found and empty:
-        call.blocks.append(empty_search_block(empty))
 
 
 def _not_accessible(call: _Call, ref_id: str, source: str, url: str, error: Exception) -> None:
