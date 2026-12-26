@@ -502,7 +502,7 @@ configure_nix_config() {
 	# A configured host reads the token from its netrc-file
 	# (modules/shell/zsh/nix-github-token.nix). Otherwise NIX_CONFIG includes a
 	# private file: nh passes NIX_CONFIG to sudo as an argument, which sudo logs.
-	# The token never enters a shell variable, because --verbose traces those.
+	# The token never enters a shell variable, because a bash -x trace prints those.
 	local netrc_file
 	netrc_file="$(nix --extra-experimental-features nix-command config show netrc-file 2>/dev/null)" || netrc_file=""
 	if [[ -z ${netrc_file} ]] || ! grep -qs '^machine api\.github\.com ' "${netrc_file}"; then
