@@ -32,6 +32,22 @@ let
       packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
       extraInputs = pkgs: [ pkgs.nixVersions.latest ];
     };
+    fdf = {
+      dir = ../../tests/fdf;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        [
+          (pkgs.callPackage ../../packages/fdf {
+            # fzf needs a terminal, so this one only returns what a test asks for.
+            fzf = pkgs.writeShellScriptBin "fzf" ''
+              printf "''${FZF_OUTPUT-}"
+              exit "''${FZF_STATUS-0}"
+            '';
+          })
+        ];
+      extraInputs = _: [ ];
+    };
     rip = {
       dir = ../../tests/rip;
       subjects = [ ];
@@ -40,6 +56,16 @@ let
         pkgs.trash-cli
         pkgs.gnugrep
       ];
+    };
+    display-hotplug = {
+      dir = ../../tests/display-hotplug;
+      subjects = [
+        {
+          src = ../../modules/apps/i3wm/_display-hotplug.py;
+          dest = "modules/apps/i3wm/_display-hotplug.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
     };
     rip-expire-trash = {
       dir = ../../tests/rip-expire-trash;
