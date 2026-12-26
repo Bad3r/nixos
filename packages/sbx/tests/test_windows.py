@@ -556,6 +556,37 @@ class WindowsTest(unittest.TestCase):
                 self.assertEqual(refused.exception.code, "agent-reply")
                 self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
 
+    def test_copy_out_rejects_negative_member_size(self) -> None:
+        """A negative PAX size cannot offset another member's budget charge."""
+        self.create()
+        (self.backend.drive / "out" / "dir").mkdir(parents=True)
+        real_powershell = self.backend.powershell
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
+            fake = tarfile.TarInfo("dir/neg")
+            fake.size = 1
+            fake.pax_headers = {"GNU.sparse.realsize": str(-(10 << 20))}
+            tar.addfile(fake, io.BytesIO(b"x"))
+            big = tarfile.TarInfo("dir/big")
+            big.size = 5 << 20
+            tar.addfile(big, io.BytesIO(b"x" * (5 << 20)))
+        raw = buffer.getvalue()
+
+        def powershell(script: str, data: dict[str, str]) -> dict[str, Any]:
+            if windows.PACK not in script:
+                return real_powershell(script, data)
+            self.backend.host(data["archive"]).write_bytes(raw)
+            return {"exitcode": 0}
+
+        self.settings = dataclasses.replace(self.settings, disk_cap_bytes=6 << 20)
+        with (
+            mock.patch.object(self.backend, "powershell", side_effect=powershell),
+            self.assertRaises(SbxError) as refused,
+        ):
+            self.sandboxes().copy(r"w:C:\out\dir", None)
+        self.assertEqual(refused.exception.code, "agent-reply")
+        self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+
     def test_gc_prunes_superseded_exports(self) -> None:
         """Pruning keeps the newest export and any a sandbox uses, and skips partial ones."""
         older, used = (self.base_dir / version for version in VERSIONS)

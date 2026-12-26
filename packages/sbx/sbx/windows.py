@@ -455,6 +455,9 @@ def _check_members(members: list[tarfile.TarInfo], leaf: str, room: int, block: 
         if not (member.isreg() or member.isdir()) or member.issparse():
             msg = f"{member.name!r} is not a plain file or directory"
             raise SbxError(msg, code="path-denied")
+        if member.size < 0:
+            msg = f"the guest archive holds a negative size for {member.name!r}"
+            raise SbxError(msg, code="agent-reply")
         # Allocation rounds up to whole blocks, and every entry costs at least one more.
         total += -(-member.size // block) * block + block
     if total > room:
