@@ -88,6 +88,8 @@ class CheckUrlTest(unittest.TestCase):
             "\u0915\u094d\u200d.example": "xn--11b6iy14e.example",
             "xn--bcher-kva.b\u00fccher.example": "xn--bcher-kva.xn--bcher-kva.example",
             "\u05d0.example": "xn--4db.example",
+            "\u039d\u0395\u039f\u03a3-\u0391.example": "xn----zlbk5aly.example",
+            "user@[2001:DB8::1]:8443": "2001:db8::1",
         }.items():
             with self.subTest(host=host):
                 self.assertEqual(urls.request_host(f"https://{host}/"), wanted)

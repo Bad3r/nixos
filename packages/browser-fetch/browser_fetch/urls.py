@@ -131,8 +131,14 @@ def _ascii_name(host: str) -> str:
     return ".".join(_a_label(label, bidi=bidi) for label in labels)
 
 
-def _ascii_host(host: str) -> str:
-    """Return the host as the URL standard serializes it: A-labels, numeric hosts dotted."""
+def _ascii_host(parts: SplitResult) -> str:
+    """Return the host as the URL standard serializes it: A-labels, numeric hosts dotted.
+
+    It is read as written, because the lowercase of parts.hostname ends a word in
+    a final sigma, which is another letter in a name.
+    """
+    host = parts.netloc.rpartition("@")[2]
+    host = host[1:].partition("]")[0] if host.startswith("[") else host.partition(":")[0]
     if ":" in host:
         return _whatwg_ipv6(host)
     try:
@@ -145,7 +151,7 @@ def _ascii_host(host: str) -> str:
 
 def request_host(url: str) -> str:
     """The URL's host as a request names it to curl: A-labels, a numeric host dotted."""
-    return _ascii_host(urlsplit(url).hostname or "")
+    return _ascii_host(urlsplit(url))
 
 
 # The ASCII punctuation that browsers write as it is in each part of a URL.
@@ -223,14 +229,13 @@ def check_url(url: str, max_length: int | None = MAX_URL_LENGTH) -> str:
     except ValueError:
         msg = "Invalid URL"
         raise UrlError(msg) from None
-    host = parts.hostname or ""
-    if parts.scheme not in DEFAULT_PORTS or not host:
+    if parts.scheme not in DEFAULT_PORTS or not parts.hostname:
         msg = "Invalid URL"
         raise UrlError(msg)
     if parts.username is not None or parts.password is not None:
         msg = "Invalid URL"
         raise UrlError(msg)
-    host = _ascii_host(host)
+    host = _ascii_host(parts)
     named = f"[{host}]" if ":" in host else host
     netloc = named if port in {None, DEFAULT_PORTS[parts.scheme]} else f"{named}:{port}"
     return urlunsplit(_encoded(parts)._replace(netloc=netloc))
@@ -268,7 +273,7 @@ def canonical(url: str, *, decode: bool = True) -> str:
     try:
         parts = urlsplit(_plain(url))
         port = parts.port
-        host = _ascii_host(parts.hostname or "")
+        host = _ascii_host(parts)
     except ValueError, UrlError:
         return url
     scheme = parts.scheme.lower()
