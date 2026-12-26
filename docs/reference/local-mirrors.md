@@ -5,7 +5,7 @@ Every host on the common baseline turns it on in `modules/hosts/common/mirrors.n
 
 - [Local mirror sync](local-mirrors-sync.md): what a sync does to a mirror, how local work survives it, and the maintenance run.
 - [Local mirror docs](local-mirrors-docs.md): the Firefox source docs and Python documentation trees published beside their mirrors.
-- [Local mirror troubleshooting](local-mirrors-troubleshooting.md): failed syncs and docs runs, by the line they log.
+- [Local mirror troubleshooting](local-mirrors-troubleshooting.md): failed syncs, by the line they log.
 
 ## Finding a mirror
 

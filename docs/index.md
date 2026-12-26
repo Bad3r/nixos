@@ -217,9 +217,9 @@
 - [reference/local-mirrors-sync.md](reference/local-mirrors-sync.md)
   - What `git-mirror.service` does to each mirror, how local work survives a sync, and the maintenance run after it.
 - [reference/local-mirrors-docs.md](reference/local-mirrors-docs.md)
-  - Firefox source docs and Python documentation trees published from the mirrors after each sync.
+  - Firefox source docs and Python documentation trees published from the mirrors after each sync, and their failures.
 - [reference/local-mirrors-troubleshooting.md](reference/local-mirrors-troubleshooting.md)
-  - Failed mirror syncs and docs runs, by the line they log.
+  - Failed mirror syncs, by the line they log.
 - [reference/mcp-tools.md](reference/mcp-tools.md)
   - Quick reference for available MCP tools including context7, github, and deepwiki.
 - [reference/secrets-guard.md](reference/secrets-guard.md)
