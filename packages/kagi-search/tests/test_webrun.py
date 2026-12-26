@@ -3,6 +3,7 @@
 
 import base64
 import contextlib
+import dataclasses
 import datetime as dt
 import fcntl
 import io
@@ -414,6 +415,103 @@ class SearchTest(WebRunTestCase):
         self.assertEqual(output(response), webrun.EMPTY_SEARCH)
         self.assertEqual([call[0] for call in emulator.search.calls], ["zzz"])
 
+    def test_an_unstarted_search_is_not_an_empty_one(self) -> None:
+        """A query the deadline kept from running says so, instead of finding nothing."""
+        emulator = self.emulator(GUIX_HITS)
+        with unittest.mock.patch.object(webrun, "CALL_DEADLINE_SECONDS", 0):
+            response = emulator.call({"search_query": [{"q": 'say "a"'}]})
+        self.assertEqual(emulator.search.calls, [])
+        self.assertEqual(
+            output(response),
+            "Internal Error ()\n\ue200cite\ue202turn0search0\ue201 [wordlim: 200] "
+            'Source: search_query({"q":"say \\"a\\""}); \n'
+            "This query was not run: the call ran out of time. Its results are unknown; "
+            "run it again in a new call.",
+        )
+        self.assertEqual(ref_ids(response), ["turn0search0"])
+        self.assertTrue(any("not started" in line for line in emulator.logged))
+
+    def late_after_first(self, hits: list[Hit], **extra: object) -> dict[str, object]:
+        """Search for ran and late; the first search uses up the call's time."""
+        emulator = self.emulator(hits)
+        search = emulator.search
+        clock = unittest.mock.Mock(return_value=0.0)
+
+        def slow(query: str, **options: object) -> list[Hit]:
+            clock.return_value = webrun.CALL_DEADLINE_SECONDS
+            return search(query, **options)  # pyright: ignore[reportArgumentType]
+
+        emulator.search = cast("FakeSearch", slow)
+        with unittest.mock.patch.object(webrun.time, "monotonic", clock):
+            response = emulator.call({"search_query": [{"q": "ran"}, {"q": "late"}]}, **extra)
+        self.assertEqual([call[0] for call in search.calls], ["ran"])
+        return response
+
+    def test_a_later_skipped_search_keeps_the_earlier_hits(self) -> None:
+        """The skipped query is reported beside the hits, whose refs stay usable."""
+        response = self.late_after_first(GUIX_HITS)
+        skipped, *hits = output(response).split(SEPARATOR)
+        self.assertIn('search_query({"q":"late"})', skipped)
+        self.assertTrue(skipped.endswith(webrun.SEARCH_NOT_RUN))
+        self.assertEqual(len(hits), len(GUIX_HITS))
+        self.assertNotIn("No results were found", output(response))
+        known = webrun.Session(self.directory, SESSION).begin()[1]
+        self.assertEqual(known["turn0search0"].url, GUIX_HITS[0].url)
+
+    def test_a_skipped_search_is_reported_within_a_small_budget(self) -> None:
+        """Hits that fill the output budget do not push out the skipped query."""
+        response = self.late_after_first(GUIX_HITS, max_output_tokens=80)
+        self.assertIn(webrun.SEARCH_NOT_RUN, output(response))
+
+    def test_a_long_page_does_not_push_out_a_skipped_search(self) -> None:
+        """A page opened earlier in the call fills the budget; the notice still shows."""
+        url = "https://wiki.lix.systems/long"
+        body = "".join(f"<p>paragraph {number} of a long page</p>" for number in range(500))
+        emulator = self.emulator(GUIX_HITS)
+        clock = unittest.mock.Mock(return_value=0.0)
+
+        def slow(_url: str, _deadline: float) -> fetch.Page:
+            clock.return_value = webrun.CALL_DEADLINE_SECONDS
+            return html(url, body)
+
+        emulator.fetch = cast("FakeFetch", slow)
+        with unittest.mock.patch.object(webrun.time, "monotonic", clock):
+            response = emulator.call(
+                {"open": [{"ref_id": url}], "search_query": [{"q": "late"}]},
+                max_output_tokens=200,
+            )
+        self.assertEqual(emulator.search.calls, [])
+        self.assertIn(webrun.SEARCH_NOT_RUN, output(response))
+        self.assertIn("paragraph 0", output(response))
+        self.assertLessEqual(len(output(response)), 200 * webrun.CHARS_PER_TOKEN)
+
+    def test_a_skipped_search_beside_an_empty_one(self) -> None:
+        """Only the query that ran is reported as finding nothing."""
+        skipped, empty = output(self.late_after_first([])).split(SEPARATOR)
+        self.assertIn('search_query({"q":"late"})', skipped)
+        self.assertEqual(empty, 'Empty search results\nNo results were found for "ran"')
+
+    def test_an_empty_search_beside_hits_and_a_skipped_one(self) -> None:
+        """The query without hits is named even when another query has some."""
+        emulator = self.emulator(GUIX_HITS)
+        search = emulator.search
+        clock = unittest.mock.Mock(return_value=0.0)
+
+        def slow(query: str, **options: object) -> list[Hit]:
+            hits = search(query, **options)  # pyright: ignore[reportArgumentType]
+            if query == "hits":
+                return hits
+            clock.return_value = webrun.CALL_DEADLINE_SECONDS
+            return []
+
+        emulator.search = cast("FakeSearch", slow)
+        queries = [{"q": "hits"}, {"q": "nothing"}, {"q": "late"}]
+        with unittest.mock.patch.object(webrun.time, "monotonic", clock):
+            blocks = output(emulator.call({"search_query": queries})).split(SEPARATOR)
+        self.assertIn('search_query({"q":"late"})', blocks[0])
+        self.assertEqual(len(blocks), len(GUIX_HITS) + 2)
+        self.assertTrue(blocks[1].endswith('No results were found for "nothing"'))
+
 
 class ViewTest(WebRunTestCase):
     """open, click, and find."""
@@ -676,6 +774,29 @@ class ScreenshotTest(WebRunTestCase):
         self.assertTrue(texts[2].startswith(SEPARATOR + "\ue200cite\ue202turn0time0\ue201"))
         self.assertEqual(emulator.fetch.urls, ["https://x.org/", PDF_URL])
 
+    def test_an_image_stays_with_its_block_behind_a_skipped_search(self) -> None:
+        """The notice goes first, and the image still follows the page's block."""
+        emulator = self.pdf_emulator()
+        render = emulator.render
+        clock = unittest.mock.Mock(return_value=0.0)
+
+        def slow(data: bytes, pageno: int, deadline: float) -> pdf.Image:
+            clock.return_value = webrun.CALL_DEADLINE_SECONDS
+            return render(data, pageno, deadline)
+
+        emulator.render = cast("FakeRender", slow)
+        with unittest.mock.patch.object(webrun.time, "monotonic", clock):
+            response = emulator.call(
+                {
+                    "screenshot": [{"ref_id": PDF_URL, "pageno": 0}],
+                    "search_query": [{"q": "late"}],
+                }
+            )
+        text, image = cast("list[dict[str, str]]", response["content"])
+        self.assertIn(webrun.SEARCH_NOT_RUN, text["text"])
+        self.assertTrue(text["text"].endswith(f" ({PDF_URL})\n{CITE_VIEW.format(0)} "))
+        self.assertEqual(image, shot(PDF_BYTES, 0))
+
     def test_a_page_that_cannot_be_rendered_fails_as_the_service_does(self) -> None:
         """A page past the last one answers with the service's failure; the log has the reason."""
         emulator = self.pdf_emulator(pages=3)
@@ -796,6 +917,39 @@ class WindowTest(WebRunTestCase):
         self.assertTrue(text.endswith("\n"))
         self.assertNotIn("truncated", text.lower())
         self.assertNotIn("\u2026", text)
+
+    def test_a_cut_page_says_where_it_ends(self) -> None:
+        """Within a small budget too, open and find name the last line that was read."""
+        url = "https://x.org/"
+        emulator = self.long_page()
+        emulator.fetch.pages[url] = dataclasses.replace(
+            emulator.fetch.pages[url],
+            body=f"{emulator.fetch.pages[url].body}<p>last</p><a hr",
+            cut=True,
+        )
+        notice = (
+            "Page cut off: it is larger than 5 MiB, and only its first 5 MiB were read. "
+            "The text ends at L2000; the line total and find do not cover the rest."
+        )
+        cases: list[tuple[dict[str, object], str]] = [
+            ({"open": [{"ref_id": url}]}, "L0: line 0 "),
+            ({"open": [{"ref_id": url, "lineno": 9999}]}, "L2000: last"),
+            ({"find": [{"ref_id": url, "pattern": "line 7 "}]}, "line 7 "),
+            ({"find": [{"ref_id": url, "pattern": "zzz"}]}, "in the part that was read"),
+        ]
+        for commands, shown in cases:
+            with self.subTest(commands=commands):
+                text = output(emulator.call(commands, max_output_tokens=200))
+                self.assertEqual(text.split("\n")[2], notice)
+                self.assertIn(shown, text)
+                self.assertLessEqual(len(text), 200 * webrun.CHARS_PER_TOKEN)
+
+    def test_a_cut_page_without_lines_says_it_was_cut(self) -> None:
+        """A page whose first part shows nothing is not reported as an empty page."""
+        url = "https://x.org/"
+        page = dataclasses.replace(html(url, "<script>var a = 1;"), cut=True)
+        response = self.emulator(pages={url: page}).call({"open": [{"ref_id": url}]})
+        self.assertTrue(output(response).endswith(webrun.NO_READABLE_LINES_CUT))
 
     def test_lineno_positions_the_window(self) -> None:
         """The window starts at lineno and backs up only when the page ends first."""
@@ -994,6 +1148,46 @@ class StateTest(WebRunTestCase):
         for thread in threads:
             thread.join()
         self.assertEqual(sorted(turns), list(range(8)))
+
+    def fail_second_save(self, emulator: Emulator, commands: dict[str, object]) -> None:
+        """Call with a disk that fills after the turn is claimed; the call must fail."""
+        fsync = unittest.mock.Mock(side_effect=[None, OSError(28, "No space left on device")])
+        with (
+            unittest.mock.patch.object(webrun.os, "fsync", fsync),
+            self.assertRaisesRegex(OSError, "No space left"),
+        ):
+            emulator.call(commands)
+
+    def test_a_search_whose_refs_cannot_be_saved_fails(self) -> None:
+        """No ref is handed out unsaved, and the next search's refs open."""
+        emulator = self.emulator(GUIX_HITS)
+        emulator.fetch = FakeFetch({hit.url: html(hit.url, LIX_HTML) for hit in GUIX_HITS})
+        self.fail_second_save(emulator, {"search_query": [{"q": "guix"}]})
+        response = emulator.call({"open": [{"ref_id": "turn0search0"}]})
+        self.assertEqual(output(response), webrun.UNKNOWN_REF)
+        response = emulator.call({"search_query": [{"q": "guix"}]})
+        self.assertEqual(ref_ids(response), ["turn2search0", "turn2search1"])
+        response = emulator.call({"open": [{"ref_id": "turn2search1"}]})
+        self.assertEqual(emulator.fetch.urls, [GUIX_HITS[1].url])
+        self.assertEqual(ref_ids(response), ["turn3view0"])
+
+    def test_an_open_whose_ref_cannot_be_saved_fails(self) -> None:
+        """Earlier refs survive the failed save, and a repeated open's links can be clicked."""
+        emulator = self.emulator(GUIX_HITS)
+        beta = "https://wiki.lix.systems/beta"
+        emulator.fetch = FakeFetch(
+            {GUIX_HITS[0].url: html(GUIX_HITS[0].url, LIX_HTML), beta: html(beta, "<p>beta</p>")}
+        )
+        emulator.call({"search_query": [{"q": "guix"}]})
+        path = self.directory / f"{webrun.state_name(SESSION)}.json"
+        before = webrun.State.load(path).refs
+        self.fail_second_save(emulator, {"open": [{"ref_id": "turn0search0"}]})
+        self.assertEqual(webrun.State.load(path).refs, before)
+        self.assertEqual(list(self.directory.glob(".*.tmp")), [])
+        response = emulator.call({"open": [{"ref_id": "turn0search0"}]})
+        self.assertEqual(ref_ids(response), ["turn2view0"])
+        response = emulator.call({"click": [{"ref_id": "turn2view0", "id": 4}]})
+        self.assertIn("L0: beta", output(response))
 
     def test_refs_merge_across_calls(self) -> None:
         """Recording adds to what is stored rather than replacing it."""
@@ -1237,27 +1431,38 @@ class MainTest(WebRunTestCase):
         self.assertEqual(stat.S_IMODE(log.parent.stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE(self.root.stat().st_mode), 0o755)
 
-    def test_state_chores_never_cost_the_response(self) -> None:
-        """A failing record or prune still prints the response; the reason goes to the log."""
-        cases: list[tuple[str, Exception]] = [
-            ("record", OSError(28, "No space left on device")),
-            ("record", RuntimeError("unexpected")),
-            ("prune", webrun.StateError("unreadable")),
-        ]
-        for method, error in cases:
+    def test_pruning_never_costs_the_response(self) -> None:
+        """A failing prune still prints the response and saves its refs; the log has the reason."""
+        for error in (OSError(28, "No space left on device"), webrun.StateError("unreadable")):
             with (
-                self.subTest(method=method, error=error),
-                unittest.mock.patch.object(webrun.Session, method, side_effect=error),
+                self.subTest(error=error),
+                unittest.mock.patch.object(webrun.Session, "prune", side_effect=error),
+                unittest.mock.patch.object(cli, "run", FakeSearch(GUIX_HITS)),
             ):
                 code, out, err = run_main(
-                    {"id": SESSION, "commands": {"time": [{"utc_offset": "+00:00"}]}},
+                    {"id": SESSION, "commands": {"search_query": [{"q": "guix"}]}},
                     state_home=self.root,
                 )
                 self.assertEqual((code, err), (0, ""))
-                self.assertIn("The time in UTC+00:00", json.loads(out)["output"])
-                self.assertIn(
-                    f"could not {'save' if method == 'record' else 'remove'}", self.log_text()
-                )
+                minted = {entry["ref_id"] for entry in json.loads(out)["results"]}
+                self.assertEqual(len(minted), len(GUIX_HITS))
+                known = webrun.Session(self.directory, SESSION).begin()[1]
+                self.assertLessEqual(minted, known.keys())
+                self.assertIn("could not remove stale sessions", self.log_text())
+
+    def test_unsaved_refs_answer_as_the_service_503(self) -> None:
+        """A search whose refs cannot be saved prints no refs; the reason goes to the log."""
+        error = OSError(28, "No space left on device")
+        with (
+            unittest.mock.patch.object(webrun.Session, "record", side_effect=error),
+            unittest.mock.patch.object(cli, "run", FakeSearch(GUIX_HITS)),
+        ):
+            code, out, err = run_main(
+                {"id": SESSION, "commands": {"search_query": [{"q": "guix"}]}},
+                state_home=self.root,
+            )
+        self.assert_unavailable(code, out, err)
+        self.assertIn("No space left on device", self.log_text())
 
     def test_an_internal_error_answers_as_the_service_503(self) -> None:
         """An unforeseen error fails the call with Codex's 503 text; the traceback is logged."""

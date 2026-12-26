@@ -208,8 +208,8 @@ let
           # netavark's rules would duplicate the workload table's; inet workload fences the bridges.
           virtualisation.containers.containersConf.settings.network.firewall_driver = lib.mkForce "none";
           # Rootless networks live in their own namespace and keep netavark's firewall.
-          environment.etc."containers/containers.rootless.conf".source =
-            toml.generate "containers.rootless.conf"
+          environment.etc."containers/containers.rootless.conf.d/10-firewall.conf".source =
+            toml.generate "containers-rootless-firewall.conf"
               { network.firewall_driver = "nftables"; };
 
           systemd.services = lib.mapAttrs' networkService podmanNetworks;

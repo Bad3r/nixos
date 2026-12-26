@@ -221,7 +221,7 @@
 - [reference/local-mirrors-troubleshooting.md](reference/local-mirrors-troubleshooting.md)
   - Failed mirror syncs and docs runs, by the line they log.
 - [reference/mcp-tools.md](reference/mcp-tools.md)
-  - Quick reference for available MCP tools including context7, cfdocs, cfbrowser, and deepwiki.
+  - Quick reference for available MCP tools including context7, github, and deepwiki.
 - [reference/secrets-guard.md](reference/secrets-guard.md)
   - Scan that stops `path:` references from copying untracked secrets into the store: what it matches, how to override a hit, which trees it owns, and why it aborts.
 - [reference/stash-prune.md](reference/stash-prune.md)
@@ -404,6 +404,8 @@
 
 - [apps/browser-fetch/README.md](apps/browser-fetch/README.md)
   - Fetching pages with curl-impersonate and the cookie jar it shares with Camoucat and kagi-search, signing in to a site with `browser-fetch login`, the Camoucat fallback and its state, and the Claude Code WebFetch plugin.
+- [apps/browser-fetch/screenshots.md](apps/browser-fetch/screenshots.md)
+  - Saving a page as a PNG with `browser-fetch --screenshot`, the image's size, and where it is saved.
 
 ### Cloudflare
 

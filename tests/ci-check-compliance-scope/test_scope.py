@@ -65,9 +65,10 @@ class TestPlanScope(unittest.TestCase):
         self.assertEqual(plan["targeted_checks"], [])
 
     def test_inert_docs_and_unrelated_workflows_skip(self) -> None:
-        """Pure docs and unrelated workflow edits skip compliance eval."""
+        """Pure docs, review eval cases and unrelated workflow edits skip compliance eval."""
         plan = scope.plan_scope(
             [
+                ".claude/code-review/eval/cases.yaml",
                 "docs/apps/foo.md",
                 "README.md",
                 "AGENTS.md",

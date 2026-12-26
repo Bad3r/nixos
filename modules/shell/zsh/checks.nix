@@ -9,23 +9,27 @@
     { pkgs, ... }:
     let
       homeDirectory = "/tmp/zsh-check";
+      netrcFile = "${homeDirectory}/run/nix-netrc";
 
       hm = inputs.home-manager.lib.homeManagerConfiguration {
         inherit pkgs;
         extraSpecialArgs = {
           inherit inputs;
           # The gates that carry zsh code. Alias groups only add strings, so their gates stay off.
-          osConfig.programs = {
-            libnotify.extended.enable = true;
-            forgit.extended = {
-              enable = true;
-              package = pkgs.zsh-forgit;
+          osConfig = {
+            nix.settings.netrc-file = netrcFile;
+            programs = {
+              libnotify.extended.enable = true;
+              forgit.extended = {
+                enable = true;
+                package = pkgs.zsh-forgit;
+              };
+              lazygit.extended = {
+                enable = true;
+                package = pkgs.lazygit;
+              };
+              kitty.extended.enable = true;
             };
-            lazygit.extended = {
-              enable = true;
-              package = pkgs.lazygit;
-            };
-            kitty.extended.enable = true;
           };
         };
         modules = [
@@ -86,6 +90,50 @@
               cat startup.log >&2
               exit 1
             fi
+
+            # The GitHub token goes to Nix's netrc file and never into the environment.
+            netrc=${netrcFile}
+            mkdir -m 700 ${homeDirectory}/run ${homeDirectory}/bin
+            printf '%s\n' '#!/bin/sh' '[ -z "$GH_TOKEN" ] || exit 9' 'cat ${homeDirectory}/token' \
+              > ${homeDirectory}/bin/gh
+            chmod +x ${homeDirectory}/bin/gh
+            start_shell() {
+              HOME=${homeDirectory} NIX_PROFILES="$profile" TERM=xterm-256color GH_TOKEN=project-token \
+                PATH="${homeDirectory}/bin:$PATH" zsh -i -c 'env; typeset' > shell-state.log
+              if grep -E 'dummy-(one|two)' shell-state.log; then
+                echo "shell/zsh-startup: the shell state holds the GitHub token" >&2
+                exit 1
+              fi
+            }
+            wait_for() {
+              for _ in $(seq 100); do
+                if "$@"; then return 0; fi
+                sleep 0.1
+              done
+              echo "shell/zsh-startup: timed out waiting for: $*" >&2
+              exit 1
+            }
+            netrc_gone() { [ ! -e "$netrc" ]; }
+
+            echo dummy-one > ${homeDirectory}/token
+            start_shell
+            [ "$(stat -c %a "$netrc")" = 600 ]
+            [ "$(grep -c 'login x-access-token password dummy-one$' "$netrc")" = 2 ]
+            echo dummy-two > ${homeDirectory}/token
+            start_shell
+            wait_for grep -q 'password dummy-two$' "$netrc"
+            [ "$(stat -c %a "$netrc")" = 600 ]
+            # A locked keyring: no token, but gh still lists the account.
+            mkdir -p ${homeDirectory}/.config/gh
+            echo 'github.com:' > ${homeDirectory}/.config/gh/hosts.yml
+            rm ${homeDirectory}/token
+            start_shell
+            sleep 1
+            grep -q 'password dummy-two$' "$netrc"
+            # Logged out of gh.
+            echo '{}' > ${homeDirectory}/.config/gh/hosts.yml
+            start_shell
+            wait_for netrc_gone
 
             touch "$out"
           '';

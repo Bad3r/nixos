@@ -46,7 +46,7 @@ the remaining work. Four gaps carry it.
    (<https://github.com/Bad3r/nixos/issues/422>). `cache-roots.nix` publishes a
    hand-maintained name list, while `scripts/cache-coverage-allowlist.txt`
    suppresses diverged local builds that list never publishes
-   (age-plugin-fido2prf, librepods, snixembed, subjack, cewl, normcap, zap,
+   (age-plugin-fido2prf, librepods, snixembed, normcap, zap,
    nixos-icons, nixos-option). The two sets are disjoint by
    hand, not by construction: one file accepts rebuilding a package forever
    and the other decides what to publish, with nothing reconciling them. So a

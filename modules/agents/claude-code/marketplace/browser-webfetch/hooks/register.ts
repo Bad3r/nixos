@@ -149,6 +149,24 @@ export const register: Register = (on, options) => {
 	const command =
 		typeof options.fetchCommand === "string" ? options.fetchCommand : "";
 
+	// The built-in saves binary bodies in a folder beside the transcript, whose
+	// path only these events carry. A plugin loaded mid-session has none until
+	// the next prompt; browser-fetch then saves in its own cache directory.
+	let toolResults: string | undefined;
+	const locate = (transcript: string) => {
+		toolResults = transcript.endsWith(".jsonl")
+			? transcript.replace(/\.jsonl$/, "/tool-results")
+			: undefined;
+	};
+	on("classic.SessionStart", (_, e, next) => {
+		locate(e.transcript_path);
+		return next(e);
+	});
+	on("classic.UserPromptSubmit", (_, e, next) => {
+		locate(e.transcript_path);
+		return next(e);
+	});
+
 	// Answers WebFetch before Claude Code's permission check runs.
 	on("tool.call", { tool: "WebFetch" }, async ($, e) => {
 		$.ui.status(undefined);
@@ -172,6 +190,7 @@ export const register: Register = (on, options) => {
 			String(CAP + 1),
 			"--deadline",
 			String(FETCH_DEADLINE_S),
+			...(toolResults === undefined ? [] : ["--save-dir", toolResults]),
 			"--",
 			e.url,
 		];

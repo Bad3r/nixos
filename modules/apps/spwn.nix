@@ -103,9 +103,10 @@ let
           uuid="$(uuidgen)"
           unit_base="spwn-''${escaped_command}-''${uuid}"
 
+          # systemd would otherwise expand ''${name} and $$ in the arguments.
           if $detached; then
             unit="''${unit_base}.service"
-            if ! run_output="$(systemd-run --user --collect --same-dir --service-type=exec --unit "$unit_base" -- "$@" 2>&1)"; then
+            if ! run_output="$(systemd-run --user --expand-environment=no --collect --same-dir --service-type=exec --unit "$unit_base" -- "$@" 2>&1)"; then
               if [[ -n "$run_output" ]]; then
                 printf '%s\n' "$run_output" >&2
               fi
@@ -125,7 +126,7 @@ let
             printf 'spwn: %s\n' "$unit" >&2
           fi
 
-          exec systemd-run --user --scope --unit "$unit_base" -- "$@"
+          exec systemd-run --user --expand-environment=no --scope --unit "$unit_base" -- "$@"
         '';
       };
 
@@ -149,7 +150,7 @@ let
             local context state line curcontext="$curcontext"
             typeset -A opt_args
 
-            _arguments -C -s -S \
+            _arguments -C -S \
               '(- *)'{-h,--help}'[print help and exit]' \
               '(-d --detached)'{-d,--detached}'[create a detached transient service]' \
               '(-v --verbose)'{-v,--verbose}'[print generated unit context]' \

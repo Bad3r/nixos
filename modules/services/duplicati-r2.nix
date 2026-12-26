@@ -188,130 +188,164 @@ let
         else
           pkgs.writeText "duplicati-r2-manifest.json" (builtins.toJSON inlineManifest);
 
+      targetInputs = [
+        pkgs.acl
+        pkgs.coreutils
+        pkgs.gnugrep
+        pkgs.hostname
+        pkgs.jq
+        pkgs.util-linux
+      ];
+
+      # Resolves the target, credentials, destination and database that the
+      # backup and verify scripts share.
+      targetSetup = /* bash */ ''
+        set -euo pipefail
+
+        config_path="''${DUPLICATI_R2_CONFIG:?DUPLICATI_R2_CONFIG not set}"
+        slug="''${DUPLICATI_R2_TARGET:?DUPLICATI_R2_TARGET not set}"
+
+        if [ ! -s "$config_path" ]; then
+          echo "Duplicati R2: config $config_path not found or empty" >&2
+          exit 1
+        fi
+
+        target_json=$(jq --arg slug "$slug" -c '.targets[$slug] // empty' "$config_path")
+        if [ -z "$target_json" ] || [ "$target_json" = "null" ]; then
+          echo "Duplicati R2: unknown target $slug" >&2
+          exit 1
+        fi
+
+        dest_subpath=$(jq -r '.destSubpath // empty' <<<"$target_json")
+        if [ -z "$dest_subpath" ]; then
+          dest_subpath="$slug"
+        fi
+
+        mapfile -t extra_args < <(jq -r '.extraArgs // [] | .[] | select(. != "")' <<<"$target_json")
+
+        state_dir=$(jq -r '.stateDir // empty' <<<"$target_json")
+        if [ -z "$state_dir" ]; then
+          state_dir=$(jq -r '.stateDir // empty' "$config_path")
+        fi
+        if [ -z "$state_dir" ] || [ "$state_dir" = "null" ]; then
+          state_dir="''${DUPLICATI_R2_DEFAULT_STATE_DIR:-/var/lib/duplicati-r2}"
+        fi
+
+        env_file=$(jq -r '.environmentFile // empty' "$config_path")
+        if [ -z "$env_file" ] || [ "$env_file" = "null" ]; then
+          env_file="''${DUPLICATI_R2_DEFAULT_ENV_FILE:-/etc/duplicati/r2.env}"
+        fi
+        if [ ! -f "$env_file" ]; then
+          echo "Duplicati R2: missing environment file $env_file" >&2
+          exit 1
+        fi
+
+        bucket=$(jq -r '.bucket // empty' "$config_path")
+        if [ -z "$bucket" ] || [ "$bucket" = "null" ]; then
+          bucket="''${DUPLICATI_R2_DEFAULT_BUCKET:-duplicati-nixos-backups}"
+        fi
+
+        manifest_hostname=$(jq -r '.hostname // empty' "$config_path")
+        if [ -n "$manifest_hostname" ] && [ "$manifest_hostname" != "null" ]; then
+          hostname="$manifest_hostname"
+        elif [ -n "''${DEFAULT_HOSTNAME:-}" ]; then
+          hostname="''${DEFAULT_HOSTNAME}"
+        else
+          hostname=$(hostname --short 2>/dev/null || hostname 2>/dev/null || echo duplicati)
+        fi
+
+        mkdir -p "$state_dir"
+
+        db_slug=$(jq -nr --arg s "$slug" '$s | gsub("[^A-Za-z0-9_\\-]"; "-")')
+        db_path="$state_dir/duplicati-r2-$db_slug.sqlite"
+
+        # Backup, verification, scripts/duplicati-r2-repair.sh and
+        # scripts/duplicati/duplicati-r2-restore.sh use the same database. The
+        # directory is root-only, because anyone who can open a lock can hold it.
+        lock_dir="''${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2/locks}"
+        install -d -m 0700 "$lock_dir"
+        exec 9>>"$lock_dir/$db_slug.lock"
+        if ! flock --nonblock 9; then
+          echo "Duplicati R2: waiting for another operation on target $slug" >&2
+          flock 9
+        fi
+
+        # shellcheck disable=SC1090
+        . "$env_file"
+
+        if [ -z "''${AWS_ACCESS_KEY_ID:-}" ] || [ -z "''${AWS_SECRET_ACCESS_KEY:-}" ]; then
+          echo "Duplicati R2: AWS credentials missing" >&2
+          exit 1
+        fi
+
+        endpoint_host="''${R2_S3_ENDPOINT:-}"
+        if [ -z "$endpoint_host" ] && [ -n "''${R2_ACCOUNT_ID:-}" ]; then
+          endpoint_host="''${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+        fi
+
+        if [ -n "''${R2_S3_ENDPOINT_URL:-}" ]; then
+          export AWS_ENDPOINT_URL="''${R2_S3_ENDPOINT_URL}"
+        elif [ -n "$endpoint_host" ]; then
+          export AWS_ENDPOINT_URL="https://$endpoint_host"
+        fi
+
+        export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+        export AUTH_USERNAME="$AWS_ACCESS_KEY_ID"
+        export AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
+
+        if [ -z "''${AWS_REGION:-}" ] && [ -z "''${AWS_DEFAULT_REGION:-}" ]; then
+          if [ -n "''${R2_REGION:-}" ]; then
+            export AWS_REGION="''${R2_REGION}"
+            export AWS_DEFAULT_REGION="''${R2_REGION}"
+          else
+            export AWS_REGION=auto
+            export AWS_DEFAULT_REGION=auto
+          fi
+        fi
+
+        encoded_subpath=$(jq -nr --arg s "$dest_subpath" '$s | @uri')
+
+        server_param=""
+        if [ -n "$endpoint_host" ]; then
+          server_param="&s3-server-name=$endpoint_host"
+        fi
+
+        dest="s3://$bucket/$hostname/$encoded_subpath?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio''${server_param}"
+
+        if [ -z "''${DUPLICATI_PASSPHRASE:-}" ]; then
+          echo "Duplicati R2: DUPLICATI_PASSPHRASE missing from environment" >&2
+          exit 1
+        fi
+        export PASSPHRASE="''${DUPLICATI_PASSPHRASE}"
+      '';
+
+      restoreStateDirAcl = /* bash */ ''
+        # If stateDirReadableBy is configured, the directory carries named-user
+        # ACL entries plus an explicit m::r-x mask. SQLite databases that
+        # duplicati-cli created or rotated during this run inherit the default
+        # ACL but the kernel filters the inherited mask through the file's
+        # create-mode group bits (0 for mode 0600), collapsing it to ---. The
+        # tmpfiles A+ rule on <stateDir>/*/* only fires at activation, so the
+        # gap is bridged here by reapplying m::r-x and the inherited
+        # u:<user>:rX whenever named-user grants are present.
+        if getfacl --omit-header -p "$state_dir" 2>/dev/null \
+          | grep -qE '^(default:)?user:[^:]+:'; then
+          setfacl -R -m m::r-x "$state_dir" || true
+        fi
+      '';
+
       backupScript = pkgs.writeShellApplication {
         name = "duplicati-r2-backup";
-        runtimeInputs = [
-          pkgs.acl
-          pkgs.coreutils
-          pkgs.gnugrep
-          pkgs.hostname
-          pkgs.jq
-        ];
+        runtimeInputs = targetInputs;
         text = /* bash */ ''
-          set -euo pipefail
-
-          config_path="''${DUPLICATI_R2_CONFIG:?DUPLICATI_R2_CONFIG not set}"
-          slug="''${DUPLICATI_R2_TARGET:?DUPLICATI_R2_TARGET not set}"
-
-          if [ ! -s "$config_path" ]; then
-            echo "Duplicati R2: config $config_path not found or empty" >&2
-            exit 1
-          fi
-
-          target_json=$(jq --arg slug "$slug" -c '.targets[$slug] // empty' "$config_path")
-          if [ -z "$target_json" ] || [ "$target_json" = "null" ]; then
-            echo "Duplicati R2: unknown target $slug" >&2
-            exit 1
-          fi
-
+          ${targetSetup}
           path=$(jq -r '.path // empty' <<<"$target_json")
           if [ -z "$path" ]; then
             echo "Duplicati R2: target $slug missing path" >&2
             exit 1
           fi
 
-          dest_subpath=$(jq -r '.destSubpath // empty' <<<"$target_json")
-          if [ -z "$dest_subpath" ]; then
-            dest_subpath="$slug"
-          fi
-
           retention=$(jq -r '.retention // empty' <<<"$target_json")
-
-          mapfile -t extra_args < <(jq -r '.extraArgs // [] | .[]' <<<"$target_json")
-
-          state_dir=$(jq -r '.stateDir // empty' <<<"$target_json")
-          if [ -z "$state_dir" ]; then
-            state_dir=$(jq -r '.stateDir // empty' "$config_path")
-          fi
-          if [ -z "$state_dir" ] || [ "$state_dir" = "null" ]; then
-            state_dir="''${DUPLICATI_R2_DEFAULT_STATE_DIR:-/var/lib/duplicati-r2}"
-          fi
-
-          env_file=$(jq -r '.environmentFile // empty' "$config_path")
-          if [ -z "$env_file" ] || [ "$env_file" = "null" ]; then
-            env_file="''${DUPLICATI_R2_DEFAULT_ENV_FILE:-/etc/duplicati/r2.env}"
-          fi
-          if [ ! -f "$env_file" ]; then
-            echo "Duplicati R2: missing environment file $env_file" >&2
-            exit 1
-          fi
-
-          bucket=$(jq -r '.bucket // empty' "$config_path")
-          if [ -z "$bucket" ] || [ "$bucket" = "null" ]; then
-            bucket="''${DUPLICATI_R2_DEFAULT_BUCKET:-duplicati-nixos-backups}"
-          fi
-
-          manifest_hostname=$(jq -r '.hostname // empty' "$config_path")
-          if [ -n "$manifest_hostname" ] && [ "$manifest_hostname" != "null" ]; then
-            hostname="$manifest_hostname"
-          elif [ -n "''${DEFAULT_HOSTNAME:-}" ]; then
-            hostname="''${DEFAULT_HOSTNAME}"
-          else
-            hostname=$(hostname --short 2>/dev/null || hostname 2>/dev/null || echo duplicati)
-          fi
-
-          mkdir -p "$state_dir"
-
-          db_slug=$(jq -nr --arg s "$slug" '$s | gsub("[^A-Za-z0-9_\\-]"; "-")')
-          db_path="$state_dir/duplicati-r2-$db_slug.sqlite"
-
-          # shellcheck disable=SC1090
-          . "$env_file"
-
-          if [ -z "''${AWS_ACCESS_KEY_ID:-}" ] || [ -z "''${AWS_SECRET_ACCESS_KEY:-}" ]; then
-            echo "Duplicati R2: AWS credentials missing" >&2
-            exit 1
-          fi
-
-          endpoint_host="''${R2_S3_ENDPOINT:-}"
-          if [ -z "$endpoint_host" ] && [ -n "''${R2_ACCOUNT_ID:-}" ]; then
-            endpoint_host="''${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          fi
-
-          if [ -n "''${R2_S3_ENDPOINT_URL:-}" ]; then
-            export AWS_ENDPOINT_URL="''${R2_S3_ENDPOINT_URL}"
-          elif [ -n "$endpoint_host" ]; then
-            export AWS_ENDPOINT_URL="https://$endpoint_host"
-          fi
-
-          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-          export AUTH_USERNAME="$AWS_ACCESS_KEY_ID"
-          export AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
-
-          if [ -z "''${AWS_REGION:-}" ] && [ -z "''${AWS_DEFAULT_REGION:-}" ]; then
-            if [ -n "''${R2_REGION:-}" ]; then
-              export AWS_REGION="''${R2_REGION}"
-              export AWS_DEFAULT_REGION="''${R2_REGION}"
-            else
-              export AWS_REGION=auto
-              export AWS_DEFAULT_REGION=auto
-            fi
-          fi
-
-          encoded_subpath=$(jq -nr --arg s "$dest_subpath" '$s | @uri')
-
-          server_param=""
-          if [ -n "$endpoint_host" ]; then
-            server_param="&s3-server-name=$endpoint_host"
-          fi
-
-          dest="s3://$bucket/$hostname/$encoded_subpath?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio''${server_param}"
-
-          if [ -z "''${DUPLICATI_PASSPHRASE:-}" ]; then
-            echo "Duplicati R2: DUPLICATI_PASSPHRASE missing from environment" >&2
-            exit 1
-          fi
-          export PASSPHRASE="''${DUPLICATI_PASSPHRASE}"
 
           args=(
             backup "$dest" "$path"
@@ -335,121 +369,35 @@ let
           set -- "''${args[@]}"
           rc=0
           ${cfg.package}/bin/duplicati-cli "$@" || rc=$?
-
-          # If stateDirReadableBy is configured, the directory carries named-user
-          # ACL entries plus an explicit m::r-x mask. SQLite databases that
-          # duplicati-cli created or rotated during this run inherit the default
-          # ACL but the kernel filters the inherited mask through the file's
-          # create-mode group bits (0 for mode 0600), collapsing it to ---. The
-          # tmpfiles A+ rule on <stateDir>/*/* only fires at activation, so the
-          # gap is bridged here by reapplying m::r-x and the inherited
-          # u:<user>:rX whenever named-user grants are present.
-          if getfacl --omit-header -p "$state_dir" 2>/dev/null \
-            | grep -qE '^(default:)?user:[^:]+:'; then
-            setfacl -R -m m::r-x "$state_dir" || true
+          # Exit status 1 means the backup succeeded and no file had changed.
+          if [ "$rc" -eq 1 ]; then
+            rc=0
           fi
 
+          ${restoreStateDirAcl}
           exit "$rc"
         '';
       };
 
       verifyScript = pkgs.writeShellApplication {
         name = "duplicati-r2-verify";
-        runtimeInputs = [
-          pkgs.coreutils
-          pkgs.hostname
-          pkgs.jq
-        ];
+        runtimeInputs = targetInputs;
         text = /* bash */ ''
-          set -euo pipefail
+          ${targetSetup}
+          args=(
+            test "$dest" "''${DUPLICATI_R2_VERIFY_SAMPLES:-200}"
+            --dbpath="$db_path"
+          )
+          for arg in "''${extra_args[@]}"; do
+            args+=("$arg")
+          done
 
-          config_path="''${DUPLICATI_R2_CONFIG:?DUPLICATI_R2_CONFIG not set}"
-          slug="''${DUPLICATI_R2_TARGET:?DUPLICATI_R2_TARGET not set}"
+          set -- "''${args[@]}"
+          rc=0
+          ${cfg.package}/bin/duplicati-cli "$@" || rc=$?
 
-          if [ ! -s "$config_path" ]; then
-            echo "Duplicati R2: config $config_path not found or empty" >&2
-            exit 1
-          fi
-
-          target_json=$(jq --arg slug "$slug" -c '.targets[$slug] // empty' "$config_path")
-          if [ -z "$target_json" ] || [ "$target_json" = "null" ]; then
-            echo "Duplicati R2: unknown target $slug" >&2
-            exit 1
-          fi
-
-          env_file=$(jq -r '.environmentFile // empty' "$config_path")
-          if [ -z "$env_file" ] || [ "$env_file" = "null" ]; then
-            env_file="''${DUPLICATI_R2_DEFAULT_ENV_FILE:-/etc/duplicati/r2.env}"
-          fi
-          if [ ! -f "$env_file" ]; then
-            echo "Duplicati R2: missing environment file $env_file" >&2
-            exit 1
-          fi
-
-          bucket=$(jq -r '.bucket // empty' "$config_path")
-          if [ -z "$bucket" ] || [ "$bucket" = "null" ]; then
-            bucket="''${DUPLICATI_R2_DEFAULT_BUCKET:-duplicati-nixos-backups}"
-          fi
-
-          manifest_hostname=$(jq -r '.hostname // empty' "$config_path")
-          if [ -n "$manifest_hostname" ] && [ "$manifest_hostname" != "null" ]; then
-            hostname="$manifest_hostname"
-          elif [ -n "''${DEFAULT_HOSTNAME:-}" ]; then
-            hostname="''${DEFAULT_HOSTNAME}"
-          else
-            hostname=$(hostname --short 2>/dev/null || hostname 2>/dev/null || echo duplicati)
-          fi
-
-          dest_subpath=$(jq -r '.destSubpath // empty' <<<"$target_json")
-          if [ -z "$dest_subpath" ]; then
-            dest_subpath="$slug"
-          fi
-
-          samples="''${DUPLICATI_R2_VERIFY_SAMPLES:-200}"
-
-          # shellcheck disable=SC1090
-          . "$env_file"
-
-          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AUTH_USERNAME="$AWS_ACCESS_KEY_ID" AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
-
-          if [ -n "''${R2_S3_ENDPOINT_URL:-}" ]; then
-            export AWS_ENDPOINT_URL="''${R2_S3_ENDPOINT_URL}"
-          elif [ -n "''${R2_S3_ENDPOINT:-}" ]; then
-            export AWS_ENDPOINT_URL="https://''${R2_S3_ENDPOINT}"
-          fi
-
-          if [ -z "''${DUPLICATI_PASSPHRASE:-}" ]; then
-            echo "Duplicati R2: DUPLICATI_PASSPHRASE missing from environment" >&2
-            exit 1
-          fi
-          export PASSPHRASE="''${DUPLICATI_PASSPHRASE}"
-
-          if [ -z "''${AWS_REGION:-}" ] && [ -z "''${AWS_DEFAULT_REGION:-}" ]; then
-            if [ -n "''${R2_REGION:-}" ]; then
-              export AWS_REGION="''${R2_REGION}"
-              export AWS_DEFAULT_REGION="''${R2_REGION}"
-            else
-              export AWS_REGION=auto
-              export AWS_DEFAULT_REGION=auto
-            fi
-          fi
-
-          encoded_subpath=$(jq -nr --arg s "$dest_subpath" '$s | @uri')
-
-          server_param=""
-          if [ -n "''${R2_S3_ENDPOINT:-}" ]; then
-            server_param="&s3-server-name=$R2_S3_ENDPOINT"
-          elif [ -n "''${R2_S3_ENDPOINT_URL:-}" ]; then
-            server_host=$(printf '%s\n' "''${R2_S3_ENDPOINT_URL}" | sed -E 's#^https?://##')
-            server_param="&s3-server-name=$server_host"
-          elif [ -n "$AWS_ENDPOINT_URL" ]; then
-            server_host=$(printf '%s\n' "$AWS_ENDPOINT_URL" | sed -E 's#^https?://##')
-            server_param="&s3-server-name=$server_host"
-          fi
-
-          dest="s3://$bucket/$hostname/$encoded_subpath?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio''${server_param}"
-
-          exec ${cfg.package}/bin/duplicati-cli test "$dest" --samples="$samples"
+          ${restoreStateDirAcl}
+          exit "$rc"
         '';
       };
 
@@ -475,6 +423,7 @@ let
                     unit_dir=/run/systemd/system
                     mkdir -p "$unit_dir"
                     mkdir -p "$(dirname "$config_dest")"
+                    install -d -m 0700 "$(dirname "$config_dest")/locks"
 
                     if [ "$config_source" != "$config_dest" ]; then
                       if [ -s "$config_source" ]; then
@@ -618,16 +567,13 @@ let
           Description=Duplicati R2 verification ($slug)
           After=${generatedUnitAfter}${generatedUnitRequiresLine}
           Wants=network-online.target
-          StartLimitBurst=3
-          StartLimitIntervalSec=1h
 
           [Service]
           Type=oneshot
-          Restart=on-failure
-          RestartSec=10m
           Environment=DUPLICATI_R2_CONFIG=$config_dest
           Environment=DUPLICATI_R2_TARGET=$slug
           Environment=DUPLICATI_R2_DEFAULT_BUCKET=$bucket
+          Environment=DUPLICATI_R2_DEFAULT_STATE_DIR=$state_dir
           Environment=DUPLICATI_R2_DEFAULT_ENV_FILE=$env_file
           Environment=DUPLICATI_R2_VERIFY_SAMPLES=$verify_samples
           $(if [ -n "$manifest_hostname" ]; then echo "Environment=DEFAULT_HOSTNAME=$manifest_hostname"; fi)
@@ -707,6 +653,14 @@ let
           readOnly = true;
           default = backupScript;
           description = "Script the generated backup units run for each target.";
+        };
+
+        verifyPackage = mkOption {
+          type = types.package;
+          internal = true;
+          readOnly = true;
+          default = verifyScript;
+          description = "Script the generated verify units run for each target.";
         };
 
         configFile = mkOption {
@@ -913,7 +867,7 @@ let
               DUPLICATI_R2_CONFIG_SOURCE = manifestSource;
               DUPLICATI_R2_CONFIG_DEST = manifestDest;
               DUPLICATI_R2_BACKUP_EXEC = "${cfg.backupPackage}/bin/duplicati-r2-backup";
-              DUPLICATI_R2_VERIFY_EXEC = "${verifyScript}/bin/duplicati-r2-verify";
+              DUPLICATI_R2_VERIFY_EXEC = "${cfg.verifyPackage}/bin/duplicati-r2-verify";
               DUPLICATI_R2_DEFAULT_BUCKET = defaultBucket;
               DUPLICATI_R2_DEFAULT_STATE_DIR = defaultStateDir;
               DUPLICATI_R2_DEFAULT_ENV_FILE = defaultEnvFile;

@@ -436,8 +436,6 @@ BOOTSTRAP_SUBSTITUTERS=(
 	# extends nix.conf, so omitting it makes a bootstrap build rebuild them.
 	"https://bad3r-nixos.cachix.org"
 	"https://nix-logseq-git-flake.cachix.org"
-	"https://nix-community.cachix.org"
-	"https://doom-emacs-unstraightened.cachix.org"
 )
 BOOTSTRAP_TRUSTED_KEYS=(
 	"cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
@@ -446,8 +444,6 @@ BOOTSTRAP_TRUSTED_KEYS=(
 	"cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M="
 	"bad3r-nixos.cachix.org-1:CWwJIEV6kogZP/xZPRXdT6hkKvs84haLxYgK9oF59JE="
 	"nix-logseq-git-flake.cachix.org-1:DSBNW07PSRyCvS926tpIWahb53OIydwwZhsP6LhJNZo="
-	"nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
-	"doom-emacs-unstraightened.cachix.org-1:O5oOlRPnmQEvVaFyuMTmthCEooHbrg54WgSLR07tmg4="
 )
 
 configure_build_flags() {
@@ -505,11 +501,19 @@ configure_nix_config() {
 	# Append the token line only when a non-empty token is obtained. An empty
 	# value still sends an Authorization header that GitHub rejects with 401,
 	# so anonymous access must mean no access-tokens line at all.
-	local github_token=""
-	if command -v gh >/dev/null 2>&1; then
+	# A configured host reads the token from its netrc-file, which keeps it out
+	# of the environment (modules/shell/zsh/nix-github-token.nix).
+	local github_token="" netrc_file
+	netrc_file="$(nix --extra-experimental-features nix-command config show netrc-file 2>/dev/null)" || netrc_file=""
+	local netrc_has_token=false
+	if [[ -n ${netrc_file} ]] && grep -qs '^machine api\.github\.com ' "${netrc_file}"; then
+		netrc_has_token=true
+	elif command -v gh >/dev/null 2>&1; then
 		github_token="$(gh auth token 2>/dev/null)" || github_token=""
 	fi
-	if [[ -n ${github_token} ]]; then
+	if [[ ${netrc_has_token} == "true" ]]; then
+		:
+	elif [[ -n ${github_token} ]]; then
 		append_nix_config_line "access-tokens = github.com=${github_token}"
 	else
 		status_msg "${YELLOW}" "No GitHub token from 'gh auth token'; github: inputs fetch anonymously."
