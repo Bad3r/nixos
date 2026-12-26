@@ -19,10 +19,11 @@
             # rsync gives other meanings to cp's options: -n is a dry run and -i does
             # not ask. It also skips a file whose size and mtime match the target.
             # A colon names a remote host to it, a slash after a source directory
-            # means its contents, a directory copied to a new name lands inside it, and
-            # a single argument is listed.
+            # means its contents, a missing destination directory is created, and a
+            # single argument is listed.
             cp() {
-              if [[ $# -lt 2 || -n ''${(M)@:#(-*|*:*)} || -n ''${(M)@[1,-2]:#*/} || ( -d $1 && ! -e ''${@[-1]} ) ]]; then
+              if [[ $# -lt 2 || -n ''${(M)@:#(-*|*:*)} || -n ''${(M)@[1,-2]:#*/} ]] ||
+                [[ ! -e ''${@[-1]} && ( $# -gt 2 || -d $1 || ''${@[-1]} == */ ) ]]; then
                 command cp -av "$@"
                 return
               fi
