@@ -31,7 +31,6 @@
     DefaultSearchProviderKeyword = "kagi.com";
     DefaultSearchProviderSearchURL = "https://kagi.com/search?q={searchTerms}";
     DefaultSearchProviderSuggestURL = "https://kagi.com/api/autosuggest?q={searchTerms}";
-    DefaultSearchProviderIconURL = "https://kagi.com/favicon-32x32.png";
     DefaultSearchProviderEncodings = [ "UTF-8" ];
   };
 }

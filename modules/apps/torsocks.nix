@@ -40,22 +40,6 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ cfg.package ];
-
-        # Configure torsocks to use Tor on localhost:9050
-        environment.etc."torsocks.conf".text = ''
-          # Tor SOCKS proxy
-          TorAddress 127.0.0.1
-          TorPort 9050
-
-          # Tor DNS
-          OnionAddrRange 127.42.42.0/24
-
-          # Allow inbound connections (for services)
-          AllowInbound 1
-
-          # Allow outbound connections
-          AllowOutboundLocalhost 1
-        '';
       };
     };
 in
