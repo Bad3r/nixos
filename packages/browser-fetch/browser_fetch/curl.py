@@ -255,6 +255,8 @@ def request(  # noqa: PLR0913 - keyword-only knobs of one request
         "--impersonate",
         IMPERSONATE,
         "--compressed",
+        # Brackets and braces in the URL are characters, not a pattern to expand.
+        "--globoff",
         "--silent",
         "--show-error",
         "--proto",

@@ -4,7 +4,9 @@
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from browser_fetch import cookies as jar
@@ -362,3 +364,36 @@ class CurlAgreesTest(unittest.TestCase):
                 self.assertEqual(self.uses_proxy(host, environ), not direct)
                 chosen = curl.proxy(host, {"ALL_PROXY": PROXY, **environ})
                 self.assertEqual(chosen is not None, not direct)
+
+    def test_brackets_and_braces_are_requested_as_written(self) -> None:
+        """A URL that curl could read as a pattern is one request for that URL."""
+        requested: list[str] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                requested.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        for path in ("/search?filter[0]=a", "/items/{a,b}", "/unclosed{x"):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as work:
+                requested.clear()
+                response = curl.request(
+                    f"http://127.0.0.1:{server.server_port}{path}",
+                    cookies=[],
+                    identity=None,
+                    workdir=Path(work),
+                    name="h",
+                    curl=tools.CURL,
+                    timeout=5,
+                )
+                self.assertEqual(response.status, 200)
+                self.assertEqual(requested, [path])
