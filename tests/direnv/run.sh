@@ -10,13 +10,14 @@ else
 fi
 eval "$stdlib"
 
+layout_dir="$(mktemp -d)/layout dir"
 watch_file() { :; }
 direnv_layout_dir() {
-	printf '%s\n' "/fixture/layout dir"
+	printf '%s\n' "$layout_dir"
 	return "$layout_rc"
 }
 nix() {
-	[[ $# == 4 && $1 == print-dev-env && $2 == --impure && $3 == --profile && $4 == "/fixture/layout dir/flake-profile" ]] || return 77
+	[[ $# == 4 && $1 == print-dev-env && $2 == --impure && $3 == --profile && $4 == "$layout_dir/flake-profile" && -d $layout_dir ]] || return 77
 	printf 'export LOADED_FIXTURE=1 environment=staging\n'
 	return "$nix_rc"
 }

@@ -87,12 +87,14 @@ _: {
               PATH_add "$VENV/bin"
             }
 
-            # Use this in .envrc: use flake . --impure
+            # Use this in .envrc: use flake_impure
             use_flake_impure() {
               local _flake_layout _flake_env
               watch_file flake.nix
               watch_file flake.lock
               _flake_layout=$(direnv_layout_dir) || return
+              # Nix does not create the profile's directory.
+              mkdir -p "$_flake_layout" || return
               _flake_env=$(nix print-dev-env --impure --profile "$_flake_layout/flake-profile") || return
               eval "$_flake_env"
             }
