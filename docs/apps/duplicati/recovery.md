@@ -44,18 +44,11 @@ REPAIR
 
 ## When repair cannot help
 
-If the source is gone or only partially present, repair logs which volumes it could not rebuild and exits with the affected files still marked broken in the snapshot. The supported escape hatch (`scripts/duplicati-r2-repair.sh` wraps both subcommands via its `--list-broken-files` and `--purge-broken-files` flags):
+If the source is gone or only partially present, repair logs which volumes it could not rebuild and exits with the affected files still marked broken in the snapshot. The supported escape hatch lists the affected paths and then removes them from the snapshots:
 
 ```bash
-# 1. Enumerate which file paths are unrecoverable.
-duplicati-cli list-broken-files "$dest" \
-  --dbpath=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite \
-  --passphrase="$DUPLICATI_PASSPHRASE"
-
-# 2. Rewrite affected dlist files, removing broken entries from the snapshot.
-duplicati-cli purge-broken-files "$dest" \
-  --dbpath=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite \
-  --passphrase="$DUPLICATI_PASSPHRASE"
+sudo scripts/duplicati-r2-repair.sh --list-broken-files <slug>
+sudo scripts/duplicati-r2-repair.sh --purge-broken-files <slug>
 ```
 
 `purge-broken-files` does not delete remote volumes by itself; orphan dblocks become eligible for the next compact pass. After it succeeds, regular `restore` works for everything else without the missing-file error.
