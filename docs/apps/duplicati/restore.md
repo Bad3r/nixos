@@ -23,13 +23,13 @@ One file or a small glob from a large archive comes back faster with [duplicati-
      --restore-path /<disk>/restore <slug> '.*\.pdf$'
    ```
 
-   The regex `.*` restores the whole target.
-   `--time` or `--version` selects an older snapshot, and `--chown` sets the owner of the restored files.
-
 3. Compare the restored files with the count from the dry run, which includes directories and symlinks.
    Copy the files into place.
 
 4. Remove the restore directory.
+
+The regex `.*` restores the whole target.
+`--time` or `--version` selects an older snapshot, and `--chown` sets the owner of the restored files.
 
 ## Download size
 

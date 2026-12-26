@@ -15,6 +15,7 @@ A ready host with a missing encrypted file gets an evaluation warning that names
 
 `secrets/duplicati-r2.yaml` holds one key per credential under `duplicati-r2`.
 A file with other key names needs `services.duplicati-r2.credentials.<NAME>.secret` in the host module.
+Such a setting replaces the default list, so name every credential there.
 
 `DUPLICATI_PASSPHRASE` is set once.
 Changing it strands every existing backup.
@@ -70,7 +71,7 @@ JSON
    scripts/validate-oncalendar.sh 'Mon..Fri 02:00:00'
    ```
 
-3. Commit the encrypted file and deploy.
+3. Commit and push the file [inside the `secrets` submodule](../../guides/host-onboarding-secrets.md), commit the new submodule revision here, and deploy.
    Activation rewrites the units and starts their timers.
 
 4. Run the [post-deploy checks](#post-deploy-checks).

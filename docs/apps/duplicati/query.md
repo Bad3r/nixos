@@ -46,7 +46,7 @@ Pass `--db` or `--config` when the target keeps its state elsewhere.
 ## Exit codes
 
 - `0`: success.
-- `2`: an unknown option, a missing argument or a malformed value.
+- `2`: an unknown option or command, or a missing argument.
 - `64`: an argument with a wrong value, an unknown target, or no snapshot at or before the given time.
 - `65`: the database is damaged, or the schema version in its `Version` table is not one the tool knows.
 - `66`: the manifest or database can't be read, the target is disabled, or the snapshot id or path does not exist.
