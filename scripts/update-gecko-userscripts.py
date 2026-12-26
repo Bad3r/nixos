@@ -3,8 +3,6 @@
 
 """Update the vendored Gecko Violentmonkey userscripts from their branches."""
 
-import fcntl
-import os
 import re
 import shutil
 import signal
@@ -33,6 +31,7 @@ from updater import (  # noqa: E402
     fetch_json,
     fetch_text,
     load_hashes,
+    package_lock,
     save_hashes,
 )
 
@@ -202,9 +201,7 @@ def publish(replacements: dict[Path, Path], rollback: ExitStack) -> None:
 def main() -> None:
     """Update all Gecko userscripts under one writer lock."""
     with ExitStack() as resources:
-        directory = os.open(PINS_FILE.parent, os.O_RDONLY | os.O_DIRECTORY)
-        resources.callback(os.close, directory)
-        fcntl.flock(directory, fcntl.LOCK_EX)
+        resources.enter_context(package_lock(PINS_FILE))
         pins = load_hashes(PINS_FILE)
         updates = {name: update_pin(name, pin) for name, pin in pins.items()}
         # Only local work is left. A signal waits for it, so it leaves neither
