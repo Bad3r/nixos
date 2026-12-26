@@ -263,6 +263,7 @@ class TestPlanScope(unittest.TestCase):
             (
                 "modules/agents/_harness-tmp.nix",
                 [
+                    "antigravity-cli/prompt-templates",
                     "antigravity-cli/proxy-overrides",
                     "claude-code/launcher-env",
                     "claude-code/wrapper-target-contract",

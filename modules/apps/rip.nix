@@ -43,68 +43,9 @@ let
 
       expireTrash = pkgs.writeShellApplication {
         name = "rip-expire-trash";
-        runtimeInputs = [
-          cfg.package
-          pkgs.coreutils
-          pkgs.findutils
-        ];
+        runtimeInputs = [ pkgs.python3 ];
         text = ''
-          # The second argument is the directory that the service may change.
-          trash_dir=$1
-          # The home trash is normally a link to the store.
-          if [[ -L $trash_dir ]]; then
-            printf 'not emptying: %s is a link\n' "$trash_dir" >&2
-            exit 0
-          fi
-          for dir in "$trash_dir/files" "$trash_dir/info"; do
-            if [[ -L $dir ]]; then
-              printf 'not emptying: %s is a link\n' "$dir" >&2
-              exit 1
-            fi
-          done
-
-          # trash-put moves a directory together with the mounts inside it, and
-          # trash-empty would delete what is on them. mountinfo has resolved paths
-          # with backslash, space, tab and newline as octal escapes.
-          escape() {
-            local path=$1
-            path="''${path//\\/\\134}"
-            path="''${path// /\\040}"
-            path="''${path//$'\t'/\\011}"
-            printf '%s\n' "''${path//$'\n'/\\012}"
-          }
-          enc="$(escape "$(realpath -m -- "$trash_dir")")"
-          writable="$(escape "''${2-}")"
-          writable_mounted=0
-          while read -r _ _ _ _ mount_point _; do
-            if [[ $mount_point == "$enc/files" || $mount_point == "$enc/files/"* ]]; then
-              printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
-              exit 1
-            fi
-            [[ $mount_point != "$writable" ]] || writable_mounted=1
-          done </proc/self/mountinfo
-
-          # systemd mounts the one writable directory at its resolved path. With a
-          # link in its place, the service could change another directory.
-          if [[ $# -gt 1 && $writable_mounted == 0 ]]; then
-            [[ -e $2 ]] || exit 0
-            printf 'not emptying: %s is behind a link\n' "$2" >&2
-            exit 1
-          fi
-
-          trash-empty -f --trash-dir "$trash_dir" 10
-
-          # trash-empty exits 0 when it cannot delete an entry, and drops its
-          # .trashinfo file all the same.
-          [[ -d $trash_dir/files ]] || exit 0
-          status=0
-          while IFS= read -r -d "" entry; do
-            if [[ ! -e $trash_dir/info/''${entry##*/}.trashinfo ]]; then
-              printf 'left in the trash: %s\n' "$entry" >&2
-              status=1
-            fi
-          done < <(find "$trash_dir/files" -mindepth 1 -maxdepth 1 -print0)
-          exit "$status"
+          exec python3 -I ${./_rip-expire-trash.py} "$@"
         '';
       };
 
@@ -253,8 +194,9 @@ let
             the trash.
 
             `rip-expire-trash.timer` deletes entries daily, ten days after they
-            were trashed. Files in the store without a `.trashinfo` record cannot
-            be restored, and it deletes them at any age.
+            were trashed. It keeps files in the store without a `.trashinfo` record,
+            whose age is unknown, and lists them in the journal;
+            `rip --empty-trash` deletes them too.
             `rip-expire-trash-<name>.timer` does the same for each directory in
             `extraTrash`, from ten days after its first run.
           '';

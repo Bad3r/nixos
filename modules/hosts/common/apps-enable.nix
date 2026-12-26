@@ -171,7 +171,6 @@ let
       findomain.extended.enable = lib.mkOverride 1100 true;
       findutils.extended.enable = lib.mkOverride 1100 false;
       firefox.extended.enable = lib.mkOverride 1100 true;
-      firefoxpwa.extended.enable = lib.mkOverride 1100 true;
       "flake-checker".extended.enable = lib.mkOverride 1100 true;
       flarectl.extended.enable = lib.mkOverride 1100 false;
       "fluxer-bin".extended.enable = lib.mkOverride 1100 false;

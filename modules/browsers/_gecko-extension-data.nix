@@ -1,10 +1,7 @@
 /*
-  Internal: pure Gecko extension identifiers and FirefoxPWA runtime policies.
+  Internal: pure Gecko extension identifiers and policy helpers.
 
-  This helper is shared by Home Manager Gecko profile configuration and the
-  NixOS-level firefoxpwa overlay. Keep it independent from module `config` and
-  `pkgs` so package overlays can import it without depending on Home Manager
-  evaluation state.
+  Keep it independent from module `config` and `pkgs`.
 */
 { lib }:
 let
@@ -42,36 +39,6 @@ let
   wappalyzer = "wappalyzer@crunchlabz.com";
   webArchives = "{d07ccf11-c0cd-4938-a265-2a4d6ad01189}";
 
-  # PWAsForFirefox management extension. Installed on the regular gecko browsers
-  # so PWAs can be installed and managed from the browser, but user-disableable.
-  # The native connector is wired in modules/browsers/{firefox,librewolf}/home.nix.
-  firefoxpwaExt = "firefoxpwa@filips.si";
-
-  # The extension ships only through AMO, whose download URL needs a per-version
-  # opaque file id that cannot be derived from the version string. The pin is
-  # generated from the nixpkgs connector version by
-  # scripts/update-firefoxpwa-extension.py (refreshed on a schedule by
-  # update-firefoxpwa-extension.yml), so the file id is never hand-maintained.
-  # The extension and connector only need a shared major version to stay
-  # protocol-compatible (upstream checkNativeStatus reports a differing
-  # minor/patch as compatible), and the generator pins the newest published
-  # extension at or below the connector version. A stale pin (package bumped
-  # before the generator reran) fails fast below instead of silently installing
-  # a mismatched extension.
-  firefoxpwaExtensionPin = builtins.fromJSON (builtins.readFile ./_firefoxpwa-extension-pin.json);
-  mkFirefoxpwaInstallUrl =
-    version:
-    if firefoxpwaExtensionPin.packageVersion == version then
-      firefoxpwaExtensionPin.url
-    else
-      throw "firefoxpwa management-extension pin is stale: pinned for connector ${firefoxpwaExtensionPin.packageVersion} but pkgs.firefoxpwa is ${version}. Refresh modules/browsers/_firefoxpwa-extension-pin.json with scripts/update-firefoxpwa-extension.py (or run the update-firefoxpwa-extension workflow).";
-
-  # Tab Reloader (page auto refresh). Installed only into the firefoxpwa runtime
-  # profiles via firefoxpwaRuntimePolicies (normal_installed, user-disableable),
-  # never the regular browsers; periodic reloads keep authenticated PWA sessions
-  # alive past idle timeouts.
-  tabReloader = "jid0-bnmfwWw2w2w4e4edvcdDbnMhdVg@jetpack";
-
   policyExtensionIds = [
     arabicDictionary
     cookieAutoDelete
@@ -106,8 +73,6 @@ let
   # are silently inert in private windows. Setting the key at all also removes
   # the per-addon "Run in Private Windows" toggle from about:addons, so keep the
   # list to add-ons whose absence in a private window is itself the hazard.
-  # Both the regular-browser policy in _gecko-extensions.nix and the PWA runtime
-  # policy below derive from this list, so every id here must belong in both.
   privateBrowsingExtensionIds = [
     onePassword
     ublockOrigin
@@ -119,25 +84,6 @@ let
     // {
       private_browsing = true;
     };
-
-  # Enterprise policy applied to the firefoxpwa runtime (every PWA profile) by
-  # modules/browsers/firefoxpwa/overlay.nix. The declared add-ons are installed
-  # as user-disableable defaults; 1Password reaches its desktop app through the
-  # native-messaging host the firefox module already drops in
-  # ~/.mozilla/native-messaging-hosts, which the runtime reads
-  # (XRE_USER_NATIVE_MANIFESTS is the hardcoded legacy path).
-  # uBlock here keeps default settings: the medium-mode extensionStorage below is
-  # scoped to Home Manager profiles, and PWA profile ULIDs are generated at
-  # runtime, so per-profile seeding is not reliable.
-  firefoxpwaRuntimePolicies = {
-    ExtensionSettings = lib.genAttrs privateBrowsingExtensionIds mkPrivateBrowsingPolicy // {
-      "${tridactyl}" = mkNormalInstalledPolicy tridactyl;
-      "${tabReloader}" = mkNormalInstalledPolicy tabReloader;
-    };
-    DisableAppUpdate = true;
-    DisableTelemetry = true;
-    DisableFirefoxStudies = true;
-  };
 in
 {
   inherit
@@ -157,12 +103,9 @@ in
     tridactyl
     violentmonkey
     webArchives
-    firefoxpwaExt
-    mkFirefoxpwaInstallUrl
     policyExtensionIds
     privateBrowsingExtensionIds
     mkNormalInstalledPolicy
     mkPrivateBrowsingPolicy
-    firefoxpwaRuntimePolicies
     ;
 }

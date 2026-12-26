@@ -9,10 +9,9 @@
   and get a file holding the two DoH keys. Gecko reads
   /etc/<app>/policies/policies.json instead of the wrapper's
   distribution/policies.json whenever the former exists, so the LibreWolf and
-  Firefox templates are each wrapper's full policy set plus DNSOverHTTPS. The
-  firefoxpwa runtime also names itself Firefox, so it reads the Firefox
-  template too. On a host without the sops runtime or the secrets file, no
-  template exists and every browser uses the system resolver.
+  Firefox templates are each wrapper's full policy set plus DNSOverHTTPS. On a
+  host without the sops runtime or the secrets file, no template exists and
+  every browser uses the system resolver.
 */
 { config, ... }:
 let

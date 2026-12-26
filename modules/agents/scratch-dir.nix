@@ -47,6 +47,12 @@ in
           sessions="$scratch/sessions"
           harness="${import ./_harness-tmp.nix "$scratch"}"
 
+          # Sandboxed agents can replace it, and the globs below would follow a link.
+          if [ -L "$sessions" ]; then
+            echo "$sessions is a symlink; nothing swept" >&2
+            exit 1
+          fi
+
           failed=0
           live=" "
           for entry in ${lib.escapeShellArg "${ownerHome}/.claude/sessions"}/*.json; do
@@ -108,7 +114,7 @@ in
             done
           fi
 
-          # Harness temp names carry no session ID, so nothing written since the
+          # Most harness temp names carry no session ID, so nothing written since the
           # oldest running agent started counts as idle. These are kernel names, which
           # the nix wrappers of Claude, agy and the Hub change.
           harnessDays=7
@@ -124,6 +130,9 @@ in
             while IFS= read -r -d "" entry; do
               # A running agent may have deleted it since the listing.
               [ -e "$entry" ] || [ -L "$entry" ] || continue
+              # Claude names its per-session dirs after the session, which a resumed
+              # session may have written before its process started.
+              case "$live" in *" ''${entry##*/} "*) continue ;; esac
               [ -z "$(find "$entry" -type s -print -quit)" ] || continue
               idle=0
               idleFor "$entry" "$harnessDays" || idle=$?
@@ -140,8 +149,11 @@ in
             done < <(
               unread=0
               find "$harness" -ignore_readdir_race -mindepth 1 -maxdepth 1 ! \( -type d -name 'claude-[0-9]*' \) -print0 || unread=1
-              find "$harness" -ignore_readdir_race -mindepth 2 -maxdepth 2 -path "$harness/claude-[0-9]*" -type f -print0 || unread=1
-              find "$harness" -ignore_readdir_race -mindepth 3 -maxdepth 3 -path "$harness/claude-[0-9]*" ! -path '*/bundled-skills/*' -print0 || unread=1
+              for shared in "$harness"/claude-[0-9]*; do
+                [ -d "$shared" ] && [ ! -L "$shared" ] || continue
+                find "$shared" -ignore_readdir_race -mindepth 1 -maxdepth 1 -type f -print0 || unread=1
+                find "$shared" -ignore_readdir_race -mindepth 2 -maxdepth 2 ! -path '*/bundled-skills/*' -print0 || unread=1
+              done
               exit "$unread"
             )
             # What find could not list was not checked.
