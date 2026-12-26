@@ -47,13 +47,15 @@ in
           harness="${import ./_harness-tmp.nix "$scratch"}"
 
           # Sandboxed agents can replace these, and the globs below would follow a link.
-          for dir in "$sessions" "$harness"; do
+          for dir in "$scratch" "$sessions" "$harness"; do
             if [ -L "$dir" ]; then
               echo "$dir is a symlink; nothing swept" >&2
               exit 1
             fi
           done
 
+          trash="$scratch/.Trash-$(id -u)"
+          echo "to restore a folder: rip --graveyard $trash -u <path>"
           failed=0
           live=" "
           for entry in ${lib.escapeShellArg "${ownerHome}/.claude/sessions"}/*.json; do
@@ -100,8 +102,11 @@ in
           # leave the scratch root, the only path the unit can write to.
           toTrash() (
             umask 077
-            trash="$scratch/.Trash-$(id -u)"
             mkdir -p "$trash/files" "$trash/info" || exit 1
+            # Moving a folder also writes to it. Copies from the Nix store are read-only.
+            if [ -d "$1" ] && [ ! -L "$1" ] && [ ! -w "$1" ]; then
+              chmod u+w -- "$1" || exit 1
+            fi
             info="$(mktemp "$trash/info/''${1##*/}.XXXXXX.trashinfo")" || exit 1
             name="''${info##*/}"
             printf '[Trash Info]\nPath=%s\nDeletionDate=%s\n' \
@@ -220,28 +225,24 @@ in
         services.agents-scratch-dir = {
           description = "Provision the agent scratch directory";
           wantedBy = [ "multi-user.target" ];
-          inherit (mountGate) after unitConfig;
+          inherit (mountGate) unitConfig;
+          # That unit gives a new volume to the owner.
+          after = mountGate.after ++ [ "data-ownership.service" ];
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
             User = owner;
             Group = "users";
             ExecStart = [
-              # "+" runs as root, only for the scratch root: sandboxed agents can
-              # replace what is inside with a symlink, and install -d follows it.
-              "+${
-                utils.escapeSystemdExecArgs [
-                  "${pkgs.coreutils}/bin/install"
-                  "-d"
-                  "-m"
-                  "0700"
-                  "-o"
-                  owner
-                  "-g"
-                  "users"
-                  scratchDir
-                ]
-              }"
+              # Not as root: agents can replace the scratch root and what is inside
+              # with a symlink, and install -d gives the target to the owner.
+              (utils.escapeSystemdExecArgs [
+                "${pkgs.coreutils}/bin/install"
+                "-d"
+                "-m"
+                "0700"
+                scratchDir
+              ])
               (utils.escapeSystemdExecArgs [
                 "${pkgs.coreutils}/bin/mkdir"
                 "-p"

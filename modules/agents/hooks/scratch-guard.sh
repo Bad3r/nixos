@@ -2,9 +2,9 @@
 # scratch and its regex-escaped scratchRe are prepended by scratch-guard.nix.
 # shellcheck disable=SC2154
 # PreToolUse hook that keeps $scratch sorted: writes under /tmp, files loose in
-# $scratch, and new top-level dirs without a task-like name are denied. The
-# shell wrappers point $TMPDIR at $scratch/sessions/<root session id>; named
-# work lives in $scratch/<topic>/. Reads from /tmp stay allowed. A Claude session
+# $scratch, and new top-level dirs without a findable name are denied. The
+# shell wrappers point $TMPDIR at $scratch/sessions/<root session id>; material
+# to reuse or keep lives in $scratch/<topic>/. Reads from /tmp stay allowed. A Claude session
 # that got no $TMPDIR from the launcher or settings.json has none in its shell,
 # so there the reasons name the session dir and an expanded "$TMPDIR/x" is denied.
 #
@@ -89,9 +89,9 @@ deny() {
 	exit 0
 }
 
-topicHint="Reports and plans written for the user, files reused across sessions or cited in memory, and files the user runs or keeps go in $scratch/<topic>/, named after the PR, branch, or task."
+topicHint="Material that later work will reuse and files the user keeps go in $scratch/<topic>/: list $scratch and use the folder that covers the subject, or create one when none fits."
 if [ -n "$sessionDir" ]; then
-	hint="Logs, build output, downloads, and intermediates go in this session's $sessionDir$tmpdirNote, even when a report names them. $topicHint"
+	hint="Whatever only this task needs, such as logs, builds, downloads, and one-off reports, goes in this session's $sessionDir$tmpdirNote. $topicHint"
 else
 	hint="$topicHint"
 fi
@@ -124,7 +124,7 @@ badTopic() {
 	return 1
 }
 
-topicRule="Name a new top-level dir in $scratch after the PR, branch, or task: a lowercase slug (a-z, 0-9, . _ -), not a generic word, ID, or mktemp-style suffix."
+topicRule="Name a new top-level dir in $scratch after its subject: a lowercase slug (a-z, 0-9, . _ -), not a generic word, ID, or mktemp-style suffix."
 
 # Pass create for tools that make a new file, so it lands in a session or topic
 # dir, or dest for an sbx host target, which may also name a directory.
@@ -173,7 +173,7 @@ checkPath() {
 			deny "$scratch/sessions/${rest%%/*} is not this session's dir; the shell wrappers create those. $hint"
 		fi
 	elif [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-		deny "$scratch/$top is not a findable name.${sessionDir:+ A log, build output, download, or intermediate goes in $sessionDir/${rest#*/} instead.} $topicRule $topicHint"
+		deny "$scratch/$top is not a findable name.${sessionDir:+ Write to $sessionDir/${rest#*/} instead.} $topicRule $topicHint"
 	fi
 }
 
@@ -192,7 +192,7 @@ checkCitation() {
 	*) path="${cwd:-/}/$path" ;;
 	esac
 	if isInstructionFile "$path" && grep -qF -- "$scratch/sessions/" <<<"$2"; then
-		deny "$1 would cite a path under $scratch/sessions/, which is swept after a week idle. Move the file to $scratch/<topic>/ and cite that."
+		deny "$1 would cite a path under $scratch/sessions/, which is swept after a week idle. Copy the file to the folder in $scratch that covers its subject and cite that."
 	fi
 }
 
@@ -747,7 +747,7 @@ for pattern in "${patterns[@]}"; do
 done
 
 # $TMPDIR is the session dir, so only literal $scratch paths can land loose.
-# sessions/ holds only the wrappers' per-session dirs, so files there are loose too.
+# sessions/ holds only the wrappers' per-session dirs and .harness, so files there are loose too.
 root="${q}${scratchRe}(/sessions)?${q}"
 leaf="${root}/${q}[^/[:space:]\"';|&)<>]+${q}([[:space:];|&)<>]|$)"
 rootEnd="${root}(/\.?)?${q}([[:space:];|&)<>]|$)"
@@ -801,7 +801,7 @@ for pattern in "${writes[@]}" "TAR:${tarDir}${name}"; do
 	while IFS= read -r top; do
 		case "$top" in "" | sessions | *[*?[]*) continue ;; esac
 		if [ ! -e "$scratch/$top" ] && badTopic "$top"; then
-			deny "$scratch/$top is not a findable name.${sessionDir:+ A log, build output, download, or intermediate goes in $tmpdirArg instead.} $topicRule $topicHint"
+			deny "$scratch/$top is not a findable name.${sessionDir:+ Use $tmpdirArg instead.} $topicRule $topicHint"
 		fi
 	done < <(grep -oE -- "$pattern" <<<"$text" | grep -oE "${scratchRe}/[^/[:space:]\"';|&)<>\$\`]+" | sed "s#^$scratch/##")
 done

@@ -150,10 +150,9 @@ let
           # run leaves it behind. Claude's Remote Control refuses such a folder.
           "/data/projects/.git" = "write";
           "/data/projects/igit/.git" = "write";
-          # Covers TMPDIR too. No :tmpdir rule: it grants the target of a symlink, and
-          # a sandboxed command can put one in place of the harness temp dir.
+          # Covers TMPDIR too. No rule for :tmpdir or .git: a rule grants the target of
+          # a symlink, and a sandboxed command can put one in place of either.
           "${scratchDir}" = "write";
-          "${scratchDir}/.git" = "write";
           "${homeDir}/.cache/nix" = "write";
           "${homeDir}/trees" = "write";
           "${homeDir}/.cache/uv" = "write";
