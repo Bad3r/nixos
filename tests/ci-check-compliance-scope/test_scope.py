@@ -296,6 +296,10 @@ class TestPlanScope(unittest.TestCase):
             ),
             ("modules/apps/kitty/home.nix", ["shell/zsh-startup"]),
             ("modules/apps/lazygit/home.nix", ["shell/zsh-startup"]),
+            (
+                "packages/cp-progress/cp-progress.py",
+                ["script-tests-cp-progress", "shell/zsh-startup"],
+            ),
             ("modules/lib/fonts.nix", ["font-packages"]),
             ("modules/hosts/common/fonts.nix", ["font-packages"]),
             ("modules/hosts/common/office-fonts.nix", ["font-packages"]),

@@ -244,6 +244,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "shell/cmd-clipboard": ("modules/shell/cmd-clipboard.nix",),
     "shell/zsh-startup": (
         "modules/shell/zsh/",
+        "packages/cp-progress/",
         "modules/apps/kitty/home.nix",
         "modules/apps/lazygit/home.nix",
     ),
@@ -309,6 +310,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/ci-upstream-tracker/",
         ".github/scripts/upstream-tracker.sh",
+    ),
+    "script-tests-cp-progress": (
+        "modules/meta/script-tests.nix",
+        "tests/cp-progress/",
+        "packages/cp-progress/",
     ),
     "script-tests-direnv": (
         "modules/meta/script-tests.nix",

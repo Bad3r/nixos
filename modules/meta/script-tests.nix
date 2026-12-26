@@ -57,6 +57,12 @@ let
         pkgs.gnugrep
       ];
     };
+    cp-progress = {
+      dir = ../../tests/cp-progress;
+      subjects = [ ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/cp-progress { }) ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     display-hotplug = {
       dir = ../../tests/display-hotplug;
       subjects = [
