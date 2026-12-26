@@ -654,8 +654,7 @@ _read_body() {
 	local has_body=0 has_body_file=0
 	_set_flags_has body && has_body=1
 	_set_flags_has body-file && has_body_file=1
-	local sources=$((has_body + has_body_file))
-	((positional > 0)) && sources=$((sources + 1))
+	local sources=$((positional + has_body + has_body_file))
 	((sources == 1)) ||
 		die 1 "${tag}: provide exactly one of <body>, --body, or --body-file"
 
@@ -1277,7 +1276,7 @@ set_labels() {
 		return 2
 
 	local desired
-	desired=$(jq -n --args '$ARGS.positional | unique' "$@")
+	desired=$(jq -n --args '$ARGS.positional | unique' -- "$@") || return 2
 
 	local diff
 	diff=$(jq -nc --argjson c "${current}" --argjson d "${desired}" \

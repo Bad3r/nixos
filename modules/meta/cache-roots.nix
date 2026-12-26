@@ -50,7 +50,6 @@ let
     "czkawka-cli"
     "dropbox"
     "electron-mail"
-    "firefoxpwa"
     "google-chrome"
     "kagi-search"
     "obsidian"
