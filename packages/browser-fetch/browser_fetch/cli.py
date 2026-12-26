@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import ipaddress
 import json
 import os
 import shutil
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 from urllib.parse import urlsplit
 
-from browser_fetch import browser, convert, curl, display, fetch, tools, urls
+from browser_fetch import browser, convert, curl, display, fetch, network, tools, urls
 from browser_fetch import cookies as jar
 
 if TYPE_CHECKING:
@@ -38,6 +39,7 @@ OWNER = ".owner"
 ORPHAN_SECONDS = 60
 LOGIN = "login"
 LOGIN_URL = "https://kagi.com/signin"
+LOCAL_ADDRESSES = "local-addresses"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -51,7 +53,9 @@ def _parser() -> argparse.ArgumentParser:
             f"Exit status: {USAGE_EXIT} invalid URL, {COOKIE_EXIT} Camoucat's cookie database "
             f"unusable, {FETCH_EXIT} fetch failed, {BROWSER_EXIT} browser failed, "
             f"{CONVERT_EXIT} document conversion failed, {INTERNAL_EXIT} unexpected error. "
-            f"Run 'browser-fetch {LOGIN} [URL]' to sign in to a site in Camoucat."
+            f"Run 'browser-fetch {LOGIN} [URL]' to sign in to a site in Camoucat, and "
+            f"'browser-fetch {LOCAL_ADDRESSES} URL' to print which of its host's addresses are "
+            "not public, one per line."
         ),
     )
     parser.add_argument("url")
@@ -89,6 +93,19 @@ def _parser() -> argparse.ArgumentParser:
         help="neither read nor write Camoucat's cookie jar; the browser gets a throwaway profile",
     )
     parser.add_argument(
+        "--public-only",
+        action="store_true",
+        help="refuse this machine's, private and other addresses that are not public",
+    )
+    parser.add_argument(
+        "--allow-address",
+        action="append",
+        default=[],
+        type=_address,
+        metavar="ADDRESS",
+        help="with --public-only, a local address to take anyway, by curl alone; repeatable",
+    )
+    parser.add_argument(
         "--deadline", type=float, default=240.0, help="seconds the whole fetch may take"
     )
     parser.add_argument(
@@ -98,6 +115,10 @@ def _parser() -> argparse.ArgumentParser:
         help="where binary bodies are saved, created if missing (default: %(default)s)",
     )
     return parser
+
+
+def _address(given: str) -> str:
+    return str(ipaddress.ip_address(given))
 
 
 def _runtime_base() -> Path:
@@ -210,6 +231,7 @@ def camoucat(
     screenshot: browser.Screenshot | None = None,
     *,
     jar_wait: float | None = None,
+    public_only: bool = False,
 ) -> browser.Camoucat:
     """The fallback browser with its state under XDG_STATE_HOME."""
     return browser.Camoucat(
@@ -218,6 +240,7 @@ def camoucat(
         workdir,
         screenshot=screenshot,
         jar_wait=jar_wait,
+        public_only=public_only,
     )
 
 
@@ -300,6 +323,11 @@ def _arguments(given: list[str]) -> argparse.Namespace:
     """The parsed command line; a screenshot always takes the browser."""
     parser = _parser()
     args = parser.parse_args(given)
+    if args.allow_address:
+        # The browser's namespace reaches every local address or none.
+        if args.screenshot or args.browser == "always" or not args.public_only:
+            parser.error("--allow-address needs --public-only and goes without the browser")
+        args.browser = "never"
     if not args.screenshot:
         if args.full_page:
             parser.error("--full-page needs --screenshot")
@@ -322,13 +350,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
     given = sys.argv[1:] if argv is None else argv
     if given[:1] == [LOGIN]:
         return login(given[1:])
+    if given[:1] == [LOCAL_ADDRESSES]:
+        return local_addresses(given[1:])
     args = _arguments(given)
     exit_on_signals()
     try:
         with workspace() as workdir:
             settings = fetch.Settings(
                 curl=tools.CURL,
-                browser=camoucat(workdir, _shot(args)),
+                browser=camoucat(workdir, _shot(args), public_only=args.public_only),
                 workdir=workdir,
                 save_dir=args.save_dir,
                 use_cookies=not args.no_cookies,
@@ -336,6 +366,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
                 # Only the record carries the text beside a screenshot.
                 raw=args.raw or (args.screenshot and not args.json),
                 deadline=args.deadline,
+                public_only=args.public_only,
+                allowed=frozenset(args.allow_address),
             )
             page = fetch.fetch(args.url, settings)
     except urls.UrlError as error:
@@ -355,6 +387,24 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
         _warn(list(getattr(error, "__notes__", [])))
         raise
     return _print(page, args)
+
+
+def local_addresses(argv: list[str]) -> int:
+    """Print the addresses of a URL's host that --public-only refuses."""
+    parser = argparse.ArgumentParser(prog=f"browser-fetch {LOCAL_ADDRESSES}")
+    parser.add_argument("url")
+    try:
+        url = urls.check_url(parser.parse_args(argv).url)
+        port = urlsplit(url).port or urls.DEFAULT_PORTS[urlsplit(url).scheme]
+        found = network.addresses(urls.request_host(url), port)
+    except urls.UrlError as error:
+        return _fail(str(error), USAGE_EXIT)
+    except OSError:
+        return _fail("the host name did not resolve", FETCH_EXIT)
+    for address in found:
+        if not network.is_public(address):
+            print(address)
+    return 0
 
 
 def _requested(url: str) -> str:

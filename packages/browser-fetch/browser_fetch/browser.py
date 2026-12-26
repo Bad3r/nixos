@@ -46,11 +46,10 @@ NETWORK_READY = "network.ready"
 XAUTHORITY = "xauthority"
 NETWORK_SECONDS = 15
 # pasta gives the namespace the host's network, this machine's own services
-# included. A loopback port the host listens on is forwarded to the host's
-# (rescanned each second). The namespace takes an address of RFC 7335's
-# 192.0.0.0/29, which no destination uses, instead of a copy of the host's,
-# so the host's own addresses and the gateway reach the real ones; nothing
-# on the host connects into the namespace.
+# included unless the browser is public_only (session.block_local). The
+# namespace takes an address of RFC 7335's 192.0.0.0/29, which no destination
+# uses, instead of a copy of the host's, so the host's own addresses and the
+# gateway reach the real ones; nothing on the host connects into the namespace.
 PASTA_ARGS = (
     "--config-net",
     "--quiet",
@@ -61,9 +60,13 @@ PASTA_ARGS = (
     "--map-host-loopback", "none",
     "--tcp-ports", "none",
     "--udp-ports", "none",
-    "--tcp-ns", "auto",
-    "--udp-ns", "auto",
 )  # fmt: skip
+# A loopback port the host listens on is forwarded to the host's (rescanned each second).
+PASTA_LOOPBACK = ("--tcp-ns", "auto", "--udp-ns", "auto")
+# For public_only: no loopback port, and the host's resolver at an address of
+# the namespace's own, since the resolver's may be a local one.
+RESOLVER = "192.0.0.3"
+PASTA_PUBLIC = ("--tcp-ns", "none", "--udp-ns", "none", "--dns-forward", RESOLVER)
 
 
 class BrowserError(Exception):
@@ -157,12 +160,14 @@ class Camoucat:
         environ: Mapping[str, str] | None = None,
         screenshot: Screenshot | None = None,
         jar_wait: float | None = None,
+        public_only: bool = False,
     ) -> None:
         """Remember where the state lives; nothing is created yet.
 
         With screenshot, a render also returns an image: the part of the
         page a window shows, or the full page. jar_wait replaces
-        JAR_LOCK_SECONDS for a caller that is no use without the jar.
+        JAR_LOCK_SECONDS for a caller that is no use without the jar. With
+        public_only, nothing the browser runs reaches a local address.
         """
         self.tools = tools
         self.state = state
@@ -170,6 +175,7 @@ class Camoucat:
         self.clock = clock
         self.environ = dict(os.environ if environ is None else environ)
         self.screenshot = screenshot
+        self.public_only = public_only
         self.jar_wait = JAR_LOCK_SECONDS if jar_wait is None else jar_wait
 
     @property
@@ -405,6 +411,7 @@ class Camoucat:
                 {
                     **request,
                     "mode": mode,
+                    "public_only": self.public_only,
                     "state": str(self.state),
                     "workdir": str(self.workdir),
                     "seconds": seconds,
@@ -480,9 +487,10 @@ class Camoucat:
         pid_file = self.workdir / "pasta.pid"
         pid_file.unlink(missing_ok=True)
         pasta_log = self.workdir / "pasta.log"
+        reach = PASTA_PUBLIC if self.public_only else PASTA_LOOPBACK
         with pasta_log.open("wb") as sink:
             pasta = subprocess.Popen(
-                [self.tools.pasta, *PASTA_ARGS, "--pid", str(pid_file), str(session.pid)],
+                [self.tools.pasta, *PASTA_ARGS, *reach, "--pid", str(pid_file), str(session.pid)],
                 stdin=subprocess.DEVNULL,
                 stdout=sink,
                 stderr=subprocess.STDOUT,

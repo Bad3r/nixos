@@ -13,6 +13,7 @@ const OTHER_ASK = `Provide a concise response based only on the content above. I
 const FETCH_TIMEOUT_MS = 300_000;
 // browser-fetch's own deadline, inside the timeout with room to clean up.
 const FETCH_DEADLINE_S = 240;
+const LOOKUP_TIMEOUT_MS = 30_000;
 const MODEL_TIMEOUT_MS = 240_000;
 const MAX_TOKENS = 64_000;
 // The built-in's own failure texts, which browser-fetch writes for these cases.
@@ -167,8 +168,44 @@ export const register: Register = (on, options) => {
 		return next(e);
 	});
 
-	// Answers WebFetch before Claude Code's permission check runs.
-	on("tool.call", { tool: "WebFetch" }, async ($, e) => {
+	// The local addresses each call's host had when its permission was decided,
+	// by the call's id. The fetch may connect to these and to public ones.
+	const allowed = new Map<string, string[]>();
+
+	// Has the user decide about a host on this machine or a local network, unless
+	// a rule names that very host. A lookup that fails is left to the fetch,
+	// which refuses every local address it was not given.
+	on("tool.check", { tool: "WebFetch" }, async ($, e, next) => {
+		const verdict = await next(e);
+		const { url } = e.input as { url?: unknown };
+		if (verdict.decision === "deny" || !command || typeof url !== "string") {
+			return verdict;
+		}
+		const ran = await $.process.run([command, "local-addresses", "--", url], {
+			timeoutMs: LOOKUP_TIMEOUT_MS,
+		});
+		const local =
+			ran.exitCode === 0 ? ran.stdout.split("\n").filter(Boolean) : [];
+		if (local.length === 0) return verdict;
+		if (e.tool_use_id !== undefined) allowed.set(e.tool_use_id, local);
+		const { hostname } = new URL(url);
+		if (
+			verdict.decision === "allow" &&
+			verdict.rule === `WebFetch(domain:${hostname})`
+		) {
+			return verdict;
+		}
+		return {
+			decision: "ask",
+			reason: `${hostname} is on this machine or a local network (${local.join(", ")}).`,
+		};
+	}).catch(() => ({
+		decision: "deny",
+		reason: "Whether the address is a local one could not be checked.",
+	}));
+
+	// Answers WebFetch once Claude Code has allowed the call.
+	on("tool.run", { tool: "WebFetch" }, async ($, e) => {
 		$.ui.status(undefined);
 		// The reason goes to the status line; the model gets the built-in's
 		// text and the fetch's warnings.
@@ -179,6 +216,8 @@ export const register: Register = (on, options) => {
 		};
 		if (!command) return fail("the fetchCommand option is not set");
 		const offset = e.offset ?? 0;
+		const local = allowed.get(e.tool_use_id ?? "") ?? [];
+		allowed.delete(e.tool_use_id ?? "");
 		const started = Date.now();
 		const argv = [
 			command,
@@ -190,6 +229,8 @@ export const register: Register = (on, options) => {
 			String(CAP + 1),
 			"--deadline",
 			String(FETCH_DEADLINE_S),
+			"--public-only",
+			...local.flatMap((address) => ["--allow-address", address]),
 			...(toolResults === undefined ? [] : ["--save-dir", toolResults]),
 			"--",
 			e.url,
