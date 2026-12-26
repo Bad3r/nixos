@@ -178,11 +178,13 @@ in
               "1 cat log | rg foo" "1 cd sub && cat log | rg foo" "1 (cd sub && rg foo)" "1 cd sub &&\n rg foo"; do
               fail "''${call#* }" "''${call%% *}"
             done
+            payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cat log | rg foo"}, error: "Exit code 1"}' | hook log-failure
             [ -z "$(stop done)" ]
             for call in "1 gh pr checks 12" "8 gh pr view 12" "8 gh pr checks 12; make" "2 cmp a b" "128 git merge-base --is-ancestor a b" \
               "1 git merge-base a b" "1 git -C sub push" "1 command tool" "3 systemctl is-active u" "1 systemctl is-failed u" \
               "1 pgrep -F /no/pid x" "1 pgrep -f --pidfile=/no/pid x" "1 make && rg foo" "1 cd sub && make && git diff --stat" "1 cd sub && make" \
-              "1 make && cat log | rg foo" "1 make &&\n rg foo" "1 (make && rg foo)"; do
+              "1 make && cat log | rg foo" "1 make &&\n rg foo" "1 (make && rg foo)" \
+              "1 set -o pipefail; cat /nope | cmp - b"; do
               fail "''${call#* }" "''${call%% *}"
             done
             # Setup that fails also exits 1, but then the search never ran.
@@ -190,7 +192,7 @@ in
               "/bin/bash: line 1: /nope/f: No such file or directory" "(eval):1: no such file or directory: /nope/f"; do
               payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && echo x > /nope/f && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
             done
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (22)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (23)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }

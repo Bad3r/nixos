@@ -562,11 +562,19 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     code = CONTINUED.sub(r"\1 ", shell_code(command)[0].strip())
     last_line = REDIRECT.sub("", (code.splitlines() or [""])[-1])
     statement = STATEMENT_END.split(last_line)[-1]
-    # A pipeline's status is its last command's. After "&&" the status may be an
-    # earlier command's, so everything joined that way must be setup or an answer too.
-    *earlier, last = [PIPE.split(part)[-1].lstrip(" \t(") for part in statement.split("&&")]
-    return bool(answer.match(last)) and all(
-        SETUP.match(part) or answer.match(part) for part in earlier
+    pipelines = [
+        [stage.lstrip(" \t(") for stage in PIPE.split(part)] for part in statement.split("&&")
+    ]
+    if not answer.match(pipelines[-1][-1]):
+        return False
+    # A pipeline's status is its last command's, or with pipefail any command's: then a
+    # message may explain an earlier command's failure, so only a silent exit is an answer.
+    if "pipefail" not in code or not error.partition("\n")[2].strip():
+        pipelines = [stages[-1:] for stages in pipelines]
+    # After "&&" the status may be an earlier command's, so everything joined that way
+    # must be setup or an answer too.
+    return all(
+        SETUP.match(stage) or answer.match(stage) for stages in pipelines for stage in stages
     )
 
 
