@@ -538,7 +538,8 @@ process_branch() {
 	drift=""
 
 	if [[ -n ${upstream} && -n ${pre_fetch_sha[${upstream}]:-} ]]; then
-		if [[ ${pre_fetch_sha[${upstream}]} == "${tip}" ]]; then
+		# A branch behind its upstream has nothing of its own.
+		if git -C "${repo}" merge-base --is-ancestor "${tip}" "${pre_fetch_sha[${upstream}]}" 2>/dev/null; then
 			pushed=verified
 		else
 			pushed=unpushed

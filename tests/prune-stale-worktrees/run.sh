@@ -251,6 +251,25 @@ test_skips_unpushed_commits_without_force() {
 	pass
 }
 
+test_removes_branch_behind_its_upstream() {
+	local out wt
+	make_fixture behind
+	wt="${root}/proj/feat-gamma"
+	add_worktree_branch feat/gamma "${wt}"
+	git -C "${wt}" commit -q --allow-empty -m "commit added on the remote"
+	git -C "${wt}" push -q origin feat/gamma
+	git -C "${wt}" reset -q --hard HEAD^
+	delete_on_origin feat/gamma
+
+	out="${tmpdir}/behind.out"
+	run_sut "${out}" --root "${root}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "behind: expected exit 0, got ${sut_status}" "${out}"
+	assert_contains "${out}" "branch=feat/gamma .*pushed=verified" "behind"
+	assert_dir_absent "${wt}" "behind"
+	assert_branch_absent feat/gamma "behind"
+	pass
+}
+
 test_skips_unpushed_commits_after_an_earlier_fetch() {
 	local out wt
 	make_fixture unpushedfetch
@@ -739,6 +758,7 @@ test_apply_removes_branch_worktree_and_backs_up
 test_protects_master_branch
 test_protects_branch_checked_out_in_primary_worktree
 test_skips_unpushed_commits_without_force
+test_removes_branch_behind_its_upstream
 test_skips_unpushed_commits_after_an_earlier_fetch
 test_force_removes_unpushed_with_backup
 test_skips_dirty_worktree_without_force
