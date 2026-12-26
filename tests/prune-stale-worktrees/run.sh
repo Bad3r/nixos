@@ -458,7 +458,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	git -C "${repo}" commit -q -m "add submodule"
 	git -C "${repo}" push -q origin main
 
-	for kind in commit left-commit named-objects unborn stash unreadable pushed; do
+	for kind in commit left-commit tagged named-objects unborn stash unreadable pushed; do
 		wt="${root}/proj/feat-sub-${kind}"
 		add_worktree_branch "feat/sub-${kind}" "${wt}"
 		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
@@ -467,9 +467,14 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 		init_repo_config "${sub}"
 		sub_git="$(git -C "${sub}" rev-parse --absolute-git-dir)"
 		case "${kind}" in
-		commit | left-commit | named-objects | unborn)
+		commit | left-commit | tagged | named-objects | unborn)
 			git -C "${sub}" commit -q --allow-empty -m "only copy"
 			[[ ${kind} != left-commit ]] || git -C "${sub}" checkout -q origin/main
+			if [[ ${kind} == tagged ]]; then
+				git -C "${sub}" tag only-copy
+				git -C "${sub}" checkout -q origin/main
+				git -C "${sub}" reflog expire --expire=now --all
+			fi
 			[[ ${kind} != unborn ]] || git -C "${sub}" checkout -q --orphan scratch
 			;;
 		stash)
@@ -492,11 +497,11 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
 			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
 		fi
-		for kind in commit left-commit named-objects unborn stash unreadable; do
+		for kind in commit left-commit tagged named-objects unborn stash unreadable; do
 			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
 			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
 		done
-		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 6 ]] ||
+		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 7 ]] ||
 			fail "missing-sub ${mode}: submodule repository deleted" "${out}"
 	done
 	assert_branch_absent feat/sub-pushed "missing-sub"

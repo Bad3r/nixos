@@ -424,7 +424,7 @@ submodule_history() (
 	# The reflog has the commits that a detached HEAD has moved away from.
 	reflog="$(git reflog show --format=%H HEAD --)" || return 1
 	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
-	git log --format="unpushed commit in $2: %h %s" --branches "${commits[@]}" --not --remotes -- &&
+	git log --format="unpushed commit in $2: %h %s" --branches --tags "${commits[@]}" --not --remotes -- &&
 		git stash list --format="stash in $2: %gs"
 )
 

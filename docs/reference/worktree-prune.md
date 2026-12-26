@@ -61,7 +61,9 @@ only surface in the journal, not as a failed unit.
 - A worktree whose directory is gone still has its submodule repositories in the
   main repository, and unregistering it deletes them. When one holds commits or
   stashes that are on no remote, the candidate is skipped as
-  `reason=unpushed-submodule`, also with `--force`.
+  `reason=unpushed-submodule`, also with `--force`. A commit amended before its
+  push counts too. Check the listed commits, then clear the candidate with
+  `git worktree remove <path>`.
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
