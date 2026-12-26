@@ -1009,7 +1009,12 @@ test_usage_error_keeps_its_status_through_a_closed_reader() {
 	done
 }
 
+test_set_body_positional_count() {
+	TMPDIR="${tmpdir}" bash "${SCRIPT_DIR}/set-body.sh"
+}
+
 tests=(
+	test_set_body_positional_count
 	test_help_json_is_a_document
 	test_json_flag_is_position_independent
 	test_text_help_covers_the_document

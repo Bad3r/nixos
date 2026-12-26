@@ -654,8 +654,7 @@ _read_body() {
 	local has_body=0 has_body_file=0
 	_set_flags_has body && has_body=1
 	_set_flags_has body-file && has_body_file=1
-	local sources=$((has_body + has_body_file))
-	((positional > 0)) && sources=$((sources + 1))
+	local sources=$((positional + has_body + has_body_file))
 	((sources == 1)) ||
 		die 1 "${tag}: provide exactly one of <body>, --body, or --body-file"
 
