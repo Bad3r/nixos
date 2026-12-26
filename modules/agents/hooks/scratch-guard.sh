@@ -687,20 +687,41 @@ elideRemote() {
 	flushSegment
 }
 
-if [[ $command == *s[bs][xh]* || $command == *'<<'* || $command == *'#'* ]] &&
-	elideRemote "$command"; then
-	command="$elided"
-fi
+# Drops the text bash leaves unexpanded: bodies of here-documents with a quoted
+# delimiter, single-quoted strings, and comments. Double-quoted strings are
+# matched whole, so an apostrophe inside one does not start a string.
+expandedText() {
+	awk '
+    body { line = $0; sub(/^[ \t]+/, "", line); if (line == delim) body = 0; next }
+    {
+      print
+      line = $0
+      gsub(/<<</, "", line)
+      if (match(line, /<<-?[ \t]*(\047[^\047]+\047|"[^"]+"|\\[A-Za-z_]+)/)) {
+        delim = substr(line, RSTART, RLENGTH)
+        sub(/^<<-?[ \t]*/, "", delim)
+        gsub(/[\047"\\]/, "", delim)
+        body = 1
+      }
+    }
+  ' <<<"$1" | sed -zE "s/(\"([^\"\\\\]|\\\\.)*\")|'[^']*'|(^|[[:space:]])#[^\n]*/\1/g"
+}
 
-# An unset $TMPDIR turns "$TMPDIR/x" into /x. Single-quoted text does not expand.
+# An unset $TMPDIR turns "$TMPDIR/x" into /x. This precedes elideRemote because
+# the local shell also expands the arguments of sbx and ssh.
 # An assignment helps only as its own command or an export: bash expands the
 # arguments of `TMPDIR=dir cmd "$TMPDIR/x"` before it applies the prefix.
 value="(\"[^\"]*\"|'[^']*'|\\\$\([^)]*\)|[^[:space:];&|\"'])*"
 setsTmpdir="\bexport\b[^;&|]*[[:space:]]TMPDIR=|(^|[;&|({[:space:]])TMPDIR=${value}[[:space:]]*($|[;&|)])"
-if [ -z "$hasTmpdir" ] && [ -z "${TMPDIR-}" ] && [ -n "$sessionDir" ] &&
+if [ -z "$hasTmpdir" ] && [ -z "${TMPDIR-}" ] && [ -n "$sessionDir" ] && [[ $command == *TMPDIR* ]] &&
 	! grep -qE -- "$setsTmpdir" <<<"$command" &&
-	sed -E "s/'[^']*'//g" <<<"$command" | grep -E "(^|[^\\\\])\\\$(TMPDIR|\{TMPDIR\})\"?/" >/dev/null; then
+	expandedText "$command" | grep -E "(^|[^\\\\])\\\$(TMPDIR|\{TMPDIR\})\"?/" >/dev/null; then
 	deny "\$TMPDIR is not set in this session, so \"\$TMPDIR/x\" would be /x. Use $sessionDir instead. $hint"
+fi
+
+if [[ $command == *s[bs][xh]* || $command == *'<<'* || $command == *'#'* ]] &&
+	elideRemote "$command"; then
+	command="$elided"
 fi
 
 text="$(sed -E 's#/tmp/\.(X11|ICE)-unix#/allowed-socket#g' <<<"$command")"
