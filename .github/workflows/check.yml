@@ -212,7 +212,8 @@ jobs:
             {
               line = $0
               sub(/#.*/, "", line)
-              if (!inblock && line ~ /^[[:space:]]*imports[[:space:]]*=/) {
+              if (!inblock && match(line, /(^|[.{[:space:]])imports[[:space:]]*=/)) {
+                line = substr(line, RSTART + RLENGTH)
                 inblock = 1
                 depth = 0
               }
@@ -240,14 +241,16 @@ jobs:
               }
             }
           '
-          # Self-test against a known violation so a broken awk cannot
+          # Self-test against known violations so a broken awk cannot
           # produce a vacuous pass.
-          selftest=$(printf '{\n  imports = [\n    ./x.nix\n  ];\n}\n' \
-            | awk "$detector")
-          if [ -z "$selftest" ]; then
-            echo "literal-import detector self-test found nothing" >&2
-            exit 1
-          fi
+          for sample in '{\n  imports = [\n    ./x.nix\n  ];\n}\n' \
+            '{ flake.nixosModules.a.imports = [ ./x.nix ]; }\n' \
+            '{ a = { imports = [ ./x.nix ]; }; }\n'; do
+            if [ -z "$(printf '%b' "$sample" | awk "$detector")" ]; then
+              echo "literal-import detector self-test found nothing in: $sample" >&2
+              exit 1
+            fi
+          done
           violations=$(find modules/ -name '*.nix' -print0 | \
             xargs -0 -r awk "$detector")
           if [ -n "$violations" ]; then
