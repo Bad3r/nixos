@@ -139,10 +139,12 @@ def _joined(items: Iterable[bytes]) -> bytes:
 
 def main() -> int:
     """Restore what the index has; leave the user's own changes in place."""
-    revision = sys.argv[1]
+    revision, started_from = sys.argv[1:]
     changes = _changes(revision)
-    if _index_is_updated(changes):
-        _git("update-ref", "HEAD", revision)
+    head = _git("rev-parse", "HEAD").decode().strip()
+    # A commit made since the update stopped needs its backup before the branch moves.
+    if head == started_from and _index_is_updated(changes):
+        _git("update-ref", "HEAD", revision, started_from)
         return 0
     cached = _git_paths("ls-files", "--cached")
     written = _written(revision, changes)

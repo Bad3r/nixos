@@ -219,9 +219,10 @@ pkgs.writeShellApplication {
 
     update_mark="$dir/.git/git-mirror-update"
     if [ -e "$update_mark" ]; then
-      target="$(cat "$update_mark")"
+      # A mark of an older version names only the target.
+      read -r target started_from < "$update_mark" || true
       if git -C "$dir" cat-file -e "$target^{commit}"; then
-        env -C "$dir" python3 ${./_mirror-recover-update.py} "$target" || { log "$spec: cannot recover an unfinished update"; exit 1; }
+        env -C "$dir" python3 ${./_mirror-recover-update.py} "$target" "$started_from" || { log "$spec: cannot recover an unfinished update"; exit 1; }
         local_sha=$(git -C "$dir" rev-parse HEAD)
       fi
     fi
@@ -253,7 +254,7 @@ pkgs.writeShellApplication {
           refs/heads/git-mirror/backup-* | tail -n +"$max_backups" | \
           xargs -r -I{} git -C "$dir" branch -D {} 2>/dev/null || true
       fi
-      printf '%s\n' "$remote_sha" > "$update_mark"
+      printf '%s %s\n' "$remote_sha" "$local_sha" > "$update_mark"
       # A power loss must not keep the updated files and lose the mark.
       sync "$update_mark" "$dir/.git" || { log "$spec: flush failed"; exit 1; }
       git -C "$dir" -c submodule.recurse=false -c core.fsync=added reset --keep "$remote_sha" || { log "$spec: update failed"; exit 1; }

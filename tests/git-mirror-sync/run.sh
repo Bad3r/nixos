@@ -427,6 +427,23 @@ sync_ok
 [[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a staged edit'
 printf '%s\n' 'ok: an update is finished although something was staged since'
 
+new_case committed-since
+advance
+touch "$mirror/.git/refs/heads/main.lock"
+if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the branch moved despite its lock'; fi
+rm "$mirror/.git/refs/heads/main.lock"
+printf 'committed since\n' >"$mirror/source.txt"
+git -C "$mirror" commit -qam 'local commit'
+saved="$(git -C "$mirror" rev-parse HEAD)"
+printf 'staged since\n' >"$mirror/source.txt"
+git -C "$mirror" add source.txt
+sync_ok
+[[ -n $(git -C "$mirror" for-each-ref --points-at "$saved" 'refs/heads/git-mirror/backup-*') ]] || fail 'a commit made after the stopped update is on no branch'
+[[ $(git -C "$mirror" show stash:source.txt) == 'staged since' ]] || fail 'an edit staged after that commit was lost'
+[[ $(<"$mirror/source.txt") == updated ]] || fail 'the update after a local commit was not finished'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a local commit'
+printf '%s\n' 'ok: a commit made after a stopped update is backed up'
+
 new_case checked-out-backup
 git -C "$mirror" commit -q --allow-empty -m 'local commit'
 advance
