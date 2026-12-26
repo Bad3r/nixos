@@ -21,7 +21,9 @@ usage: ${prog_name} [options]
 
 Detects local branches whose upstream tracking branch is gone after
 'git fetch --all --prune', then removes the matching worktree under the
-scanned roots and deletes the local branch. Dry-run unless --apply.
+scanned roots and deletes the local branch. Also unregisters worktrees with a
+detached HEAD whose directory is gone, unless Git holds unsaved work of theirs.
+Dry-run unless --apply.
 
 options:
   --apply                     perform safe deletions (default: dry-run)
@@ -249,13 +251,17 @@ branch_matches_filters() {
 # Discovery: map worktree directories under the roots to their owning
 # repositories (the main worktree that holds the shared .git directory).
 declare -A repo_set=()
+declare -A found_git_dirs=() # Git directories of the worktrees that the scan found
 
 register_worktree_dir() {
-	local dir common_dir owner
+	local dir common_dir git_dir owner
 	dir="$1"
 	if ! common_dir="$(git -C "${dir}" rev-parse --git-common-dir 2>/dev/null)"; then
 		record_orphan "${dir}" broken-gitdir
 		return
+	fi
+	if git_dir="$(git -C "${dir}" rev-parse --absolute-git-dir)"; then
+		found_git_dirs["$(canonical "${git_dir}")"]=1
 	fi
 	if [[ ${common_dir} != /* ]]; then
 		common_dir="${dir}/${common_dir}"
@@ -324,6 +330,7 @@ pull_heads_loaded=false
 declare -A branch_in_use=() # branch -> worktree that rebases or bisects it
 declare -A branch_worktree=()
 declare -A worktree_locked=()
+declare -A worktree_detached=()   # resolved paths
 declare -A worktree_registered=() # resolved path -> path as Git has it
 main_worktree=""
 main_branch=""
@@ -407,16 +414,22 @@ fetch_remotes() {
 }
 
 # is_on_remote <repo> <tip>
-# True when a remote branch contains the tip or a pull request has it as its
-# head. GitHub keeps refs/pull/<n>/head after the branch is deleted, in the
-# repository that the pull request was opened against.
+# True when a remote branch contains the tip or a pull request has it as its head.
 is_on_remote() {
-	local repo remote tip missing heads sha
+	local repo tip missing
 	repo="$1"
 	tip="$2"
 	missing="$(printf '%s\n' "${tip}" "${remote_tips[@]/#/^}" |
 		git -C "${repo}" rev-list --max-count=1 --stdin)" || return 1
-	[[ -n ${missing} ]] || return 0
+	[[ -z ${missing} ]] || is_pull_head "${repo}" "${tip}"
+}
+
+# is_pull_head <repo> <commit>
+# GitHub keeps refs/pull/<n>/head after the branch is deleted, in the repository
+# that the pull request was opened against.
+is_pull_head() {
+	local repo remote heads sha
+	repo="$1"
 	if [[ ${pull_heads_loaded} == false ]]; then
 		pull_heads_loaded=true
 		while IFS= read -r remote; do
@@ -429,7 +442,7 @@ is_on_remote() {
 			done <<<"${heads}"
 		done < <(git -C "${repo}" remote)
 	fi
-	[[ -n ${pull_heads["${tip}"]:-} ]]
+	[[ -n ${pull_heads["$2"]:-} ]]
 }
 
 load_worktree_map() {
@@ -437,6 +450,7 @@ load_worktree_map() {
 	repo="$1"
 	branch_worktree=()
 	worktree_locked=()
+	worktree_detached=()
 	worktree_registered=()
 	main_worktree=""
 	main_branch=""
@@ -452,6 +466,9 @@ load_worktree_map() {
 				main_worktree="${current_path}"
 				first=false
 			fi
+			;;
+		detached)
+			worktree_detached["${current_path}"]=1
 			;;
 		branch\ refs/heads/*)
 			branch_worktree["${entry#branch refs/heads/}"]="${current_path}"
@@ -498,31 +515,64 @@ linked_worktree_path() {
 	readlink -m -- "${link%/.git}"
 }
 
+# worktree_admin_dir <repo> <path>
+# Prints the directory, with a trailing slash, where Git keeps a linked worktree's state.
+worktree_admin_dir() {
+	local common_dir admin_dir worktree
+	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 1
+	for admin_dir in "${common_dir}"/worktrees/*/; do
+		worktree="$(linked_worktree_path "${admin_dir}")" || continue
+		if [[ ${worktree} == "$(readlink -m -- "$2")" ]]; then
+			printf '%s\n' "${admin_dir}"
+			return
+		fi
+	done
+	return 1
+}
+
+# was_moved <admin dir>
+# True when the scan found the worktree elsewhere: it was moved without
+# "git worktree move" and still works.
+was_moved() {
+	[[ -n ${found_git_dirs["$(canonical "$1")"]:-} ]]
+}
+
 # missing_worktree_history <repo> <registered path>
 # What Git keeps for a missing worktree and deletes when it is unregistered: staged
 # changes, the autostash of a rebase or merge, and submodule commits and stashes that are on no remote.
 missing_worktree_history() {
-	local common_dir admin_dir worktree git_dir name
-	common_dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" || return 1
-	for admin_dir in "${common_dir}"/worktrees/*/; do
-		worktree="$(linked_worktree_path "${admin_dir}")" || continue
-		[[ ${worktree} == "$(readlink -m -- "$2")" ]] || continue
-		set_aside_changes "${admin_dir%/}" ""
-		staged_changes "${admin_dir%/}" ""
-		[[ -d ${admin_dir}modules ]] || return 0
-		while IFS= read -r -d '' git_dir; do
-			git_dir="${git_dir%/HEAD}"
-			[[ -d ${git_dir}/objects ]] || continue
-			name="${git_dir#"${admin_dir}modules/"}"
-			set_aside_changes "${git_dir}" " in ${name}"
-			staged_changes "${git_dir}" " in ${name}"
-			submodule_history "${git_dir}" "${name}" ||
-				printf 'unreadable history in %s\n' "${git_dir}"
-		done < <(find "${admin_dir}modules" -name HEAD -print0)
-		wait "$!"
-		return
-	done
-	return 1
+	local admin_dir git_dir name
+	admin_dir="$(worktree_admin_dir "$1" "$2")" || return 1
+	set_aside_changes "${admin_dir%/}" ""
+	staged_changes "${admin_dir%/}" ""
+	[[ -d ${admin_dir}modules ]] || return 0
+	while IFS= read -r -d '' git_dir; do
+		git_dir="${git_dir%/HEAD}"
+		[[ -d ${git_dir}/objects ]] || continue
+		name="${git_dir#"${admin_dir}modules/"}"
+		set_aside_changes "${git_dir}" " in ${name}"
+		staged_changes "${git_dir}" " in ${name}"
+		submodule_history "${git_dir}" "${name}" ||
+			printf 'unreadable history in %s\n' "${git_dir}"
+	done < <(find "${admin_dir}modules" -name HEAD -print0)
+	wait "$!"
+}
+
+# detached_history <repo> <registered path> [<pushed commit>...]
+# Commits that HEAD of a missing worktree is or was on, and that no branch, tag
+# or remote has. Its reflog goes with the worktree.
+detached_history() {
+	local admin_dir reflog
+	local -a commits pushed=("${@:3}")
+	admin_dir="$(worktree_admin_dir "$1" "$2")" || return 1
+	local -x GIT_DIR="${admin_dir%/}" GIT_WORK_TREE=/
+	# Git ignores a reflog that it cannot open.
+	[[ ! -e ${GIT_DIR}/logs || (-d ${GIT_DIR}/logs && -x ${GIT_DIR}/logs) ]] || return 1
+	[[ ! -e ${GIT_DIR}/logs/HEAD || (-f ${GIT_DIR}/logs/HEAD && -r ${GIT_DIR}/logs/HEAD) ]] || return 1
+	reflog="$(git reflog show --format=%H HEAD --)" || return 1
+	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
+	printf '%s\n' "${commits[@]}" "${remote_tips[@]/#/^}" "${pushed[@]/#/^}" |
+		git log --format='%H %s' --stdin --not --branches --tags
 }
 
 # set_aside_changes <git dir> <suffix for the message>
@@ -686,7 +736,7 @@ delete_branch() {
 }
 
 process_branch() {
-	local repo branch tip worktree missing_path missing_history pushed drift reason status_class
+	local repo branch tip worktree admin_dir missing_path missing_history pushed drift reason status_class
 	repo="$1"
 	branch="$2"
 	tip="$3"
@@ -755,6 +805,11 @@ process_branch() {
 		fi
 		if [[ ! -d ${worktree} ]]; then
 			missing_path="${worktree}"
+			if admin_dir="$(worktree_admin_dir "${repo}" "${worktree_registered[${missing_path}]}")" && was_moved "${admin_dir}"; then
+				record_branch "${repo}" "${branch}" "${worktree}" skipped moved "${pushed}" ""
+				count_blocked=$((count_blocked + 1))
+				return
+			fi
 			worktree=missing
 			if ! missing_history="$(missing_worktree_history "${repo}" "${worktree_registered[${missing_path}]}")"; then
 				missing_history+="${missing_history:+$'\n'}unreadable submodule history"
@@ -836,6 +891,65 @@ process_branch() {
 	count_removed=$((count_removed + 1))
 }
 
+# process_detached <repo>
+# A missing worktree with a detached HEAD belongs to no branch, so the branches
+# never lead to it.
+process_detached() {
+	local repo path registered admin_dir operation reason commits commit history
+	local -a pushed
+	repo="$1"
+	# --include asks for branches.
+	[[ ${#include_globs[@]} -eq 0 ]] || return 0
+	for path in "${!worktree_detached[@]}"; do
+		[[ ! -d ${path} && ${path} != "${main_worktree}" && -z ${worktree_locked[${path}]:-} ]] || continue
+		is_under_roots "${path}" || continue
+		registered="${worktree_registered[${path}]}"
+		admin_dir="$(worktree_admin_dir "${repo}" "${registered}")" || continue
+		! was_moved "${admin_dir}" || continue
+		reason=""
+		# An unfinished operation also detaches HEAD, and its state is only there.
+		for operation in rebase-merge rebase-apply BISECT_START sequencer {MERGE,CHERRY_PICK,REVERT}_HEAD; do
+			[[ ! -e ${admin_dir}${operation} ]] || reason=in-use
+		done
+
+		if ! history="$(missing_worktree_history "${repo}" "${registered}")"; then
+			history+="${history:+$'\n'}unreadable history"
+		fi
+		if commits="$(detached_history "${repo}" "${registered}")"; then
+			pushed=()
+			while read -r commit _; do
+				if [[ -n ${commit} ]] && is_pull_head "${repo}" "${commit}"; then
+					pushed+=("${commit}")
+				fi
+			done <<<"${commits}"
+			[[ ${#pushed[@]} -eq 0 ]] ||
+				commits="$(detached_history "${repo}" "${registered}" "${pushed[@]}")" ||
+				commits="unreadable history"
+		else
+			commits="unreadable history"
+		fi
+		[[ -z ${commits} ]] || history+="${history:+$'\n'}commits on no branch: ${commits}"
+		if [[ -n ${history} ]]; then
+			error_msg "keeping missing worktree ${path}: ${history}"
+			reason="${reason:-unsaved}"
+		fi
+		if [[ -n ${reason} ]]; then
+			record_branch "${repo}" "(detached)" "${path}" skipped "${reason}" "" ""
+			count_blocked=$((count_blocked + 1))
+		elif [[ ${mode} == dry-run ]]; then
+			record_branch "${repo}" "(detached)" "${path}" would-remove "" "" ""
+			count_would_remove=$((count_would_remove + 1))
+		elif git -C "${repo}" worktree remove "${registered}"; then
+			remove_empty_container "${path}"
+			record_branch "${repo}" "(detached)" "${path}" removed "" "" ""
+			count_removed=$((count_removed + 1))
+		else
+			record_branch "${repo}" "(detached)" "${path}" skipped worktree-remove-failed "" ""
+			count_blocked=$((count_blocked + 1))
+		fi
+	done
+}
+
 process_repo() {
 	local repo branch upstream track tip
 	repo="$1"
@@ -859,6 +973,9 @@ process_repo() {
 
 	load_worktree_map "${repo}"
 	repo_default_branch="$(default_branch_of "${repo}")"
+
+	# Before the branches, because a branch that goes can hold its commits.
+	process_detached "${repo}"
 
 	# %1f (unit separator) keeps empty fields intact; tab would collapse as
 	# IFS whitespace and shift fields for branches without an upstream.
@@ -928,7 +1045,7 @@ if ${json_output}; then
         path: $r[0],
         fetch: $r[1],
         branches: (rows($branches) | map(select(.[0] == $r[0]) | {
-          branch: .[1],
+          branch: (if .[1] == "(detached)" then null else .[1] end),
           worktree: (if .[2] == "none" then null else .[2] end),
           state: .[3],
           reason: opt(.[4]),
