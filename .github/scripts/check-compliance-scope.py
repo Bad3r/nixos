@@ -247,6 +247,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/lib/octicons/",
         "modules/stylix/",
     ),
+    "workloads-vm-sleep-unit": (
+        "modules/workloads/vms/sleep.nix",
+        "modules/workloads/vms/_vm-sleep.py",
+        "modules/workloads/vms/_vm-sleep-test.py",
+    ),
     "script-tests-agents-scratch-sweep": (
         "modules/meta/script-tests.nix",
         "tests/agents-scratch-sweep/",
