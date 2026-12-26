@@ -4,13 +4,15 @@
 
 Subcommands, each reading its hook payload on stdin:
   log-failure  PostToolUseFailure: append the failed call to the session log.
+  log-edit     PostToolUse of an edit tool: record the state it left each file in.
   round-start  UserPromptSubmit: snapshot the git working tree.
   round-end    Stop: show the files changed and calls failed this round, and
                send the agent back once to account for them.
 
-Antigravity runs log-failure on every PostToolUse, round-start on each
-PreInvocation, and round-end on Stop; from_antigravity maps its payloads onto
-the Claude Code fields the handlers read, and to_antigravity maps the reply.
+Antigravity runs log-failure on every PostToolUse, log-edit after its edit
+tools, round-start on each PreInvocation, and round-end on Stop;
+from_antigravity maps its payloads onto the Claude Code fields the handlers
+read, and to_antigravity maps the reply.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import json
 import os
 import re
 import selectors
+import stat
 import subprocess
 import sys
 import tempfile
@@ -43,8 +46,38 @@ PORCELAIN_PREFIX = 3
 NO_MATCH = re.compile(
     r"(?:^|[|;&]\s*)(?:grep|rg|egrep|fgrep|diff|test|\[|git\s+(?:diff|grep))(?:\s|$)[^|;&]*$",
 )
+# One piece of shell code. An unclosed quote runs to the end, as in bash.
+SHELL_TOKEN = re.compile(
+    r"""
+    (?P<dropped>\\\n | (?<![^\s;&|()])\#[^\n]*)
+    | (?P<masked>\\. | \$'(?:\\.|[^'\\])*+(?:'|\Z) | '[^']*(?:'|\Z))
+    | (?P<heredoc>(?<!<)<<(?P<tabs>-?)[ \t]*\\?(?P<quote>['"]?)(?P<tag>[A-Za-z_][\w.-]*)(?P=quote))
+    | (?P<quoted>")
+    | (?P<substitution>\$\()
+    | (?P<newline>\n)
+    | (?P<code>.)
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+# The rest of a double-quoted string, up to its end or its next command substitution.
+QUOTED_TEXT = re.compile(
+    r'(?:\\.|\$(?!\()|[^"\\$])*+(?:(?P<substitution>\$\()|"|\\?\Z)',
+    re.DOTALL,
+)
 REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+|&>")
+ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
+# A line that says what went wrong: "error: ...", "ValueError: ...", "FAILED ...".
+ERROR_LINE = re.compile(
+    r"(?:^|[\s:\]])[\w.]*(?:error|exception|fatal|panic)(?:\[\w+\])?:\s*\S"
+    r"|^failed\b|\bpanicked at\b",
+    re.IGNORECASE,
+)
+TRACEBACK = "Traceback (most recent call last):"
 INPUT_KEYS = ("command", "cmd", "file_path", "path", "url", "pattern", "code")
+EDIT_PATH_KEYS = ("file_path", "notebook_path", "path")
+PATCH_PATH = re.compile(
+    r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE
+)
 SHELL_TOOLS = frozenset({"Bash", "run_command"})
 # Antigravity reports a command's exit status only in the result text.
 AGY_EXIT = re.compile(r"^Command exited with code (\d+)\.$", re.MULTILINE)
@@ -223,7 +256,7 @@ def repo_path(top: Path, rel: str) -> Path:
 
 
 def path_state(path: Path, *, hash_content: bool = True) -> str:
-    """Fingerprint one dirty path: content hash, size and mtime, link target, or nested repo."""
+    """Fingerprint one dirty path: mode and content, size and mtime, link target, or nested repo."""
     try:
         if path.is_symlink():
             return "link:" + str(path.readlink())
@@ -234,9 +267,11 @@ def path_state(path: Path, *, hash_content: bool = True) -> str:
             return "dir:" + digest
         if path.is_file():
             info = path.stat()
+            # The owner's execute bit is the only permission git tracks.
+            mode = "exec:" if info.st_mode & stat.S_IXUSR else ""
             if not hash_content or info.st_size > HASH_MAX_BYTES:
-                return f"stat:{info.st_size}:{info.st_mtime_ns}"
-            return hashlib.sha256(path.read_bytes()).hexdigest()
+                return f"{mode}stat:{info.st_size}:{info.st_mtime_ns}"
+            return mode + hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError as error:
         return f"unreadable:{error.errno}"
     return "absent"
@@ -396,6 +431,28 @@ def first_line(text: object, limit: int = 200) -> str:
     return ""
 
 
+def error_line(output: str, limit: int = 200) -> str:
+    """The line of a failed command's output that names the error, or its last line."""
+    last = named = ""
+    traceback_indent: int | None = None
+    for line in ANSI_STYLE.sub("", output).splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        last = text
+        indent = len(line) - len(line.lstrip())
+        if text == TRACEBACK:
+            traceback_indent = indent
+        elif traceback_indent is not None:
+            # The exception follows the deeper frames, whatever its name.
+            if indent <= traceback_indent:
+                traceback_indent = None
+                named = text
+        elif ERROR_LINE.search(text):
+            named = text
+    return (named or last)[:limit]
+
+
 def span(text: object, limit: int = 160) -> str:
     """First and last non-blank lines of text; the last one decides a script's exit."""
     lines = [line.strip() for line in str(text).splitlines() if line.strip()]
@@ -421,6 +478,56 @@ def tool_command(tool_input: object) -> str:
     return ""
 
 
+def quoted_end(text: str, pos: int) -> int:
+    """The position after the double-quoted string whose text starts at pos."""
+    while match := QUOTED_TEXT.match(text, pos):
+        pos = match.end()
+        if not match["substitution"]:
+            break
+        _, pos = shell_code(text, pos, nested=True)
+    return pos
+
+
+def heredoc_end(text: str, pos: int, heredoc: re.Match[str]) -> int:
+    """The position after a heredoc body that starts at pos, or pos when nothing ends it."""
+    indent = r"\t*" if heredoc["tabs"] else ""
+    end = re.compile(rf"^{indent}{re.escape(heredoc['tag'])}$", re.MULTILINE).search(text, pos)
+    return end.end() if end else pos
+
+
+def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, int]:
+    """The shell code from pos, and where it ends: at its closing parenthesis when nested.
+
+    Quoted text and command substitutions become "_"; comments and heredoc
+    bodies are dropped, so any operator left belongs to the code itself. Code
+    quoted for another program, such as an ssh host's shell, is not read.
+    """
+    code: list[str] = []
+    heredocs: list[re.Match[str]] = []
+    depth = 0
+    while match := SHELL_TOKEN.match(text, pos):
+        pos = match.end()
+        piece = match[0]
+        if match["code"]:
+            depth += (piece == "(") - (piece == ")")
+            if nested and depth < 0:
+                break
+        elif match["newline"]:
+            for heredoc in heredocs:
+                pos = heredoc_end(text, pos, heredoc)
+            heredocs.clear()
+        else:
+            piece = "" if match["dropped"] else "_"
+            if match["heredoc"]:
+                heredocs.append(match)
+            elif match["quoted"]:
+                pos = quoted_end(text, pos)
+            elif match["substitution"]:
+                _, pos = shell_code(text, pos, nested=True)
+        code.append(piece)
+    return "".join(code), pos
+
+
 def log_failure(payload: Json) -> Json | None:
     """Append one failed tool call to the session log."""
     agent = str(payload.get("agent_type") or "main")
@@ -429,15 +536,16 @@ def log_failure(payload: Json) -> Json | None:
     error = str(payload.get("error") or "")
     tool_input: object = payload.get("tool_input")
     command = tool_command(tool_input)
-    last_command = REDIRECT.sub("", (command.strip().splitlines() or [""])[-1])
+    last_command = REDIRECT.sub("", (shell_code(command)[0].strip().splitlines() or [""])[-1])
     exit_match = re.match(r"Exit code (\d+)", error)
-    detail = error.split("\n", 1)[-1] if exit_match else error
+    # A command's error follows its other output; any other tool leads with it.
+    detail = error_line(error.partition("\n")[2]) if exit_match else first_line(error)
     entry = {
         "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "agent": agent,
         "tool": payload.get("tool_name"),
         "input": describe_input(tool_input),
-        "error": first_line(detail) or first_line(error),
+        "error": detail or first_line(error),
         "exit": int(exit_match.group(1)) if exit_match else None,
         "benign": bool(
             payload.get("tool_name") in SHELL_TOOLS
@@ -449,6 +557,77 @@ def log_failure(payload: Json) -> Json | None:
     with (state_dir(payload) / "failures.jsonl").open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
     return None
+
+
+def edited_paths(payload: Json) -> list[Path]:
+    """Absolute paths an edit tool call names, with symlinked directories resolved."""
+    tool_input = payload.get("tool_input")
+    if payload.get("tool_name") == "apply_patch":
+        names = [name.strip() for name in PATCH_PATH.findall(tool_command(tool_input))]
+    elif isinstance(tool_input, dict):
+        fields = cast("Json", tool_input)
+        names = [str(fields[key]) for key in EDIT_PATH_KEYS if fields.get(key)][:1]
+    else:
+        names = []
+    paths = [Path(str(payload.get("cwd") or Path.cwd())) / name for name in names]
+    return [path.parent.resolve() / path.name for path in paths]
+
+
+def log_edit(payload: Json) -> Json | None:
+    """Record the state an edit tool call left each of its files in."""
+    now = time.time()
+    lines = [
+        json.dumps({"time": now, "path": str(path), "state": path_state(path)}) + "\n"
+        for path in edited_paths(payload)
+    ]
+    if lines:
+        with (state_dir(payload) / "edits.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write("".join(lines))
+    return None
+
+
+def logged_edits(log_path: Path, since: float) -> dict[str, str]:
+    """The last recorded state of each path a session's edit tools touched since a time."""
+    try:
+        if log_path.stat().st_mtime < since:
+            return {}
+        lines = log_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    edits: dict[str, str] = {}
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("time", 0) >= since:
+            edits[str(entry.get("path"))] = str(entry.get("state"))
+    return edits
+
+
+def edited_elsewhere(directory: Path, files: list[str], start: Json | None) -> set[str]:
+    """Changed files that are as another session's edit tool left them during this round.
+
+    A file this session's own edit tools touched is never one of them.
+    """
+    since = start.get("time") if start else None
+    if start is None or not files or not isinstance(since, float):
+        return set()
+    top = Path(str(start["top"]))
+    own_log = directory / "edits.jsonl"
+    own = logged_edits(own_log, since)
+    others = [
+        logged_edits(log, since)
+        for log in (SCRATCH / "sessions").glob("*/hooks/round-report/edits.jsonl")
+        if log != own_log
+    ]
+    elsewhere: set[str] = set()
+    for name in files:
+        path = str(top / name)
+        states = {edits[path] for edits in others if path in edits}
+        if states and path not in own and path_state(Path(path)) in states:
+            elsewhere.add(name)
+    return elsewhere
 
 
 def log_line_count(log_path: Path) -> int:
@@ -468,7 +647,9 @@ def round_start(payload: Json) -> Json | None:
     state_path = directory / "state.json"
     state = read_state(state_path)
     state["cursor"] = log_line_count(directory / "failures.jsonl")
-    state["starts"] = {round_key(payload): snapshot(cwd)}
+    started = time.time()
+    start = snapshot(cwd)
+    state["starts"] = {round_key(payload): start and start | {"time": started}}
     write_state(state_path, state)
     return None
 
@@ -552,9 +733,11 @@ def round_end(payload: Json) -> Json | None:
         if start
         else None
     )
+    changed = changed_files(start, end)
+    elsewhere = edited_elsewhere(directory, changed, start)
     output = round_output(
         payload,
-        changed_files(start, end),
+        ([f for f in changed if f not in elsewhere], sorted(elsewhere)),
         failures,
         log_path,
         top=str(start["top"]) if start else None,
@@ -595,17 +778,22 @@ def display_path(path: str) -> str:
 
 def round_output(
     payload: Json,
-    files: list[str],
+    changed: tuple[list[str], list[str]],
     failures: list[Json],
     log_path: Path,
     *,
     top: str | None = None,
 ) -> Json | None:
-    """The round report, with a block when files or failures are unaccounted for."""
-    if not files and not failures:
+    """The round report, with a block when files or failures are unaccounted for.
+
+    changed holds the files to account for, then those another session edited.
+    """
+    files, elsewhere = changed
+    if not files and not elsewhere and not failures:
         return None
 
     display_files = [display_path(f) for f in files]
+    elsewhere_files = [display_path(f) for f in elsewhere]
     display_top = display_path(top) if top else None
     failure_lines = [
         f"{e.get('agent')} {e.get('tool')}: {e.get('input')} -> {e.get('error') or 'failed'}"
@@ -615,6 +803,9 @@ def round_output(
     if display_files:
         shown.append(f"Files changed this round ({len(display_files)}):")
         shown += [f"  {f}" for f in capped(display_files)]
+    if elsewhere_files:
+        shown.append(f"Files another session edited this round ({len(elsewhere_files)}):")
+        shown += [f"  {f}" for f in capped(elsewhere_files)]
     if failures:
         shown.append(
             f"Failed tool calls this round ({len(failures)}), log {display_path(str(log_path))}:",
@@ -709,7 +900,8 @@ def from_antigravity(command: str, payload: Json) -> Json | None:
         return None
     call_fields = cast("Json", call)
     error = agy_failure(call_fields, payload)
-    if error is None:
+    # log-failure records failed calls, log-edit completed ones.
+    if (error is None) == (command == "log-failure"):
         return None
     args = call_fields.get("args")
     tool_input = (
@@ -727,7 +919,12 @@ def to_antigravity(output: Json | None) -> Json | None:
     return {"decision": "continue", "reason": f"{output['systemMessage']}\n\n{output['reason']}"}
 
 
-HANDLERS = {"log-failure": log_failure, "round-start": round_start, "round-end": round_end}
+HANDLERS = {
+    "log-failure": log_failure,
+    "log-edit": log_edit,
+    "round-start": round_start,
+    "round-end": round_end,
+}
 
 
 def main() -> None:

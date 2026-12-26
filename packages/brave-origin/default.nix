@@ -142,11 +142,7 @@ let
     ]
     ++ lib.optional enableVulkan "Vulkan";
 
-  disableFeatures = [
-    "OutdatedBuildDetector"
-  ]
-  # https://github.com/brave/brave-browser/issues/20935
-  ++ lib.optional enableVideoAcceleration "UseChromeOSDirectVideoDecoder";
+  disableFeatures = [ "OutdatedBuildDetector" ];
 in
 stdenv.mkDerivation {
   inherit pname version;

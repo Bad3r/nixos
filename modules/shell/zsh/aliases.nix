@@ -37,9 +37,6 @@
         "$" = " ";
         # ua comes from the oh-my-zsh universalarchive plugin.
         archive = "ua";
-        nr = "nix run nixpkgs#";
-        ns = "nix shell nixpkgs#";
-        np = "nix profile install nixpkgs#";
       };
 
       navigation = {

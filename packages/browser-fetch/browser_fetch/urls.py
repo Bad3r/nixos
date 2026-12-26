@@ -131,13 +131,15 @@ def check_url(url: str) -> str:
 _KEEP = "/!$&'()*+,;=:@~-._"
 
 
-def canonical(url: str) -> str:
+def canonical(url: str, *, decode: bool = True) -> str:
     """The URL with spelling differences gone, for comparing two that name one resource.
 
     The scheme and host are lowercased, the host in A-labels, a default port
     and the fragment are dropped, an empty path is "/", and the path and
     query are decoded and encoded again, so Firefox's percent-encoding of a
-    Unicode path matches the URL as written.
+    Unicode path matches the URL as written. Without decode an escape stays
+    as it is, so %2F in a path is no slash and the relative links of two
+    equal URLs resolve alike.
     """
     try:
         parts = urlsplit(url)
@@ -148,8 +150,12 @@ def canonical(url: str) -> str:
     scheme = parts.scheme.lower()
     named = f"[{host}]" if ":" in host else host
     netloc = named if port in {None, DEFAULT_PORTS.get(scheme)} else f"{named}:{port}"
-    path = quote(unquote(parts.path or "/"), safe=_KEEP)
-    query = quote(unquote(parts.query), safe=_KEEP + "?")
+    if decode:
+        parts = parts._replace(path=unquote(parts.path), query=unquote(parts.query))
+    keep = _KEEP if decode else _KEEP + "%"
+    path = quote(parts.path or "/", safe=keep)
+    # Firefox writes an apostrophe in a query as %27.
+    query = quote(parts.query, safe=keep.replace("'", "") + "?")
     return urlunsplit((scheme, netloc, path, query, ""))
 
 

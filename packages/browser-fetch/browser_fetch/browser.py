@@ -11,7 +11,7 @@ import signal
 import subprocess
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from browser_fetch import cookies as jar
 from browser_fetch import curl, display
@@ -33,6 +33,9 @@ FINGERPRINT = "fingerprint.json"
 LOCK = "camoucat.lock"
 PROFILE = "profile"
 HOME = "home"
+# The session's PNG of a page, in the work directory.
+SCREENSHOT = "page.png"
+Screenshot = Literal["window", "full"]
 _PR_SET_PDEATHSIG = 1
 _POLL_SECONDS = 0.1
 _ENV_KEEP = ("LANG", "LC_ALL", "TZ", *curl.PROXY_VARIABLES, *curl.NO_PROXY_VARIABLES)
@@ -96,6 +99,8 @@ class Rendered:
     html: str | None = None
     body: bytes = b""
     blocked: Blocked | None = None
+    # The page's PNG, when one was asked for and taken.
+    screenshot: bytes | None = None
     # What the session could not do that the fetch should report.
     warnings: tuple[str, ...] = ()
 
@@ -142,7 +147,7 @@ def playwright_cookie(cookie: jar.Cookie) -> dict[str, Any]:
 class Camoucat:
     """The fallback browser: one profile and one fingerprint under the state directory."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - what one browser needs
         self,
         tools: Tools,
         state: Path,
@@ -150,13 +155,19 @@ class Camoucat:
         *,
         clock: Callable[[], float] = time.monotonic,
         environ: Mapping[str, str] | None = None,
+        screenshot: Screenshot | None = None,
     ) -> None:
-        """Remember where the state lives; nothing is created yet."""
+        """Remember where the state lives; nothing is created yet.
+
+        With screenshot, a render also returns an image: the part of the
+        page a window shows, or the full page.
+        """
         self.tools = tools
         self.state = state
         self.workdir = workdir
         self.clock = clock
         self.environ = dict(os.environ if environ is None else environ)
+        self.screenshot = screenshot
 
     @property
     def profile(self) -> Path:
@@ -330,6 +341,7 @@ class Camoucat:
                 "url": url,
                 "profile": str(profile),
                 "cookies": [playwright_cookie(c) for c in handed],
+                "screenshot": self.screenshot,
             },
             until,
         )
@@ -352,12 +364,14 @@ class Camoucat:
             html = (self.workdir / "page.html").read_text(encoding="utf-8", errors="surrogatepass")
         else:
             body = (self.workdir / "page.body").read_bytes()
+        shot = (self.workdir / SCREENSHOT).read_bytes() if result.get("screenshot") else None
         return Rendered(
             url=str(result["url"]),
             status=int(result.get("status") or 200),
             content_type=str(result.get("contentType") or "text/html"),
             html=html,
             body=body,
+            screenshot=shot,
             warnings=warnings,
         )
 

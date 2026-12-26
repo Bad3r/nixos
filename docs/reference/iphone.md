@@ -8,7 +8,7 @@ USB integration uses these modules:
 - [ifuse](../../modules/apps/ifuse.nix) mounts the media filesystem and per-app Documents folders through FUSE.
 - [gphoto2](../../modules/apps/gphoto2.nix) supplies scriptable PTP camera-roll import.
 - [Common services](../../modules/hosts/common/services.nix) enables the GVfs AFC and gphoto2 backends.
-- [LocalSend](../../modules/apps/localsend.nix) uses port 53317 for network transfers.
+- [LocalSend](../../modules/apps/localsend.nix) uses port 53317 for network transfers, over a shared `10.x` or `192.168.x` network or the Mesh, not over the phone's own hotspot.
 
 [Common app defaults](../../modules/hosts/common/apps-enable.nix) enables the tools; per-host app overrides can opt out.
 The libimobiledevice and ifuse assertions require usbmuxd to stay enabled.

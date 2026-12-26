@@ -16,8 +16,11 @@
     --nobrowser: Don't open browser window on launch.
     -u, --ui-location: Path to custom webui.
 */
-_:
+{ config, ... }:
 let
+  localAcceptRule = config.flake.lib.nixos._firewallLocalAcceptRule;
+  meshInterface = config.flake.lib.nixos._firewallMeshInterface;
+
   StashModule =
     {
       config,
@@ -41,6 +44,12 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ cfg.package ];
+
+        # Stash binds every interface by default.
+        networking.firewall = {
+          interfaces.${meshInterface}.allowedTCPPorts = [ 9999 ];
+          extraInputRules = localAcceptRule "tcp" [ 9999 ];
+        };
       };
     };
 in

@@ -1,6 +1,6 @@
 # browser-fetch
 
-`browser-fetch` fetches a web page the way Firefox does and prints it as Markdown ([module](../../../modules/apps/browser-fetch.nix), [package](../../../packages/browser-fetch/default.nix)).
+`browser-fetch` fetches a web page the way Firefox does and prints it as Markdown, or with `--raw` as its source, which is the DOM when Camoucat rendered it ([module](../../../modules/apps/browser-fetch.nix), [package](../../../packages/browser-fetch/default.nix)).
 It requests the page through curl-impersonate's Firefox profile, which sets the TLS handshake, the HTTP/2 settings and the headers.
 Once a render or login has drawn the fingerprint of the current Camoucat release, the User-Agent and Accept-Language are the fingerprint's instead, so cookies Camoucat earned hold for curl too; until then curl sends its profile's own ([Camoucat's state](#camoucats-state)).
 curl, Camoucat and [kagi-search](../kagi-search/README.md) share one cookie jar under the profile lock, the `cookies.sqlite` of Camoucat's profile, so what one earns, the others send.
@@ -22,7 +22,7 @@ The [package](../../../packages/camoucat/default.nix) checks at build time that 
    browser-fetch --json https://nixos.org/
    ```
 
-Verify that the record's `via` is `curl` and its `status` is `200`.
+Verify that the record's `via` is `curl` and its `status` is `200`; when redirects end on another URL, `finalUrl` names it.
 
 ## Sign in to a site
 
@@ -84,7 +84,7 @@ The browser navigates only once the guard addon that cancels it reports its list
 A navigation that never commits a document is a browser failure, not an empty page.
 Firefox shows its own error page for an empty 4xx or 5xx document, which comes back at once with that status; any other Firefox error page, such as an unreachable proxy's, is a browser failure.
 
-Force or skip the browser:
+Force or skip the browser, or [take a screenshot](screenshots.md):
 
 ```sh
 browser-fetch --browser always https://example.org/
@@ -113,9 +113,9 @@ rm -r "${XDG_STATE_HOME:-$HOME/.local/state}/browser-fetch"
 ## Content types
 
 HTML, from curl or the browser, is converted with markitdown's HTML converter after `noscript`, `iframe` and `template` elements are removed.
-PDF, Word, PowerPoint, Excel and EPUB documents go through markitdown's document converters, from the fetched bytes only.
+PDF, Word, PowerPoint, Excel and EPUB documents go through markitdown's document converters, from the fetched bytes only; the built-in WebFetch gives its model the raw bytes.
 Other text, such as JSON, XML, CSV and Markdown, passes through as it came.
-Every binary body is also saved under `~/.cache/browser-fetch/` with mode 0600.
+Every binary body is also saved with mode 0600, under `~/.cache/browser-fetch/` or the directory `--save-dir` names.
 Each conversion runs in a child process that is killed at the fetch's deadline.
 
 ## Claude Code WebFetch
@@ -125,8 +125,8 @@ It runs `/run/current-system/sw/bin/browser-fetch`, so each switch moves it to t
 It follows Claude Code's own WebFetch: the haiku prompt, the 100,000-character cap, `offset` paging, and the redirect, HTTP error and binary notes.
 It preapproves no site, so every page, Markdown included, goes to haiku with the quote rules the built-in gives sites it does not preapprove.
 A same-host redirect is followed even out of a documentation path the built-in preapproves.
-It makes no domain safety check against `api.anthropic.com`.
-It fetches `localhost` and other hostnames without a dot, which the built-in refuses, and every address like any other.
+Binary bodies go to the session's `tool-results` folder, where the built-in saves them; before a session's first event they go to the cache directory.
+It makes no domain safety check against `api.anthropic.com`, and it fetches every address, hostnames without a dot included, which the built-in refuses.
 An http URL is requested over http, where the built-in upgrades every URL to https, and a same-host redirect from http to https is followed.
 It answers the call before Claude Code's permission check, so WebFetch permission rules, the auto-mode classifier and PreToolUse hooks do not apply to it.
 A failed fetch puts its reason in the status line and refuses the call with the built-in tool's failure text, never falling back to it.

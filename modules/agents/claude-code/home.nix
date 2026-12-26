@@ -258,6 +258,10 @@ in
           questionTool = "AskUserQuestion";
           sbx = sbxEnabled;
         };
+        sectionAdditions.toolsAndEnvironment = lib.optionalString osConfig.programs.browser-fetch.extended.enable ''
+          - `WebFetch` returns a model's reading of a page. For the page's HTML, or for
+            JSON and other text unconverted, run `browser-fetch --raw <url>`.
+        '';
       };
 
       # Install every compiled skill that ships a Claude profile at

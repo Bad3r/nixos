@@ -1,5 +1,5 @@
-# librepods overlay. Base nixpkgs now pins v0.2.5 with the same src hash, so
-# this override only carries what base does not:
+# librepods overlay. nixpkgs owns the version and source; this override only
+# carries what base does not:
 #   * the Max-2 patch backporting https://github.com/kavishdevar/librepods/pull/519
 #     so AirPods Max 2 (BLE 0x2D20 / model A3454) is recognised; without it the
 #     device falls through to the unknown-model defaults. Drop the patch once

@@ -16,7 +16,7 @@
 */
 { config, ... }:
 let
-  localNetworkCidrs = config.flake.lib.nixos._firewallLocalNetworkCidrs;
+  localAcceptRule = config.flake.lib.nixos._firewallLocalAcceptRule;
   meshInterface = config.flake.lib.nixos._firewallMeshInterface;
 
   SunshineModule =
@@ -306,14 +306,8 @@ let
             allowedTCPPorts = cfg.clientTcpPorts ++ [ webUiPort ];
             allowedUDPPorts = cfg.clientUdpPorts;
           };
-          extraInputRules = ''
-            ip saddr { ${lib.concatStringsSep ", " localNetworkCidrs} } tcp dport { ${
-              lib.concatMapStringsSep ", " toString cfg.clientTcpPorts
-            } } accept
-            ip saddr { ${lib.concatStringsSep ", " localNetworkCidrs} } udp dport { ${
-              lib.concatMapStringsSep ", " toString cfg.clientUdpPorts
-            } } accept
-          '';
+          extraInputRules =
+            localAcceptRule "tcp" cfg.clientTcpPorts + localAcceptRule "udp" cfg.clientUdpPorts;
         };
       };
     };

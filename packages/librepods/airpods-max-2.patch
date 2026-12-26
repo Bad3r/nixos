@@ -2,7 +2,7 @@ Subject: [PATCH] add basic AirPods Max 2 support and stub max_case.png
 
 Two related fixes squashed into one patch:
 
-1. Backport https://github.com/kavishdevar/librepods/pull/519 onto v0.2.5 so
+1. Backport https://github.com/kavishdevar/librepods/pull/519 so
    AirPods Max 2nd Gen (BLE 0x2D20, model A3454) is recognised. Without this
    the device falls through to the Unknown enum branch.
 
