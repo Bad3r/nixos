@@ -196,6 +196,7 @@ in
             payload '{tool_name: "Bash", tool_input: {command: "[ -d x ] || { echo missing; exit 1; }; rg foo"}, error: "Exit code 1"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "set -euo pipefail; d=$(mktemp -d); git log | rg foo"}, error: "Exit code 1"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; v=$(curl -s x); rg foo"}, error: "Exit code 1"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "set -e; git fetch -q; rg foo"}, error: "Exit code 1"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; ps -ef | grep daemon"}, error: "Exit code 1"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "cat post.md; [ -f y ]"}, error: "Exit code 1\nhead: main\ndate: 2026-01-01"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "grep -r foo .; [ -f y ]"}, error: "Exit code 1\ngrep: ./a.bin: binary file matches"}' | hook log-failure
@@ -245,6 +246,7 @@ in
             done
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cmp a b | head /nope"}, error: "Exit code 1\nhead: cannot open /nope for reading: No such file or directory"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "[ \"$(gh pr view 12 -q .state)\" = MERGED ] && echo merged"}, error: "Exit code 1\nerror connecting to api.github.com"}' | hook log-failure
+            payload '{tool_name: "Bash", tool_input: {command: "printf x; v=$(cat f) && rg foo"}, error: "Exit code 1\nxcat: f: No such file or directory"}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "hits=$(grep -E \"foo(\" f); [ -n \"$hits\" ] && echo found"}, error: "Exit code 1\ngrep: Unmatched ( or \\\\("}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "[ \"$(gh pr view 12 -q .state)\" = MERGED ] && echo merged"}, error: "Exit code 1\nno pull requests found for branch \"x\""}' | hook log-failure
             payload '{tool_name: "Bash", tool_input: {command: "[ \"$(gh pr view 12 -q .state)\" = MERGED ] && echo merged"}, error: "Exit code 1\nPost \"https://api.github.com/graphql\": i/o timeout"}' | hook log-failure
@@ -257,7 +259,7 @@ in
               "tsc > tsc.log || exit 1; cmp a b" \
               "gh pr checks 12 > checks.log || exit 1; cmp a b" \
               "set -euo pipefail; pytest -q | tail -1 > summary.txt; grep -q passed summary.txt && echo ok" \
-              "target=\$(readlink x) || exit 1; rg foo" "git rev-parse -q --verify x || exit 1; rg foo" \
+              "v=\$(git rev-parse -q --verify x) && rg foo" \
               "set -e; exec > test.log; pytest -q; cmp a b" "awk 'END {exit bad}' f > o || exit 1; cmp a b" \
               "set -euo pipefail; if [ -d tests ]; then pytest -q; fi | tail -1 > summary.txt; grep -q passed summary.txt && echo ok" \
               "set -e; if [ -d tests ]; then pytest -q tests; fi > test.log; grep -q passed test.log && echo ok" \

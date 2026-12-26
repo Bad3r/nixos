@@ -83,10 +83,10 @@ READER = re.compile(
     rf"|{GIT}(?:branch\s+--show-current|describe|log|ls-files|remote\s+(?:-v|get-url)"
     r"|rev-list|rev-parse|show|status))(?:[\s)]|$)"
 )
-# These can fail without a message.
-QUIET_READER = re.compile(r"readlink\b|ps\s.*-(?:p|C|-p?pid)\b|git\s.*\s-(?:q|-quiet)\b")
-# These fail with a message that READER_ERROR knows.
-LOUD_READER = re.compile(r"(?:cat|git|ls|pwd)\b")
+# Reads that print an error when they fail, and that error. It can follow output that did
+# not end its line.
+LOUD_READER = re.compile(r"(?:cat|ls|pwd)\b|git\s(?!.*\s-(?:q|-quiet)\b)")
+LOUD_ERROR = re.compile(r"(?:cat|error|fatal|ls): ")
 # Commands whose failure a later test cannot stand for.
 HARMLESS = re.compile(
     r"(?:(?:cd|pushd|popd|echo|printf|export|set|shopt|unset|true|false|:|let|read|shift|sleep"
@@ -835,11 +835,10 @@ def substituted(command: str, status: int | None) -> list[str]:
 
 def only_reads(command: str, status: int | None, error: str) -> bool:
     """Tell whether the substitutions of a command only read, and none of them failed."""
-    if READER_ERROR.search(error) or ERRORS_AWAY.search(command):
+    if LOUD_ERROR.search(error) or ERRORS_AWAY.search(command):
         return False
     return all(
-        READER.match(stage) and LOUD_READER.match(stage) and not QUIET_READER.match(stage)
-        for stage in substituted(command, status)
+        READER.match(stage) and LOUD_READER.match(stage) for stage in substituted(command, status)
     )
 
 
@@ -880,18 +879,12 @@ def hides_failure(command: str, status: int | None) -> bool:
         if block or ">" in part or PIPE.search(part)
         for stage in commands(part)[0 if pipefail else -1 :]
     ]
-    if early:
-        hidden += [stage for stage in commands(code) if QUIET_READER.match(stage)]
     if early or "$_" in last_statement(code):
         hidden += substituted(command, status)
     return not all(
         SETUP.match(stage)
         or answer.match(stage)
-        or (
-            (READER.match(stage) or HARMLESS.match(stage))
-            and "2>" not in stage
-            and not QUIET_READER.match(stage)
-        )
+        or ((READER.match(stage) or HARMLESS.match(stage)) and "2>" not in stage)
         for stage in hidden
     )
 
