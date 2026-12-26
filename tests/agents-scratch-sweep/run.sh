@@ -29,6 +29,7 @@ for name in fresh unreadable; do
 	touch "$sessions/$name/work/file"
 done
 touch "$harness/fresh/work/file"
+touch -d '8 days ago' "$harness/claude-1a2b-cwd"
 chmod 000 "$sessions"/{unreadable,partly-read}/work "$harness/unreadable/work"
 touch "$sessions/partly-read/file"
 
@@ -49,6 +50,7 @@ if grep -qF "keeping $sessions/partly-read" "$output"; then fail 'a session fold
 printf 'PASS a session folder with a fresh file beside an unreadable one stays\n'
 
 [[ ! -e $harness/idle ]] || fail 'an idle harness temp folder is left'
+[[ ! -e $harness/claude-1a2b-cwd ]] || fail 'an idle file named like a Claude folder is left'
 [[ ! -e $harness/claude-1000/project/session ]] || fail 'an idle scratchpad is left'
 printf 'PASS idle harness temp goes to the trash\n'
 [[ -e $harness/fresh/work/file ]] || fail 'harness temp with a fresh file was trashed'
