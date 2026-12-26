@@ -71,11 +71,11 @@ class PreferencesTest(unittest.TestCase):
         spec.loader.exec_module(helper)
         exchange = helper.exchange
         for before in ('{"zoom":1}', "broken"):
-            for count in (1, 2, 3):
-                with self.subTest(before=before, count=count), tempfile.TemporaryDirectory() as tmp:
+            for zooms in ([2], [2, 3], [2, 3, 4], [2, 3, 2]):
+                with self.subTest(before=before, zooms=zooms), tempfile.TemporaryDirectory() as tmp:
                     prefs = Path(tmp) / "preferences.json"
                     prefs.write_text(before)
-                    saves = [f'{{"zoom":{number}}}' for number in range(count + 1, 1, -1)]
+                    saves = [f'{{"zoom":{zoom}}}' for zoom in reversed(zooms)]
 
                     def save_first(
                         *paths: Path, prefs: Path = prefs, saves: list[str] = saves
@@ -91,7 +91,7 @@ class PreferencesTest(unittest.TestCase):
                         self.assertEqual(helper.merge_preferences(prefs, prefs, managed), 0)
                     self.assertEqual(saves, [])
                     self.assertEqual(
-                        json.loads(prefs.read_bytes()), {"zoom": count + 1, "theme": "dark"}
+                        json.loads(prefs.read_bytes()), {"zoom": zooms[-1], "theme": "dark"}
                     )
                     self.assertEqual(list(prefs.parent.iterdir()), [prefs])
 

@@ -70,6 +70,12 @@ def exchange(first: Path, second: Path) -> None:
         raise OSError(code, os.strerror(code), str(second))
 
 
+def file_version(path: Path) -> tuple[int, int, bytes]:
+    """Identify one save: a later save of the same content is another version."""
+    info = path.stat()
+    return info.st_ino, info.st_mtime_ns, path.read_bytes()
+
+
 def replace_if_unchanged(target: Path, raw: bytes, content: bytes, mode: int) -> Path | None:
     """Replace target's content and return the file that held raw; None if it held something else.
 
@@ -83,18 +89,18 @@ def replace_if_unchanged(target: Path, raw: bytes, content: bytes, mode: int) ->
         with os.fdopen(fd, "wb") as handle:
             handle.write(content)
         replaced.chmod(mode)
+        placed = file_version(replaced)
         exchange(replaced, target)
     except Exception:
         with contextlib.suppress(OSError):
             replaced.unlink()
         raise
-    found = replaced.read_bytes()
-    if found == raw:
+    found = file_version(replaced)
+    if found[-1] == raw:
         return replaced
-    placed = content
     while True:
         exchange(replaced, target)
-        returned, found = found, replaced.read_bytes()
+        returned, found = found, file_version(replaced)
         if found == placed:
             break
         # A still newer save came in before the way back.
