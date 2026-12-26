@@ -161,6 +161,7 @@ class MainTest(unittest.TestCase):
         self.fake.serve(
             {
                 "https://example.org": {"status": 200, "headers": {"Content-Type": "text/plain"}},
+                "https://example.org/": {"status": 200, "headers": {"Content-Type": "text/plain"}},
                 "https://example.org/old": {"status": 301, "headers": {"Location": "/new"}},
                 "https://example.org/new": {"status": 404},
                 "https://example.org/a%2Fb": {"status": 301, "headers": {"Location": "/a/b"}},
@@ -171,8 +172,13 @@ class MainTest(unittest.TestCase):
                 "https://example.org/?q=a&b": {"status": 404},
             }
         )
-        _, out, _ = self.run_main("--json", "https://Example.org")
-        self.assertNotIn("finalUrl", json.loads(out))
+        for spelled in (
+            "https://Example.org",
+            "https://example.org/x/%2e%2e",
+            r"https://example.org\.",
+        ):
+            _, out, _ = self.run_main("--json", spelled)
+            self.assertNotIn("finalUrl", json.loads(out))
         _, out, _ = self.run_main("--json", "https://example.org/old")
         self.assertEqual(json.loads(out)["finalUrl"], "https://example.org/new")
         for escaped, plain in (("a%2Fb", "a/b"), ("a%2Fb/c", "a/b%2Fc"), ("?q=a%26b", "?q=a&b")):

@@ -90,6 +90,8 @@ class CheckUrlTest(unittest.TestCase):
             ("/a//../b", "/a/b"),
             ("/a/.../b/..c", "/a/.../b/..c"),
             ("/a?x=/../y", "/a?x=/../y"),
+            ("/a/b/%2e%2e/../c", "/c"),
+            (r"/a\b\..\c?d\e#f\g", r"/a/c?d\e#f\g"),
             ("", ""),
         ):
             with self.subTest(path=given):
@@ -97,13 +99,13 @@ class CheckUrlTest(unittest.TestCase):
                     urls.check_url(f"https://example.org{given}"), f"https://example.org{wanted}"
                 )
                 self.assertEqual(
-                    urls.escape(f"https://example.org{given}"), f"https://example.org{wanted}"
+                    urls.join("https://example.org", given), f"https://example.org{wanted}"
                 )
 
-    def test_escape(self) -> None:
+    def test_join_encodes(self) -> None:
         """Spaces and non-ASCII characters are encoded, escapes and the host stay."""
         self.assertEqual(
-            urls.escape("https://bücher.example/a b/é%2F?q=ü&r=[1]#ö"),
+            urls.join("https://a.example/", "https://bücher.example/a b/é%2F?q=ü&r=[1]#ö"),
             "https://bücher.example/a%20b/%C3%A9%2F?q=%C3%BC&r=[1]#%C3%B6",
         )
 
