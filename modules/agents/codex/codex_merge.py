@@ -37,9 +37,17 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> None:
             base[key] = value
 
 
+def _check_tables(label: str, path: Path, data: dict[str, Any]) -> dict[str, Any]:
+    for key in ("marketplaces", "plugins", "mcp_servers"):
+        if key in data and not isinstance(data[key], dict):
+            msg = f"{label}: {key} must be a table in {path}"
+            raise SystemExit(msg)
+    return data
+
+
 def merged_config(base: Path, home: Path) -> dict[str, Any]:
     """Apply mutable preferences within the desktop providers available on this host."""
-    merged = _read("base config", base)
+    merged = _check_tables("base config", base, _read("base config", base))
     base_markets = merged.get("marketplaces")
     # The host registers both marketplaces together, independently of plugin preferences.
     desktop = isinstance(base_markets, dict) and "openai-bundled" in base_markets
@@ -48,7 +56,8 @@ def merged_config(base: Path, home: Path) -> dict[str, Any]:
         ("user-managed projects", "trusted-projects.toml"),
         ("user overrides", "overrides.toml"),
     ):
-        _merge(merged, _read(label, home / name, optional=True))
+        path = home / name
+        _merge(merged, _check_tables(label, path, _read(label, path, optional=True)))
 
     if not desktop:
         markets = {"openai-bundled", "openai-primary-runtime"}

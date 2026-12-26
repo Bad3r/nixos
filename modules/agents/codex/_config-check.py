@@ -334,14 +334,33 @@ def check_merge_edge_cases() -> None:
     non_table = Path.cwd() / "merge-non-table"
     non_table.mkdir()
     (non_table / "config.base.toml").write_bytes(cli_base.read_bytes())
-    (non_table / "overrides.toml").write_text(
-        "marketplaces = false\nplugins = false\nmcp_servers = false\n"
-    )
-    nt_result = launch(non_table)
-    require(
-        condition="Traceback" not in nt_result.stderr,
-        message=f"non-table overrides crashed merge: {exit_report(nt_result)}",
-    )
+    ok_result = launch(non_table)
+    require(condition=ok_result.returncode == 0, message=exit_report(ok_result))
+    nt_out = non_table / "config.toml"
+    nt_st = non_table / "config.merge.sha256"
+    nt_prev_out = nt_out.read_bytes()
+    nt_prev_st = nt_st.read_bytes()
+    nt_overrides = non_table / "overrides.toml"
+    for key in ("marketplaces", "plugins", "mcp_servers"):
+        nt_overrides.write_text(f"{key} = false\n")
+        nt_result = launch(non_table)
+        require(
+            condition=nt_result.returncode != 0,
+            message=f"accepted non-table {key} override",
+        )
+        require(
+            condition=(
+                "user overrides" in nt_result.stderr
+                and f"{key} must be a table" in nt_result.stderr
+                and str(nt_overrides) in nt_result.stderr
+                and "Traceback" not in nt_result.stderr
+            ),
+            message=f"unexpected non-table {key} failure: {exit_report(nt_result)}",
+        )
+        require(
+            condition=nt_out.read_bytes() == nt_prev_out and nt_st.read_bytes() == nt_prev_st,
+            message=f"non-table {key} override changed valid config or stamp",
+        )
 
     bare_key = Path.cwd() / "merge-bare-key"
     bare_key.mkdir()
