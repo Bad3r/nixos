@@ -196,70 +196,72 @@ let
           ripCompletion
         ];
 
-        # Bootstrap the trash store and point the XDG home trash at it. The
-        # store sits on the same filesystem as the files being trashed (see
-        # `trashPath` above), so it survives reboots outside the `/tmp` tmpfs.
-        systemd.tmpfiles.settings."rip-trash" = {
-          # No age: tmpfiles ages each nested file by its own timestamps, which
-          # trashing a directory does not change, so it would empty a directory
-          # of old files right after it was trashed.
-          ${cfg.trashPath}.d = {
-            mode = "0700";
-            user = owner;
-            group = "users";
+        systemd = {
+          # Bootstrap the trash store and point the XDG home trash at it. The
+          # store sits on the same filesystem as the files being trashed (see
+          # `trashPath` above), so it survives reboots outside the `/tmp` tmpfs.
+          tmpfiles.settings."rip-trash" = {
+            # No age: tmpfiles ages each nested file by its own timestamps, which
+            # trashing a directory does not change, so it would empty a directory
+            # of old files right after it was trashed.
+            ${cfg.trashPath}.d = {
+              mode = "0700";
+              user = owner;
+              group = "users";
+            };
+            # Bootstrap the XDG data parent so the symlink below can be placed
+            # on freshly provisioned users. Without this, `L` is a no-op when
+            # `~/.local/share` does not yet exist and `trash-cli` later
+            # materialises `Trash` as a real directory.
+            "/home/${owner}/.local/share".d = {
+              mode = "0755";
+              user = owner;
+              group = "users";
+            };
+            # Point home-partition trash at the configured path. Use `L` (not
+            # `L+`) so any existing entry at that path is preserved; users
+            # migrating from another trash implementation must move it aside
+            # before this symlink takes effect.
+            "/home/${owner}/.local/share/Trash".L.argument = cfg.trashPath;
           };
-          # Bootstrap the XDG data parent so the symlink below can be placed
-          # on freshly provisioned users. Without this, `L` is a no-op when
-          # `~/.local/share` does not yet exist and `trash-cli` later
-          # materialises `Trash` as a real directory.
-          "/home/${owner}/.local/share".d = {
-            mode = "0755";
-            user = owner;
-            group = "users";
-          };
-          # Point home-partition trash at the configured path. Use `L` (not
-          # `L+`) so any existing entry at that path is preserved; users
-          # migrating from another trash implementation must move it aside
-          # before this symlink takes effect.
-          "/home/${owner}/.local/share/Trash".L.argument = cfg.trashPath;
-        };
 
-        systemd.services.rip-expire-trash = {
-          description = "Delete trash entries older than ten days";
-          serviceConfig = {
-            Type = "oneshot";
-            User = owner;
-            # Trashed directories can be read-only, or hold files of another
-            # user, such as those of a rootless container. These capabilities
-            # delete them. The owner can replace a directory in the trash with a
-            # link, so everything outside it is read-only or hidden.
-            AmbientCapabilities = [
-              "CAP_DAC_OVERRIDE"
-              "CAP_FOWNER"
-            ];
-            CapabilityBoundingSet = [
-              "CAP_DAC_OVERRIDE"
-              "CAP_FOWNER"
-            ];
-            ProtectSystem = "strict";
-            ReadWritePaths = [ cfg.trashPath ];
-            PrivateTmp = true;
-            PrivateDevices = true;
-            InaccessiblePaths = [ "/dev/shm" ];
-            ProtectKernelTunables = true;
-            ProtectControlGroups = true;
-            NoNewPrivileges = true;
-            ExecStart = lib.escapeShellArgs [
-              (lib.getExe cfg.expirePackage)
-              cfg.trashPath
-            ];
+          services.rip-expire-trash = {
+            description = "Delete trash entries older than ten days";
+            serviceConfig = {
+              Type = "oneshot";
+              User = owner;
+              # Trashed directories can be read-only, or hold files of another
+              # user, such as those of a rootless container. These capabilities
+              # delete them. The owner can replace a directory in the trash with a
+              # link, so everything outside it is read-only or hidden.
+              AmbientCapabilities = [
+                "CAP_DAC_OVERRIDE"
+                "CAP_FOWNER"
+              ];
+              CapabilityBoundingSet = [
+                "CAP_DAC_OVERRIDE"
+                "CAP_FOWNER"
+              ];
+              ProtectSystem = "strict";
+              ReadWritePaths = [ cfg.trashPath ];
+              PrivateTmp = true;
+              PrivateDevices = true;
+              InaccessiblePaths = [ "/dev/shm" ];
+              ProtectKernelTunables = true;
+              ProtectControlGroups = true;
+              NoNewPrivileges = true;
+              ExecStart = lib.escapeShellArgs [
+                (lib.getExe cfg.expirePackage)
+                cfg.trashPath
+              ];
+            };
           };
-        };
-        systemd.timers.rip-expire-trash = {
-          wantedBy = [ "timers.target" ];
-          timerConfig = {
-            OnCalendar = "daily";
-            Persistent = true;
+          timers.rip-expire-trash = {
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnCalendar = "daily";
+              Persistent = true;
+            };
           };
         };
       };
