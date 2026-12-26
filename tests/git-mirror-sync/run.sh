@@ -531,6 +531,20 @@ grep -Fq "refusing to overwrite local path 'sub/CLAUDE.md'" "$case_root/sync.log
 [[ $(cat "$mirror/sub/CLAUDE.md") == 'local instructions' ]] || fail 'submodule replacement removed local content'
 printf '%s\n' 'ok: populated submodules survive gitlink bumps and block their replacement'
 
+new_case stopped-ignored-submodule
+printf '[submodule "sub"]\n\tpath = sub\n\turl = %s\n\tignore = all\n' "$upstream" >"$upstream/.gitmodules"
+git -C "$upstream" add .gitmodules
+add_gitlink sub
+git -C "$upstream" commit -qm submodule
+sync_ok
+add_gitlink sub
+git -C "$upstream" commit -qm 'submodule bump'
+printf '%s %s\n' "$(git -C "$upstream" rev-parse HEAD)" "$(git -C "$mirror" rev-parse HEAD)" >"$mirror/.git/git-mirror-update"
+sync_ok
+[[ -z $(git -C "$mirror" stash list) ]] || fail 'the bump of an ignored submodule was stashed'
+git -C "$mirror" diff-index --cached --quiet --ignore-submodules=none HEAD -- || fail 'the bump of an ignored submodule was not finished'
+printf '%s\n' 'ok: a stopped bump of an ignored submodule is finished'
+
 worker="$test_root/worker"
 new_case interrupted-submodule-directory
 add_gitlink sub

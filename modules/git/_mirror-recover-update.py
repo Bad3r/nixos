@@ -78,7 +78,16 @@ def _remove_empty(path: bytes) -> None:
 
 def _changes(revision: str) -> dict[bytes, tuple[bytes, bytes]]:
     """Map each path that the update changes to its new mode and object."""
-    output = _git("diff-tree", "-r", "-z", "--no-renames", "HEAD", revision, "--")
+    output = _git(
+        "diff-tree",
+        "-r",
+        "-z",
+        "--no-renames",
+        "--ignore-submodules=none",
+        "HEAD",
+        revision,
+        "--",
+    )
     fields = output.split(b"\0")
     changes = {}
     for entry, path in zip(fields[::2], fields[1::2], strict=False):
@@ -184,4 +193,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except subprocess.CalledProcessError:
+        sys.exit(1)  # Git printed its own error.
