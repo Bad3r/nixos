@@ -357,6 +357,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
     return _print(page, args)
 
 
+def _requested(url: str) -> str:
+    """The URL as the browser spells it, and so the host and paths in its jar."""
+    try:
+        return urls.check_url(url, None)
+    except urls.UrlError:  # such as one with credentials, which login opens
+        return url
+
+
 def login(argv: list[str]) -> int:
     """Run browser-fetch login: a window on the user's display until they close it."""
     args = _login_parser().parse_args(argv)
@@ -392,7 +400,7 @@ def login(argv: list[str]) -> int:
         return _unexpected(error)
     _warn(warnings)
     if stored is not None:
-        kept = jar.for_request(stored, urls.canonical(url, decode=False), jar.now_us() // 1000)
+        kept = jar.for_request(stored, _requested(url), jar.now_us() // 1000)
         print(f"{len(kept)} cookies for {host} are in {database}")
     return 0
 
