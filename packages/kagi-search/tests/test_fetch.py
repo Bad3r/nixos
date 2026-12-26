@@ -5,6 +5,7 @@ import contextlib
 import datetime as dt
 import http.server
 import os
+import sys
 import tempfile
 import threading
 import time
@@ -323,6 +324,15 @@ class RedirectTest(unittest.TestCase):
             with self.subTest(codec=codec):
                 cut = fetch.decode_body(body[:-1], codec, cut=True)
                 self.assertEqual(cut, "ab")
+
+    def test_a_cut_page_without_a_byte_order_mark_is_shown(self) -> None:
+        """Python's incremental decoders refuse such a body; the page is still text."""
+        order = sys.byteorder[0] + "e"
+        for codec in ("utf-16", "utf-32"):
+            body = "ab\u3042".encode(f"{codec}-{order}")
+            with self.subTest(codec=codec):
+                cut = fetch.decode_body(body[:-1], codec, cut=True)
+                self.assertEqual(cut, "ab\ufffd")
 
     def test_find_says_when_it_did_not_see_the_whole_page(self) -> None:
         """A find for text past the limit names the gap; on the whole page it matches."""

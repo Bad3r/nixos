@@ -348,7 +348,11 @@ def decode_body(body: bytes, codec: str, *, cut: bool) -> str:
     """Return the body's text, without the character a cut body may end inside of."""
     if not cut:
         return body.decode(codec, errors="replace")
-    return codecs.getincrementaldecoder(codec)(errors="replace").decode(body)
+    try:
+        return codecs.getincrementaldecoder(codec)(errors="replace").decode(body)
+    except UnicodeError:
+        # The incremental UTF-16 and UTF-32 decoders refuse a body without a byte order mark.
+        return body.decode(codec, errors="replace")
 
 
 def is_text(content_type: str) -> bool:
