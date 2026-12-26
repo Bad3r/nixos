@@ -27,7 +27,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections import Counter
 from pathlib import Path
 from typing import IO, cast
 
@@ -68,21 +67,21 @@ SETUP = re.compile(
 EXIT = re.compile(r"\b(?:exit|return)\s+(\d+)(?=[\s;)]|$)")
 # An "exit 1" that ends a command on purpose. After "||" it passes on a failed check.
 DELIBERATE = re.compile(r"(?:^|[;\n&(){]|\b(?:then|else|do)\s)\s*(?:exit|return)\s+[^\s;)]")
-# A test of an earlier command's status answers for that command, not for itself.
 STATUS_TEST = re.compile(r"(?:test|\[\[?)(?:[\s)]|$)")
-STATUS_READ = re.compile(r"\$\{?(\?|(?:PIPESTATUS|pipestatus|status)\b)")
-VARIABLE_READ = re.compile(r"\$\{?[#!]?([A-Za-z_]\w*)")
-# Anything that changes a variable, and a plain assignment at the start of a statement.
-CHANGED = re.compile(r"(?<![\w$])([A-Za-z_]\w*)(?=(?:\[[^\]]*\])?(?:[-+*/%|&^]?=(?!=)|\+\+|--))")
-ASSIGNED = re.compile(r"\s*(?:(?:export|local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?(\w+)=")
-INCREMENTED = re.compile(r"(?:\+\+|--)([A-Za-z_]\w*)")
-BRANCH = re.compile(r"&&|\|\|")
-CONDITIONAL = re.compile(r"[\s(]*(?:el)?if\s")
-KEYWORDS = re.compile(r"\A(?:[\s(!]|(?:if|elif|then|else|do)\s)*")
-# Commands that only feed a pipeline, and whose output is no build or test result.
-READER = re.compile(r"(?:cat|find|gh|git|head|jq|ls|ps|sed|sort|tail)\s")
-GROUP = re.compile(r"\([^()]*\)")
-BRANCHES = re.compile(r"\b(?:if|case)\s.*\b(?:fi|esac)\b", re.DOTALL)
+KEYWORDS = re.compile(r"\A(?:[\s(!]|(?:if|elif|then|else|do|while|until)\s|(?:fi|done)\b)*")
+# Commands that only read, and are no build or test.
+READER = re.compile(
+    r"(?:awk|basename|cat|cut|date|dirname|find|head|jq|ls|mktemp|nproc|ps|pwd|readlink|realpath"
+    r"|sed|sort|stat|tail|tr|uniq|wc"
+    rf"|{GIT}(?:branch|config|describe|log|ls-files|remote|rev-list|rev-parse|show|status)"
+    r"|gh\s+\w+\s+(?:checks|list|view)|gh\s+api)(?:[\s)]|$)"
+)
+# Commands whose failure a later test cannot stand for.
+HARMLESS = re.compile(
+    r"(?:(?:cd|pushd|popd|echo|printf|export|set|shopt|unset|true|false|:|let|read|shift|sleep"
+    r"|exit|return|break|continue|mkdir|touch|exec\s+\d*[<>]\S*)(?:[\s)]|$)"
+    r"|(?:(?:local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?\w+(?:\+?=[^\s()]*|\+\+|--)[\s)]*$)"
+)
 # Between these brackets, "&&" and "||" belong to the test.
 CONDITION = re.compile(r"(?<![^\s;&|(])\[\[\s.*?\s\]\](?![^\s;&|)])", re.DOTALL)
 # Variables set for one command only.
@@ -132,7 +131,6 @@ STATEMENT_END = re.compile(r"[;\n]|\|\||(?<![&|])&(?!&)")
 # A variable set to one substitution, as shell_code shows it.
 ASSIGNMENT = re.compile(r"(\w+=)\$_[\s)]*")
 PIPE = re.compile(r"\|&?")
-PIPE_ONLY = re.compile(r"(?<!\|)\|&?(?!\|)")
 # A line that ends in one of these goes on in the next line.
 CONTINUED = re.compile(r"(&&|\|)\s*\n\s*")
 # One piece of shell code. An unclosed quote runs to the end, as in bash.
@@ -689,6 +687,9 @@ def last_statement(code: str) -> str:
     return "".join(reversed(kept))
 
 
+type Statements = list[list[list[str]]]
+
+
 def flat_code(command: str, status: int | None) -> str:
     """A command's own code, with loops and brace groups as "(...)" and piped groups as "_".
 
@@ -705,7 +706,7 @@ def flat_code(command: str, status: int | None) -> str:
     return GROUP_REDIRECT.sub(")", PIPED_GROUP.sub("_ ", code))
 
 
-def split_statements(code: str) -> list[list[list[str]]]:
+def split_statements(code: str) -> Statements:
     """Each statement's stages by "&&" and "|", followed by the statement that decides."""
     statements = [
         [
@@ -722,59 +723,56 @@ def split_statements(code: str) -> list[list[list[str]]]:
     return statements
 
 
-def used_stages(text: str, *, inner: bool) -> list[str]:
-    """The commands whose status a statement acts on.
-
-    In a substitution, inner, that includes any command that feeds a pipeline.
-    """
-    parts = [
-        [ENVIRONMENT.sub("", KEYWORDS.sub("", stage)) for stage in PIPE_ONLY.split(part)]
-        for part in BRANCH.split(text)
+def commands(code: str) -> list[str]:
+    """Each command of some shell code, without keywords and variables set for it."""
+    stages = [
+        ENVIRONMENT.sub("", KEYWORDS.sub("", stage)).strip()
+        for text in STATEMENT_END.split(code)
+        for part in text.split("&&")
+        for stage in PIPE.split(part)
     ]
-    ending = parts if CONDITIONAL.match(text) else parts[:-1]
-    feeding = [stage for part in (parts if inner else ending) for stage in part[:-1]]
-    return [stage for stage in feeding if not READER.match(stage)] + [part[-1] for part in ending]
+    return [stage for stage in stages if stage.strip(") ")]
 
 
-def uses_status(command: str, code: str) -> bool:
-    """Tell whether an earlier statement, or one in a substitution, acts on a status.
-
-    The status of setup or of an answer does not count.
-    """
+def substituted(command: str, status: int | None) -> list[str]:
+    """Each command inside the $(...) and backtick substitutions of a command."""
     bodies = [
-        shell_code(command, opening.end(), nested=True)[0]
-        for opening in re.finditer(r"\$\(", command)
+        command[opening.end() : shell_code(command, opening.end(), nested=True)[1] - 1]
+        for opening in re.finditer(r"\$\((?!\()", command)
     ]
-    bodies += [shell_code(quoted)[0] for quoted in re.findall(r"`([^`]*)`", command)]
-    earlier = [text for text in STATEMENT.split(code) if text.strip(") \t")][:-1]
-    used = [stage for text in earlier for stage in used_stages(text, inner=False)]
-    for body in bodies:
-        used += [stage for text in STATEMENT.split(body) for stage in used_stages(text, inner=True)]
-    return not all(SETUP.match(stage) or ANSWERED[1].match(stage) for stage in used)
+    bodies += re.findall(r"`([^`]*)`", command)
+    return [stage for body in bodies for stage in commands(flat_code(body, status))]
 
 
-def reads_status(command: str, code: str) -> bool:
-    """Tell whether a command reads the status of an earlier part, directly or from a flag.
+def stands_for_failure(command: str, code: str, status: int | None, deciding: Statements) -> bool:
+    """Tell whether a deciding test can stand for a failure of another command.
 
-    A flag is a variable that the command changes more than once, or only on a condition.
-    Any other use of a status, as in "make || touch failed" or $(make && echo ok), counts too.
+    It can for any command before it, through a variable, a file or its output.
     """
-    if uses_status(command, code):
-        return True
-    changed = Counter([*CHANGED.findall(code), *INCREMENTED.findall(code)])
-    if any(name == "?" or name not in changed for name in STATUS_READ.findall(command)):
-        return True
-    groups = 1
-    while groups:
-        code, groups = GROUP.subn("", code)
-    always = [text.partition("||")[0] for text in STATEMENT.split(BRANCHES.sub("", code))]
-    # A command joined to the final test with "&&" is checked with it.
-    plain = {
-        found[1] for text in [*always, *always[-1].split("&&")] if (found := ASSIGNED.match(text))
-    }
-    return any(
-        name in changed and (changed[name] > 1 or name not in plain)
-        for name in VARIABLE_READ.findall(command)
+    return any(STATUS_TEST.match(part[-1]) for parts in deciding for part in parts) and not all(
+        HARMLESS.match(stage) or READER.match(stage) or ANSWERED[1].match(stage)
+        for stage in [*commands(code), *substituted(command, status)]
+    )
+
+
+def hides_failure(command: str, status: int | None, deciding: Statements) -> bool:
+    """Tell whether a command that printed nothing can have ended early on a failure.
+
+    A failure leaves a message, unless that went to a file, a pipe or a variable.
+    """
+    stages = [
+        stage
+        for parts in deciding
+        for part in parts
+        for index, stage in enumerate(part)
+        if ">" in stage or index < len(part) - 1
+    ]
+    return not all(
+        SETUP.match(stage)
+        or ANSWERED[1].match(stage)
+        or (READER.match(stage) and "2>" not in stage)
+        for stage in [*stages, *substituted(command, status)]
+        if stage.strip()
     )
 
 
@@ -786,7 +784,7 @@ def shows_error(command: str, error: str) -> bool:
 
 def is_answer(command: str, status: int | None, error: str) -> bool:
     """Whether an exit status is the documented answer of the command's last statement."""
-    answer = ANSWERED.get(status) if status is not None else None
+    answer = ANSWERED.get(status or 0)
     if not answer or shows_error(command, error):
         return False
     code = flat_code(command, status)
@@ -798,14 +796,15 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     statements = split_statements(code)
     last = statements[-1]
     deciding = statements if ENDS_EARLY.search(code) else [last]
-    if any(STATUS_TEST.match(part[-1]) for parts in deciding for part in parts) and reads_status(
-        command, code
+    pipefail = PIPEFAIL.search(code)
+    if stands_for_failure(command, code, status, deciding) or (
+        silent and (pipefail or deciding is statements) and hides_failure(command, status, deciding)
     ):
         return False
     # The status of name=$(...) is that of the code inside.
     if assignment := ASSIGNMENT.fullmatch(last[-1][-1]):
         inner = assigned_code(command, assignment[1])
-        if PIPEFAIL.search(code):
+        if pipefail:
             inner = f"set -o pipefail; {inner}"
         # zsh and bash's POSIX mode pass this on to the code inside.
         if ERREXIT.search(code):
@@ -820,10 +819,8 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     # The status can also be another command's: any joined with "&&", with pipefail any of
     # a pipeline, and any earlier statement's if that can end the command. All of those
     # must be setup or an answer too. A failure in the last two cases also leaves a message.
-    first = 0 if PIPEFAIL.search(code) and not silent else -1
-    # A redirected message is no message.
-    quiet = [parts for parts in deciding if any("2>" in part[-1] for part in parts)]
-    checked = [last, *quiet] if silent else deciding
+    first = 0 if pipefail and not silent else -1
+    checked = [last] if silent else deciding
     return all(
         not stage or SETUP.match(stage) or answer.match(stage)
         for statement in checked
