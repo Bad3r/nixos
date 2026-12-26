@@ -279,7 +279,7 @@ let
           internal = true;
           readOnly = true;
           default = expireTrash;
-          description = "Script that deletes expired entries from the trash directories in its arguments.";
+          description = "Script that deletes expired entries from the trash directory in its first argument.";
         };
       };
 
