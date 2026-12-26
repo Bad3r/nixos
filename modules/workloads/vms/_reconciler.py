@@ -747,7 +747,11 @@ def stage_media(manifest_path: Path, directory: Path, owner: str) -> None:
         if entry.is_dir() and not entry.is_symlink():
             errors.append(f"{entry} is a directory; the media directory holds staged files only")
             continue
-        entry.unlink()
+        try:
+            entry.unlink()
+        except OSError as error:
+            errors.append(f"{entry.name}: {error}")
+            continue
         log(f"pruned {entry}")
     if errors:
         raise ReconcileError("; ".join(errors))

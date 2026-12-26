@@ -78,8 +78,7 @@ workloads.media.<name> = {
 It reads the source with the owner's permissions and accepts only a regular file, so a symlink to a root-only file or a device stages nothing.
 It copies again only when the size or modification time changes, checks the optional hash on every run, and deletes staged files without a declaration.
 When a source is missing, the unit keeps a staged file that matches the declared hash or has none declared, and removes a mismatched file or a symlink; a present source that cannot be staged fails the unit, and removes a staged file that does not match the declared hash.
-The unit still handles the other files before it fails.
-A partial copy never stays behind, and a hash mismatch publishes nothing.
+The unit still handles the other files before it fails, never leaves a partial copy behind, and publishes nothing on a hash mismatch.
 libvirt hands an attached image to `qemu-libvirtd` and never gives it back; the next run of the unit, at boot or a switch, resets owner and mode.
 Names are lowercase letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
 The unit requires the mount that holds each source, so an absent volume fails it instead of staging nothing.
