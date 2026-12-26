@@ -178,7 +178,10 @@ in
               "1 cat log | rg foo" "1 cd sub && cat log | rg foo" "1 (cd sub && rg foo)" "1 (cd sub; rg foo)" "1 diff <(sort a | uniq) <(sort b)" "1 rg \`ls | head -1\` x" "1 cd sub &&\n rg foo" \
               "1 hits=\$(git ls-files | rg foo)" "1 cd sub && hits=\\\"\$(rg foo)\\\"" \
               "1 test -f x && echo yes" "1 set -eu; cd sub; cmp a b" "1 [ -d x ] || exit 1; cmp a b" \
-              "1 f=src/a && rg foo \\\"\$f\\\"" "1 cd sub && (cd x; rg foo)" "1 (make; rg foo) && cd x" "1 hits=\$(rg foo) # comment"; do
+              "1 f=src/a && rg foo \\\"\$f\\\"" "1 cd sub && (cd x; rg foo)" "1 (make; rg foo) && cd x" "1 hits=\$(rg foo) # comment" \
+              "1 [[ -f x ]] && echo yes" "1 [[ -f x && -f y ]]" "1 LC_ALL=C grep foo f" "1 [ -d x ] && exit 0; cmp a b" \
+              "1 git add -N .; git diff --exit-code" "1 ls; cat f | rg pipefail" "1 set -e; echo start; hits=\$(rg foo);" \
+              "1 (git log && git status) | rg foo" "8 sleep 60 && gh pr checks 12" "8 git push && gh pr checks 12"; do
               fail "''${call#* }" "''${call%% *}"
             done
             payload '{tool_name: "Bash", tool_input: {command: "set -o pipefail; cat log | rg foo"}, error: "Exit code 1"}' | hook log-failure
@@ -192,7 +195,11 @@ in
               "1 set -euo pipefail; make; cmp a b" "1 set -o errexit\nmake\ncmp a b" "1 make || exit 1; cmp a b" "1 make && echo ok" "1 cd sub && echo ok" \
               "1 f=\$(make) && rg foo" "1 f=\\\"x \$(make)\\\" && rg foo" "1 cd /nope 2>/dev/null && rg foo" "1 cd /nope &>/dev/null && rg foo" \
               "1 cd /nope >/dev/null 2>&1 && rg foo" "1 make && cat log | (cd sub; cmp a b)" "1 (rg foo; make) && rg foo" \
-              "1 out=\$(make) # out=\$(rg foo)"; do
+              "1 out=\$(make) # out=\$(rg foo)" "1 LC_ALL=C make" \
+              "1 set -o pipefail; (rg foo && make) | cmp - b" "1 make && (cd x && ls) | rg foo" "1 set -e; out=\$(make); out=\$(rg foo)" \
+              "1 make; if true; then exit 1; fi; cmp a b" \
+              "1 make; [ \$? -eq 0 ] && echo PASS" "1 make; rc=\$?; tail log; [ \$rc -eq 0 ] && echo ok" "1 make; [[ \\\"\$?\\\" -eq 0 ]]" \
+              "1 make; [ \$? -eq 0 ] || exit 1; cmp a b" "1 grep -q FAIL log && echo failed && exit 1" "1 [ -s errors.txt ] && exit 1; cmp a b"; do
               fail "''${call#* }" "''${call%% *}"
             done
             # Setup that fails also exits 1, but then the search never ran.
@@ -200,7 +207,7 @@ in
               "error: Could not access '/nope/f'" "/bin/bash: line 1: /nope/f: No such file or directory" "(eval):1: no such file or directory: /nope/f"; do
               payload "{tool_name: \"Bash\", tool_input: {command: \"cd /missing && echo x > /nope/f && rg foo\"}, error: \"Exit code 1\n$message\"}" | hook log-failure
             done
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (46)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (57)"))' > /dev/null
 
             # A failure shows the line that names the error, not a banner or a bare "Traceback".
             failed() { payload "{tool_name: \"Bash\", tool_input: {command: \"$1\"}, error: \"$2\"}" | hook log-failure; }

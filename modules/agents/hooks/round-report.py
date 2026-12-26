@@ -48,21 +48,31 @@ GIT = r"git(?:\s+(?:-[Cc]\s+\S+|-(?![Cc]\s)\S+))*\s+"
 # failed unit or an unreachable manager can exit with the same status.
 ANSWERS = {
     1: (
-        r"grep|rg|egrep|fgrep|diff|cmp|test|\[|which|command\s+-v"
+        r"grep|rg|egrep|fgrep|diff|cmp|test|\[\[?|which|command\s+-v"
         rf"|{GIT}(?:diff|grep|check-ignore|merge-base\s+--is-ancestor)"
         # With a pid file, status 1 can also mean that the file is unreadable.
         r"|pgrep(?!\s[^|;&]*(?<=\s)(?:-\w*F|--pidfile))"
     ),
-    8: r"gh\s+pr\s+checks",
+    # Pending checks. git push is often joined to them and never exits 8 itself.
+    8: rf"gh\s+pr\s+checks|{GIT}push",
 }
 ANSWERED = {
     status: re.compile(rf"(?:{commands})(?:[\s)]|$)") for status, commands in ANSWERS.items()
 }
 # Setup says why it failed, unless its messages are redirected.
 SETUP = re.compile(
-    r"(?!.*2>)(?:(?:cd|pushd|echo|printf|export|set|true|exit|return)(?:[\s)]|$)"
+    r"(?!.*2>)(?:(?:cd|pushd|echo|printf|export|set|sleep|true|exit|return)(?:[\s)]|$)"
     r"|\w+=(?:(?!\$_)[^\s)])*[\s)]*$)"
 )
+# "&& exit 1" ends a command with a failure on purpose.
+DELIBERATE = re.compile(r"(?:exit|return)\s+(?!0+(?:[\s)]|$))[^\s)]")
+# A test of an earlier command's status answers for that command, not for itself.
+STATUS_TEST = re.compile(r"(?:test|\[\[?)(?:[\s)]|$)")
+STATUS_READ = re.compile(r"\$\{?(?:\?|(?:pipe)?status\b)", re.IGNORECASE)
+# Between these brackets, "&&" and "||" belong to the test.
+CONDITION = re.compile(r"(?<![^\s;&|(])\[\[\s.*?\s\]\](?![^\s;&|)])", re.DOTALL)
+# Variables set for one command only.
+ENVIRONMENT = re.compile(r"\A(?:\w+=(?:(?!\$_)[^\s)])*[ \t]+)+(?=[^\s)])")
 # An error from the shell itself, such as a failed cd, export or redirection, also exits 1:
 # "bash: line 1: cd: /x: ...", "zsh:cd:1: ...", "(eval):1: ...". So does git diff
 # --no-index when it cannot read a file.
@@ -72,7 +82,14 @@ COMMAND_ERROR = re.compile(
     re.MULTILINE,
 )
 # With one of these, a command can end before its last statement.
-ENDS_EARLY = re.compile(r"\bset\s+(?:-\w+\s+)*-\w*e|\berrexit\b|\b(?:exit|return)\b")
+ENDS_EARLY = re.compile(
+    r"\bset\s+(?:-\w+\s+)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b"
+    r"|(?:^|[;\n|&({]|\b(?:then|else|do)\s)\s*(?:exit|return)(?![\w-])",
+    re.IGNORECASE,
+)
+PIPEFAIL = re.compile(r"\b(?:set|setopt|shopt)\s[^;\n|&]*\bpipe_?fail\b", re.IGNORECASE)
+# A group whose output is piped on. Its commands do not decide the status one by one.
+PIPED_GROUP = re.compile(r"\([^()]*\)(?=\s*\|(?!\|))")
 STATEMENT_END = re.compile(r"[;\n]|\|\||(?<![&|])&(?!&)")
 # A variable set to one substitution, as shell_code shows it.
 ASSIGNMENT = re.compile(r"(\w+=)\$_[\s)]*")
@@ -574,7 +591,7 @@ def assigned_code(command: str, name: str) -> str:
     for opening in re.finditer(rf'\b{name}("?)\$\(', command):
         end = shell_code(command, opening.end(), nested=True)[1]
         rest = command[end:].removeprefix(opening[1])
-        if not shell_code(rest)[0].strip(") \t\n"):
+        if not shell_code(rest)[0].strip("); \t\n"):
             return command[opening.end() : end - 1]
     return ""
 
@@ -617,28 +634,41 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     if not answer or COMMAND_ERROR.search(error):
         return False
     code = CONTINUED.sub(r"\1 ", shell_code(command)[0].strip())
-    code = REDIRECT.sub("", ERROR_REDIRECT.sub("2>", code))
+    code = CONDITION.sub("[[ _ ]]", REDIRECT.sub("", ERROR_REDIRECT.sub("2>", code)))
+    code = PIPED_GROUP.sub("_", code)
     statements = [
-        [[stage.lstrip(" \t(") for stage in PIPE.split(part)] for part in text.split("&&")]
+        [
+            [ENVIRONMENT.sub("", stage.lstrip(" \t(")) for stage in PIPE.split(part)]
+            for part in text.split("&&")
+        ]
         for text in [*STATEMENT_END.split(code), last_statement(code)]
     ]
+    if any(DELIBERATE.match(part[-1]) for parts in statements for part in parts[1:]):
+        return False
     last = statements[-1]
+    deciding = statements if ENDS_EARLY.search(code) else [last]
+    if STATUS_READ.search(command) and any(
+        STATUS_TEST.match(part[-1]) for parts in deciding for part in parts
+    ):
+        return False
     # The status of name=$(...) is that of the code inside.
     if assignment := ASSIGNMENT.fullmatch(last[-1][-1]):
         inner = assigned_code(command, assignment[1])
-        if "pipefail" in code:
+        if PIPEFAIL.search(code):
             inner = f"set -o pipefail; {inner}"
         if not is_answer(inner, status, error):
             return False
-        last[-1][-1] = "true"
+        # The same assignment also ends the split statements, before any empty ones.
+        split = next(parts for parts in reversed(statements[:-1]) if parts != [[""]])
+        last[-1][-1] = split[-1][-1] = "true"
     elif not any(answer.match(part[-1]) for part in last):
         return False
     # The status can also be another command's: any joined with "&&", with pipefail any of
     # a pipeline, and any earlier statement's if that can end the command. All of those
     # must be setup or an answer too. A failure in the last two cases also leaves a message.
     silent = not error.partition("\n")[2].strip()
-    first = 0 if "pipefail" in code and not silent else -1
-    checked = statements if ENDS_EARLY.search(code) and not silent else [last]
+    first = 0 if PIPEFAIL.search(code) and not silent else -1
+    checked = [last] if silent else deciding
     return all(
         not stage or SETUP.match(stage) or answer.match(stage)
         for statement in checked
