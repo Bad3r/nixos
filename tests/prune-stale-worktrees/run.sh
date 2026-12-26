@@ -486,7 +486,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	git -C "${repo}" commit -q -m "add submodule"
 	git -C "${repo}" push -q origin main
 
-	for kind in commit left-commit tagged named-objects unborn stash archived unreadable pushed; do
+	for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable pushed; do
 		wt="${root}/proj/feat-sub-${kind}"
 		add_worktree_branch "feat/sub-${kind}" "${wt}"
 		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
@@ -505,9 +505,10 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			fi
 			[[ ${kind} != unborn ]] || git -C "${sub}" checkout -q --orphan scratch
 			;;
-		stash | archived)
+		stash | expired-stash | archived)
 			printf '%s\n' secret >"${sub}/file"
 			git -C "${sub}" stash push -q --include-untracked -m "only copy"
+			[[ ${kind} != expired-stash ]] || git -C "${sub}" reflog expire --expire=now refs/stash
 			if [[ ${kind} == archived ]]; then
 				# The ref that prune-old-stashes keeps.
 				git -C "${sub}" update-ref refs/stash-archive/20260101/only-copy 'stash@{0}'
@@ -530,15 +531,36 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
 			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
 		fi
-		for kind in commit left-commit tagged named-objects unborn stash archived unreadable; do
+		for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable; do
 			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
 			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
 		done
-		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 8 ]] ||
+		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 9 ]] ||
 			fail "missing-sub ${mode}: submodule repository deleted" "${out}"
 		assert_contains "${out}" "unreadable history in .*/modules/deps/sub" "missing-sub ${mode}"
 	done
 	assert_branch_absent feat/sub-pushed "missing-sub"
+	pass
+}
+
+test_fetch_does_not_unregister_missing_worktrees() {
+	local out
+	make_fixture autogc
+	add_worktree_branch feat/gone-dir "${root}/proj/gone-dir"
+	rm -r "${root}/proj/gone-dir"
+	git -C "${repo}" repack -q -d
+	git -C "${repo}" commit -q --allow-empty -m "second pack"
+	git -C "${repo}" repack -q -d
+	# Any fetch now prunes missing worktrees at once, in Git's old and new
+	# maintenance strategies. Last, because a commit would do the same.
+	git -C "${repo}" config gc.autoPackLimit 1
+	git -C "${repo}" config maintenance.autoDetach false
+	git -C "${repo}" config gc.worktreePruneExpire now
+	[[ -d ${repo}/.git/worktrees/gone-dir ]] || fail "autogc: unregistered before the run"
+
+	out="${tmpdir}/autogc.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}"
+	[[ -d ${repo}/.git/worktrees/gone-dir ]] || fail "autogc: fetch unregistered the worktree" "${out}"
 	pass
 }
 
@@ -809,6 +831,7 @@ test_gone_branch_without_worktree_is_deleted
 test_missing_worktree_directories_do_not_stop_the_run
 test_missing_worktree_below_a_moved_root_is_removed
 test_missing_worktree_with_unpushed_submodule_history_is_kept
+test_fetch_does_not_unregister_missing_worktrees
 test_apply_skips_the_worktrees_that_the_dry_run_skips
 test_still_remote_and_no_upstream_branches_untouched
 test_already_gone_upstream_removed_when_a_pull_request_has_the_tip
