@@ -340,6 +340,29 @@ let
       ];
       extraInputs = pkgs: [ pkgs.python3 ];
     };
+    restringer-update = {
+      dir = ../../tests/restringer-update;
+      subjects =
+        map
+          (dest: {
+            inherit dest;
+            src = ../.. + "/${dest}";
+          })
+          [
+            "packages/restringer/update.py"
+            "packages/restringer/default.nix"
+            "scripts/updater_bootstrap.py"
+            "scripts/updater/__init__.py"
+            "scripts/updater/deps.py"
+            "scripts/updater/hash.py"
+            "scripts/updater/hashes_file.py"
+            "scripts/updater/http.py"
+            "scripts/updater/nix.py"
+            "scripts/updater/platforms.py"
+            "scripts/updater/version.py"
+          ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     flake-ref = {
       dir = ../../tests/flake-ref;
       subjects = [

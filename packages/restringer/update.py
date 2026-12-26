@@ -164,7 +164,8 @@ def main() -> None:
         or data.get("isolatedVmNodeAbi") != node_abi
         or data.get("isolatedVmPlatform") != platform
     )
-    if current == latest and not native_pin_changed and not args.force:
+    refresh_prebuild = native_pin_changed or args.force or not data.get("isolatedVmPrebuildHash")
+    if current == latest and not refresh_prebuild:
         print("Already up to date")
         return
 
@@ -174,7 +175,7 @@ def main() -> None:
         unpack=True,
     )
 
-    if native_pin_changed:
+    if refresh_prebuild:
         print("Calculating isolated-vm prebuild hash...")
         prebuild_hash = calculate_url_hash(
             isolated_vm_prebuild_url(isolated_vm_version, node_abi, platform),

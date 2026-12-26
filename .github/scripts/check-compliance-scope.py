@@ -267,6 +267,14 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "scripts/updater_bootstrap.py",
         "scripts/updater/",
     ),
+    "script-tests-restringer-update": (
+        "modules/meta/script-tests.nix",
+        "tests/restringer-update/",
+        "packages/restringer/update.py",
+        "packages/restringer/default.nix",
+        "scripts/updater_bootstrap.py",
+        "scripts/updater/",
+    ),
     "script-tests-ci-check-compliance-scope": (
         "modules/meta/script-tests.nix",
         "tests/ci-check-compliance-scope/",
