@@ -71,7 +71,7 @@ let
     nssDir="$cfgDir/runtime/nss"
     passwdFile="$nssDir/passwd"
     groupFile="$nssDir/group"
-    tmpDir=${lib.escapeShellArg scratchDir}
+    tmpDir=${lib.escapeShellArg (import ../_harness-tmp.nix scratchDir)}
     tmpOut=""
     tmpStamp=""
     tmpPasswd=""

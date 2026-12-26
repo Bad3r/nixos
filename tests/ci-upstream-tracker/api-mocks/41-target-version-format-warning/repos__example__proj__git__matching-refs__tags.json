@@ -1,0 +1,4 @@
+{
+	"status": 200,
+	"body": [{ "ref": "refs/tags/1.0.0" }, { "ref": "refs/tags/1.0.0rc1" }]
+}

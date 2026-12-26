@@ -26,6 +26,14 @@ Function files carry no extension and no shebang, because the `shellcheck` hook 
 Home Manager loads them with `autoload -Uz`, so aliases are not expanded inside a function file.
 zsh code written inline in a `.nix` file is parsed after the NixOS aliases exist, so it calls `command rm`, `command mv`, and `command mkdir` explicitly.
 
+## cp
+
+`cp` runs the real `cp -a` and shows one progress line for the whole job once it takes longer than a second.
+The wrapper in `packages/cp-progress/` only watches cp through `/proc`, so options, messages and exit codes are cp's own.
+`-i` and `-v` turn the line off, and so does output that isn't a terminal.
+The line has no percentage with `-n`, `-u`, `-x` or `--sparse`, because cp then decides along the way what to read.
+Copies that share their blocks with the original, as on XFS, count files instead of bytes.
+
 ## Completion cache
 
 `compinit` reuses its dump while the resolved `fpath` is unchanged, which holds until a new generation changes a store path.

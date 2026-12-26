@@ -6,7 +6,8 @@
 
 Precondition: the running generation has the `litert-lm` units, and disk A has 20 GB free.
 
-A timer does this two minutes after boot and then once a day, so run it by hand only to skip the wait.
+A timer does this once a day, within an hour of midnight or of the next boot when the machine was off.
+Run it by hand for the first download or to skip the wait.
 
 1. Download the latest model, or the parts that changed since the last download:
 

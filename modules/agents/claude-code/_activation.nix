@@ -67,32 +67,33 @@ let
         printf '%s\n' '{"version":1,"settings":[],"claudeJson":[],"mcpServers":[]}' >"$previous"
       fi
 
-      # merge TARGET TEMPLATE FILTER: a missing or empty TARGET reads as {}; anything
-      # but one JSON object aborts before TARGET is replaced.
-      merge() {
-        local target=$1 template=$2 filter=$3 tmp
-        tmp=$(mktemp "$target.nix-XXXXXX")
-        tmp_files+=("$tmp")
+      # stage_merge TARGET TEMPLATE FILTER: a missing or empty TARGET reads as {};
+      # anything but one JSON object aborts before any live file is replaced.
+      # Leaves the staged file path in staged_tmp.
+      stage_merge() {
+        local target=$1 template=$2 filter=$3
+        staged_tmp=$(mktemp "$target.nix-XXXXXX")
+        tmp_files+=("$staged_tmp")
         if ! {
           if [ -s "$target" ]; then cat -- "$target"; else printf '{}\n'; fi
         } | jq --slurp --arg target "$target" \
           --slurpfile nix "$template" --slurpfile state "$previous" '
             if length == 1 and (.[0] | type) == "object" then .[0]
             else error("\($target) is not a single JSON object") end
-            | '"$filter" >"$tmp"; then
+            | '"$filter" >"$staged_tmp"; then
           echo "claude-code-apply-config: $target left unchanged" >&2
           exit 1
         fi
-        mv -f -- "$tmp" "$target"
       }
 
-      merge "$settings" "$settings_template" '
+      stage_merge "$settings" "$settings_template" '
         $nix[0] as $declared
         | reduce (($state[0].settings) - ($declared | keys))[] as $key (.; del(.[$key]))
         | . + $declared
       '
+      settings_tmp=$staged_tmp
 
-      merge "$claude_json" "$claude_json_template" '
+      stage_merge "$claude_json" "$claude_json_template" '
         ($nix[0] | del(.mcpServers)) as $declared
         | ($nix[0].mcpServers // {}) as $servers
         | reduce (($state[0].claudeJson) - ($declared | keys))[] as $key (.; del(.[$key]))
@@ -104,11 +105,15 @@ let
             | . + $servers
           )
       '
+      claude_json_tmp=$staged_tmp
 
-      tmp=$(mktemp "$state.nix-XXXXXX")
-      tmp_files+=("$tmp")
-      cat -- "$state_template" >"$tmp"
-      mv -f -- "$tmp" "$state"
+      state_tmp=$(mktemp "$state.nix-XXXXXX")
+      tmp_files+=("$state_tmp")
+      cat -- "$state_template" >"$state_tmp"
+
+      mv -f -- "$settings_tmp" "$settings"
+      mv -f -- "$claude_json_tmp" "$claude_json"
+      mv -f -- "$state_tmp" "$state"
 
       echo "Claude Code: settings.json and .claude.json updated"
     '';
@@ -125,62 +130,42 @@ let
   bunInstallDir = "${config.xdg.dataHome}/bun";
   bunBin = lib.getExe osConfig.programs.bun.extended.package;
 
-  # Code Mode stops a REPL script turn after this long; upstream hardcodes 30000.
-  replWallClockMs = 60000;
-  replWallClockPatch = pkgs.writeShellApplication {
-    name = "claude-code-repl-wall-clock";
-    runtimeInputs = [ pkgs.coreutils ];
-    text = ''
-      bin=$(readlink -f "$1")
-      shopt -s nullglob
-      native=(${osConfig.programs.tweakcc.extended.package}/lib/tweakcc/dist/nativeInstallation-*.mjs)
-      if [ "''${#native[@]}" -ne 1 ]; then
-        echo "claude-code-repl-wall-clock: expected one tweakcc nativeInstallation module, found ''${#native[@]}" >&2
-        exit 1
-      fi
+  # patchBinary NAME SCRIPT ARGS: runs SCRIPT <binary> <output> ARGS on the binary
+  # and replaces the binary when SCRIPT wrote <output>.
+  patchBinary =
+    name: script: args:
+    pkgs.writeShellApplication {
+      name = "claude-code-${name}";
+      runtimeInputs = [ pkgs.coreutils ];
+      text = ''
+        bin=$(readlink -f "$1")
 
-      # A new file renamed over the binary leaves bun's hardlinked cache copy intact.
-      tmp=$(mktemp "$bin.repl-wall-clock-XXXXXX")
-      trap 'rm -f -- "$tmp"' EXIT
-      status=0
-      ${lib.getExe pkgs.nodejs_22} ${./repl-wall-clock.mjs} "''${native[0]}" "$bin" "$tmp" ${toString replWallClockMs} || status=$?
-      case $status in
-        0)
+        # A new file renamed over the binary leaves bun's hardlinked cache copy intact.
+        tmp=$(mktemp "$bin.${name}-XXXXXX")
+        trap 'rm -f -- "$tmp"' EXIT
+        status=0
+        ${lib.getExe pkgs.python3} -I ${script} "$bin" "$tmp" ${lib.escapeShellArgs args} || status=$?
+        # 4: a release moved one of several patch sites, the others are patched.
+        [ "$status" = 0 ] || [ "$status" = 4 ] || exit "$status"
+        if [ -s "$tmp" ]; then
           chmod --reference="$bin" -- "$tmp"
+          # A copy that cannot start never replaces the working binary.
+          "$tmp" --version >/dev/null
           mv -f -- "$tmp" "$bin"
-          ;;
-        3) ;;
-        *) exit "$status" ;;
-      esac
-    '';
-  };
+        fi
+        exit "$status"
+      '';
+    };
+
+  # Code Mode stops a REPL script that computes this long without a pause;
+  # upstream hardcodes 30000.
+  replWallClockPatch = patchBinary "repl-wall-clock" ./repl-wall-clock.py [ 60000 ];
 
   # Patches the gates that refuse only because telemetry is off.
-  telemetryGatesPatch = pkgs.writeShellApplication {
-    name = "claude-code-telemetry-gates";
-    runtimeInputs = [ pkgs.coreutils ];
-    text = ''
-      bin=$(readlink -f "$1")
-
-      # A new file renamed over the binary leaves bun's hardlinked cache copy intact.
-      tmp=$(mktemp "$bin.telemetry-gates-XXXXXX")
-      trap 'rm -f -- "$tmp"' EXIT
-      status=0
-      ${lib.getExe pkgs.python3} -I ${./telemetry-gates.py} "$bin" "$tmp" || status=$?
-      # 4: a release moved one gate, the others are patched.
-      [ "$status" = 0 ] || [ "$status" = 4 ] || exit "$status"
-      if [ -s "$tmp" ]; then
-        chmod --reference="$bin" -- "$tmp"
-        # A copy that cannot start never replaces the working binary.
-        "$tmp" --version >/dev/null
-        mv -f -- "$tmp" "$bin"
-      fi
-      exit "$status"
-    '';
-  };
+  telemetryGatesPatch = patchBinary "telemetry-gates" ./telemetry-gates.py [ ];
 in
 {
-  inherit applyConfig telemetryGatesPatch;
+  inherit applyConfig replWallClockPatch telemetryGatesPatch;
   activation = {
     claudeCodeSetup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       run ${lib.getExe applyConfig} ${claudeSettingsFile} ${claudeJsonConfigFile} ${stateFile}

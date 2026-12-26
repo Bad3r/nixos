@@ -261,6 +261,18 @@ class TestPlanScope(unittest.TestCase):
                 ["codex/browser-cache", "codex/config", "codex/no-openai-telemetry"],
             ),
             (
+                "modules/agents/_harness-tmp.nix",
+                [
+                    "antigravity-cli/prompt-templates",
+                    "antigravity-cli/proxy-overrides",
+                    "claude-code/launcher-env",
+                    "claude-code/wrapper-target-contract",
+                    "codex/browser-cache",
+                    "codex/config",
+                    "script-tests-agents-scratch-sweep",
+                ],
+            ),
+            (
                 "modules/agents/_session-tmpdir.nix",
                 [
                     "antigravity-cli/proxy-overrides",
@@ -284,6 +296,10 @@ class TestPlanScope(unittest.TestCase):
             ),
             ("modules/apps/kitty/home.nix", ["shell/zsh-startup"]),
             ("modules/apps/lazygit/home.nix", ["shell/zsh-startup"]),
+            (
+                "packages/cp-progress/cp-progress.py",
+                ["script-tests-cp-progress", "shell/zsh-startup"],
+            ),
             ("modules/lib/fonts.nix", ["font-packages"]),
             ("modules/hosts/common/fonts.nix", ["font-packages"]),
             ("modules/hosts/common/office-fonts.nix", ["font-packages"]),

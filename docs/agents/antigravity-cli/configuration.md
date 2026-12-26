@@ -98,7 +98,7 @@ Both launchers export `GOOGLE_APPLICATION_CREDENTIALS` to that file when the var
 
 ## Controlled shell and permissions
 
-Both launchers prepend the controlled `bash` wrapper and `rm` trash shim to `PATH` and default `TMPDIR` to the agent scratch root.
+Both launchers prepend the controlled `bash` wrapper and `rm` trash shim to `PATH` and default `TMPDIR` to `sessions/.harness` under the agent scratch root.
 Every wrapper call strips its own directory from `PATH` so nested `bash` calls reach the real shell.
 It sets per-conversation `TMPDIR` from `ANTIGRAVITY_CONVERSATION_ID` and falls back to `/tmp` when the scratch root is unwritable inside a sandbox.
 It unsets `GOOGLE_APPLICATION_CREDENTIALS` when the variable names the managed service-account key.

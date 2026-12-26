@@ -88,6 +88,8 @@ class CheckUrlTest(unittest.TestCase):
             "\u0915\u094d\u200d.example": "xn--11b6iy14e.example",
             "xn--bcher-kva.b\u00fccher.example": "xn--bcher-kva.xn--bcher-kva.example",
             "\u05d0.example": "xn--4db.example",
+            "\u039d\u0395\u039f\u03a3-\u0391.example": "xn----zlbk5aly.example",
+            "user@[2001:DB8::1]:8443": "2001:db8::1",
         }.items():
             with self.subTest(host=host):
                 self.assertEqual(urls.request_host(f"https://{host}/"), wanted)
@@ -103,6 +105,8 @@ class CheckUrlTest(unittest.TestCase):
             "\U0001f469\u200d\U0001f469.ws",
             "xn--\u00fc.example",
             "xn--a-zhc.b\u00fccher.example",
+            "xn---tda.b\u00fccher.example",
+            "xn--xn---3ra.b\u00fccher.example",
             "\u05d0.a-.example",
             "\u00ad",
         ):
@@ -198,11 +202,15 @@ class RedirectTest(unittest.TestCase):
         self.assertTrue(urls.redirect_allowed("https://a.example/x", "https://a.example/y"))
         self.assertTrue(urls.redirect_allowed("https://a.example/", "https://www.a.example/"))
         self.assertTrue(urls.redirect_allowed("https://www.a.example/", "https://a.example/z"))
+        self.assertTrue(
+            urls.redirect_allowed("https://xn--bcher-kva.example/", "https://b\u00fccher.example/x")
+        )
 
     def test_other_host(self) -> None:
         """Another host or a subdomain is reported."""
         self.assertFalse(urls.redirect_allowed("https://a.example/", "https://b.example/"))
         self.assertFalse(urls.redirect_allowed("https://a.example/", "https://cdn.a.example/"))
+        self.assertFalse(urls.redirect_allowed("https://a.example/", "https://1.2.3.999/"))
 
     def test_scheme_port_credentials(self) -> None:
         """A scheme or port change and credentials are reported, save http to https."""

@@ -202,12 +202,13 @@ writeShellApplication {
                 # fail for healthy paths when the connection breaks. So only an
                 # answer that names the damage counts. A failed read is one: Nix
                 # often leaves the path out of it, but reads nothing else here.
+                # The last two are what ext4 answers for its own damaged blocks.
                 for attempt in 1 2; do
                   if answer="$(nix-store --verify-path "$damaged" </dev/null 2>&1)"; then
                     break
                   fi
                   case "$answer" in
-                    *"path '$damaged' was modified!"* | *"path '$damaged' is not valid"* | *"$damaged\": No such file or directory"* | *": Input/output error"*)
+                    *"path '$damaged' was modified!"* | *"path '$damaged' is not valid"* | *"$damaged\": No such file or directory"* | *": Input/output error"* | *": Structure needs cleaning"* | *": Bad message"*)
                       printf '%s\n' "$damaged"
                       break
                       ;;

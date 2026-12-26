@@ -349,6 +349,7 @@ in
       ];
       allow = [
         (write "${scratchDir}/topic/a")
+        (write "${scratchDir}/sessions/.harness/claude-1000/s/1/scratchpad/a")
         (patch "${scratchDir}/topic/a")
         (write "${sessionDir}/a")
         (write "${sessionDir}/nested/b")

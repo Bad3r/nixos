@@ -5,15 +5,19 @@ tracking branch is gone after `git fetch --all --prune`, removes the worktree
 backing each branch under the scanned roots, and deletes the local branch. A
 Home Manager timer (`modules/git/worktree-prune.nix`, enabled for shared
 hosts by `modules/hosts/common/worktree-prune.nix`) runs the safe apply mode
-twice a month. Issue tracking: `https://github.com/Bad3r/nixos/issues/201`.
+twice a month.
+The script also unregisters missing worktrees with a detached HEAD.
+Issue tracking: `https://github.com/Bad3r/nixos/issues/201`.
 
 ## Manual Use
 
-Dry-run report over `$HOME/trees` (default, removes no worktree or branch, exits 0):
+Dry-run report over `$HOME/trees` (default, exits 0):
 
 ```sh
 scripts/prune-stale-worktrees.sh
 ```
+
+It downloads new commits from the remotes, but changes no branch, tracking ref or worktree.
 
 Scan the primary checkout too, so branches without a remaining worktree are
 included, then apply:
@@ -45,9 +49,9 @@ only surface in the journal, not as a failed unit.
 
 ## Safety Model
 
-- Candidates are only branches whose configured upstream is `[gone]` after a
-  successful `git fetch --all --prune`. A failed fetch skips the whole
-  repository for that run.
+- Candidates are branches whose configured upstream is `[gone]` after a
+  successful `git fetch --all --prune`, and missing worktrees with a detached HEAD.
+  A failed fetch skips the whole repository for that run.
 - `main`, `master`, the repository default branch, and the branch checked out
   in the primary worktree are never touched.
 - A branch that a worktree is rebasing or bisecting is skipped as `reason=in-use`, also with `--force`, because Git refuses to delete it.
@@ -57,21 +61,27 @@ only surface in the journal, not as a failed unit.
 - The helper is the final arbiter: a worktree the dry-run lists as removable can still be refused at apply time, reported as `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.
 - A worktree whose directory is gone is only unregistered, without the helper.
-  When it has staged changes other than `flake.lock`, its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](worktree-recovery.md#missing-worktree).
+  When it has staged changes other than to a `flake.lock` that the branch already has, its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](worktree-recovery.md#missing-worktree).
+- A branch whose worktree was moved with plain `mv` is skipped as `reason=moved`, if it is now at most two levels below a root and in no directory with a leading dot.
+  Run `git worktree repair` in the moved directory.
+- A missing worktree with a detached HEAD is unregistered too, reported as `branch=(detached)`, or `null` in JSON.
+  It is skipped as `reason=unsaved`, also with `--force`, when it has such state or its HEAD is or was on a commit that no branch, tag, remote or pull request has.
+- A missing worktree with a detached HEAD in an unfinished rebase, merge, cherry-pick, revert or bisect is skipped as `reason=in-use`.
+- Missing worktrees with a detached HEAD are left alone when they are locked, outside the roots or were moved in the same way, and always with `--include`.
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
   backup ref instead, and deletion uses `-D` after the backup exists.
 - `pushed=verified` means the remote has the branch tip, or had it when it was last fetched.
   That is the case when the last-seen upstream commit or a remote branch contains it, or when it is the head of a pull request on any remote (`refs/pull/<n>/head`, which GitHub keeps after the branch is deleted).
-- Every run, dry runs included, fetches with `--prune`, which deletes the
-  tracking refs of the candidates. It first records each branch's upstream
-  commit as `refs/prune-upstream/<branch>`, so later runs can still compare.
+- An apply run fetches with `--prune`, which deletes the tracking refs of the
+  candidates. It first records each branch's upstream commit as
+  `refs/prune-upstream/<branch>`, so later runs can still compare.
   The record is deleted together with the branch.
 - `pushed=unpushed` means the tip has commits that the last-seen upstream
   commit lacks.
   `pushed=unverified` means another fetch pruned the tracking ref before the
-  first run recorded it, so there is nothing to compare.
+  first apply run recorded it, so there is nothing to compare.
   Both block the candidate without `--force`.
 - `--force` stashes dirty worktree state
   (`git stash push --include-untracked`) before removal, so even forced

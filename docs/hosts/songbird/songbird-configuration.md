@@ -31,7 +31,7 @@ Songbird takes the hosts-common baseline through its registry entry in [registry
 - `vault76 unlock` and `lock` open and close the volume, `wipe` erases it for good, and `vault76-autolock.service` locks it after 90 minutes without a read or write, with a desktop notice a minute ahead, and ends the processes that still hold it: [vault76.nix](../../../modules/hosts/songbird/vault76.nix).
 - `vault76` locks before hibernation, since a hibernation image of an open volume would keep its key behind root's passphrase alone: [vault76.nix](../../../modules/hosts/songbird/vault76.nix).
 - The `/portal` volume mounts through the ntfs3 driver, added to the supported filesystems, with nofail, Windows-safe names, and owner-only masks: [hardware-config.nix](../../../modules/hosts/songbird/hardware-config.nix).
-- `/portal` unmounts before hibernation and remounts after resume, since an image written with the volume mounted corrupts what Windows writes: [hardware-config.nix](../../../modules/hosts/songbird/hardware-config.nix).
+- `/portal` unmounts before hibernation and remounts after resume, since an image written with the volume mounted can corrupt it on resume: [hardware-config.nix](../../../modules/hosts/songbird/hardware-config.nix).
 
 ## Network
 
@@ -44,7 +44,8 @@ Songbird takes the hosts-common baseline through its registry entry in [registry
 - ACLs on every tree in `saveRoots` let the service write any folder under it while the owner keeps full access: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
 - Every path but the store is noexec inside the service, so nothing it downloads or writes can run: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
 - A renewal unit inside that namespace keeps Proton's NAT-PMP mapping alive and pushes the mapped port into the running session, since Proton assigns the port per tunnel session: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
-- The Web UI answers LAN and Mesh clients without a password through a socket proxy into the namespace: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
+- LAN and Mesh clients reach the Web UI through a socket proxy into the namespace and must sign in: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
+- Songbird's own loopback and the port renewal unit connect from an address that needs no login, so magnet links open without one: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
 - The Web UI port opens to LAN sources and on the Mesh interface through rules of its own, apart from the dev range: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
 - The `qbittorrent-webui` handler takes magnet links and `.torrent` files in place of the Qt client: [qbittorrent-webui.nix](../../../modules/hosts/songbird/qbittorrent-webui.nix).
 - The service serves a patched copy of its stock Web UI, so a link opens straight in the add dialog: [qbittorrent-webui.nix](../../../modules/hosts/songbird/qbittorrent-webui.nix).
@@ -76,6 +77,7 @@ Songbird takes the hosts-common baseline through its registry entry in [registry
 - R2 sync units wait on the `/data` provisioning unit and run only while that volume stays mounted: [r2-runtime.nix](../../../modules/hosts/songbird/r2-runtime.nix).
 - User timers run `git maintenance` on this repository and on the nixpkgs and llm-agents.nix fork clones, clear maintenance locks that no process holds, never delete unreachable commits or records of missing worktrees, and fail while `/data` is unmounted, since `git for-each-repo` rejects a missing path: [git-maintenance.nix](../../../modules/hosts/songbird/git-maintenance.nix).
 - `data-ownership.service` chowns `/data` to the owner, gated on the mount point rather than requiring it, so an absent volume leaves it inactive instead of failed and a hand mount has to start it explicitly: [hardware-config.nix](../../../modules/hosts/songbird/hardware-config.nix).
+- `qbittorrent-data-acl.service` sets the save root ACLs under `/data` behind the same gate, since nothing orders the boot-time tmpfiles run after the mount: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
 - The power key locks the session and resume relocks it, since this desktop chassis has no lid switch to handle: [services.nix](../../../modules/hosts/songbird/services.nix).
 - Bluetooth turns on the kernel's experimental features for BLE battery reporting, on top of the controller the baseline enables: [hardware-config.nix](../../../modules/hosts/songbird/hardware-config.nix).
 - bolt authorizes Thunderbolt 4 and USB4 devices on the two rear ports: [hardware-config.nix](../../../modules/hosts/songbird/hardware-config.nix).

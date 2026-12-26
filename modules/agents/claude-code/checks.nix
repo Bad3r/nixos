@@ -435,6 +435,20 @@
                 cmp before-base.json "$HOME/.claude/.nix-flag-base.json"
               done
 
+              # A base record that is not a single JSON object leaves both files alone.
+              for bad in '{}{}' '[]' '{'; do
+                printf '%s' "$bad" >"$HOME/.claude/.nix-flag-base.json"
+                cp "$HOME/.claude/.nix-flag-base.json" bad-base.json
+                if merge ${first} 2>bad-base.err; then
+                  echo "FAIL: accepted bad base record: $bad" >&2
+                  exit 1
+                fi
+                grep -qF 'fix it, or delete it to reseed' bad-base.err
+                cmp before.json "$HOME/.claude.json"
+                cmp bad-base.json "$HOME/.claude/.nix-flag-base.json"
+              done
+              cp before-base.json "$HOME/.claude/.nix-flag-base.json"
+
               # A machine without a cache takes the served flags as they are.
               export HOME=$PWD/fresh
               mkdir -p "$HOME"
@@ -451,6 +465,116 @@
               grep -qF 'no longer reads CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF' refresh.err
               touch $out
             '';
+
+        "claude-code/repl-wall-clock" =
+          let
+            inherit
+              (import ./_activation.nix {
+                inherit lib pkgs;
+                osConfig = { };
+                config.xdg.dataHome = "/var/empty";
+                claudeSettingsFile = null;
+                claudeJsonConfigFile = null;
+                stateFile = null;
+              })
+              replWallClockPatch
+              ;
+            # A program that carries the initializers as 2.1.358 compiles them.
+            source = pkgs.writeText "claude.c" ''
+              #ifndef WALL_CLOCK
+              #define WALL_CLOCK 30000
+              #endif
+              #ifndef MAX_TIMEOUT
+              #define MAX_TIMEOUT 600000
+              #endif
+              #ifndef COPIES
+              #define COPIES 1
+              #endif
+              #ifndef NEIGHBOURS
+              #define NEIGHBOURS 0
+              #endif
+              #ifndef STATUS
+              #define STATUS 0
+              #endif
+              #define TEXT_(x) #x
+              #define TEXT(x) TEXT_(x)
+
+              __asm__(".section .rodata\n"
+                      ".balign 8\n"
+                      "maxTimeout: .quad 0xfffe000000000000 + " TEXT(MAX_TIMEOUT) "\n"
+                      "next: .quad 0\n"
+                      ".text\n"
+                      ".rept " TEXT(NEIGHBOURS) "\n"
+                      "mov next(%rip), %rax\n"
+                      "mov %rax, -0x2c4338(%r13)\n"
+                      "movq $5, -0x285fd0(%r13)\n"
+                      ".endr\n"
+                      ".rept " TEXT(COPIES) "\n"
+                      "mov maxTimeout(%rip), %rax\n"
+                      "mov %rax, -0x2c4328(%r13)\n"
+                      "movq $" TEXT(WALL_CLOCK) ", -0x285fc0(%r13)\n"
+                      "mov next(%rip), %rax\n"
+                      "mov %rax, -0x2c4358(%r13)\n"
+                      ".endr\n");
+
+              int main(void) { return STATUS; }
+            '';
+          in
+          pkgs.runCommandCC "claude-code-repl-wall-clock-check" { passthru.runtimeCheck = true; } ''
+            patch() { ${lib.getExe replWallClockPatch} "$1"; }
+
+            # binary NAME DEFINE...
+            binary() {
+              local name=$1
+              shift
+              $CC -Wl,--build-id=none "$@" ${source} -o "$name"
+            }
+
+            binary claude
+            binary expected -DWALL_CLOCK=60000
+            patch claude
+            cmp claude expected
+            [ -x claude ]
+
+            # A second switch finds the patch in place and rewrites nothing.
+            inode=$(stat -c %i claude)
+            patch claude
+            [ "$(stat -c %i claude)" = "$inode" ]
+
+            # A binary patched to another limit takes the new one.
+            binary retuned -DWALL_CLOCK=45000
+            patch retuned
+            cmp retuned expected
+
+            # Another constant and immediate directly before the pair do not hide it.
+            binary neighbour -DNEIGHBOURS=1
+            binary neighbour-expected -DNEIGHBOURS=1 -DWALL_CLOCK=60000
+            patch neighbour
+            cmp neighbour neighbour-expected
+
+            # refused NAME: the patch fails and leaves the binary alone.
+            refused() {
+              cp "$1" before
+              if patch "$1"; then
+                echo "FAIL: $1 was accepted" >&2
+                exit 1
+              fi
+              cmp "$1" before
+            }
+
+            # Another maximum, an ambiguous match, and a copy that does not start.
+            binary other-limit -DMAX_TIMEOUT=500000
+            refused other-limit
+            binary double -DCOPIES=2
+            refused double
+            binary broken -DSTATUS=1
+            refused broken
+            printf '#!%s\n' ${pkgs.runtimeShell} >script
+            chmod 755 script
+            refused script
+            [ -z "$(find . -name '*.repl-wall-clock-*')" ]
+            touch $out
+          '';
 
         "claude-code/telemetry-gates" =
           let
@@ -717,7 +841,114 @@
               fi
               [ "$(cat "$HOME/.claude/settings.json")" = "[]" ]
 
+              # A bad ~/.claude.json aborts before settings.json or the state record changes.
+              n=0
+              for bad in '[]' '{"mcpServers":[]}'; do
+                n=$((n + 1))
+                seed "bad-claude-json-$n"
+                put ${liveSettings} "$HOME/.claude/settings.json"
+                put ${previousState} "$HOME/.claude/.nix-managed.json"
+                printf '%s' "$bad" >"$HOME/.claude.json"
+                if apply; then
+                  echo "FAIL: bad ~/.claude.json accepted: $bad" >&2
+                  exit 1
+                fi
+                cmp ${liveSettings} "$HOME/.claude/settings.json"
+                cmp ${previousState} "$HOME/.claude/.nix-managed.json"
+                [ "$(cat "$HOME/.claude.json")" = "$bad" ]
+                [ -z "$(find "$HOME" -name '*.nix-??????')" ]
+              done
+
               echo "ok: claude-code-apply-config contract" >$out
+            '';
+
+        "claude-code/websearch-check" =
+          let
+            plugin = builtins.path {
+              path = ./marketplace/kagi-websearch;
+              name = "claude-code-kagi-websearch";
+            };
+            websearchCheck = import ./_websearch-check.nix { inherit lib pkgs plugin; };
+            registerSource = builtins.readFile "${plugin}/hooks/register.ts";
+            literal =
+              name: builtins.head (builtins.match ''.*const ${name} =[[:space:]]*"([^"]*)";.*'' registerSource);
+            literals = map literal [
+              "SYSTEM"
+              "ASK"
+              "ERROR_PREFIX"
+            ];
+          in
+          pkgs.runCommandLocal "claude-code-websearch-check-test"
+            {
+              passthru.runtimeCheck = true;
+              nativeBuildInputs = [ pkgs.makeWrapper ];
+            }
+            ''
+              set -euo pipefail
+              export HOME=$PWD/home
+              export XDG_STATE_HOME=$PWD/state
+              mkdir -p "$HOME" "$XDG_STATE_HOME/kagi-search"
+              report="$XDG_STATE_HOME/kagi-search/claude-code-check.txt"
+
+              # Two-hop wrapper chain matching nixos.nix (makeShellWrapper + wrapProgram).
+              mk_chain() {
+                local dir="$PWD/$1"
+                shift
+                mkdir -p "$dir/bin"
+                {
+                  printf '#!%s\n' ${pkgs.runtimeShell}
+                  printf '# %s\n' "$@"
+                  printf 'exit 0\n'
+                } >"$dir/bin/.claude-wrapped"
+                chmod 755 "$dir/bin/.claude-wrapped"
+                makeShellWrapper "$dir/bin/.claude-wrapped" "$dir/bin/claude" --set HOP1 1
+                wrapProgram "$dir/bin/claude" --set HOP2 1
+              }
+
+              # 1. All literals in hop 2: passes and clears a stale report.
+              mk_chain chained ${lib.escapeShellArgs literals}
+              echo "stale" >"$report"
+              ${lib.getExe websearchCheck} "$PWD/chained/bin/claude"
+              if [ -e "$report" ]; then
+                echo "FAIL: chained wrapper failed or kept stale report:" >&2
+                cat "$report" >&2
+                exit 1
+              fi
+
+              # 2. Missing literal in hop 2: leaves a report naming it.
+              mk_chain missing ${lib.escapeShellArgs (lib.init literals)}
+              ${lib.getExe websearchCheck} "$PWD/missing/bin/claude" 2>/dev/null
+              if [ ! -f "$report" ] || [ "$(grep -F 'no longer contains:' "$report")" != ${lib.escapeShellArg "no longer contains: ${lib.last literals}"} ]; then
+                echo "FAIL: missing literal in hop 2 was not reported as expected:" >&2
+                cat "$report" >&2 || true
+                exit 1
+              fi
+
+              # 3. Cyclic #! wrapper pair: terminates without hanging.
+              mkdir -p cyclic/bin
+              cat >cyclic/bin/a <<EOF
+              #!${pkgs.runtimeShell}
+              # $PWD/cyclic/bin/b
+              # ${lib.escapeShellArg (builtins.elemAt literals 0)}
+              exit 0
+              EOF
+              cat >cyclic/bin/b <<EOF
+              #!${pkgs.runtimeShell}
+              # $PWD/cyclic/bin/a
+              # ${lib.escapeShellArg (builtins.elemAt literals 1)}
+              # ${lib.escapeShellArg (builtins.elemAt literals 2)}
+              exit 0
+              EOF
+              chmod 755 cyclic/bin/a cyclic/bin/b
+              rm -f -- "$report"
+              timeout 10 ${lib.getExe websearchCheck} "$PWD/cyclic/bin/a"
+              if [ -e "$report" ]; then
+                echo "FAIL: cyclic wrappers failed or left a report:" >&2
+                cat "$report" >&2
+                exit 1
+              fi
+
+              echo "ok: claude-code-websearch-check contract" >"$out"
             '';
       };
     };

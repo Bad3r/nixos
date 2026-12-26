@@ -332,7 +332,7 @@ The maintainer gets read access to the SQLite file and to the WAL/SHM sidecar fi
 
 ### 4.1 Credential sourcing
 
-Reuse `/etc/duplicati/r2.env` (the existing rendered dotenv, base mode 0400 root:root). The env file already carries `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `R2_S3_ENDPOINT_URL`, `R2_REGION`, `R2_BUCKET`, `DUPLICATI_PASSPHRASE`. Cut B needs no `sudo -E`: each user in `services.duplicati-r2.stateDirReadableBy` gets their own copy of this file, a second `sops.templates` entry that they own. Operator workflows on this repo's hosts therefore just run `duplicati-r2-extract <slug> ...`. Tests and offline forensics use `--source file:///mirror` plus `--passphrase-env <VAR>`, which skips the env file entirely.
+Reuse `/etc/duplicati/r2.env` (the existing rendered dotenv, base mode 0400 root:root). The env file already carries `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `R2_S3_ENDPOINT_URL`, `R2_REGION`, `R2_BUCKET`, `DUPLICATI_PASSPHRASE`. Cut B needs no `sudo -E`: each user in `services.duplicati-r2.stateDirReadableBy` gets their own copy of this file, a second `sops.templates` entry that they own. Operator workflows on this repo's hosts therefore just run `duplicati-r2-extract <target> ...`. Tests and offline forensics use `--source file:///mirror` plus `--passphrase-env <VAR>`, which skips the env file entirely.
 
 Reasons not to issue a separate read-only Cloudflare key pair:
 
@@ -362,7 +362,7 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 ### 4.5 FUSE mount runtime (Cut C only)
 
 - Use `pyfuse3` as the binding. Cut C is Linux-only for this repo; macOS/FreeBSD parity is not a goal.
-- `duplicati-r2-mount mount <slug> <mountpoint>` runs in the foreground by default. The NixOS service must run the same foreground process under systemd (`Type=simple`), so systemd owns stop, logging, and failure-recovery semantics. The managed unit must set `restartIfChanged = false;` and `stopIfChanged = false;` so configuration activation does not restart or stop an active mount, and `Restart = "on-failure";` so unexpected FUSE/process failures are supervised.
+- `duplicati-r2-mount mount <target> <mountpoint>` runs in the foreground by default. The NixOS service must run the same foreground process under systemd (`Type=simple`), so systemd owns stop, logging, and failure-recovery semantics. The managed unit must set `restartIfChanged = false;` and `stopIfChanged = false;` so configuration activation does not restart or stop an active mount, and `Restart = "on-failure";` so unexpected FUSE/process failures are supervised.
 - `duplicati-r2-mount unmount <mountpoint>` performs the unmount operation. If unmounting requires the system helper, the command shells out to the packaged `${pkgs.fuse3}/bin/fusermount3 -u <mountpoint>` rather than requiring sudo.
 - `--debug` enables verbose lifecycle diagnostics for startup, open handles, read planning, cache hits/misses, busy unmounts, and stale-mount cleanup. Debug output must redact sensitive values: tokens, API keys, passphrases, env-file values, and signed request material.
 - Do not enable FUSE `allow_other` by default. Duplicati restore data is sensitive, and the default mount is visible only to the mounting user. `--allow-other` is an explicit CLI flag that adds the `allow_other` FUSE option only when present.
@@ -394,7 +394,7 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 
 ### 4.8 Per-invocation lifecycle (Cut B)
 
-- `duplicati-r2-extract <slug> <path> --output <dest>`: opens the SQLite DB (`mode=ro`), checks that the version in the `Version` table is supported (19 or 22), reads `Configuration.blockhash` / `Configuration.filehash` for the BlockHash and FileHash algorithms, sources `/etc/duplicati/r2.env` (or the file specified by `--env-file`) for credentials and the passphrase, then plans + fetches + decrypts + writes in one pass and exits. No background daemon, no mount, no FUSE.
+- `duplicati-r2-extract <target> <path> --output <dest>`: opens the SQLite DB (`mode=ro`), checks that the version in the `Version` table is supported (19 or 22), reads `Configuration.blockhash` / `Configuration.filehash` for the BlockHash and FileHash algorithms, sources `/etc/duplicati/r2.env` (or the file specified by `--env-file`) for credentials and the passphrase, then plans + fetches + decrypts + writes in one pass and exits. No background daemon, no mount, no FUSE.
 - The encrypted-dblock cache persists between invocations under `$XDG_CACHE_HOME/duplicati-r2-tools/<host>/<slug>/`. Move that directory aside with `rip` to drop it; subsequent runs re-fetch.
 - Cut C lifecycle is the foreground `duplicati-r2-mount mount ...` process plus `duplicati-r2-mount unmount <mountpoint>`, optionally supervised by the NixOS systemd service described above. The managed service keeps existing mounts across activation with `restartIfChanged=false` and `stopIfChanged=false`, and restarts after unexpected failures with `Restart=on-failure`. If `--allow-other` is passed, it must be visible in the CLI invocation and backed by the NixOS `services.duplicati-r2.mount.allowOther` gate.
 
@@ -407,11 +407,11 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 **Interface sketch**:
 
 ```
-duplicati-r2-list versions <slug>
-duplicati-r2-list ls       <slug> [<snapshot>] <path>
-duplicati-r2-list stat     <slug> [<snapshot>] <path>
-duplicati-r2-list history  <slug> <path>
-duplicati-r2-list grep     <slug> <pattern>           # path-glob, not content
+duplicati-r2-list versions <target>
+duplicati-r2-list ls       <target> <path> [--snapshot <id|timestamp>]
+duplicati-r2-list stat     <target> <path> [--snapshot <id|timestamp>]
+duplicati-r2-list history  <target> <path>
+duplicati-r2-list grep     <target> <pattern> [--snapshot <id|timestamp>]   # path-glob, not content
 ```
 
 **Build cost**: ~1 day. Pure SQL queries, one Python or Bash script. Test surface is fully offline (use a synthetic SQLite DB seeded by `duplicati-cli backup` against `/tmp`); the shipped install check also covers literal directory prefixes containing SQLite `GLOB` metacharacters.
@@ -429,10 +429,10 @@ duplicati-r2-list grep     <slug> <pattern>           # path-glob, not content
 **Interface as shipped**:
 
 ```
-duplicati-r2-extract <slug> <path> [--snapshot <id|timestamp>] --output <dest|->
-duplicati-r2-extract <slug> --include '<glob>' --output-dir <dest> [--snapshot ...]
-duplicati-r2-extract <slug> ... --source file:///mirror   # offline/forensic mode
-duplicati-r2-extract <slug> ... --json                    # JSON summary on stderr
+duplicati-r2-extract <target> <path> [--snapshot <id|timestamp>] --output <dest|->
+duplicati-r2-extract <target> --include '<glob>' --output-dir <dest> [--snapshot ...]
+duplicati-r2-extract <target> ... --source file:///mirror   # offline/forensic mode
+duplicati-r2-extract <target> ... --json                    # JSON summary on stderr
 ```
 
 `--diff` is intentionally not implemented; the same effect is two `--output` extracts piped through `diff(1)`.
@@ -455,7 +455,7 @@ duplicati-r2-extract <slug> ... --json                    # JSON summary on stde
 
 - Extract a mount package as `pkgs.duplicati-r2-tools.mount` with binary `duplicati-r2-mount`, using `pyfuse3` and Linux-only metadata (`meta.platforms = lib.platforms.linux`).
 - Reuse the Cut B resolver, R2/file source abstraction, AES decryptor, per-block verifier, and encrypted-dblock cache. Do not add a plaintext cache.
-- Implement `duplicati-r2-mount mount <slug> <mountpoint>` as a foreground process by default. The NixOS systemd service runs this same foreground process with `restartIfChanged = false;`, `stopIfChanged = false;`, and `Restart = "on-failure";`.
+- Implement `duplicati-r2-mount mount <target> <mountpoint>` as a foreground process by default. The NixOS systemd service runs this same foreground process with `restartIfChanged = false;`, `stopIfChanged = false;`, and `Restart = "on-failure";`.
 - Implement `duplicati-r2-mount unmount <mountpoint>` and shell out to `${pkgs.fuse3}/bin/fusermount3 -u <mountpoint>` when that is the required unmount primitive.
 - Implement `--debug` for lifecycle/read/cache/unmount diagnostics, with mandatory redaction for tokens, API keys, passphrases, env-file values, and signed request material.
 - Implement `--allow-other` as a CLI opt-in. The NixOS service passes it only when `services.duplicati-r2.mount.allowOther = true`, and that same option is the only path that sets `programs.fuse.userAllowOther = true;`.

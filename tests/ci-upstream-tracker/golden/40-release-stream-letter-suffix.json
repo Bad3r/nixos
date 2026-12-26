@@ -1,0 +1,33 @@
+{
+	"blockers_resolved": 1,
+	"blockers_total": 1,
+	"comment_body": "<!-- upstream-tracker v1 --> sig=26377a239fbb\n<!-- refs: sig=26377a239fbb -->\nUpstream state changes detected on 2026-04-20T18:17Z:\n\n- blocker **released (3.5a)** https://github.com/example/proj/releases\n\nLabel swapped: `status(blocked-upstream)` → `status(ready-to-unblock)`.\n(1 of 1 `blocker` references resolved.)",
+	"issue": null,
+	"refs": [
+		{
+			"contains_sha": "",
+			"identifier": "",
+			"kind": "release-stream-version",
+			"label": "released (3.5a)",
+			"note": "target >= 3.5a",
+			"owner": "example",
+			"ref_type": "",
+			"repo": "proj",
+			"resolved": true,
+			"role": "blocker",
+			"section": "Upstream releases and channels",
+			"sig": "26377a239fbb",
+			"state": "released:3.5a",
+			"sub_kind": "version",
+			"target_op": ">=",
+			"target_version": "3.5a",
+			"url": "https://github.com/example/proj/releases"
+		}
+	],
+	"timestamp": "2026-04-20T18:17Z",
+	"warnings": [],
+	"warnings_body": null,
+	"would_comment": true,
+	"would_transition_label": true,
+	"would_warn": false
+}

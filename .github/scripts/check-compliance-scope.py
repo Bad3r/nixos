@@ -46,8 +46,14 @@ EVAL_EXEMPT_PATHS: frozenset[str] = frozenset(
     }
 )
 
+CODEX_EXEC_POLICY_INPUTS = (
+    "modules/agents/codex/",
+    "modules/agents/_rm-shim.nix",
+    "modules/agents/_session-tmpdir.nix",
+)
 CODEX_CONFIG_INPUTS = (
     "modules/agents/codex/",
+    "modules/agents/_harness-tmp.nix",
     "modules/agents/_notify.jq",
     "modules/agents/_plugin-options.nix",
     "modules/agents/_plugins.nix",
@@ -109,6 +115,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "antigravity-cli/prompt-templates": (
         "modules/agents/antigravity-cli/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
@@ -116,6 +123,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "antigravity-cli/proxy-overrides": (
         "modules/agents/antigravity-cli/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "packages/rip/",
@@ -175,6 +183,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/launcher-env": (
         "modules/agents/claude-code/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
@@ -188,6 +197,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/wrapper-target-contract": (
         "modules/agents/claude-code/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
@@ -209,6 +219,8 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/hooks/",
         "modules/agents/_notify.jq",
     ),
+    "codex/exec-policy-paths": CODEX_EXEC_POLICY_INPUTS,
+    "codex/trash-shims": (*CODEX_EXEC_POLICY_INPUTS, "packages/rip/"),
     "codex/web-run-contract": (
         "modules/agents/codex/",
         "packages/kagi-search/",
@@ -239,6 +251,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "shell/cmd-clipboard": ("modules/shell/cmd-clipboard.nix",),
     "shell/zsh-startup": (
         "modules/shell/zsh/",
+        "packages/cp-progress/",
         "modules/apps/kitty/home.nix",
         "modules/apps/lazygit/home.nix",
     ),
@@ -257,7 +270,13 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "script-tests-agents-scratch-sweep": (
         "modules/meta/script-tests.nix",
         "tests/agents-scratch-sweep/",
+        "modules/agents/_harness-tmp.nix",
         "modules/agents/scratch-dir.nix",
+    ),
+    "script-tests-codex-git-placeholder": (
+        "modules/meta/script-tests.nix",
+        "tests/codex-git-placeholder/",
+        "modules/agents/codex/git-placeholder.nix",
     ),
     "script-tests-backup-guard": (
         "modules/meta/script-tests.nix",
@@ -303,6 +322,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/ci-upstream-tracker/",
         ".github/scripts/upstream-tracker.sh",
+    ),
+    "script-tests-cp-progress": (
+        "modules/meta/script-tests.nix",
+        "tests/cp-progress/",
+        "packages/cp-progress/",
     ),
     "script-tests-direnv": (
         "modules/meta/script-tests.nix",

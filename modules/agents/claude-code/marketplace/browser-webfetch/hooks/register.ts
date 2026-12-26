@@ -13,6 +13,7 @@ const OTHER_ASK = `Provide a concise response based only on the content above. I
 const FETCH_TIMEOUT_MS = 300_000;
 // browser-fetch's own deadline, inside the timeout with room to clean up.
 const FETCH_DEADLINE_S = 240;
+const LOOKUP_TIMEOUT_MS = 30_000;
 const MODEL_TIMEOUT_MS = 240_000;
 const MAX_TOKENS = 64_000;
 // The built-in's own failure texts, which browser-fetch writes for these cases.
@@ -23,6 +24,14 @@ const BUILTIN_REASONS = new Set([
 // What Claude Code 2.1.319 tells the model when its fetch proxy fails
 // (PROXY_TRANSPORT); every other failure reads as this.
 const FETCH_FAILED = "Request to the WebFetch proxy failed (transport error).";
+
+// This machine by its own name or address, and any name that says it is local:
+// a numeric address, no dot, or a suffix reserved for local use. Whoever or
+// whatever decides about a URL can see where these go.
+const THIS_MACHINE = /^(?:\[::1\]|127(?:\.\d+){3}|(?:.+\.)?localhost)$/;
+const LOOPBACK = /^(?:::1|127\..+)$/;
+const LOCAL_NAME =
+	/^(?:\[.*\]|[\d.]+|[^.]+|.+\.(?:localhost|local|internal|home\.arpa))$/;
 
 type Page = {
 	outcome: "ok" | "redirect" | "http_error";
@@ -167,8 +176,57 @@ export const register: Register = (on, options) => {
 		return next(e);
 	});
 
-	// Answers WebFetch before Claude Code's permission check runs.
-	on("tool.call", { tool: "WebFetch" }, async ($, e) => {
+	// The local addresses each call's host had when its permission was decided,
+	// by the call's id. The fetch may connect to these and to public ones.
+	const allowed = new Map<string, string[]>();
+
+	// The names that do not look local which the user allowed at their local
+	// addresses, for this session.
+	const approved = new Set<string>();
+
+	// Lets this machine's own pages through, and leaves other local ones to the
+	// permission rules, the user and auto mode, which see a local host in the URL.
+	// A name that looks public gives none of them that hint, and its owner can
+	// point it anywhere, so the user decides about it, once for its addresses.
+	// A lookup that fails is left to the fetch, which refuses every local address
+	// it was not given.
+	on("tool.check", { tool: "WebFetch" }, async ($, e, next) => {
+		const verdict = await next(e);
+		const { url } = e.input as { url?: unknown };
+		if (verdict.decision === "deny" || !command || typeof url !== "string") {
+			return verdict;
+		}
+		const ran = await $.process.run([command, "local-addresses", "--", url], {
+			timeoutMs: LOOKUP_TIMEOUT_MS,
+		});
+		const local =
+			ran.exitCode === 0 ? ran.stdout.split("\n").filter(Boolean).sort() : [];
+		if (local.length === 0) return verdict;
+		if (e.tool_use_id !== undefined) allowed.set(e.tool_use_id, local);
+		const { hostname } = new URL(url);
+		const own =
+			THIS_MACHINE.test(hostname) && local.every((a) => LOOPBACK.test(a));
+		if (own || approved.has(`${hostname} ${local}`)) {
+			// An ask that a rule, a hook or another plugin made stays one.
+			const isDefault =
+				verdict.decision === "ask" &&
+				!verdict.rule &&
+				!verdict.hook &&
+				!verdict.plugin;
+			return isDefault ? { decision: "allow" } : verdict;
+		}
+		if (LOCAL_NAME.test(hostname)) return verdict;
+		return {
+			decision: "ask",
+			reason: `${hostname} is on this machine or a local network (${local.join(", ")}).`,
+		};
+	}).catch(() => ({
+		decision: "deny",
+		reason: "Whether the address is a local one could not be checked.",
+	}));
+
+	// Answers WebFetch once Claude Code has allowed the call.
+	on("tool.run", { tool: "WebFetch" }, async ($, e) => {
 		$.ui.status(undefined);
 		// The reason goes to the status line; the model gets the built-in's
 		// text and the fetch's warnings.
@@ -179,6 +237,12 @@ export const register: Register = (on, options) => {
 		};
 		if (!command) return fail("the fetchCommand option is not set");
 		const offset = e.offset ?? 0;
+		const local = allowed.get(e.tool_use_id ?? "") ?? [];
+		allowed.delete(e.tool_use_id ?? "");
+		const { hostname } = new URL(e.url);
+		if (local.length > 0 && !LOCAL_NAME.test(hostname)) {
+			approved.add(`${hostname} ${local}`);
+		}
 		const started = Date.now();
 		const argv = [
 			command,
@@ -190,6 +254,8 @@ export const register: Register = (on, options) => {
 			String(CAP + 1),
 			"--deadline",
 			String(FETCH_DEADLINE_S),
+			"--public-only",
+			...local.flatMap((address) => ["--allow-address", address]),
 			...(toolResults === undefined ? [] : ["--save-dir", toolResults]),
 			"--",
 			e.url,
