@@ -31,7 +31,7 @@ Songbird takes the hosts-common baseline through its registry entry in [registry
 - `vault76 unlock` and `lock` open and close the volume, `wipe` erases it for good, and `vault76-autolock.service` locks it after 90 minutes without a read or write, with a desktop notice a minute ahead, and ends the processes that still hold it: [vault76.nix](../../../modules/hosts/songbird/vault76.nix).
 - `vault76` locks before hibernation, since a hibernation image of an open volume would keep its key behind root's passphrase alone: [vault76.nix](../../../modules/hosts/songbird/vault76.nix).
 - The `/portal` volume mounts through the ntfs3 driver, added to the supported filesystems, with nofail, Windows-safe names, and owner-only masks: [hardware-config.nix](../../../modules/hosts/songbird/hardware-config.nix).
-- `/portal` unmounts before hibernation and remounts after resume, since an image written with the volume mounted corrupts what Windows writes: [hardware-config.nix](../../../modules/hosts/songbird/hardware-config.nix).
+- `/portal` unmounts before hibernation and remounts after resume, since an image written with the volume mounted can corrupt it on resume: [hardware-config.nix](../../../modules/hosts/songbird/hardware-config.nix).
 
 ## Network
 

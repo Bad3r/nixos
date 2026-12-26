@@ -318,14 +318,10 @@
   - Installing and updating the LiteRT-LM model, using it in pi, checking the server, and freeing the GPU on `songbird`.
 - [hosts/songbird/songbird-runbook-paperless.md](hosts/songbird/songbird-runbook-paperless.md)
   - First login and AI workflow, AI service checks, AI index rebuilds, and restores from the export for paperless on `songbird`.
-- [hosts/songbird/songbird-runbook-portal.md](hosts/songbird/songbird-runbook-portal.md)
-  - Converting the `/portal` drive to BitLocker and unlocking it from NixOS on `songbird`.
 - [hosts/songbird/songbird-runbook-reinstall.md](hosts/songbird/songbird-runbook-reinstall.md)
   - Reinstall, first switch, secrets, and `/data` key-slot procedures for `songbird`.
 - [hosts/songbird/songbird-runbook-vault76.md](hosts/songbird/songbird-runbook-vault76.md)
   - The `vault76` command, idle auto-lock, YubiKey replacement, header backups, erasure, and health checks for the `vault76` volume on `songbird`.
-- [hosts/songbird/songbird-runbook-windows.md](hosts/songbird/songbird-runbook-windows.md)
-  - Booting Windows once from NixOS through its own firmware entry.
 - [hosts/songbird/songbird-runbook-vms.md](hosts/songbird/songbird-runbook-vms.md)
   - Running an ad-hoc virt-manager guest from a staged ISO, and dropping the ISO.
 - [hosts/songbird/songbird-runbook-win11.md](hosts/songbird/songbird-runbook-win11.md)
@@ -340,8 +336,8 @@
   - Local AI failures on `songbird` by symptom, each with its cause, diagnostic, and fix.
 - [hosts/songbird/songbird-troubleshooting-storage.md](hosts/songbird/songbird-troubleshooting-storage.md)
   - `/data` XFS corruption, repair, and unmount failures on `songbird` by symptom, each with its cause, diagnostic, and fix.
-- [hosts/songbird/songbird-troubleshooting-windows.md](hosts/songbird/songbird-troubleshooting-windows.md)
-  - Windows dual-boot and `/portal` failures on `songbird` by symptom, each with its cause, diagnostic, and fix.
+- [hosts/songbird/songbird-troubleshooting-portal.md](hosts/songbird/songbird-troubleshooting-portal.md)
+  - `/portal` mount and hibernation failures on `songbird` by symptom, each with its cause, diagnostic, and fix.
 
 ## Agents
 
