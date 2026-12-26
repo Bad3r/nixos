@@ -15,7 +15,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import IO, TYPE_CHECKING, Any, NoReturn, cast
 
 from sbx import journal
@@ -307,31 +307,49 @@ class _Upload:
         self._guest = guest
         self._handle = handle
         self._buffer = bytearray()
+        self._failed = False
+        self._closed = False
 
     def write(self, data: bytes) -> int:
+        if self._failed:
+            return len(data)
         self._buffer += data
         while len(self._buffer) >= FILE_CHUNK:
-            self._send(bytes(self._buffer[:FILE_CHUNK]))
+            chunk = bytes(self._buffer[:FILE_CHUNK])
             del self._buffer[:FILE_CHUNK]
+            self._send(chunk)
         return len(data)
 
+    def _fail(self) -> None:
+        self._failed = True
+        self._buffer.clear()
+
     def _send(self, data: bytes) -> None:
-        reply = reply_object(
-            self._guest.call(
+        try:
+            reply = reply_object(
+                self._guest.call(
+                    "guest-file-write",
+                    handle=self._handle,
+                    **{"buf-b64": base64.b64encode(data).decode()},
+                ),
                 "guest-file-write",
-                handle=self._handle,
-                **{"buf-b64": base64.b64encode(data).decode()},
-            ),
-            "guest-file-write",
-        )
-        if reply_int(reply.get("count"), "count") != len(data):
+            )
+            count = reply_int(reply.get("count"), "count")
+        except BaseException:
+            self._fail()
+            raise
+        if count != len(data):
+            self._fail()
             msg = "guest-file-write wrote less than it was sent"
             raise SbxError(msg, code="guest-command")
 
     def close(self) -> None:
         """Send the rest and close the guest file."""
+        if self._closed:
+            return
+        self._closed = True
         try:
-            if self._buffer:
+            if self._buffer and not self._failed:
                 self._send(bytes(self._buffer))
                 self._buffer.clear()
         except BaseException:
@@ -341,6 +359,17 @@ class _Upload:
             )
             raise
         self._guest.call("guest-file-close", handle=self._handle)
+
+    def abort(self) -> None:
+        """Discard buffered data and close the guest file without hiding the active error."""
+        if self._closed:
+            return
+        self._closed = True
+        self._fail()
+        cleanup(
+            lambda: self._guest.call("guest-file-close", handle=self._handle),
+            "close the guest archive",
+        )
 
 
 def _staging() -> str:
@@ -359,8 +388,10 @@ def copy_in(guest: Guest, source: Path, destination: str) -> str:
                 fileobj=cast("IO[bytes]", upload), mode="w|", dereference=True
             ) as tar:
                 tar.add(source, arcname=source.name)
-        finally:
-            upload.close()
+        except BaseException:
+            upload.abort()
+            raise
+        upload.close()
     except BaseException:
         cleanup(lambda: guest.powershell(REMOVE, {"path": archive}), f"remove {archive}")
         raise
@@ -382,11 +413,15 @@ def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) ->
             raise
         guest.powershell(REMOVE, {"path": archive})
         local.seek(0)
-        with tarfile.open(fileobj=local, mode="r:") as tar:
-            members = tar.getmembers()
-            # The archive stays on disk while it is extracted, so its size counts too.
-            _check_members(members, source.name, budget - size, stage.stat().st_blksize)
-            tar.extractall(stage, members=members, filter="data")
+        try:
+            with tarfile.open(fileobj=local, mode="r:") as tar:
+                members = tar.getmembers()
+                # The archive stays on disk while it is extracted, so its size counts too.
+                _check_members(members, source.name, budget - size, stage.stat().st_blksize)
+                tar.extractall(stage, members=members, filter="data")
+        except tarfile.TarError as error:
+            msg = f"the guest archive is invalid: {error}"
+            raise SbxError(msg, code="agent-reply") from error
 
 
 def _over_budget(budget: int) -> NoReturn:
@@ -403,9 +438,13 @@ def cleanup(step: Callable[[], object], what: str) -> None:
 
 
 def _check_members(members: list[tarfile.TarInfo], leaf: str, room: int, block: int) -> None:
+    if not members:
+        msg = f"the guest archive holds no {leaf!r}"
+        raise SbxError(msg, code="agent-reply")
     total = 0
     for member in members:
-        if member.name != leaf and not member.name.startswith(f"{leaf}/"):
+        parts = PurePosixPath(member.name).parts
+        if member.name.startswith("/") or not parts or parts[0] != leaf or ".." in parts:
             msg = f"the guest archive holds {member.name!r} outside {leaf!r}"
             raise SbxError(msg, code="path-denied")
         if not (member.isreg() or member.isdir()) or member.issparse():

@@ -3,12 +3,14 @@
 
 import base64
 import dataclasses
+import io
 import json
 import tarfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path, PureWindowsPath
 from typing import IO, TYPE_CHECKING, Any, cast
+from unittest import mock
 
 from sbx import model, pipeline, windows
 from sbx.errors import SbxError
@@ -387,6 +389,92 @@ class WindowsTest(unittest.TestCase):
         with self.assertRaises(SbxError) as refused:
             self.sandboxes().copy(str(tree), r"w:C:\Users\Public\in")
         self.assertIn("wrote less", str(refused.exception))
+
+    def test_copy_out_rejects_traversal_and_invalid_tar(self) -> None:
+        """Traversal members, corrupt archives, and empty tars raise SbxError cleanly."""
+        self.create()
+        (self.backend.drive / "out" / "dir").mkdir(parents=True)
+        real_powershell = self.backend.powershell
+
+        def pack_with(member_name: str | None, *, raw: bytes | None = None) -> Any:  # noqa: ANN401
+            def powershell(script: str, data: dict[str, str]) -> dict[str, Any]:
+                if windows.PACK not in script:
+                    return real_powershell(script, data)
+                archive = self.backend.host(data["archive"])
+                if raw is not None:
+                    archive.write_bytes(raw)
+                else:
+                    with tarfile.open(archive, "w") as tar:
+                        if member_name is not None:
+                            info = tarfile.TarInfo(member_name)
+                            info.size = 1
+                            tar.addfile(info, io.BytesIO(b"x"))
+                return {"exitcode": 0}
+
+            return powershell
+
+        for name in ("dir/../evil", "dir/../../escape"):
+            with (
+                self.subTest(member=name),
+                mock.patch.object(self.backend, "powershell", side_effect=pack_with(name)),
+            ):
+                with self.assertRaises(SbxError) as refused:
+                    self.sandboxes().copy(r"w:C:\out\dir", None)
+                self.assertEqual(refused.exception.code, "path-denied")
+                self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+        for label, member, raw in (
+            ("empty", None, None),
+            ("corrupt", None, b"not a tar archive"),
+        ):
+            with (
+                self.subTest(case=label),
+                mock.patch.object(
+                    self.backend, "powershell", side_effect=pack_with(member, raw=raw)
+                ),
+            ):
+                with self.assertRaises(SbxError) as refused:
+                    self.sandboxes().copy(r"w:C:\out\dir", None)
+                self.assertEqual(refused.exception.code, "agent-reply")
+                self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+
+    def test_copy_in_abort_does_not_flush_or_mask_error(self) -> None:
+        """A failed >1 MiB upload sends no extra writes and keeps its error if close fails."""
+        self.create()
+        tree = self.scratch / "tmp" / "big"
+        tree.mkdir(parents=True)
+        (tree / "data.bin").write_bytes(b"x" * (windows.FILE_CHUNK + 128))
+        self.backend.short_writes = True
+        writes = 0
+        real_agent = self.backend.agent
+
+        def agent(domain: str, command: dict[str, object], timeout: int) -> dict[str, Any]:
+            nonlocal writes
+            if command["execute"] == "guest-file-write":
+                writes += 1
+            if command["execute"] == "guest-file-close":
+                real_agent(domain, command, timeout)
+                msg = "close failed"
+                raise SbxError(msg, code="libvirt")
+            return real_agent(domain, command, timeout)
+
+        with (
+            mock.patch.object(self.backend, "agent", side_effect=agent),
+            self.assertRaises(SbxError) as refused,
+        ):
+            self.sandboxes().copy(str(tree), r"w:C:\Users\Public\in")
+        self.assertIn("wrote less", str(refused.exception))
+        self.assertEqual(writes, 1)
+
+        self.backend.short_writes = False
+        writes = 0
+        with (
+            mock.patch.object(self.backend, "agent", side_effect=agent),
+            mock.patch.object(tarfile.TarFile, "add", side_effect=OSError("disk error")),
+            self.assertRaises(OSError) as host_error,
+        ):
+            self.sandboxes().copy(str(tree), r"w:C:\Users\Public\in")
+        self.assertEqual(str(host_error.exception), "disk error")
+        self.assertEqual(writes, 0)
 
     def test_gc_prunes_superseded_exports(self) -> None:
         """Pruning keeps the newest export and any a sandbox uses, and skips partial ones."""
