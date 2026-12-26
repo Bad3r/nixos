@@ -105,6 +105,9 @@ _PLAIN_QUERY = "".join(set(string.punctuation) - set("\"'<>"))
 _PLAIN_FRAGMENT = "".join(set(string.punctuation) - set('"<>`'))
 _PLAIN_PATH = "".join(set(_PLAIN_FRAGMENT) - set("^{}"))
 
+# What browsers drop around a URL: spaces and control characters.
+_AROUND = "".join(map(chr, range(0x21)))
+
 # A path segment of one or two dots.
 _DOTS = re.compile(r"(?:^|(?<=/))(?:\.|%2e){1,2}(?=/|$)", re.IGNORECASE)
 
@@ -113,7 +116,9 @@ def _plain(url: str) -> str:
     """The URL with the slashes and dot segments a browser reads in it spelled plainly.
 
     Before the query, a backslash is a slash, and a segment's dots may be %2e.
+    Spaces around the URL are dropped.
     """
+    url = url.strip(_AROUND)
     end = re.search(r"[?#]", url)
     head, rest = (url[: end.start()], url[end.start() :]) if end else (url, "")
     return (
@@ -137,13 +142,29 @@ def _resolve_dots(path: str) -> str:
     return "/".join(kept)
 
 
+def _encoded(parts: SplitResult) -> SplitResult:
+    """The URL's parts with what browsers encode in them encoded, and dot segments resolved.
+
+    That is spaces, non-ASCII characters and some punctuation; an escape stays.
+    """
+    path, query, fragment = (
+        quote(part, safe=safe, errors="surrogateescape")
+        for part, safe in (
+            (parts.path, _PLAIN_PATH),
+            (parts.query, _PLAIN_QUERY),
+            (parts.fragment, _PLAIN_FRAGMENT),
+        )
+    )
+    return parts._replace(path=_resolve_dots(path), query=query, fragment=fragment)
+
+
 def check_url(url: str, max_length: int | None = MAX_URL_LENGTH) -> str:
     """Return the URL to request, with its own scheme; raise UrlError otherwise.
 
     The host is written as the URL standard serializes it, so a Unicode name
     becomes its A-labels and a numeric host its dotted address, and the path is
-    the one a browser requests: backslashes are slashes and dot segments are
-    resolved. max_length is WebFetch's limit; None is no limit.
+    the one a browser requests: backslashes are slashes, dot segments are
+    resolved, and what browsers encode is encoded. max_length is WebFetch's limit; None is no limit.
     """
     if max_length is not None and len(url) > max_length:
         msg = "Invalid URL"
@@ -164,7 +185,7 @@ def check_url(url: str, max_length: int | None = MAX_URL_LENGTH) -> str:
     host = _ascii_host(host)
     named = f"[{host}]" if ":" in host else host
     netloc = named if port in {None, DEFAULT_PORTS[parts.scheme]} else f"{named}:{port}"
-    return urlunsplit(parts._replace(netloc=netloc, path=_resolve_dots(parts.path)))
+    return urlunsplit(_encoded(parts)._replace(netloc=netloc))
 
 
 # What stays unescaped once a path or query is decoded and encoded again.
@@ -174,8 +195,7 @@ _KEEP = "/!$&'()*+,;=:@~-._"
 def join(base: str, location: str) -> str:
     """The URL browsers request for a Location that the page at base answers.
 
-    Its dot segments are resolved, and what browsers encode is encoded: spaces,
-    non-ASCII characters and some punctuation.
+    Its dot segments are resolved, and what browsers encode is encoded.
     """
     location = _plain(location)
     parts = urlsplit(urljoin(base, location))
@@ -184,15 +204,7 @@ def join(base: str, location: str) -> str:
         # urljoin drops the empty segments of the path it puts together here.
         folder = urlsplit(base).path.rpartition("/")[0]
         parts = parts._replace(path=f"{folder}/{relative.path}")
-    path, query, fragment = (
-        quote(part, safe=safe, errors="surrogateescape")
-        for part, safe in (
-            (parts.path, _PLAIN_PATH),
-            (parts.query, _PLAIN_QUERY),
-            (parts.fragment, _PLAIN_FRAGMENT),
-        )
-    )
-    return urlunsplit(parts._replace(path=_resolve_dots(path), query=query, fragment=fragment))
+    return urlunsplit(_encoded(parts))
 
 
 def canonical(url: str, *, decode: bool = True) -> str:
