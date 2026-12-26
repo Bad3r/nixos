@@ -60,7 +60,8 @@ sqlite3 -header "$DB" "
 "
 ```
 
-`State='Uploaded'` (without ever advancing to `Verified`) is the diagnostic signature of a multipart upload that was started but never completed. `Verified` rows match the objects on R2.
+`State='Uploaded'` without a change to `Verified` is the sign of a multipart upload that started and never completed.
+`Verified` rows match the objects on R2.
 
 ```bash
 # Step 2. Map missing volumes to their affected source files.
@@ -88,21 +89,26 @@ sqlite3 -header "$DB" "
 "
 ```
 
-The output row count is the exact number of damaged paths, and the `bad_blocks / total_blocks` ratio shows the fraction of each file that is unrecoverable. Files with a low ratio (often a single MiB block out of thousands) might still be salvageable as zero-padded artifacts, but duplicati's standard `restore` will refuse to write them. Use `purge-broken-files` to clean up the snapshot, then restore the rest.
+The output has one row per damaged path, and `bad_blocks / total_blocks` is the part of each file that is lost.
+Duplicati's `restore` refuses to write a damaged file, even when only one block is missing.
+Use `purge-broken-files` to clean up the snapshot, then restore the rest.
 
 ## Verification
 
-`services.duplicati-r2.verify` enables shared verification timers for every backup target. The unit calls `duplicati-cli test <dest> <n>` with the target's database on each `verify.onCalendar` tick; each sample downloads one random dlist, dindex, and dblock and checks recorded sizes and content hashes (decryption checks the AES Crypt HMAC-SHA256 tag). Failures surface as a non-zero exit status in the journal (3 or 100 when sampled volumes fail verification) long before the next backup attempt. A unit without a local database fails, since the test compares volumes with the hashes recorded there. A failed unit stays failed until the next tick, because a retry would pick other samples and could miss the damage. Backup, verification, `scripts/duplicati-r2-repair.sh` and `scripts/duplicati/duplicati-r2-restore.sh` take turns on that database through `/run/duplicati-r2/locks/<slug>.lock`; run a direct `duplicati-cli` call under `sudo flock /run/duplicati-r2/locks/<slug>.lock`.
+`services.duplicati-r2.verify` turns on verification timers for every backup target.
+On each `verify.onCalendar` tick the unit runs `duplicati-cli test <dest> <n>` with the target's database.
+Each sample downloads one random dlist, dindex and dblock, and checks their sizes and content hashes.
 
-Recommended cadence:
+A run that finds damage exits with 3 or 100 and shows up in the journal.
+A unit without a local database fails, because the hashes are recorded there.
+A failed unit stays failed until the next tick, because a retry would pick other samples and could miss the damage.
 
-| Cadence   | Use case                                                                 |
-| --------- | ------------------------------------------------------------------------ |
-| `daily`   | Active targets where loss of a recent dblock should page within the day. |
-| `weekly`  | Default for long-retention archives.                                     |
-| `monthly` | Cold archives with low write rate.                                       |
+Backups, verification and the repair and restore scripts take turns on the database through `/run/duplicati-r2/locks/<slug>.lock`.
+Run a direct `duplicati-cli` call under `sudo flock /run/duplicati-r2/locks/<slug>.lock`.
 
-Sample count rule of thumb: 200 samples is enough to catch ~0.5% volume corruption with high probability over a few cycles. Increase for paranoia, lower for bandwidth.
+A weekly run suits most archives.
+A daily run finds a lost volume within a day, and a monthly one is enough for an archive that rarely changes.
+At 200 samples, a few runs find corruption in 0.5% of the volumes with high probability.
 
 ## When the local DB is the problem
 

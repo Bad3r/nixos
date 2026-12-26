@@ -1,6 +1,7 @@
 # Restore a Duplicati R2 target
 
 `scripts/duplicati/duplicati-r2-restore.sh` restores the files of one target whose paths match a regex.
+Run it from the repository root, with `sudo`.
 It reads the destination, the credentials and the local database from the runtime manifest, and it takes the target's lock.
 `--help` lists every option and exit code.
 
@@ -35,11 +36,10 @@ The download is therefore often many times larger than the restored files.
 In one measured case, 44 torrent files of about 10 MiB in total needed about 400 MiB from 8 volumes.
 
 `--dry-run` prints the upper limit.
-The query in [recovery.md](recovery.md#db-driven-impact-analysis) lists the volumes by name when its missing-volume filter is replaced by a filter on `Path`.
 
 ## Speed
 
-The script raises the number of parallel downloads, decryptions and decompressions above Duplicati's defaults.
+The script sets the number of parallel downloads, decryptions and decompressions, because Duplicati's defaults follow the thread count of the host.
 On a 12-thread host the defaults reached about 130 KiB/s from R2, while the workers sat idle.
 A restore that uses R2 well reaches between 5,000 and 30,000 KiB/s.
 

@@ -40,7 +40,7 @@ The tool reads the object prefix that the backup units write to.
 
 - Host: `DUPLICATI_R2_HOST`, then the manifest's `hostname`, then the short host name.
 - Target: the manifest's `destSubpath`, then the slug.
-- Bucket: the manifest's `bucket`, then `R2_BUCKET`, then `duplicati-nixos-backups`.
+- Bucket: the manifest's `bucket`, then `R2_BUCKET`, then the module's default.
 - Endpoint: the order in the [operating invariants](README.md#operating-invariants).
 
 A user who can't read the manifest gets the fallbacks.
@@ -69,7 +69,8 @@ find /tmp/torrents -name '.duplicati-*.partial'
 ```
 
 Downloaded volumes stay encrypted in a cache under `$XDG_CACHE_HOME/duplicati-r2-tools`, or `~/.cache/duplicati-r2-tools`.
-The oldest ones go first when it reaches `--cache-size`, and `--cache-size 0` turns it off.
+Each target has its own cache there.
+The oldest volumes go first when a target's cache reaches `--cache-size`, and `--cache-size 0` turns it off.
 Drop the cache at any time:
 
 ```bash
@@ -79,7 +80,8 @@ rip "${XDG_CACHE_HOME:-$HOME/.cache}/duplicati-r2-tools"
 ## Exit codes
 
 - `0`: success.
-- `64`: wrong arguments, or a snapshot path with `..` in glob mode.
+- `2`: an unknown option, or a missing or malformed argument.
+- `64`: arguments that don't fit together, or a snapshot path with `..` in glob mode.
 - `65`: damaged data, a wrong passphrase, or an unknown database schema.
 - `66`: a file, a volume, the path in the snapshot or the credentials can't be read.
 

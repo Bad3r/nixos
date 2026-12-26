@@ -36,7 +36,7 @@ A time selects the newest snapshot at or before it.
 
 These go before the command:
 
-- `--json` prints one JSON object per line.
+- `--json` prints one JSON object per line; `stat` prints one indented object.
 - `--db <path>` opens that database and skips the manifest.
 - `--config <path>` reads another manifest than `/run/duplicati-r2/config.json`.
 
@@ -46,6 +46,7 @@ Pass `--db` or `--config` when the target keeps its state elsewhere.
 ## Exit codes
 
 - `0`: success.
-- `64`: wrong arguments, an unknown target, or no snapshot at or before the given time.
+- `2`: an unknown option, or a missing or malformed argument.
+- `64`: an argument with a wrong value, an unknown target, or no snapshot at or before the given time.
 - `65`: the database is damaged, or the schema version in its `Version` table is not one the tool knows.
 - `66`: the manifest or database can't be read, the target is disabled, or the snapshot id or path does not exist.

@@ -87,6 +87,8 @@ filter='.targets["<slug>"] = {
 
 ### Edit a target
 
+Pick one of these, because each replaces the `filter` before it:
+
 ```bash
 filter='.targets["<slug>"].onCalendar = "Mon..Fri 02:00:00"'
 filter='.targets["<slug>"].path = "/new/abs/path"'
