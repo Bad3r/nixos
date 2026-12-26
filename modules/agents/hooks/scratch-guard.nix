@@ -78,6 +78,7 @@ in
         name = "agent-scratch-guard";
         runtimeInputs = [
           pkgs.coreutils
+          pkgs.gawk
           pkgs.gnugrep
           pkgs.gnused
           pkgs.jq

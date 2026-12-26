@@ -68,7 +68,11 @@ for mode in unset set other; do
 	# Only an unset TMPDIR sends these to /.
 	# shellcheck disable=SC2016
 	for command in 'echo x > "$TMPDIR/a"' 'cp a "$TMPDIR"/' 'mkdir -p ${TMPDIR}/b' \
-		'TMPDIR=/var/tmp/x touch "$TMPDIR/a"' 'env TMPDIR=/var/tmp/x touch "$TMPDIR/a"'; do
+		'TMPDIR=/var/tmp/x touch "$TMPDIR/a"' 'env TMPDIR=/var/tmp/x touch "$TMPDIR/a"' \
+		'sbx cp n:/etc/hosts "$TMPDIR/a"' 'sbx run nixos --out /r --to "$TMPDIR/topic" -- true' \
+		'ssh -E "$TMPDIR/ssh.log" h true' $'cat > f <<EOF\n$TMPDIR/a\nEOF' \
+		$'cat <<<\'x\'\necho x > "$TMPDIR/a"' $'cat > f <<\'EOF\'\nx\nEOF\ncp f "$TMPDIR/a"' \
+		$'echo "it\'s"; cp a "$TMPDIR/a"; echo "it\'s"'; do
 		got="$(reason "$(bash_call "$command")")"
 		if [ "$mode" = unset ]; then
 			[[ $got == *"Use $session instead"* ]] || fail "allowed a write to /: $command"
@@ -80,7 +84,11 @@ for mode in unset set other; do
 	for command in "grep -r '\$TMPDIR/' src" 'export TMPDIR=/var/tmp/x; echo x > "$TMPDIR/a"' \
 		'echo x > "${TMPDIR:-/var/tmp}/a"' 'mktemp -p "$TMPDIR"' 'echo "\$TMPDIR/a"' \
 		'TMPDIR="$(mktemp -d)" && echo x > "$TMPDIR/a"' $'TMPDIR=/var/tmp/x\necho x > "$TMPDIR/a"' \
-		"TMPDIR=/var/tmp/x sh -c 'echo x > \"\$TMPDIR/a\"'"; do
+		"TMPDIR=/var/tmp/x sh -c 'echo x > \"\$TMPDIR/a\"'" \
+		"sbx exec n -- sh -c 'echo x > \"\$TMPDIR/a\"'" 'ls # "$TMPDIR/a"' \
+		$'git commit -m \'fix: x\n\nA write to "$TMPDIR/x" failed.\'' \
+		$'git commit -m "$(cat <<\'EOF\'\nIt isn\'t $TMPDIR/x.\nEOF\n)"' \
+		$'echo "don\'t"; grep \'$TMPDIR/\' f'; do
 		[ -z "$(reason "$(bash_call "$command")")" ] || fail "denied: $command"
 	done
 done
