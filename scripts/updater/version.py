@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Bad3r
 
-"""Version fetching from various sources (GitHub, npm, custom APIs)."""
+"""Version fetching from various sources (GitHub, custom APIs)."""
 
 import re
 from functools import cmp_to_key
