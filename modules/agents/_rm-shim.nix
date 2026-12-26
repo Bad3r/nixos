@@ -69,7 +69,7 @@ pkgs.writeShellScriptBin "rm" ''
       for folder in ${lib.escapeShellArgs keep}; do
         while [ "$folder" != "" ]; do
           if [ "$path" -ef "$folder" ]; then
-            echo "rm shim: refusing to move '$operand': the sandbox has a write rule for it or for a folder in it" >&2
+            echo "rm shim: refusing to move '$operand': the sandbox has a rule for it or for a path in it" >&2
             exit 1
           fi
           folder="''${folder%/*}"

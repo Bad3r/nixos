@@ -80,7 +80,7 @@ in
         scratchDir = "/tmp/codex-config-check-scratch";
         profileDirectory = "/etc/profiles/per-user/codex-config-check";
         # /build is the build folder in the Nix sandbox.
-        writableDirs = [ "/build/data/projects" ];
+        ruledPaths = [ "/build/data/projects" ];
       };
       mkRuntime =
         settings:

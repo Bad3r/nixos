@@ -72,7 +72,7 @@ in
       execPolicy = import ./_exec-policy.nix {
         inherit lib pkgs;
         inherit (agents) scratchDir;
-        inherit (codexSettings) writableDirs;
+        inherit (codexSettings) ruledPaths;
         inherit (config.home) profileDirectory;
         sbx = if sbxEnabled then osConfig.programs.sbx.extended.finalPackage else null;
       };
