@@ -822,6 +822,57 @@ class DeadlineTest(unittest.TestCase):
         self.assertEqual(len(timeouts), 1)
         self.assertGreater(timeouts[0], 0)
 
+    def test_login_stalled_goto_preserves_close_reserve(self) -> None:
+        """A stalled initial page.goto in _login stops at _work_until, leaving close time."""
+        for budget, reserve in ((8.0, 4.0), (20.0, 10.0), (30.0, 10.0), (35.0, 10.0)):
+            with self.subTest(budget=budget):
+                clock = [100.0]
+                goto_timeouts: list[float] = []
+                wait_deadlines: list[float] = []
+                close_remaining: list[float] = []
+                session_until = clock[0] + budget
+                fake_cm = unittest.mock.MagicMock()
+                fake_cm.__enter__.return_value = object()
+                fake_cm.__exit__.return_value = False
+
+                def fake_goto(*_args: Any, timeout: float, **_kwargs: Any) -> None:  # noqa: ANN401
+                    goto_timeouts.append(timeout)  # noqa: B023
+                    clock[0] += timeout / 1000  # noqa: B023
+                    msg = "timed out"
+                    raise TimeoutError(msg)
+
+                def fake_wait(_ctx: Any, until: float) -> bool:  # noqa: ANN401
+                    wait_deadlines.append(until)  # noqa: B023
+                    return False
+
+                def fake_close(_ctx: Any) -> list[str]:  # noqa: ANN401
+                    close_remaining.append(session_until - clock[0])  # noqa: B023
+                    return []
+
+                fake_page = unittest.mock.MagicMock()
+                fake_page.goto.side_effect = fake_goto
+                fake_context = unittest.mock.MagicMock(pages=[fake_page])
+                with (
+                    unittest.mock.patch.object(
+                        session.time,
+                        "monotonic",
+                        side_effect=lambda: clock[0],  # noqa: B023
+                    ),
+                    unittest.mock.patch(
+                        "playwright.sync_api.sync_playwright", return_value=fake_cm
+                    ),
+                    unittest.mock.patch.object(session, "_launch", return_value=fake_context),
+                    unittest.mock.patch.object(session, "_close", side_effect=fake_close),
+                    unittest.mock.patch.object(
+                        session, "await_windows_closed", side_effect=fake_wait
+                    ),
+                ):
+                    session._login({"url": TARGET}, Path("/state"), {}, session_until)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+                expected_work = session_until - reserve
+                self.assertEqual(goto_timeouts, [min(30.0, budget - reserve) * 1000])
+                self.assertEqual(wait_deadlines, [expected_work])
+                self.assertGreaterEqual(close_remaining[0], reserve)
+
 
 CONFINED = """\
 import errno, json, socket, subprocess, time

@@ -651,10 +651,11 @@ def _login(
         context = _launch(playwright, request, state=state, env=env, until=until, addons=[])
         try:
             page = context.pages[0] if context.pages else context.new_page()
+            work_until = _work_until(until)
             with contextlib.suppress(Exception):
                 # A page that fails to load still leaves the window to the user.
-                page.goto(str(request["url"]), wait_until="commit", timeout=_ms(until, 30))
-            closed = await_windows_closed(context, _work_until(until))
+                page.goto(str(request["url"]), wait_until="commit", timeout=_ms(work_until, 30))
+            closed = await_windows_closed(context, work_until)
         except BaseException:
             with contextlib.suppress(Exception):
                 context.close()
