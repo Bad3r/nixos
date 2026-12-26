@@ -119,7 +119,8 @@ in
                 command = "floating enable, move position ${protonvpnX} px ${yPos} px";
               };
               settings-dialog = {
-                criteria.class = "(?i)^(?:qt[56]ct|pinentry-qt)$";
+                # pinentry-dispatch runs bin/pinentry with --inherit-argv0, so WM_CLASS is pinentry.
+                criteria.class = "(?i)^(?:qt[56]ct|pinentry)$";
                 command = "floating enable, focus";
               };
               steam-americas = {
