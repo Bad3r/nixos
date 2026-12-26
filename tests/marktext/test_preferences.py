@@ -15,6 +15,33 @@ HELPER = Path(__file__).resolve().parents[2] / "modules/apps/marktext/_apply-set
 class PreferencesTest(unittest.TestCase):
     """Verify that applying managed keys preserves user-owned state."""
 
+    def test_missing_symlink_target(self) -> None:
+        """Keep the link on initial creation and merge subsequent changes at its target."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp)
+            prefs = config / "preferences.json"
+            target = config / "shared" / "settings.json"
+            prefs.symlink_to(target.relative_to(config))
+            managed = config / "managed.json"
+            managed.write_text('{"theme":"dark"}')
+
+            command = [sys.executable, "-I", HELPER, config, managed]
+            result = subprocess.run(command, capture_output=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(prefs.is_symlink())
+            self.assertFalse(target.parent.exists())
+
+            target.parent.mkdir()
+            subprocess.run(command, check=True)
+            self.assertTrue(prefs.is_symlink())
+            self.assertEqual(json.loads(target.read_bytes()), {"theme": "dark"})
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
+            target.write_text('{"zoom":2,"theme":"light"}')
+            subprocess.run(command, check=True)
+            self.assertTrue(prefs.samefile(target))
+            self.assertEqual(json.loads(target.read_bytes()), {"zoom": 2, "theme": "dark"})
+
     def test_unmanaged_string_with_unpaired_surrogate(self) -> None:
         """Round-trip an escaped UTF-16 code unit as emitted by JSON.stringify."""
         with tempfile.TemporaryDirectory() as tmp:
