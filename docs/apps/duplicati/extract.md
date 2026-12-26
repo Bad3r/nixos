@@ -10,19 +10,19 @@ Use it when the archive is too large to restore on the host, or when only a few 
 
 ```bash
 # One file from the latest snapshot
-duplicati-r2-extract <slug> /abs/path/file --output /tmp/recovered
+duplicati-r2-extract <target> /abs/path/file --output /tmp/recovered
 
 # One file to stdout
-duplicati-r2-extract <slug> /abs/path/file --output - | head -200
+duplicati-r2-extract <target> /abs/path/file --output - | head -200
 
 # Every match of a glob, with its directories, under one directory
-duplicati-r2-extract <slug> --include '*.torrent' --output-dir /tmp/torrents
+duplicati-r2-extract <target> --include '*.torrent' --output-dir /tmp/torrents
 
 # From another snapshot, by id or time
-duplicati-r2-extract <slug> /abs/path/file --output /tmp/out --snapshot 42
+duplicati-r2-extract <target> /abs/path/file --output /tmp/out --snapshot 42
 
 # From a local copy of the target's volumes
-duplicati-r2-extract <slug> /abs/path/file --output /tmp/out --source file:///mnt/r2-mirror
+duplicati-r2-extract <target> /abs/path/file --output /tmp/out --source file:///mnt/r2-mirror
 ```
 
 `--json` adds a summary on stderr with the restored bytes, the fetched volumes and the downloaded bytes.
@@ -41,7 +41,7 @@ With `--db`, the manifest still decides where the volumes come from.
 The tool reads the object prefix that the backup units write to.
 
 - Host: `DUPLICATI_R2_HOST`, then the manifest's `hostname`, then the short host name.
-- Target: the manifest's `destSubpath`, then the slug.
+- Target: the manifest's `destSubpath`, then its key.
 - Bucket: the manifest's `bucket`, then `R2_BUCKET`, then the module's default.
 - Endpoint: the order in the [operating invariants](README.md#operating-invariants).
 
