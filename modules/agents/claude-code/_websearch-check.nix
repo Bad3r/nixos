@@ -63,7 +63,10 @@ pkgs.writeShellApplication {
       trap 'rm -rf "$work"' EXIT
       cp -r ${plugin} "$work/plugin"
       chmod -R u+w "$work/plugin"
-      if ! output=$(cd "$work/plugin" && timeout 120 "$binary" plugin test 2>&1); then
+      # An empty config dir: the user's settings.json sets TMPDIR to the agent
+      # scratch root, which can be missing during activation.
+      mkdir "$work/config"
+      if ! output=$(cd "$work/plugin" && CLAUDE_CONFIG_DIR=$work/config timeout 120 "$binary" plugin test 2>&1); then
         problems+=("claude plugin test failed:" "$(tail -n 20 <<<"$output")")
       fi
     else
