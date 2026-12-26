@@ -27,8 +27,18 @@ let
     }:
     let
       cfg = config.programs.markitdown.extended;
+      inherit (pkgs.python3Packages) markitdown;
+      # nixpkgs leaves out the converters of these formats.
       python = pkgs.python3.withPackages (
-        ps: [ ps.markitdown ] ++ ps.markitdown.optional-dependencies.pdf
+        ps:
+        [ ps.markitdown ]
+        ++ lib.concatMap (extra: ps.markitdown.optional-dependencies.${extra}) [
+          "pdf"
+          "docx"
+          "pptx"
+          "xlsx"
+          "xls"
+        ]
       );
     in
     {
@@ -41,8 +51,13 @@ let
 
         package = lib.mkOption {
           type = lib.types.package;
-          default = pkgs.linkFarm "markitdown" { "bin/markitdown" = lib.getExe' python "markitdown"; };
-          defaultText = lib.literalMD "MarkItDown with the PDF extra";
+          default =
+            pkgs.runCommandLocal "markitdown-${markitdown.version}" { inherit (markitdown) pname version meta; }
+              ''
+                mkdir -p "$out/bin"
+                ln -s ${lib.getExe' python "markitdown"} "$out/bin/markitdown"
+              '';
+          defaultText = lib.literalMD "MarkItDown with the PDF, Word, PowerPoint and Excel extras";
           description = "The markitdown package to install.";
         };
       };
@@ -90,14 +105,18 @@ in
     {
       # Opts this check into the "Run runtime check suites" step in
       # .github/workflows/check.yml; passthru keeps the flag out of the hash.
-      checks."apps/markitdown-pdf" =
-        pkgs.runCommandLocal "markitdown-pdf-check"
+      checks."apps/markitdown-formats" =
+        pkgs.runCommandLocal "markitdown-formats-check"
           {
             passthru.runtimeCheck = true;
             nativeBuildInputs = [
               pkgs.coreutils
               pkgs.gnugrep
-              pkgs.python3
+              (pkgs.python3.withPackages (ps: [
+                ps.openpyxl
+                ps.python-docx
+                ps.python-pptx
+              ]))
             ];
           }
           ''
@@ -157,6 +176,30 @@ in
               cat output.txt >&2
               exit 1
             fi
+
+            cat > make-office.py <<'EOF'
+            import docx, openpyxl, pptx
+
+            document = docx.Document()
+            document.add_paragraph("MarkItDown docx check")
+            document.save("sample.docx")
+            slides = pptx.Presentation()
+            slide = slides.slides.add_slide(slides.slide_layouts[0])
+            slide.shapes.title.text = "MarkItDown pptx check"
+            slides.save("sample.pptx")
+            workbook = openpyxl.Workbook()
+            workbook.active.append(["MarkItDown xlsx check"])
+            workbook.save("sample.xlsx")
+            EOF
+            python3 make-office.py
+            for format in docx pptx xlsx; do
+              ${defaultPkg}/bin/markitdown "sample.$format" > output.txt
+              if ! grep -Fq "MarkItDown $format check" output.txt; then
+                echo "$format extraction output did not match:" >&2
+                cat output.txt >&2
+                exit 1
+              fi
+            done
 
             bin_entries=$(ls -A ${defaultPkg}/bin)
             if [ "$bin_entries" != "markitdown" ]; then
