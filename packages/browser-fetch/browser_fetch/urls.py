@@ -230,9 +230,10 @@ def canonical(url: str, *, decode: bool = True) -> str:
     if decode:
         parts = parts._replace(path=unquote(parts.path), query=unquote(parts.query))
     keep = _KEEP if decode else _KEEP + "%"
-    path = quote(parts.path or "/", safe=keep)
+    # An argument's bytes that are not UTF-8 arrive as surrogates.
+    path = quote(parts.path or "/", safe=keep, errors="surrogateescape")
     # Firefox writes an apostrophe in a query as %27.
-    query = quote(parts.query, safe=keep.replace("'", "") + "?")
+    query = quote(parts.query, safe=keep.replace("'", "") + "?", errors="surrogateescape")
     return urlunsplit((scheme, netloc, path, query, ""))
 
 
