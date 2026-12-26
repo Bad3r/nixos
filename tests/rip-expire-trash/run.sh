@@ -25,7 +25,7 @@ for name in expired .hidden; do
 	sed -i "s/^DeletionDate=.*/DeletionDate=$(date -d '11 days ago' +%FT%T)/" "$trash/info/$name.trashinfo"
 done
 
-mkdir "$trash/files/no-record"
+mkdir "$trash/files/no-record" "$trash/files/.rip-expiring-by-name"
 echo content >"$trash/files/no-record/file"
 
 rip-expire-trash "$trash" >"$test_root/output" 2>&1 || fail "exit $?: $(<"$test_root/output")"
@@ -34,11 +34,12 @@ rip-expire-trash "$trash" >"$test_root/output" 2>&1 || fail "exit $?: $(<"$test_
 [[ -e $trash/info/recent.trashinfo ]] || fail 'a recently trashed directory cannot be restored'
 printf 'PASS a recently trashed directory keeps its old files\n'
 
-[[ $(ls -A "$trash/files") == $'no-record\nrecent' ]] || fail "wrong entries are left: $(ls -A "$trash/files")"
+[[ $(ls -A "$trash/files") == $'.rip-expiring-by-name\nno-record\nrecent' ]] || fail "wrong entries are left: $(ls -A "$trash/files")"
 [[ $(ls -A "$trash/info") == recent.trashinfo ]] || fail "wrong records are left: $(ls -A "$trash/info")"
 printf 'PASS expired entries are deleted\n'
 
 [[ $(<"$trash/files/no-record/file") == content ]] || fail 'a file without a record was deleted'
+rmdir "$trash/files/.rip-expiring-by-name" || fail 'a name like that of a pending deletion was enough to delete'
 grep -q 'no record .*/no-record$' "$test_root/output" || fail "$(<"$test_root/output")"
 mkdir no-record
 trash-put no-record
@@ -72,7 +73,7 @@ trash-restore "$PWD/big" <<<0 >/dev/null 2>&1 || true
 kill -CONT "$!"
 wait "$!" || fail "exit $?: $(<"$test_root/output")"
 [[ ! -e big ]] || fail 'a directory could be restored while it was being deleted'
-left=("$trash"/files/.expiring-*)
+left=("$trash"/files/.rip-expiring-*)
 [[ ! -e ${left[0]} && ! -e $trash/info/big.trashinfo ]] || fail 'a directory or its record is left'
 printf 'PASS a directory cannot be restored while it is being deleted\n'
 
@@ -147,13 +148,13 @@ for left in 1 2; do
 	if rip-expire-trash "$trash" >"$test_root/output" 2>&1; then
 		fail 'an entry that could not be deleted went unreported'
 	fi
-	[[ $(grep -c 'left in the trash: .*/\.expiring-[^/]*-read-only: ' "$test_root/output") == "$left" ]] ||
+	[[ $(grep -c 'left in the trash: .*/\.rip-expiring-[^/]*-read-only: ' "$test_root/output") == "$left" ]] ||
 		fail "$(<"$test_root/output")"
 	[[ ! -e $trash/info/read-only.trashinfo ]] || fail 'a directory that is partly deleted can be restored'
 done
-chmod u+w "$trash"/files/.expiring-*/src
+chmod u+w "$trash"/files/.rip-expiring-*/src
 rip-expire-trash "$trash" 2>/dev/null || fail 'the directories were not deleted by the next run'
-left=("$trash"/files/.expiring-*)
+left=("$trash"/files/.rip-expiring-*)
 [[ ! -e ${left[0]} ]] || fail 'the next run left a directory'
 printf 'PASS an entry that could not be deleted fails the run\n'
 

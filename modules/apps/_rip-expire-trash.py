@@ -18,8 +18,8 @@ from pathlib import Path
 
 MAX_AGE = timedelta(days=10)
 SUFFIX = ".trashinfo"
-# Marks a directory in the files directory that is being deleted.
-EXPIRING = ".expiring-"
+# What only this script names a directory in the files directory, to delete it.
+EXPIRING = re.compile(r"\.rip-expiring-[0-9a-f]{16}-")
 
 
 def _report(message: str) -> None:
@@ -85,7 +85,7 @@ def _remove(files: int, name: str) -> None:
     with contextlib.suppress(FileNotFoundError):
         if stat.S_ISDIR(os.stat(name, dir_fd=files, follow_symlinks=False).st_mode):
             # Unique, because an earlier one of the same name can be left.
-            expiring = os.fsencode(f"{EXPIRING}{secrets.token_hex(4)}-{name}")[:255]
+            expiring = os.fsencode(f".rip-expiring-{secrets.token_hex(8)}-{name}")[:255]
             os.rename(name, expiring, src_dir_fd=files, dst_dir_fd=files)
         else:
             os.unlink(name, dir_fd=files)
@@ -100,7 +100,7 @@ def _clear(path: str, files: int, info: int | None) -> int:
     for name in names:
         if f"{name}{SUFFIX}" in records:
             continue
-        if not name.startswith(EXPIRING):
+        if not EXPIRING.match(name):
             _report(f"kept, it has no record of when it was trashed: {path}/files/{name}")
             continue
         try:
