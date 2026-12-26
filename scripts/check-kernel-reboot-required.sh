@@ -105,7 +105,7 @@ resolve_runtime_path() {
 		die "${label} path does not exist: ${path}"
 	fi
 
-	if ! resolved="$(readlink -f -- "${path}")" || [[ -z ${resolved} ]]; then
+	if ! resolved="$(readlink -e -- "${path}")" || [[ -z ${resolved} ]]; then
 		die "cannot resolve ${label} path: ${path}"
 	fi
 

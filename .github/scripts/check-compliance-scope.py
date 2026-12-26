@@ -344,6 +344,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/install-fork-sync-workflow/",
         "scripts/install-fork-sync-workflow.sh",
     ),
+    "script-tests-kernel-reboot-required": (
+        "modules/meta/script-tests.nix",
+        "tests/kernel-reboot-required/",
+        "scripts/check-kernel-reboot-required.sh",
+    ),
     "script-tests-kitty-ssh-url-handler": (
         "modules/meta/script-tests.nix",
         "tests/kitty-ssh-url-handler/",
