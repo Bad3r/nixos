@@ -57,7 +57,7 @@ GitHub stores that same key in both roles, as [its documentation requires](https
 - ProtonVPN stays installed for manual use, with its NetworkManager autoconnect turned off before the first switch as [deployment.md](deployment.md) shows, since two default-route tunnels cannot share a host.
   Bring ProtonVPN down before relying on WARP, and the other way round.
 - Tailscale is off in the common baseline; a host that opts back in keeps the `tailscale0` firewall rule and the `primary` alias mechanism in `modules/apps/tailscale.nix`.
-- IPv6 is disabled at the kernel on every host, so WARP carries IPv4 only here; the client can still log an IPv6 error against that disabled parameter (see [troubleshooting.md](troubleshooting.md)).
+- The common baseline disables IPv6 at the kernel, so WARP carries IPv4 only here; the client can still log an IPv6 error against that disabled parameter (see [troubleshooting.md](troubleshooting.md)).
 
 ## Checking for DNS leaks
 
