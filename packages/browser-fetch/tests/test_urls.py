@@ -103,7 +103,11 @@ class CheckUrlTest(unittest.TestCase):
                 )
 
     def test_join_encodes(self) -> None:
-        """Spaces and non-ASCII characters are encoded, escapes and the host stay."""
+        """What browsers encode is encoded, escapes and the host stay."""
+        self.assertEqual(
+            urls.join("https://a.example/", """/"<>^`{}|'[]?"<>^`{}|[]#"<>^`{}|[]"""),
+            "https://a.example/%22%3C%3E%5E%60%7B%7D|'[]?%22%3C%3E^`{}|[]#%22%3C%3E^%60{}|[]",
+        )
         self.assertEqual(
             urls.join("https://a.example/", "https://bücher.example/a b/é%2F?q=ü&r=[1]#ö"),
             "https://bücher.example/a%20b/%C3%A9%2F?q=%C3%BC&r=[1]#%C3%B6",

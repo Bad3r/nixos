@@ -100,6 +100,11 @@ def request_host(url: str) -> str:
     return _ascii_host(urlsplit(url).hostname or "")
 
 
+# The ASCII punctuation that browsers write as it is in each part of a URL.
+_PLAIN_QUERY = "".join(set(string.punctuation) - set('"<>'))
+_PLAIN_FRAGMENT = "".join(set(_PLAIN_QUERY) - {"`"})
+_PLAIN_PATH = "".join(set(_PLAIN_QUERY) - set("^`{}"))
+
 # A path segment of one or two dots.
 _DOTS = re.compile(r"(?:^|(?<=/))(?:\.|%2e){1,2}(?=/|$)", re.IGNORECASE)
 
@@ -169,12 +174,17 @@ _KEEP = "/!$&'()*+,;=:@~-._"
 def join(base: str, location: str) -> str:
     """The URL browsers request for a Location that the page at base answers.
 
-    Its dot segments are resolved, and spaces and non-ASCII characters encoded.
+    Its dot segments are resolved, and what browsers encode is encoded: spaces,
+    non-ASCII characters and some punctuation.
     """
     parts = urlsplit(urljoin(base, _plain(location)))
     path, query, fragment = (
-        quote(part, safe=string.punctuation, errors="surrogateescape")
-        for part in (parts.path, parts.query, parts.fragment)
+        quote(part, safe=safe, errors="surrogateescape")
+        for part, safe in (
+            (parts.path, _PLAIN_PATH),
+            (parts.query, _PLAIN_QUERY),
+            (parts.fragment, _PLAIN_FRAGMENT),
+        )
     )
     return urlunsplit(parts._replace(path=_resolve_dots(path), query=query, fragment=fragment))
 

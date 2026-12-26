@@ -189,6 +189,15 @@ class DocumentTest(unittest.TestCase):
             convert.in_child(0.5, "the test", stubborn)
         self.assertLess(time.monotonic() - started, 5)
 
+    def test_a_converters_memory_is_bounded(self) -> None:
+        """A document that unpacks past the limit fails instead of filling the memory."""
+
+        def hog() -> str:
+            return str(len(bytearray(convert.MEMORY_LIMIT_BYTES)))
+
+        with self.assertRaisesRegex(convert.ConversionError, "MemoryError"):
+            convert.in_child(5, "the test", hog)
+
     def test_html_conversion_is_bounded(self) -> None:
         """HTML conversion has the same bound; none left is an error at once."""
         with self.assertRaisesRegex(convert.ConversionError, "no time"):

@@ -253,8 +253,14 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(page.warnings, ("not saved",))
 
     def test_a_browser_pdf_past_the_size_limit_is_refused(self) -> None:
-        """The limit holds for a PDF that the browser, and not curl, received."""
-        rendered = browser.Rendered(f"{self.base}/challenge", 200, fetch.PDF_TYPE, body=PDF_BODY)
+        """The limit holds for a PDF that the browser received; the error keeps the warnings."""
+        rendered = browser.Rendered(
+            f"{self.base}/challenge",
+            200,
+            fetch.PDF_TYPE,
+            body=PDF_BODY,
+            warnings=("not saved",),
+        )
         with (
             unittest.mock.patch.object(browser.Camoucat, "identity", return_value=None),
             unittest.mock.patch.object(browser.Camoucat, "render", return_value=rendered),
@@ -263,7 +269,7 @@ class FetchTest(unittest.TestCase):
             self.assertEqual(page.data, PDF_BODY)
             with (
                 unittest.mock.patch.object(fetch, "MAX_PDF_BYTES", len(PDF_BODY) - 1),
-                self.assertRaisesRegex(fetch.FetchError, "larger than"),
+                self.assertRaisesRegex(fetch.FetchError, r"larger than .*; not saved$"),
             ):
                 fetch.fetch_page(f"{self.base}/challenge")
 
