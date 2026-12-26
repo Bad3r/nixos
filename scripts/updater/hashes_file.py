@@ -30,7 +30,7 @@ class UpdateRunningError(RuntimeError):
 
 
 @contextmanager
-def _package_lock(path: Path) -> Generator[None]:
+def package_lock(path: Path) -> Generator[None]:
     """Keep other updaters away from the file, or fail when one is at work on it.
 
     A failed updater puts the old contents back, which would undo the other one's.
@@ -67,7 +67,7 @@ def replace_text(path: Path, text: str) -> None:
 
     """
     temporary = path.with_name(f".{path.name}.tmp")
-    with _package_lock(path):
+    with package_lock(path):
         mask = signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
         try:
             temporary.write_text(text)
@@ -102,7 +102,7 @@ def restored_on_error(path: Path) -> Generator[None]:
         path: Path to the file with the version and its hashes
 
     """
-    with _package_lock(path), _restored_on_error(path):
+    with package_lock(path), _restored_on_error(path):
         yield
 
 
@@ -164,7 +164,7 @@ def load_hashes(path: Path) -> dict[str, Any]:
         Parsed JSON data as dictionary
 
     """
-    with _package_lock(path):
+    with package_lock(path):
         return cast("dict[str, Any]", json.loads(path.read_text()))
 
 
