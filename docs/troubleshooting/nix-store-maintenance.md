@@ -63,7 +63,8 @@ sudo nix-store --verify --check-contents --repair
 
 Nix does not report a failed rebuild.
 Check every path reported as `was modified` or `disappeared` again, then find the generations that use a path that still fails and handle them manually.
-A path removed from the database has no roots; compare it with `readlink` of the profile links instead:
+A path removed from the database has no roots; compare it with `readlink` of the profile links instead.
+Nix reports such a path only once, so also run `nix-store --verify-path` on the `readlink` target of every generation link:
 
 ```sh
 nix-store --verify-path /nix/store/<path>
