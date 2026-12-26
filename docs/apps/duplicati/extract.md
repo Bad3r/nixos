@@ -26,7 +26,7 @@ duplicati-r2-extract <slug> /abs/path/file --output /tmp/out --source file:///mn
 ```
 
 `--json` adds a summary on stderr with the restored bytes, the fetched volumes and the downloaded bytes.
-`--db` and `--config` select the database as in [query.md](query.md#global-options).
+`--db` and `--config` select the database as in [query.md](query.md#another-database-or-manifest).
 With `--db`, the manifest still decides where the volumes come from.
 `--help` lists every option.
 
@@ -80,14 +80,7 @@ Drop the cache at any time:
 rip "${XDG_CACHE_HOME:-$HOME/.cache}/duplicati-r2-tools"
 ```
 
-## Exit codes
-
-- `0`: success.
-- `2`: an unknown option, a missing target or a malformed value.
-- `64`: arguments that don't fit together, an unknown target, or no passphrase.
-  A time before the first snapshot and a snapshot path with `..` in glob mode give it too.
-- `65`: damaged data, a wrong passphrase, or an unknown database schema.
-- `66`: a file, a volume, the path in the snapshot or the credentials can't be read.
+## Damaged volumes
 
 Every volume's checksum is tested before its data is used.
 A damaged volume ends the run with its name, and nothing is filled in for it.

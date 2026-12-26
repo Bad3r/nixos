@@ -51,15 +51,15 @@ Both are auto-installed on every host where `services.duplicati-r2.stateDirReada
 
 ## Documentation index
 
-| File                           | Read when                                                                                         |
-| ------------------------------ | ------------------------------------------------------------------------------------------------- |
-| [reference.md](reference.md)   | Looking up an option, manifest field, or runtime path.                                            |
-| [operations.md](operations.md) | Changing the manifest or a target, running a unit by hand, checking a deploy.                     |
-| [restore.md](restore.md)       | Restoring many files or a whole target.                                                           |
-| [query.md](query.md)           | Looking up snapshots, paths, and versions.                                                        |
-| [extract.md](extract.md)       | Getting one file or a glob back.                                                                  |
-| [recovery.md](recovery.md)     | A backup is failing, dblocks are missing, or impact analysis is required.                         |
-| [security.md](security.md)     | Rotating credentials, or reviewing the threat model, bucket lifecycle and state directory access. |
+| File                           | Read when                                 |
+| ------------------------------ | ----------------------------------------- |
+| [reference.md](reference.md)   | An option, manifest field or runtime path |
+| [operations.md](operations.md) | Changing a target or checking a deploy    |
+| [restore.md](restore.md)       | Restoring many files or a whole target    |
+| [query.md](query.md)           | Looking up snapshots, paths and versions  |
+| [extract.md](extract.md)       | Getting one file or a glob back           |
+| [recovery.md](recovery.md)     | A backup fails or volumes are missing     |
+| [security.md](security.md)     | Credentials, access and bucket rules      |
 
 Cross-reference: the host composition pattern that imports this module is described in [../../architecture/05-host-composition.md](../../architecture/05-host-composition.md).
 
