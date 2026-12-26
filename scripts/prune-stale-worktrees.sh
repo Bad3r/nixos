@@ -414,16 +414,22 @@ fetch_remotes() {
 }
 
 # is_on_remote <repo> <tip>
-# True when a remote branch contains the tip or a pull request has it as its
-# head. GitHub keeps refs/pull/<n>/head after the branch is deleted, in the
-# repository that the pull request was opened against.
+# True when a remote branch contains the tip or a pull request has it as its head.
 is_on_remote() {
-	local repo remote tip missing heads sha
+	local repo tip missing
 	repo="$1"
 	tip="$2"
 	missing="$(printf '%s\n' "${tip}" "${remote_tips[@]/#/^}" |
 		git -C "${repo}" rev-list --max-count=1 --stdin)" || return 1
-	[[ -n ${missing} ]] || return 0
+	[[ -z ${missing} ]] || is_pull_head "${repo}" "${tip}"
+}
+
+# is_pull_head <repo> <commit>
+# GitHub keeps refs/pull/<n>/head after the branch is deleted, in the repository
+# that the pull request was opened against.
+is_pull_head() {
+	local repo remote heads sha
+	repo="$1"
 	if [[ ${pull_heads_loaded} == false ]]; then
 		pull_heads_loaded=true
 		while IFS= read -r remote; do
@@ -436,7 +442,7 @@ is_on_remote() {
 			done <<<"${heads}"
 		done < <(git -C "${repo}" remote)
 	fi
-	[[ -n ${pull_heads["${tip}"]:-} ]]
+	[[ -n ${pull_heads["$2"]:-} ]]
 }
 
 load_worktree_map() {
@@ -522,6 +528,13 @@ worktree_admin_dir() {
 		fi
 	done
 	return 1
+}
+
+# was_moved <admin dir>
+# True when the scan found the worktree elsewhere: it was moved without
+# "git worktree move" and still works.
+was_moved() {
+	[[ -n ${found_git_dirs["$(canonical "$1")"]:-} ]]
 }
 
 # missing_worktree_history <repo> <registered path>
@@ -723,7 +736,7 @@ delete_branch() {
 }
 
 process_branch() {
-	local repo branch tip worktree missing_path missing_history pushed drift reason status_class
+	local repo branch tip worktree admin_dir missing_path missing_history pushed drift reason status_class
 	repo="$1"
 	branch="$2"
 	tip="$3"
@@ -792,6 +805,11 @@ process_branch() {
 		fi
 		if [[ ! -d ${worktree} ]]; then
 			missing_path="${worktree}"
+			if admin_dir="$(worktree_admin_dir "${repo}" "${worktree_registered[${missing_path}]}")" && was_moved "${admin_dir}"; then
+				record_branch "${repo}" "${branch}" "${worktree}" skipped moved "${pushed}" ""
+				count_blocked=$((count_blocked + 1))
+				return
+			fi
 			worktree=missing
 			if ! missing_history="$(missing_worktree_history "${repo}" "${worktree_registered[${missing_path}]}")"; then
 				missing_history+="${missing_history:+$'\n'}unreadable submodule history"
@@ -887,8 +905,7 @@ process_detached() {
 		is_under_roots "${path}" || continue
 		registered="${worktree_registered[${path}]}"
 		admin_dir="$(worktree_admin_dir "${repo}" "${registered}")" || continue
-		# Its directory was moved without "git worktree move" and still works.
-		[[ -z ${found_git_dirs["$(canonical "${admin_dir}")"]:-} ]] || continue
+		! was_moved "${admin_dir}" || continue
 		reason=""
 		# An unfinished operation also detaches HEAD, and its state is only there.
 		for operation in rebase-merge rebase-apply BISECT_START sequencer {MERGE,CHERRY_PICK,REVERT}_HEAD; do
@@ -901,7 +918,7 @@ process_detached() {
 		if commits="$(detached_history "${repo}" "${registered}")"; then
 			pushed=()
 			while read -r commit _; do
-				if [[ -n ${commit} ]] && is_on_remote "${repo}" "${commit}"; then
+				if [[ -n ${commit} ]] && is_pull_head "${repo}" "${commit}"; then
 					pushed+=("${commit}")
 				fi
 			done <<<"${commits}"

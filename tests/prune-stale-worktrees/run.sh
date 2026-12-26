@@ -610,6 +610,22 @@ test_missing_worktree_below_a_moved_root_is_removed() {
 	pass
 }
 
+test_moved_worktree_is_kept() {
+	local out
+	make_fixture movedwt
+	add_worktree_branch feat/moved-wt "${root}/proj/old-place"
+	mv "${root}/proj/old-place" "${root}/proj/new-place"
+	delete_on_origin feat/moved-wt
+
+	out="${tmpdir}/movedwt.out"
+	run_sut "${out}" --root "${root}" --force
+	[[ ${sut_status} -eq 2 ]] || fail "moved-wt: expected exit 2, got ${sut_status}" "${out}"
+	assert_contains "${out}" "branch=feat/moved-wt .*state=skipped reason=moved" "moved-wt"
+	assert_branch_exists feat/moved-wt "moved-wt"
+	git -C "${root}/proj/new-place" status >/dev/null || fail "moved-wt: the worktree is broken" "${out}"
+	pass
+}
+
 test_missing_detached_worktrees() {
 	local out name kept=(unpushed amended staged rebasing rebasing2 picking locked moved) gone=(clean pushed left)
 	make_fixture detached
@@ -1101,6 +1117,7 @@ test_flake_lock_plus_other_dirt_is_skipped
 test_gone_branch_without_worktree_is_deleted
 test_missing_worktree_directories_do_not_stop_the_run
 test_missing_worktree_below_a_moved_root_is_removed
+test_moved_worktree_is_kept
 test_missing_detached_worktrees
 test_missing_worktree_with_unpushed_submodule_history_is_kept
 test_fetch_does_not_unregister_missing_worktrees
