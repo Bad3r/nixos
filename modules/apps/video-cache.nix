@@ -299,6 +299,48 @@ in
               fi
             done
 
+            # 5. Duration parsing handles zero-padded values in base 10.
+            duration_fixture="$PWD/duration-fixture"
+            mkdir -p "$duration_fixture/.cache"
+            : >"$duration_fixture/nine.mp4"
+            : >"$duration_fixture/ten.mp4"
+            duration_cache="$duration_fixture/.cache/video-durations.tsv"
+            printf '540\t%s/nine.mp4\n600\t%s/ten.mp4\n' \
+              "$duration_fixture" "$duration_fixture" >"$duration_cache"
+            duration_playlist() {
+              "$subject" --path "$duration_fixture" "$@" --quiet \
+                | sed "s|^$duration_fixture/||"
+            }
+
+            printf '%s\n' 'nine.mp4' 'ten.mp4' >duration-both
+            printf '%s\n' 'ten.mp4' >duration-ten
+
+            duration_playlist -d 08m >actual-d-08m
+            if ! diff -u duration-both actual-d-08m; then
+              echo "-d 08m did not match nine.mp4 and ten.mp4" >&2
+              exit 1
+            fi
+            duration_playlist -d 010m >actual-d-010m
+            if ! diff -u duration-ten actual-d-010m; then
+              echo "-d 010m did not parse as 600 seconds" >&2
+              exit 1
+            fi
+            duration_playlist -d :010m >actual-d-max-010m
+            if ! diff -u duration-both actual-d-max-010m; then
+              echo "-d :010m did not parse as 600 seconds" >&2
+              exit 1
+            fi
+            if duration_playlist -d 08h >actual-d-08h.out 2>actual-d-08h.err; then
+              echo "-d 08h unexpectedly matched a video" >&2
+              exit 1
+            fi
+            if grep -Fq "value too great for base" actual-d-08h.err \
+              || ! grep -Fq "No videos matched." actual-d-08h.err; then
+              echo "-d 08h failed with an unexpected error" >&2
+              cat actual-d-08h.err >&2
+              exit 1
+            fi
+
             touch "$out"
           '';
     };

@@ -43,9 +43,9 @@ writeShellApplication {
         local n="''${BASH_REMATCH[1]}"
         local unit="''${BASH_REMATCH[2]}"
         case "$unit" in
-          h) echo $(( n * 3600 )) ;;
-          m) echo $(( n * 60 )) ;;
-          s|"") echo "$n" ;;
+          h) echo $(( 10#$n * 3600 )) ;;
+          m) echo $(( 10#$n * 60 )) ;;
+          s|"") echo $(( 10#$n )) ;;
         esac
       else
         echo -e "''${RED}Error: invalid duration '$val' (expected N, Ns, Nm, or Nh)''${NC}" >&2
