@@ -27,7 +27,7 @@ FLAKE_ROOT, PACKAGE_DIR = bootstrap(__file__, PACKAGE_NAME)
 PACKAGE_FILE = PACKAGE_DIR / "default.nix"
 sys.path.insert(0, str(FLAKE_ROOT / "scripts"))
 
-from updater import calculate_url_hash, fetch_text  # noqa: E402
+from updater import calculate_url_hash, fetch_text, replace_text  # noqa: E402
 
 
 def release_url(version: str) -> str:
@@ -174,7 +174,7 @@ def main() -> None:
         print(f"{PACKAGE_FILE.relative_to(FLAKE_ROOT)} already matches {latest}")
         return
 
-    PACKAGE_FILE.write_text(updated, encoding="utf-8")
+    replace_text(PACKAGE_FILE, updated)
     print(f"Updated {PACKAGE_FILE.relative_to(FLAKE_ROOT)} to {latest}")
 
 

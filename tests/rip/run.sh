@@ -44,3 +44,8 @@ echo other >taken
 if rip -u taken <<<0; then fail 'an occupied path counted as restored'; fi
 [[ $(<taken) == other ]] || fail 'an existing file was replaced'
 printf 'PASS a restore never replaces a file\n'
+
+touch wanted scratch
+rip wanted
+if { rip scratch && echo; } | rip -u wanted; then fail 'a declined restore counted as success'; fi
+printf 'PASS a trash that changes during the prompt does not hide a failed restore\n'

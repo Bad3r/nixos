@@ -364,10 +364,14 @@ writeShellApplication {
           continue
         fi
         target="''${parent%/}/''${target##*/}"
-        # trash-restore also exits 0 when it restores nothing.
+        # trash-restore also exits 0 when it restores nothing. While it waits at its
+        # prompt, another program can change the trash.
         entries="$(trash-list "''${TRASH_DIR_ARGS[@]}" 2>/dev/null)" || true
         trash-restore "''${TRASH_DIR_ARGS[@]}" -- "$target" || rc=$?
-        if (( rc == 0 )) && [[ "$(trash-list "''${TRASH_DIR_ARGS[@]}" 2>/dev/null)" == "$entries" ]]; then
+        if (( rc == 0 )) && {
+          [[ ! -e "$target" && ! -L "$target" ]] ||
+            [[ "$(trash-list "''${TRASH_DIR_ARGS[@]}" 2>/dev/null)" == "$entries" ]]
+        }; then
           echo "rip: '$f' was not restored" >&2
           rc=1
         fi
