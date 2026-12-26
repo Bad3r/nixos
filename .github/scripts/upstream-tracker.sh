@@ -620,8 +620,8 @@ probe_release_stream_version() {
 		return 0
 	fi
 	# Prereleases count only when the target itself is a prerelease.
-	local target_is_prerelease=0 allow_pre=false
-	if [[ $target == *-* ]]; then
+	local target_is_prerelease=0 allow_pre=false cmp_ver
+	if [[ ${target%%+*} == *-* ]]; then
 		target_is_prerelease=1
 		allow_pre=true
 	fi
@@ -629,11 +629,12 @@ probe_release_stream_version() {
 		[[ -z $tag ]] && continue
 		strip="${tag#v}"
 		strip="${strip#V}"
-		[[ $strip =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$ ]] || continue
-		if ((target_is_prerelease == 0)) && [[ $strip == *-* ]]; then
+		[[ $strip =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] || continue
+		cmp_ver="${strip%%+*}"
+		if ((target_is_prerelease == 0)) && [[ $cmp_ver == *-* ]]; then
 			continue
 		fi
-		if semver_satisfies "$op" "$strip" "$target"; then
+		if semver_satisfies "$op" "$cmp_ver" "$target"; then
 			printf 'released:%s\n' "$tag"
 			return 0
 		fi

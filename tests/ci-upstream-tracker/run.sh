@@ -110,6 +110,16 @@ sed '/^blocker /s/^/  /; /^  blocker /s/ - .*$/  /' "$ws_fixture" >"$ws_dir/spac
 check_parse_only "dynamic-spaces" "$ws_mocks" "" \
 	'(.refs | length == 1) and .refs[0].state == "merged" and .warnings == [] and .would_transition_label == true' \
 	"$ws_dir/spaces.md"
+# A hyphen in build metadata must not opt into prerelease releases.
+mkdir "$ws_dir/build-meta-target"
+cat >"$ws_dir/build-meta-target/repos__example__proj__releases__Q__per_page__E__30.json" <<'JSON'
+{"status": 200, "body": [{"tag_name": "v1.5.0", "draft": false, "prerelease": true}]}
+JSON
+sed 's/target >= 1.2.3/target >= 1.2.3+build-1/' \
+	"$SCRIPT_DIR/fixtures/39-release-stream-build-metadata.md" >"$ws_dir/build-meta-target.md"
+check_parse_only "dynamic-build-meta-target" "$ws_dir/build-meta-target" "" \
+	'(.refs | length == 1) and .refs[0].state == "pending" and .warnings == []' \
+	"$ws_dir/build-meta-target.md"
 rm -r "$ws_dir"
 
 # Live mode against a stub gh: issues 7 and 8 with the same merged blocker and
