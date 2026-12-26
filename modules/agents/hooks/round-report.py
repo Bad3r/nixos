@@ -58,18 +58,24 @@ ANSWERS = {
 ANSWERED = {
     status: re.compile(rf"(?:{commands})(?:[\s)]|$)") for status, commands in ANSWERS.items()
 }
-SETUP = re.compile(r"(?:cd|pushd|echo|printf|export|set|true|exit|return)(?:[\s)]|$)")
+# Setup says why it failed, unless its messages are redirected.
+SETUP = re.compile(
+    r"(?!.*2>)(?:(?:cd|pushd|echo|printf|export|set|true|exit|return)(?:[\s)]|$)"
+    r"|\w+=(?:(?!\$_)[^\s)])*[\s)]*$)"
+)
 # An error from the shell itself, such as a failed cd, export or redirection, also exits 1:
-# "bash: line 1: cd: /x: ...", "zsh:cd:1: ...", "(eval):1: ...".
-SHELL_ERROR = re.compile(
-    r"^(?:(?:\S*/)?(?:ba|da|z)?sh: |(?:\(eval\)|(?:\S*/)?zsh):(?:\w+:)?\d+: )", re.MULTILINE
+# "bash: line 1: cd: /x: ...", "zsh:cd:1: ...", "(eval):1: ...". So does git diff
+# --no-index when it cannot read a file.
+COMMAND_ERROR = re.compile(
+    r"^(?:(?:\S*/)?(?:ba|da|z)?sh: |(?:\(eval\)|(?:\S*/)?zsh):(?:\w+:)?\d+: "
+    r"|error: Could not access )",
+    re.MULTILINE,
 )
 # With one of these, a command can end before its last statement.
 ENDS_EARLY = re.compile(r"\bset\s+(?:-\w+\s+)*-\w*e|\berrexit\b|\b(?:exit|return)\b")
-STATEMENT_END = re.compile(r";|\|\||(?<![&|])&(?!&)")
+STATEMENT_END = re.compile(r"[;\n]|\|\||(?<![&|])&(?!&)")
 # A variable set to one substitution, as shell_code shows it.
-ASSIGNMENT = re.compile(r"(\w+=)_[\s)]*")
-GUARDED_GROUP = re.compile(r"&&\s*\(")
+ASSIGNMENT = re.compile(r"(\w+=)\$_[\s)]*")
 PIPE = re.compile(r"\|&?")
 # A line that ends in one of these goes on in the next line.
 CONTINUED = re.compile(r"(&&|\|)\s*\n\s*")
@@ -91,7 +97,9 @@ QUOTED_TEXT = re.compile(
     r'(?:\\.|\$(?!\()|[^"\\$])*+(?:(?P<substitution>\$\()|"|\\?\Z)',
     re.DOTALL,
 )
-REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+|&>")
+SUBSTITUTED = re.compile(r"(?<!\\)(?:\$\(|`)")
+REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+")
+ERROR_REDIRECT = re.compile(r"(?<!\d)2>&\d+|&>")
 ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
 # A line that says what went wrong: "error: ...", "ValueError: ...", "FAILED ...".
 ERROR_LINE = re.compile(
@@ -540,9 +548,10 @@ def heredoc_end(text: str, pos: int, heredoc: re.Match[str]) -> int:
 def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, int]:
     """The shell code from pos, and where it ends: at its closing parenthesis when nested.
 
-    Quoted text and command and process substitutions become "_"; comments and heredoc
-    bodies are dropped, so any operator left belongs to the code itself. Code
-    quoted for another program, such as an ssh host's shell, is not read.
+    Quoted text and process substitutions become "_", and command substitutions,
+    quoted or not, "$_"; comments and heredoc bodies are dropped, so any operator left
+    belongs to the code itself. Code quoted for another program, such as an ssh host's
+    shell, is not read.
     """
     code: list[str] = []
     heredocs: list[re.Match[str]] = []
@@ -559,11 +568,12 @@ def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, i
                 pos = heredoc_end(text, pos, heredoc)
             heredocs.clear()
         else:
-            piece = "" if match["dropped"] else "_"
+            piece = "" if match["dropped"] else "$_" if piece.startswith(("$(", "`")) else "_"
             if match["heredoc"]:
                 heredocs.append(match)
             elif match["quoted"]:
-                pos = quoted_end(text, pos)
+                start, pos = pos, quoted_end(text, pos)
+                piece = "$_" if SUBSTITUTED.search(text, start, pos) else "_"
             elif match["substitution"]:
                 _, pos = shell_code(text, pos, nested=True)
         code.append(piece)
@@ -572,32 +582,58 @@ def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, i
 
 def assigned_code(command: str, name: str) -> str:
     """The code inside a command's final name=$(...), or "" when it does not end that way."""
-    openings = list(re.finditer(rf'\b{name}"?\$\(', command))
-    if not openings:
-        return ""
-    start = openings[-1].end()
-    end = shell_code(command, start, nested=True)[1]
-    return "" if command[end:].strip('") \t\n') else command[start : end - 1]
+    for opening in re.finditer(rf'\b{name}("?)\$\(', command):
+        end = shell_code(command, opening.end(), nested=True)[1]
+        rest = command[end:].removeprefix(opening[1])
+        if not shell_code(rest)[0].strip(") \t\n"):
+            return command[opening.end() : end - 1]
+    return ""
+
+
+def last_statement(code: str) -> str:
+    """The statement whose status is the code's, with each group reduced to its last one.
+
+    "make && (cd x; rg y)" gives "make && ( rg y)".
+    """
+    kept: list[str] = []
+    depth = 0
+    # The group whose earlier statements are being left out.
+    skipped: int | None = None
+    pos = len(code)
+    ends = {match.start(): match.end() for match in STATEMENT_END.finditer(code)}
+    starts = {end: start for start, end in ends.items()}
+    while pos > 0:
+        if pos in starts:
+            pos = starts[pos]
+            if skipped is None and "".join(kept).strip(") \t"):
+                if depth <= 0:
+                    break
+                skipped = depth
+            continue
+        pos -= 1
+        char = code[pos]
+        depth += char == ")"
+        if char == "(":
+            if skipped == depth:
+                skipped = None
+            depth -= 1
+        if skipped is None:
+            kept.append(char)
+    return "".join(reversed(kept))
 
 
 def is_answer(command: str, status: int | None, error: str) -> bool:
     """Whether an exit status is the documented answer of the command's last statement."""
     answer = ANSWERED.get(status) if status is not None else None
-    if not answer or SHELL_ERROR.search(error):
+    if not answer or COMMAND_ERROR.search(error):
         return False
     code = CONTINUED.sub(r"\1 ", shell_code(command)[0].strip())
+    code = REDIRECT.sub("", ERROR_REDIRECT.sub("2>", code))
     statements = [
         [[stage.lstrip(" \t(") for stage in PIPE.split(part)] for part in text.split("&&")]
-        for line in code.splitlines()
-        for text in STATEMENT_END.split(REDIRECT.sub("", line))
+        for text in [*STATEMENT_END.split(code), last_statement(code)]
     ]
-    if not statements:
-        return False
     last = statements[-1]
-    closing = "".join(stage for part in last for stage in part)
-    # In "make && (cd x; rg y)" the last statement ends a group that may never have run.
-    if closing.count(")") > closing.count("(") and GUARDED_GROUP.search(code):
-        return False
     # The status of name=$(...) is that of the code inside.
     if assignment := ASSIGNMENT.fullmatch(last[-1][-1]):
         inner = assigned_code(command, assignment[1])
