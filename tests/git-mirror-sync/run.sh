@@ -231,7 +231,8 @@ kill_in_checkout() {
 	"$worker" "$spec" >"$case_root/sync.log" 2>&1 &
 	local pid=$!
 	set +m
-	for _ in {1..100}; do
+	# The sync flushes the filesystem first, which takes long next to other builds.
+	for _ in {1..1200}; do
 		[[ ! -e $case_root/stalled ]] || break
 		sleep 0.1
 	done
