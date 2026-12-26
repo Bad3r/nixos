@@ -63,6 +63,8 @@ let
           '')
         ];
       extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.gnugrep
         pkgs.gnused
         pkgs.python3
       ];

@@ -58,10 +58,15 @@ in
           failed=0
           live=" "
           for entry in ${lib.escapeShellArg "${ownerHome}/.claude/sessions"}/*.json; do
-            pid="$(jq -r '.pid // empty' "$entry" 2>/dev/null)" || continue
-            if [ -n "$pid" ] && [ -d "/proc/$pid" ]; then
-              live+="$(jq -r '.sessionId // empty' "$entry" 2>/dev/null) " || continue
+            if session="$(jq -er 'select(.pid and .sessionId) | "\(.pid) \(.sessionId)"' "$entry" 2>/dev/null)"; then
+              [ ! -d "/proc/''${session%% *}" ] || live+="''${session#* } "
+              continue
             fi
+            # Claude names the file after its process. Without a running one, it is
+            # of no use, or the glob matched nothing.
+            [ -e "$entry" ] && [ -d "/proc/$(basename "$entry" .json)" ] || continue
+            echo "$entry does not name the running session; nothing swept" >&2
+            exit 1
           done
 
           # Running Codex threads and Antigravity sessions hold an flock on their
@@ -182,9 +187,12 @@ in
 
           for dir in "$scratch"/*/; do
             case "$dir" in */sessions/) continue ;; esac
-            if idleFor "$dir" 60; then
-              echo "topic dir idle for 60+ days: $dir"
-            fi
+            idle=0
+            idleFor "$dir" 60 || idle=$?
+            case "$idle" in
+              0) echo "topic dir idle for 60+ days: $dir" ;;
+              2) echo "cannot tell whether this topic dir is idle: $dir" >&2 ;;
+            esac
           done
           exit "$failed"
         '';

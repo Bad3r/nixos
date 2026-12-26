@@ -93,6 +93,22 @@ chmod 700 "$sessions/unreadable/work" "$harness/unreadable/work"
 agents-scratch-sweep-test-subject >"$output" 2>&1 || fail 'the sweep fails without an unreadable folder'
 printf 'PASS the next run succeeds once the folder can be read\n'
 
+mkdir "$sessions/idle"
+touch -d '8 days ago' "$sessions/idle"
+for content in '{' '' '{"pid": 1}'; do
+	printf '%s' "$content" >"$HOME/.claude/sessions/$$.json"
+	if agents-scratch-sweep-test-subject >"$output" 2>&1; then fail 'an unreadable file of a running session went unreported'; fi
+	grep -qF "$$.json does not name the running session" "$output" || fail 'the unreadable session file is not named'
+	[[ -d $sessions/idle && -d $harness/claude-1000/project/live-session ]] ||
+		fail 'a folder was trashed although a running session is unknown'
+done
+printf 'PASS nothing is swept while the file of a running session cannot be read\n'
+# No process has this ID.
+mv "$HOME/.claude/sessions/$$.json" "$HOME/.claude/sessions/99999999.json"
+agents-scratch-sweep-test-subject >"$output" 2>&1 || fail 'an unreadable file of an ended session fails the sweep'
+[[ ! -e $sessions/idle ]] || fail 'an unreadable file of an ended session stops the sweep'
+printf 'PASS an unreadable file of an ended session is ignored\n'
+
 chmod 000 "$harness/claude-1000"
 if agents-scratch-sweep-test-subject >"$output" 2>&1; then fail 'an unreadable Claude temp folder went unreported'; fi
 printf 'PASS a Claude temp folder that cannot be listed fails the run\n'
