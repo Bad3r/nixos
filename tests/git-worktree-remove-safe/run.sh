@@ -246,7 +246,8 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 
 		if [[ ${kind} == *commit && ${kind} != unreadable-commit ]]; then
 			git --git-dir="${sub_git}" --work-tree="${tmpdir}" push -q origin "${commit}:refs/heads/pushed-${kind}"
-			(cd "${repo}" && "${SUT}" "${worktree}")
+			# A file named HEAD in the current directory is not taken for a path.
+			(cd "${repo}/.git" && "${SUT}" "${worktree}")
 		else
 			(cd "${repo}" && "${SUT}" --force "${worktree}") 2>/dev/null
 		fi

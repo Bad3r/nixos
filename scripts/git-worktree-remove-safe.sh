@@ -99,9 +99,9 @@ submodule_history() {
 			commits=(--branches)
 			if git rev-parse --verify --quiet HEAD >/dev/null; then
 				# The reflog has the commits that a detached HEAD has moved away from.
-				mapfile -t -O 1 commits < <(printf 'HEAD\n' && git reflog show --format=%H HEAD)
+				mapfile -t -O 1 commits < <(printf 'HEAD\n' && git reflog show --format=%H HEAD --)
 			fi
-			git log --format="unpushed commit in ${name}: %h %s" "${commits[@]}" --not --remotes &&
+			git log --format="unpushed commit in ${name}: %h %s" "${commits[@]}" --not --remotes -- &&
 				git stash list --format="stash in ${name}: %gs"
 		) || printf 'unreadable history in %s\n' "${name}"
 	done
