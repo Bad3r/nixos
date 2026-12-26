@@ -84,9 +84,9 @@ READER = re.compile(
     r"|rev-list|rev-parse|show|status))(?:[\s)]|$)"
 )
 # These can fail without a message.
-QUIET_READER = re.compile(r"(?:ps|readlink)\b|git\s.*\s-(?:q|-quiet)\b")
+QUIET_READER = re.compile(r"readlink\b|ps\s.*-(?:p|C|-p?pid)\b|git\s.*\s-(?:q|-quiet)\b")
 # These fail with a message that READER_ERROR knows.
-LOUD_READER = re.compile(r"(?:cat|date|git|ls|nproc|pwd)\b")
+LOUD_READER = re.compile(r"(?:cat|git|ls|pwd)\b")
 # Commands whose failure a later test cannot stand for.
 HARMLESS = re.compile(
     r"(?:(?:cd|pushd|popd|echo|printf|export|set|shopt|unset|true|false|:|let|read|shift|sleep"
@@ -121,7 +121,7 @@ READER_ERROR = re.compile(
 )
 # awk with a status of its own.
 AWK_EXIT = re.compile(
-    r"\bawk\b(?:[^\n;|&'\"]|'[^']*'|\"[^\"]*\")*(?:'[^']*|\"[^\"]*)\bexit\b\s*(?!0\b)[^\s;}'\"]"
+    r"\bawk\b(?:[^\n;|&'\"]|'[^']*'|\"[^\"]*\")*(?:'[^']*|\"[^\"]*)\bexit\b\s*(?!0\s*[;}'\"])[^\s;}'\"]"
 )
 ERREXIT = re.compile(
     r"\bset\s+(?:-\w*o\s+\w+\s+|-\w+\s+)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b",
@@ -181,7 +181,7 @@ QUOTED_TEXT = re.compile(
     re.DOTALL,
 )
 # Error output that goes elsewhere.
-ERRORS_AWAY = re.compile(r"2>(?!&1)|&>")
+ERRORS_AWAY = re.compile(r"2>|&>")
 BACKTICKS = re.compile(r"`((?:\\.|[^`\\])*)`", re.DOTALL)
 SUBSTITUTED = re.compile(r"(?<!\\)(?:\$\(|`)")
 REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+")
@@ -639,7 +639,8 @@ def tool_command(tool_input: object) -> str:
 def add_backticks(text: str, bodies: list[str] | None) -> None:
     """Add the code inside each `...` of some text, and inside its own substitutions."""
     if bodies is not None:
-        for body in BACKTICKS.findall(text):
+        for escaped in BACKTICKS.findall(text):
+            body = re.sub(r"\\([\\`$])", r"\1", escaped)
             bodies.append(body)
             shell_code(body, bodies=bodies)
 
@@ -879,6 +880,8 @@ def hides_failure(command: str, status: int | None) -> bool:
         if block or ">" in part or PIPE.search(part)
         for stage in commands(part)[0 if pipefail else -1 :]
     ]
+    if early:
+        hidden += [stage for stage in commands(code) if QUIET_READER.match(stage)]
     if early or "$_" in last_statement(code):
         hidden += substituted(command, status)
     return not all(
