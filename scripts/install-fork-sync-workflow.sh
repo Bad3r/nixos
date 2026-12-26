@@ -140,13 +140,13 @@ if [[ ${origin_blob} != "${canonical_blob}" ]]; then
 	fi
 fi
 
+git -C "${clone_path}" merge --ff-only "${origin_ref}"
+
 if [[ "$(gh api "repos/${repo}/actions/permissions" --jq .enabled)" != "true" ]]; then
 	gh api --method PUT "repos/${repo}/actions/permissions" \
 		-F enabled=true -f allowed_actions=all >/dev/null
 	printf 'Enabled GitHub Actions on %s\n' "${repo}"
 fi
-
-git -C "${clone_path}" merge --ff-only "${origin_ref}"
 
 mkdir -p "${clone_path}/.github/workflows"
 canonical_workflow >"${clone_path}/${workflow_rel_path}"
@@ -174,7 +174,7 @@ Validation: nix run nixpkgs#actionlint -- .github/workflows/sync-upstream.yml' \
 		-- "${workflow_rel_path}"
 fi
 # An earlier run can have committed the workflow and failed to push it.
-if ! git -C "${clone_path}" diff --quiet "${origin_ref}" HEAD -- "${workflow_rel_path}"; then
+if [[ ${origin_blob} != "${canonical_blob}" ]]; then
 	git -C "${clone_path}" push origin "${branch}"
 fi
 

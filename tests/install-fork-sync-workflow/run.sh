@@ -83,7 +83,20 @@ git -C "$clone" reset -q --soft HEAD~
 git -C "$remote" cat-file -e "main:$workflow" || fail 'the second run did not push the workflow'
 printf 'ok: a second run pushes what the first one could not\n'
 
-git -C "$clone" commit -qm draft
+chmod +x "$clone/$workflow"
+git -C "$clone" commit -qam draft
 "$bash_path" "$subject" "$clone" >"$test_root/output" 2>&1 || fail 'the third run failed'
 if git -C "$remote" cat-file -e main:draft 2>/dev/null; then fail 'an unrelated commit was pushed'; fi
 printf 'ok: a run with a current workflow pushes nothing\n'
+
+git -C "$clone" push -q origin main
+behind="$test_root/behind"
+git clone -q git@github.com:me/fork.git "$behind"
+git -C "$behind" reset -q --hard HEAD~
+printf 'uncommitted\n' >"$behind/draft"
+: >"$GH_CALLS"
+if ACTIONS_ENABLED=false "$bash_path" "$subject" "$behind" >"$test_root/output" 2>&1; then
+	fail 'a blocked fast-forward succeeded'
+fi
+[[ $(<"$GH_CALLS") != *'--method'* ]] || fail 'a blocked fast-forward changed the settings of the fork'
+printf 'ok: a blocked fast-forward changes nothing\n'
