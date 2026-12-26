@@ -386,6 +386,12 @@ let
       # Neither the subject nor the suite runs an external.
       extraInputs = _: [ ];
     };
+    generation-manager = {
+      dir = ../../tests/generation-manager;
+      subjects = [ ];
+      packages = { config, ... }: [ config.packages.generation-manager ];
+      extraInputs = pkgs: [ pkgs.gnugrep ];
+    };
     secrets-guard = {
       dir = ../../tests/secrets-guard;
       subjects = [
