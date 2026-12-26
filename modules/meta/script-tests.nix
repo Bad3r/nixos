@@ -417,6 +417,24 @@ let
       ];
       extraInputs = pkgs: [ pkgs.python3 ];
     };
+    flameshot = {
+      dir = ../../tests/flameshot;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        let
+          fragment = import ../../tests/flameshot/screenshot-dir.nix {
+            pictures = "/fixture/Family's Photos";
+            inherit (pkgs) lib;
+          };
+        in
+        [
+          (pkgs.writeShellScriptBin "flameshot-screenshot-dir-fragment" ''
+            cat ${pkgs.writeText "flameshot-fragment.sh" fragment}
+          '')
+        ];
+      extraInputs = _: [ ];
+    };
     restringer-update = {
       dir = ../../tests/restringer-update;
       subjects =
