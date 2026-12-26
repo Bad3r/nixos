@@ -147,7 +147,7 @@ in
             grep -qxF 'stderr-line' "$CLIPBOARD_FILE" || { echo "$shell_bin: missing stderr in clipboard" >&2; exit 1; }
 
             ccp seq 200000 | head -n 1 >/dev/null
-            grep -qxF '1' "$CLIPBOARD_FILE" || { echo "$shell_bin: a closed reader left the clipboard as it was" >&2; exit 1; }
+            grep -qxF '$ seq 200000' "$CLIPBOARD_FILE" || { echo "$shell_bin: a closed reader left the clipboard as it was" >&2; exit 1; }
 
             XSEL_FAIL=1 ccp true 2>xsel-$shell_bin.err
             rc=\$?
