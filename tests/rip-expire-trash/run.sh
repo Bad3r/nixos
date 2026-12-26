@@ -40,6 +40,11 @@ printf 'PASS expired entries are deleted\n'
 
 [[ $(<"$trash/files/no-record/file") == content ]] || fail 'a file without a record was deleted'
 grep -q 'no record .*/no-record$' "$test_root/output" || fail "$(<"$test_root/output")"
+mkdir no-record
+trash-put no-record
+[[ ! -e $trash/files/no-record/no-record && ! -e $trash/info/no-record.trashinfo ]] ||
+	fail 'new trash took the name of an entry without a record'
+rm -r "$trash"/files/no-record?* "$trash"/info/no-record?*.trashinfo
 printf 'PASS an entry without a record is kept and reported\n'
 
 # trash-empty takes these for the files directory, or the trash itself.
@@ -106,7 +111,7 @@ if unshare -rm true 2>/dev/null; then
 	grep -qF "$trash is behind a link" "$test_root/output" || fail "$(<"$test_root/output")"
 	[[ -e $trash/files/mounted ]] || fail 'an entry was deleted although another directory is writable'
 	# shellcheck disable=SC2016 # Expanded by the inner shell.
-	unshare -rm bash -c 'mount --bind "$1" "$1" && exec rip-expire-trash "$1" "$1"' _ "$trash" ||
+	unshare -rm bash -c 'mount --bind "$1" "$1" && exec rip-expire-trash "$1/" "$1/"' _ "$trash" ||
 		fail 'the entry was not deleted after the unmount'
 	[[ ! -e $trash/files/mounted ]] || fail 'the entry is left'
 	printf 'PASS nothing is deleted when another directory is writable\n'

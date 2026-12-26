@@ -237,6 +237,88 @@ class UpdateTest(unittest.TestCase):
         )
         self.assertEqual(self.downloads, ["camoucat/0.5.10", "camoucore/0.8.1"])
 
+    def test_skips_deleted_wheel_only_and_yanked_releases(self) -> None:
+        """Deleted, wheel-only, and yanked PyPI releases are skipped without downloading them."""
+        module = self.load()
+        downloads: list[str] = []
+
+        def fake_pypi(name: str, _version: str | None = None) -> dict[str, Any]:
+            if name == "camoucat":
+                return {
+                    "releases": {
+                        "0.6.3": [],
+                        "0.6.2": [{"packagetype": "bdist_wheel", "url": "https://pypi.invalid/w"}],
+                        "0.6.1": [{**sdist_entry(name, "0.6.1"), "yanked": True}],
+                        "0.6.0": [{**sdist_entry(name, "0.6.0"), "yanked": False}],
+                    }
+                }
+            if name == "cursory":
+                return {
+                    "releases": {
+                        "2.3.0": [],
+                        "2.2.0": [{**sdist_entry(name, "2.2.0"), "yanked": True}],
+                        "2.1.0": [{**sdist_entry(name, "2.1.0"), "yanked": False}],
+                    }
+                }
+            if name == "fpgen":
+                return {
+                    "releases": {
+                        "1.5.0": [{"packagetype": "bdist_wheel", "url": "https://pypi.invalid/w"}],
+                        "1.4.0": [{**sdist_entry(name, "1.4.0"), "yanked": False}],
+                    }
+                }
+            raise AssertionError(name)
+
+        def fake_member_json(url: str, _name: str) -> dict[str, Any]:
+            downloads.append(url)
+            return {"tag": "v159.0-beta.1"}
+
+        with (
+            unittest.mock.patch.object(module, "pypi", fake_pypi),
+            unittest.mock.patch.object(module, "_member_json", fake_member_json),
+        ):
+            self.assertEqual(
+                module.paired_library(["159.0-beta.1"], "0.5.9"),
+                ("159.0-beta.1", "0.6.0", DIGEST),
+            )
+            self.assertEqual(module.newest_below("cursory", (3,)), ("2.1.0", DIGEST))
+            self.assertEqual(module.newest_below("fpgen", (2,)), ("1.4.0", DIGEST))
+        self.assertEqual(downloads, ["https://pypi.invalid/camoucat/0.6.0"])
+
+    def test_pinned_release_still_pairs_after_a_yank(self) -> None:
+        """A yank of the camoucat pinned now does not stop the update."""
+        module = self.load()
+        releases = {"0.6.0": [{**sdist_entry("camoucat", "0.6.0"), "yanked": True}]}
+        with (
+            unittest.mock.patch.object(module, "pypi", return_value={"releases": releases}),
+            unittest.mock.patch.object(module, "_member_json", return_value={"tag": "v159.0"}),
+        ):
+            self.assertEqual(module.paired_library(["159.0"], "0.6.0"), ("159.0", "0.6.0", DIGEST))
+            self.assertIsNone(module.paired_library(["159.0"], "0.5.9"))
+
+    def test_exact_dependency_can_still_use_its_only_sdist_after_a_yank(self) -> None:
+        """A dependency pinned by upstream can still resolve its exact source archive."""
+        module = self.load()
+        source = {**sdist_entry("camoucore", "0.8.0"), "yanked": True}
+        with unittest.mock.patch.object(module, "pypi", return_value={"urls": [source]}):
+            _, entry = module.pinned_release("camoucore", "0.8.0")
+        self.assertEqual(entry, source)
+
+    def test_newest_below_raises_when_no_installable_sdist_exists(self) -> None:
+        """newest_below raises a clear RuntimeError when every candidate lacks a usable sdist."""
+        module = self.load()
+        fake_data = {
+            "releases": {
+                "1.1.0": [],
+                "1.0.0": [{**sdist_entry("fpgen", "1.0.0"), "yanked": True}],
+            }
+        }
+        with (
+            unittest.mock.patch.object(module, "pypi", return_value=fake_data),
+            self.assertRaisesRegex(RuntimeError, "No stable fpgen release"),
+        ):
+            module.newest_below("fpgen", (2,))
+
 
 class VersionCompareTest(unittest.TestCase):
     """Numeric prerelease suffix comparison and SemVer build metadata handling."""
