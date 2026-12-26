@@ -125,6 +125,8 @@ set +a
 # Without these, the operation fails with `S3NoAmzUserID: No S3 userID given`.
 export AUTH_USERNAME="$AWS_ACCESS_KEY_ID"
 export AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
+# An option on the command line would show the passphrase to every local user.
+export PASSPHRASE="$DUPLICATI_PASSPHRASE"
 
 dest="s3://${R2_BUCKET}/$(hostname --short)/<slug>?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio&s3-server-name=${R2_S3_ENDPOINT}"
 
@@ -134,8 +136,7 @@ mv /var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite \
    /var/lib/duplicati-r2/backup-duplicati-r2-<slug>-${ts}.sqlite
 
 duplicati-cli repair "$dest" \
-  --dbpath=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite \
-  --passphrase="$DUPLICATI_PASSPHRASE"
+  --dbpath=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite
 RECREATE
 ```
 
