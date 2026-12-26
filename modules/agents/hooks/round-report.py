@@ -65,6 +65,8 @@ SHELL_ERROR = re.compile(
     r"^(?:(?:\S*/)?(?:ba|da|z)?sh: |(?:\(eval\)|(?:\S*/)?zsh):(?:\w+:)?\d+: )", re.MULTILINE
 )
 STATEMENT_END = re.compile(r";|\|\||(?<![&|])&(?!&)")
+# A variable set to one substitution, as shell_code shows it.
+ASSIGNMENT = re.compile(r"(\w+=)_[\s)]*")
 GUARDED_GROUP = re.compile(r"&&\s*\(")
 PIPE = re.compile(r"\|&?")
 # A line that ends in one of these goes on in the next line.
@@ -555,6 +557,16 @@ def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, i
     return "".join(code), pos
 
 
+def assigned_code(command: str, name: str) -> str:
+    """The code inside a command's final name=$(...), or "" when it does not end that way."""
+    openings = list(re.finditer(rf'\b{name}"?\$\(', command))
+    if not openings:
+        return ""
+    start = openings[-1].end()
+    end = shell_code(command, start, nested=True)[1]
+    return "" if command[end:].strip('") \t\n') else command[start : end - 1]
+
+
 def is_answer(command: str, status: int | None, error: str) -> bool:
     """Whether an exit status is the documented answer of the command's last statement."""
     answer = ANSWERED.get(status) if status is not None else None
@@ -569,7 +581,15 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     pipelines = [
         [stage.lstrip(" \t(") for stage in PIPE.split(part)] for part in statement.split("&&")
     ]
-    if not answer.match(pipelines[-1][-1]):
+    # The status of name=$(...) is that of the code inside.
+    if assignment := ASSIGNMENT.fullmatch(pipelines[-1][-1]):
+        inner = assigned_code(command, assignment[1])
+        if "pipefail" in code:
+            inner = f"set -o pipefail; {inner}"
+        if not is_answer(inner, status, error):
+            return False
+        pipelines[-1] = ["true"]
+    elif not answer.match(pipelines[-1][-1]):
         return False
     # A pipeline's status is its last command's, or with pipefail any command's: then a
     # message may explain an earlier command's failure, so only a silent exit is an answer.
