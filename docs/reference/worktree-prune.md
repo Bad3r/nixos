@@ -57,7 +57,7 @@ only surface in the journal, not as a failed unit.
 - The helper is the final arbiter: a worktree the dry-run lists as removable can still be refused at apply time, reported as `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.
 - A worktree whose directory is gone is only unregistered, without the helper.
-  When its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](#missing-worktree).
+  When it has staged changes other than `flake.lock`, its submodule repositories hold commits or stashes that are on no remote, or a rebase or merge had set changes aside, the candidate is skipped as `reason=unpushed-submodule`, also with `--force`; see [Missing worktree](#missing-worktree).
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
@@ -130,6 +130,8 @@ Save what you need, then run `git worktree remove <path>`:
 
 - The report lists submodule commits and stashes that are on no remote, including commits amended before their push.
   For an unreadable history, inspect the repositories under `modules` yourself.
+- `git --git-dir=<git-common-dir>/worktrees/<name> write-tree` prints a tree that holds the staged files.
+  In another worktree, `git restore --source=<tree> -- <file>` writes one of them.
 - `logs/HEAD` names the commits of an unfinished rebase.
   The report names the changes that a rebase or merge set aside; keep those of the worktree itself with `git stash store <commit>`.
 - What is reported `in <submodule>` exists only in `modules/<submodule>`; copy it to another clone of the submodule.

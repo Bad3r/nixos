@@ -26,10 +26,13 @@ file untouched.
 from __future__ import annotations
 
 import argparse
+import os
+import shutil
 import sys
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Iterable, List
 
 
@@ -173,6 +176,7 @@ def parse_usbguard_line(line: str) -> Rule:
 
 
 def ensure_rule(path: Path, rule: Rule, insert_after: str | None) -> bool:
+    path = path.resolve(strict=True)
     content = path.read_text()
     lines = content.splitlines()
     formatted = f"{INDENT}{rule.render()}"
@@ -182,7 +186,23 @@ def ensure_rule(path: Path, rule: Rule, insert_after: str | None) -> bool:
 
     insert_idx = find_insert_index(lines, insert_after)
     lines.insert(insert_idx, formatted)
-    path.write_text("\n".join(lines) + "\n")
+    # Closing the temporary file can surface a buffered write failure.
+    # Keep the editor input intact until close has succeeded.
+    with path.open("r+") as original:
+        metadata = os.fstat(original.fileno())
+        if metadata.st_nlink > 1:
+            raise ValueError(f"Cannot atomically update a file with multiple hard links: {path}")
+        tmp = NamedTemporaryFile(mode="w", dir=path.parent, prefix="decrypted_", delete=False)
+        temp_path = Path(tmp.name)
+        try:
+            with tmp:
+                os.fchown(tmp.fileno(), metadata.st_uid, metadata.st_gid)
+                shutil.copystat(path, temp_path)
+                tmp.write("\n".join(lines) + "\n")
+                tmp.flush()
+            temp_path.replace(path)
+        finally:
+            temp_path.unlink(missing_ok=True)
     return True
 
 
