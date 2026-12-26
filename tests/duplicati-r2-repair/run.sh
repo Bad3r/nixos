@@ -182,10 +182,17 @@ for endpoint in \
 	'R2_S3_ENDPOINT_URL=https://url.example:8443/sub/path|url.example:8443' \
 	'R2_S3_ENDPOINT_URL=https://[::1]:8443/sub/path|[::1]:8443' \
 	'R2_S3_ENDPOINT_URL=https://url.example   |url.example' \
+	'R2_S3_ENDPOINT_URL=   https://url.example   |url.example' \
 	'AWS_ENDPOINT_URL=https://aws.example/sub|aws.example'; do
-	write_env "${endpoint%%|*}"
-	run_subject 0 photos
+	endpoint_line="${endpoint%%|*}"
+	write_env "$endpoint_line"
+	: >"$test_root/env.json"
+	TEST_ENV_OUT="$test_root/env.json" run_subject 0 photos
 	assert_destination "${endpoint#*|}"
+	if [[ $endpoint_line == 'R2_S3_ENDPOINT_URL='*'url.example   ' ]]; then
+		jq -e '.AWS_ENDPOINT_URL == "https://url.example"' "$test_root/env.json" >/dev/null ||
+			fail "repair did not trim AWS_ENDPOINT_URL: $(cat "$test_root/env.json")"
+	fi
 done
 write_env
 run_subject 78 photos
@@ -196,7 +203,13 @@ for bad_endpoint in \
 	'R2_S3_ENDPOINT_URL=https:///onlypath' \
 	'R2_S3_ENDPOINT_URL=https://?foo=bar' \
 	'R2_S3_ENDPOINT_URL=https://#frag' \
+	'R2_S3_ENDPOINT_URL=https:/url.example' \
+	'R2_S3_ENDPOINT_URL=http:/url.example' \
+	'R2_S3_ENDPOINT_URL=://url.example' \
 	'R2_S3_ENDPOINT_URL=ftp://url.example/path' \
+	'R2_S3_ENDPOINT_URL=ftp:url.example' \
+	'R2_S3_ENDPOINT_URL=https://user:pass@url.example/path' \
+	'R2_S3_ENDPOINT_URL=https://url.example:' \
 	'R2_S3_ENDPOINT_URL=https://url.example&s3-client=aws' \
 	'R2_S3_ENDPOINT_URL=   '; do
 	write_env "$bad_endpoint"

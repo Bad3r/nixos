@@ -382,30 +382,42 @@ class RestoreTests(unittest.TestCase):
 
     def test_url_endpoint_path_stripped(self) -> None:
         """URL-only endpoints extract the host safely and reject invalid URLs."""
-        for line, expected_host in (
-            ("R2_S3_ENDPOINT_URL=https://url.example/sub/path", "url.example"),
-            ("R2_S3_ENDPOINT_URL=HTTPS://url.example/sub/path", "url.example"),
-            ("R2_S3_ENDPOINT_URL=HTTP://url.example/sub/path", "url.example"),
-            ("R2_S3_ENDPOINT_URL=https://url.example?foo=bar", "url.example"),
-            ("R2_S3_ENDPOINT_URL=https://url.example#frag", "url.example"),
-            ("R2_S3_ENDPOINT_URL=https://url.example:8443/sub/path", "url.example:8443"),
-            ("R2_S3_ENDPOINT_URL=https://[::1]:8443/sub/path", "[::1]:8443"),
-            ("R2_S3_ENDPOINT_URL=https://url.example   ", "url.example"),
-            ("AWS_ENDPOINT_URL=https://aws.example/sub", "aws.example"),
+        for line, expected_host, expected_endpoint in (
+            ("R2_S3_ENDPOINT_URL=https://url.example/sub/path", "url.example", None),
+            ("R2_S3_ENDPOINT_URL=HTTPS://url.example/sub/path", "url.example", None),
+            ("R2_S3_ENDPOINT_URL=HTTP://url.example/sub/path", "url.example", None),
+            ("R2_S3_ENDPOINT_URL=https://url.example?foo=bar", "url.example", None),
+            ("R2_S3_ENDPOINT_URL=https://url.example#frag", "url.example", None),
+            ("R2_S3_ENDPOINT_URL=https://url.example:8443/sub/path", "url.example:8443", None),
+            ("R2_S3_ENDPOINT_URL=https://[::1]:8443/sub/path", "[::1]:8443", None),
+            ("R2_S3_ENDPOINT_URL=https://url.example   ", "url.example", "https://url.example"),
+            (
+                "R2_S3_ENDPOINT_URL=   https://url.example   ",
+                "url.example",
+                "https://url.example",
+            ),
+            ("AWS_ENDPOINT_URL=https://aws.example/sub", "aws.example", None),
+            ("AWS_ENDPOINT_URL=   https://aws.example   ", "aws.example", "https://aws.example"),
         ):
             self._write_settings(line)
             self._restore()
-            self.assertIn(
-                f"&s3-server-name={expected_host}&",
-                self._last_call()["argv"][1],
-            )
+            call = self._last_call()
+            self.assertIn(f"&s3-server-name={expected_host}&", call["argv"][1])
+            if expected_endpoint is not None:
+                self.assertEqual(call["endpoint"], expected_endpoint)
 
         for bad_line in (
             "R2_S3_ENDPOINT_URL=https://",
             "R2_S3_ENDPOINT_URL=https:///onlypath",
             "R2_S3_ENDPOINT_URL=https://?foo=bar",
             "R2_S3_ENDPOINT_URL=https://#frag",
+            "R2_S3_ENDPOINT_URL=https:/url.example",
+            "R2_S3_ENDPOINT_URL=http:/url.example",
+            "R2_S3_ENDPOINT_URL=://url.example",
             "R2_S3_ENDPOINT_URL=ftp://url.example/path",
+            "R2_S3_ENDPOINT_URL=ftp:url.example",
+            "R2_S3_ENDPOINT_URL=https://user:pass@url.example/path",
+            "R2_S3_ENDPOINT_URL=https://url.example:",
             "R2_S3_ENDPOINT_URL=https://url.example&s3-client=minio",
             "R2_S3_ENDPOINT_URL=   ",
         ):

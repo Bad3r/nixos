@@ -213,18 +213,25 @@ for endpoint in \
 	'R2_S3_ENDPOINT_URL=https://url.example:8443/path|url.example:8443' \
 	'R2_S3_ENDPOINT_URL=https://[::1]:8443/path|[::1]:8443' \
 	'R2_S3_ENDPOINT_URL=https://url.example   |url.example' \
+	'R2_S3_ENDPOINT_URL=   https://url.example   |url.example' \
 	'AWS_ENDPOINT_URL=https://aws.example|aws.example'; do
+	endpoint_line="${endpoint%%|*}"
 	cat >"$test_root/credentials" <<ENV
 AWS_ACCESS_KEY_ID=synthetic-key
 AWS_SECRET_ACCESS_KEY=synthetic-secret
 DUPLICATI_PASSPHRASE=synthetic-passphrase
-${endpoint%%|*}
+$endpoint_line
 ENV
 	expected_host="${endpoint#*|}"
 	for operation in backup verify; do
-		run_unit 100 "$operation"
+		: >"$test_root/env.json"
+		TEST_ENV_OUT="$test_root/env.json" run_unit 100 "$operation"
 		dest=$(jq -r '.[1]' "$test_root/calls")
-		[[ $dest == *"&s3-server-name=$expected_host"* ]] || fail "$operation omitted s3-server-name=$expected_host: $dest"
+		[[ $dest == *"&s3-server-name=$expected_host" ]] || fail "$operation omitted s3-server-name=$expected_host: $dest"
+		if [[ $endpoint_line == 'R2_S3_ENDPOINT_URL='*'url.example   ' ]]; then
+			jq -e '.AWS_ENDPOINT_URL == "https://url.example"' "$test_root/env.json" >/dev/null ||
+				fail "$operation did not trim AWS_ENDPOINT_URL: $(cat "$test_root/env.json")"
+		fi
 	done
 done
 for bad_endpoint in \
@@ -233,7 +240,13 @@ for bad_endpoint in \
 	'R2_S3_ENDPOINT_URL=https:///onlypath' \
 	'R2_S3_ENDPOINT_URL=https://?foo=bar' \
 	'R2_S3_ENDPOINT_URL=https://#frag' \
+	'R2_S3_ENDPOINT_URL=https:/url.example' \
+	'R2_S3_ENDPOINT_URL=http:/url.example' \
+	'R2_S3_ENDPOINT_URL=://url.example' \
 	'R2_S3_ENDPOINT_URL=ftp://url.example/path' \
+	'R2_S3_ENDPOINT_URL=ftp:url.example' \
+	'R2_S3_ENDPOINT_URL=https://user:pass@url.example/path' \
+	'R2_S3_ENDPOINT_URL=https://url.example:' \
 	'R2_S3_ENDPOINT_URL=https://url.example&s3-client=aws' \
 	'R2_S3_ENDPOINT_URL=   '; do
 	cat >"$test_root/credentials" <<ENV

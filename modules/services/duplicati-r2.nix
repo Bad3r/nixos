@@ -323,8 +323,17 @@ let
           endpoint_host="''${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
         fi
 
+        _duplicati_trim_ws() {
+          local LC_ALL=C
+          local raw=$1
+          raw="''${raw#"''${raw%%[^ $'\t']*}"}"
+          raw="''${raw%"''${raw##*[^ $'\t']}"}"
+          printf '%s' "$raw"
+        }
+
         if [ -n "''${R2_S3_ENDPOINT_URL:-}" ]; then
-          export AWS_ENDPOINT_URL="''${R2_S3_ENDPOINT_URL}"
+          trimmed_endpoint_url=$(_duplicati_trim_ws "$R2_S3_ENDPOINT_URL")
+          export AWS_ENDPOINT_URL="$trimmed_endpoint_url"
         elif [ -n "$endpoint_host" ]; then
           export AWS_ENDPOINT_URL="https://$endpoint_host"
         fi
@@ -347,21 +356,19 @@ let
 
         _duplicati_extract_endpoint_host() {
           local LC_ALL=C
-          local raw=$1
-          # Trim surrounding spaces and tabs, strip http(s):// case-insensitively,
-          # reject other schemes, and drop path, query, and fragment suffixes.
-          raw="''${raw#"''${raw%%[^ $'\t']*}"}"
-          raw="''${raw%"''${raw##*[^ $'\t']}"}"
+          local raw
+          raw=$(_duplicati_trim_ws "$1")
+          # Strip http(s):// case-insensitively, reject other schemes, drop path,
+          # query, and fragment suffixes, and accept only host[:port] or [ipv6][:port].
           if [[ "$raw" =~ ^[Hh][Tt][Tt][Pp][Ss]?://(.*)$ ]]; then
             raw="''${BASH_REMATCH[1]}"
-          elif [[ "$raw" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]]; then
+          elif [[ "$raw" =~ ^[A-Za-z0-9+.-]*:// ]]; then
             return 0
           fi
           raw="''${raw%%[/?#]*}"
-          if [[ -z "$raw" || "$raw" =~ [[:space:]\&] ]]; then
-            return 0
+          if [[ "$raw" =~ ^\[[0-9A-Fa-f:.]+\](:[0-9]+)?$ || "$raw" =~ ^[^][[:space:]\&@:/]+(:[0-9]+)?$ ]]; then
+            printf '%s' "$raw"
           fi
-          printf '%s' "$raw"
         }
 
         server_host="$endpoint_host"
