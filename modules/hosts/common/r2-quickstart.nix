@@ -6,8 +6,11 @@ let
         Cloudflare R2 quickstart files (examples)
 
         This directory contains sample configuration for rclone against R2
-        (S3-compatible). Replace placeholders as needed and copy the config
-        to your user environment. Do not store secrets here.
+        (S3-compatible). Do not store secrets here.
+
+        Where programs.rclone.extended is enabled, ~/.config/rclone/rclone.conf
+        already has an r2 remote and is rewritten at each activation. Put other
+        remotes in a separate file and use it with: rclone --config <file>
 
         Runtime credentials are rendered from secrets/r2.yaml to:
           /run/secrets/r2/credentials.env
@@ -27,7 +30,7 @@ let
         # export AWS_ACCESS_KEY_ID=...
         # export AWS_SECRET_ACCESS_KEY=...
         env_auth = true
-        # Alternatively remove env_auth and place in a user config outside Nix:
+        # Alternatively remove env_auth and place in a separate file for rclone --config:
         # access_key_id = <ACCESS_KEY_ID>
         # secret_access_key = <SECRET_ACCESS_KEY>
       '';
