@@ -21,6 +21,7 @@ if [[ -z $dir || ! -d $dir ]]; then
   return 1
 fi
 
+dir=${dir:P}
 _mktmpdir_dirs+=("$dir")
 
 autoload -Uz add-zsh-hook

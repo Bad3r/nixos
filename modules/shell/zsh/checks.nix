@@ -135,6 +135,21 @@
             start_shell
             wait_for netrc_gone
 
+            mkdir -p ${homeDirectory}/mktmpdir-parent/child
+            ln -s mktmpdir-parent/child ${homeDirectory}/mktmpdir-link
+            mktmpdir_out=$(HOME=${homeDirectory} NIX_PROFILES="$profile" zsh <<'ZEOF'
+            set -eu
+            fpath=("$NIX_PROFILES/share/zsh/site-functions" $fpath)
+            autoload -Uz mktmpdir
+            cd -- "$HOME"
+            mktmpdir mktmpdir-link/..
+            ZEOF
+            )
+            created_dir=$(printf '%s\n' "$mktmpdir_out" | sed -n 's/^\[i\] //p')
+            [[ "$created_dir" == ${homeDirectory}/mktmpdir-parent/* ]]
+            [[ ! -e "$created_dir" ]]
+            [[ "$(ls -A ${homeDirectory}/mktmpdir-parent)" == child ]]
+
             touch "$out"
           '';
     };
