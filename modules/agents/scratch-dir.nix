@@ -62,9 +62,12 @@ in
               [ ! -d "/proc/''${session%% *}" ] || live+="''${session#* } "
               continue
             fi
-            # Claude names the file after its process. Without a running one, it is
-            # of no use, or the glob matched nothing.
-            [ -e "$entry" ] && [ -d "/proc/$(basename "$entry" .json)" ] || continue
+            # Claude names the file after its process. It is left over when that has
+            # ended, or when a process that started after the last write has its ID.
+            # Without any file, the glob names one that does not exist.
+            age="$(ps -p "$(basename "$entry" .json)" -o etimes= 2>/dev/null)" || continue
+            written="$(stat -c %Y -- "$entry" 2>/dev/null)" || continue
+            [ $(($(date +%s) - written)) -le $((age + 60)) ] || continue
             echo "$entry does not name the running session; nothing swept" >&2
             exit 1
           done

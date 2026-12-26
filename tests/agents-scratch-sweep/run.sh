@@ -103,8 +103,9 @@ for content in '{' '' '{"pid": 1}'; do
 		fail 'a folder was trashed although a running session is unknown'
 done
 printf 'PASS nothing is swept while the file of a running session cannot be read\n'
-# No process has this ID.
+# No process has the first ID, and the second one belongs to a later process.
 mv "$HOME/.claude/sessions/$$.json" "$HOME/.claude/sessions/99999999.json"
+touch -d '1 day ago' "$HOME/.claude/sessions/$$.json"
 agents-scratch-sweep-test-subject >"$output" 2>&1 || fail 'an unreadable file of an ended session fails the sweep'
 [[ ! -e $sessions/idle ]] || fail 'an unreadable file of an ended session stops the sweep'
 printf 'PASS an unreadable file of an ended session is ignored\n'
