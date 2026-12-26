@@ -66,10 +66,12 @@ pkgs.writeShellApplication {
       # never clears. A ref lock fails every later prune of its ref, the
       # packed-refs lock every later prune, and the HEAD and index locks every
       # later stash and reset. A leftover packed-refs.new blocks the prune like
-      # its lock, and the two object locks fail every later maintenance run.
+      # its lock, and the two object locks fail every later maintenance run. A
+      # reflog lock fails the expiry in it, or every later stash drop.
       # A live lock exists for seconds at most.
       stale="$(find "$dir/.git" \( -path "$dir/.git/refs/*.lock" \
         -o -path "$dir/.git/packed-refs.lock" -o -path "$dir/.git/packed-refs.new" \
+        -o -path "$dir/.git/logs/*.lock" \
         -o -path "$dir/.git/HEAD.lock" -o -path "$dir/.git/index.lock" \
         -o -path "$dir/.git/objects/info/commit-graphs/commit-graph-chain.lock" \
         -o -path "$dir/.git/objects/pack/multi-pack-index.lock" \) \
