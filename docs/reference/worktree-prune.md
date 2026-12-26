@@ -73,7 +73,7 @@ only surface in the journal, not as a failed unit.
 - `pushed=unpushed` means the tip has commits that the last-seen upstream
   commit lacks.
   `pushed=unverified` means another fetch pruned the tracking ref before the
-  first run recorded it, so there is nothing to compare.
+  first apply run recorded it, so there is nothing to compare.
   Both block the candidate without `--force`.
 - `--force` stashes dirty worktree state
   (`git stash push --include-untracked`) before removal, so even forced

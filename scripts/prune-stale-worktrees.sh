@@ -372,17 +372,21 @@ load_recorded_upstreams() {
 # Sets remote_tips to the tracking refs as an apply run leaves them. A dry run
 # downloads new commits but changes no ref, and records the changes in dry_changes.
 fetch_remotes() {
-	local repo changes line ref sha symref
-	local -a options=(--all --prune --quiet)
+	local repo changes line ref sha symref remote
+	local -a options=(--all --prune --quiet) config=(-c maintenance.auto=false)
 	repo="$1"
 	remote_tips=()
 	dry_changes=()
 	if [[ ${mode} == dry-run ]]; then
 		# --quiet would hide the changes.
 		options=(--all --prune --no-progress --dry-run --porcelain)
+		# Even with --dry-run, Git creates a missing <remote>/HEAD.
+		while IFS= read -r remote; do
+			config+=(-c "remote.${remote}.followRemoteHEAD=never")
+		done < <(git -C "${repo}" remote)
 	fi
 	# Automatic maintenance unregisters missing worktrees without a check.
-	changes="$(git -C "${repo}" -c maintenance.auto=false fetch "${options[@]}")" || return 1
+	changes="$(git -C "${repo}" "${config[@]}" fetch "${options[@]}")" || return 1
 
 	if [[ ${mode} == dry-run ]]; then
 		# Each line is "<flag> <old commit> <new commit> <ref>"; the flag can be a space.
