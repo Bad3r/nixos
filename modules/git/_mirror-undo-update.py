@@ -117,7 +117,8 @@ def main() -> int:
         for path, (mode, _) in changes.items()
         if mode not in (ABSENT, GITLINK) and path not in intact and _cut_off(revision, path)
     }
-    for path in written | cut_off:
+    # After a kill, the next run needs the .gitattributes to compare the rest.
+    for path in sorted(written | cut_off, key=lambda p: p.endswith(b".gitattributes")):
         _remove(path)
     for path in cached & changes.keys():
         _remove_empty(path)

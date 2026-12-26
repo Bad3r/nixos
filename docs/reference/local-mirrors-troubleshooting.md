@@ -83,9 +83,9 @@ Move it out of the root and start a sync, which clones the spec into the freed p
 
 ## `<spec>: update failed`
 
-Git stopped before it had written every file, so `HEAD` stays at the old commit.
-The usual causes are a full filesystem, a failing smudge filter, and a leftover `.git/index.lock`.
-Git's own error sits just above this line, and the next sync undoes the unfinished update first.
+Git could not write every file or could not move `HEAD`, which stays at the old commit.
+The usual causes are a full filesystem, a failing smudge filter, and a leftover index, `HEAD`, or branch lock in `.git`.
+Git's own error sits just above this line, and the next sync undoes or finishes the update first.
 
 ## `<spec>: cannot undo an unfinished update`
 
