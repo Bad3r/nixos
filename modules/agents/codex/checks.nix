@@ -290,8 +290,11 @@ in
               run() { ${lib.getExe execPolicy.codexBashWrapper} -c "$1" 2>>err; }
 
               ln -s /build/data link
+              # Through this link, data/deep/../projects is another folder to the kernel.
+              mkdir -p elsewhere/deep elsewhere/projects
+              ln -s /build/elsewhere/deep data/deep
               for name in rm rip; do
-                for operand in data/projects /build/data/projects/ data/other/../projects link/projects data; do
+                for operand in data/projects /build/data/projects/ data/other/../projects data/deep/../projects link/projects data; do
                   if run "$name -rf $operand"; then fail "$name moved $operand"; fi
                   [ -d data/projects/repo ] || fail "$name moved $operand and reported an error"
                 done
