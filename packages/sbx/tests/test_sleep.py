@@ -153,6 +153,18 @@ class SleepTest(Fixture):
         self.assertEqual(code, 0)
         self.assertEqual(self.states(), {"a": "running", "b": "shutoff"})
 
+    def test_resume_retries_unresolved_sandboxes(self) -> None:
+        """A failed resume and a still-saved sandbox both survive until the next resume."""
+        self.phase("pause")
+        self.fake.managed_save("sbx-b")
+        self.fake.failing.add("sbx-a")
+        self.assertEqual(self.phase("resume")[1], 1)
+        self.fake.failing.clear()
+        self.fake.restore("sbx-b")
+        self.assertEqual(self.phase("resume")[1], 0)
+        self.assertEqual(self.states(), {"a": "running", "b": "running"})
+        self.assertEqual(self.record("paused"), [])
+
     def test_unsynchronized_host_clock(self) -> None:
         """Without NTP sync on the host, guest clocks are left alone."""
         self.phase("pause")
