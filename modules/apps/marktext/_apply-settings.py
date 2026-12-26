@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import json
 import os
 import stat
@@ -16,6 +17,9 @@ from pathlib import Path
 EXPECTED_ARGC = 3
 MAX_ATTEMPTS = 3
 DEFAULT_MODE = 0o600
+# From <fcntl.h> and <linux/fs.h>.
+AT_FDCWD = -100
+RENAME_EXCHANGE = 2
 
 
 @dataclass(frozen=True)
@@ -58,19 +62,45 @@ def same_value(actual: object, expected: object) -> bool:
     return actual == expected
 
 
-def atomic_write(target: Path, content: bytes, mode: int) -> None:
-    """Write content atomically to target using a temp file in the same directory."""
+def exchange(first: Path, second: Path) -> None:
+    """Swap two files in one step."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(AT_FDCWD, bytes(first), AT_FDCWD, bytes(second), RENAME_EXCHANGE) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), str(second))
+
+
+def replace_if_unchanged(target: Path, raw: bytes, content: bytes, mode: int) -> Path | None:
+    """Replace target's content and return the file that held raw; None if it held something else.
+
+    MarkText can save at any moment, so a comparison before the replacement is not
+    enough. The two files swap places instead, and a save that came in between is
+    put back.
+    """
     fd, tmp_name = tempfile.mkstemp(prefix=".preferences.json.", dir=target.parent)
-    tmp_path = Path(tmp_name)
+    replaced = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(content)
-        tmp_path.chmod(mode)
-        tmp_path.replace(target)
+        replaced.chmod(mode)
+        exchange(replaced, target)
     except Exception:
         with contextlib.suppress(OSError):
-            tmp_path.unlink()
+            replaced.unlink()
         raise
+    found = replaced.read_bytes()
+    if found == raw:
+        return replaced
+    placed = content
+    while True:
+        exchange(replaced, target)
+        returned, found = found, replaced.read_bytes()
+        if found == placed:
+            break
+        # A still newer save came in before the way back.
+        placed = returned
+    replaced.unlink()
+    return None
 
 
 def create_exclusive(target: Path, content: bytes, mode: int) -> bool:
@@ -105,23 +135,23 @@ def _write_if_unchanged(
     ctx: MergeTarget,
     raw: bytes,
     mode: int,
+    payload: bytes,
     *,
     invalid_exc: Exception | None = None,
-    payload: bytes | None = None,
 ) -> str:
     """Replace target only when its bytes still match raw; return 'done' or 'retry'."""
-    if ctx.target.read_bytes() != raw:
+    replaced = replace_if_unchanged(ctx.target, raw, payload, mode)
+    if replaced is None:
         return "retry"
-    if invalid_exc is not None:
-        backup = backup_path_for(ctx.target)
-        print(
-            f"marktext: {ctx.prefs_path} is invalid ({invalid_exc}); moving it to {backup}",
-            file=sys.stderr,
-        )
-        ctx.target.replace(backup)
-        atomic_write(ctx.target, encode_preferences(ctx.managed), mode)
+    if invalid_exc is None:
+        replaced.unlink()
         return "done"
-    atomic_write(ctx.target, payload or b"", mode)
+    backup = backup_path_for(ctx.target)
+    print(
+        f"marktext: {ctx.prefs_path} is invalid ({invalid_exc}); moving it to {backup}",
+        file=sys.stderr,
+    )
+    replaced.replace(backup)
     return "done"
 
 
@@ -138,12 +168,13 @@ def _attempt_merge(ctx: MergeTarget) -> str:
         data = decode_preferences(raw)
         if all(key in data and same_value(data[key], value) for key, value in ctx.managed.items()):
             return "done"
-        status = _write_if_unchanged(
-            ctx, raw, mode, payload=encode_preferences({**data, **ctx.managed})
-        )
+        payload = encode_preferences({**data, **ctx.managed})
+        status = _write_if_unchanged(ctx, raw, mode, payload)
     except (UnicodeDecodeError, ValueError, TypeError) as exc:
         try:
-            status = _write_if_unchanged(ctx, raw, mode, invalid_exc=exc)
+            status = _write_if_unchanged(
+                ctx, raw, mode, encode_preferences(ctx.managed), invalid_exc=exc
+            )
         except OSError as write_exc:
             print(
                 f"marktext: failed to recover {ctx.prefs_path}: {write_exc}",
