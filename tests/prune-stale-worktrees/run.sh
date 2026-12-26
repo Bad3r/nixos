@@ -458,7 +458,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	git -C "${repo}" commit -q -m "add submodule"
 	git -C "${repo}" push -q origin main
 
-	for kind in commit left-commit tagged named-objects unborn stash unreadable pushed; do
+	for kind in commit left-commit tagged named-objects unborn stash archived unreadable pushed; do
 		wt="${root}/proj/feat-sub-${kind}"
 		add_worktree_branch "feat/sub-${kind}" "${wt}"
 		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
@@ -477,9 +477,14 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			fi
 			[[ ${kind} != unborn ]] || git -C "${sub}" checkout -q --orphan scratch
 			;;
-		stash)
+		stash | archived)
 			printf '%s\n' secret >"${sub}/file"
 			git -C "${sub}" stash push -q --include-untracked -m "only copy"
+			if [[ ${kind} == archived ]]; then
+				# The ref that prune-old-stashes keeps.
+				git -C "${sub}" update-ref refs/stash-archive/20260101/only-copy 'stash@{0}'
+				git -C "${sub}" stash drop -q
+			fi
 			;;
 		unreadable)
 			printf '%s\n' 0123456789012345678901234567890123456789 >"${sub_git}/HEAD"
@@ -497,12 +502,13 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
 			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
 		fi
-		for kind in commit left-commit tagged named-objects unborn stash unreadable; do
+		for kind in commit left-commit tagged named-objects unborn stash archived unreadable; do
 			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
 			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
 		done
-		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 7 ]] ||
+		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 8 ]] ||
 			fail "missing-sub ${mode}: submodule repository deleted" "${out}"
+		assert_contains "${out}" "unreadable history in .*/modules/deps/sub" "missing-sub ${mode}"
 	done
 	assert_branch_absent feat/sub-pushed "missing-sub"
 	pass

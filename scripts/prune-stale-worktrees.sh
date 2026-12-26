@@ -407,7 +407,8 @@ missing_worktree_history() {
 		while IFS= read -r -d '' git_dir; do
 			git_dir="${git_dir%/HEAD}"
 			[[ -d ${git_dir}/objects ]] || continue
-			submodule_history "${git_dir}" "${git_dir#"${admin_dir}modules/"}" || return 1
+			submodule_history "${git_dir}" "${git_dir#"${admin_dir}modules/"}" ||
+				printf 'unreadable history in %s\n' "${git_dir}"
 		done < <(find "${admin_dir}modules" -name HEAD -print0)
 		wait "$!"
 		return
@@ -424,7 +425,8 @@ submodule_history() (
 	# The reflog has the commits that a detached HEAD has moved away from.
 	reflog="$(git reflog show --format=%H HEAD --)" || return 1
 	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
-	git log --format="unpushed commit in $2: %h %s" --branches --tags "${commits[@]}" --not --remotes -- &&
+	git log --format="unpushed commit in $2: %h %s" \
+		--exclude=refs/stash --exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- &&
 		git stash list --format="stash in $2: %gs"
 )
 
@@ -588,7 +590,7 @@ process_branch() {
 			missing_path="${worktree}"
 			worktree=missing
 			if ! missing_history="$(missing_worktree_history "${repo}" "${worktree_registered[${missing_path}]}")"; then
-				missing_history="unreadable submodule history"
+				missing_history+="${missing_history:+$'\n'}unreadable submodule history"
 			fi
 			if [[ -n ${missing_history} ]]; then
 				error_msg "keeping missing worktree ${missing_path}: ${missing_history}"

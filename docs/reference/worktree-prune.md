@@ -63,7 +63,9 @@ only surface in the journal, not as a failed unit.
   stashes that are on no remote, the candidate is skipped as
   `reason=unpushed-submodule`, also with `--force`. A commit amended before its
   push counts too. Check the listed commits, then clear the candidate with
-  `git worktree remove <path>`.
+  `git worktree remove <path>`. If the script reports an unreadable history, it
+  may not list every commit. Inspect the repositories under
+  `<git-common-dir>/worktrees/<name>/modules` before you clear that candidate.
 - Every deleted branch tip is first preserved as
   `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
   `git branch -d` cannot confirm merged-ness; recoverability comes from the
