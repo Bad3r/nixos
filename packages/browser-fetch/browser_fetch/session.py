@@ -154,10 +154,10 @@ class Policy:
         with self.lock:
             if self.blocked is not None:
                 return False
-            if kind == "redirect":
+            if kind == "redirect" or (origin and not origin.startswith("about:")):
                 allow = self.follows(origin, to)
             else:
-                allow = self.may_start(to) or (bool(origin) and self.follows(origin, to))
+                allow = self.may_start(to)
             if allow:
                 self.approved.add(urls.canonical(to))
             else:
@@ -846,7 +846,9 @@ def _verify(page: Page, policy: Policy, document: list[Response]) -> None:
     if final.startswith(("about:", "data:")) or policy.blocked is not None:
         return
     landed = hops[-1].url if hops else policy.target
-    if not policy.follows(landed, final) and urls.canonical(final) not in policy.approved:
+    if not policy.follows(landed, final) and (
+        bool(hops) or urls.canonical(final) not in policy.approved
+    ):
         policy.block(landed, final, 0)
 
 

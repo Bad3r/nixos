@@ -65,6 +65,26 @@ class PolicyTest(unittest.TestCase):
         self.assertFalse(policy.check("navigate", TARGET, "http://a.example/plain", 0))
         self.assertEqual(policy.blocked and policy.blocked["target"], "http://a.example/plain")
 
+    def test_https_to_http_downgrade_back_to_approved_url_is_refused(self) -> None:
+        """A script on an upgraded https page cannot navigate back to an approved http URL."""
+        plain = "http://a.example/start"
+        hop = "http://a.example/hop1"
+        secure = "https://a.example/secure"
+        for back in (plain, hop):
+            with self.subTest(back=back):
+                policy = session.Policy(target=plain, token="t")  # noqa: S106
+                self.assertTrue(policy.check("navigate", "", plain, 0))
+                self.assertTrue(policy.check("redirect", plain, hop, 302))
+                self.assertTrue(policy.check("redirect", hop, secure, 301))
+                self.assertFalse(policy.check("navigate", secure, back, 0))
+                self.assertEqual(policy.blocked, {"origin": secure, "target": back, "status": 0})
+
+    def test_about_blank_origin_only_starts_approved_urls(self) -> None:
+        """An about:blank origin behaves as a navigation with no page origin."""
+        policy = self.policy()
+        self.assertTrue(policy.check("navigate", "about:blank", TARGET, 0))
+        self.assertFalse(policy.check("navigate", "about:blank", "https://a.example/elsewhere", 0))
+
     def test_unrequested_browser_navigation_is_refused(self) -> None:
         """A browser-initiated load of anything but the target is refused."""
         self.assertFalse(self.policy().check("navigate", "", "https://a.example/elsewhere", 0))
@@ -365,6 +385,20 @@ class DriveTest(unittest.TestCase):
             result["blocked"],
             {"origin": TARGET, "target": "https://b.example/landing", "status": 302},
         )
+
+    def test_verify_blocks_downgrade_to_earlier_approved_http_target(self) -> None:
+        """A final URL that downgraded from https to an earlier approved http URL is refused."""
+        plain = "http://a.example/start"
+        secure = "https://a.example/secure"
+        self.policy = session.Policy(target=plain, token="t")  # noqa: S106
+        self.policy.ready.set()
+        self.policy.check("navigate", "", plain, 0)
+        self.policy.check("redirect", plain, secure, 301)
+        first = FakeRequest(plain, status=301)
+        page = FakePage([first, FakeRequest(secure, first)])
+        page.then = lambda: setattr(page, "url", plain)
+        result = self.drive(page)
+        self.assertEqual(result["blocked"], {"origin": secure, "target": plain, "status": 200})
 
     def test_script_navigation_blocked_during_goto_has_the_documents_status(self) -> None:
         """A page's own cross-host navigation, refused before goto returns, reports its status.
