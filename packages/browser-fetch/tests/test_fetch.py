@@ -170,6 +170,24 @@ class FetchTest(unittest.TestCase):
         self.fake.serve({"https://a.example/": {"status": 301}})
         self.assertEqual(fetch.fetch("https://a.example/", self.settings).outcome, "http_error")
 
+    def test_redirect_with_malformed_location(self) -> None:
+        """A redirect whose Location cannot be parsed is an HTTP error, not a crash."""
+        for location in ("https://[::1/bad", "//[::1"):
+            with self.subTest(location=location):
+                self.fake.serve(
+                    {
+                        "https://a.example/": {
+                            "status": 302,
+                            "headers": {"Location": location},
+                        }
+                    }
+                )
+                page = fetch.fetch("https://a.example/", self.settings)
+                self.assertEqual(
+                    (page.outcome, page.status, page.final_url),
+                    ("http_error", 302, "https://a.example/"),
+                )
+
     def test_too_many_redirects(self) -> None:
         """Eleven requests at most, as WebFetch makes."""
         self.fake.serve(

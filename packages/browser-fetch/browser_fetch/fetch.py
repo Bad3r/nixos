@@ -431,7 +431,10 @@ def _follow(run: _Fetch, url: str, target: str) -> Page:
             location = (response.header("location") or "").strip()
             if not location:
                 return Page("http_error", url, response.status, final_url=current)
-            following = urls.join(current, location)
+            try:
+                following = urls.join(current, location)
+            except ValueError:
+                return Page("http_error", url, response.status, final_url=current)
             if urls.redirect_allowed(current, following):
                 current = following
                 continue
