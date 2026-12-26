@@ -401,7 +401,10 @@ def local_addresses(argv: list[str]) -> int:
         return _fail(str(error), USAGE_EXIT)
     except OSError:
         return _fail("the host name did not resolve", FETCH_EXIT)
-    local = network.local()
+    try:
+        local = network.local()
+    except Exception as error:  # noqa: BLE001 - one line, not a traceback
+        return _unexpected(error)
     for address in found:
         if network.is_local(address, local):
             print(address)

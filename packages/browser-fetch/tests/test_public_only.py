@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -225,6 +226,15 @@ class InterfaceTest(unittest.TestCase):
             self.skipTest("no ip")
         self.assertIn(ipaddress.ip_network("127.0.0.0/8"), network._interfaces())  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
+    def test_both_ends_of_a_point_to_point_link_are_found(self) -> None:
+        """The prefix is the peer's, so its network counts as well as this machine's."""
+        info = {"local": "198.200.1.1", "address": "198.200.2.1", "prefixlen": 24}
+        ran = unittest.mock.Mock(stdout=json.dumps([{"addr_info": [info]}]))
+        with unittest.mock.patch.object(subprocess, "run", return_value=ran):
+            networks = network.local()
+        for address in ("198.200.1.1", "198.200.2.9"):
+            self.assertTrue(network.is_local(address, networks), address)
+
 
 class CommandLineTest(unittest.TestCase):
     """The options and the lookup the plugin runs."""
@@ -246,6 +256,18 @@ class CommandLineTest(unittest.TestCase):
         ):
             with self.subTest(url=url):
                 self.assertEqual(self.run_main("local-addresses", "--", url), expected)
+
+    def test_a_failed_interface_lookup_is_one_line(self) -> None:
+        """The lookup exits as the command does for an unexpected error."""
+        failure = subprocess.TimeoutExpired("ip", 10)
+        errors = io.StringIO()
+        with (
+            unittest.mock.patch.object(network, "_interfaces", side_effect=failure),
+            redirect_stderr(errors),
+        ):
+            status = cli.local_addresses(["--", "http://127.0.0.1/"])
+        self.assertEqual(status, cli.INTERNAL_EXIT)
+        self.assertEqual(len(errors.getvalue().splitlines()), 1)
 
     def test_an_allowed_address_goes_without_the_browser(self) -> None:
         """The browser is off with --allow-address, and options that contradict it are refused."""

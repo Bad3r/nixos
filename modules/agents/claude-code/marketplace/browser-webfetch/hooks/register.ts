@@ -25,11 +25,10 @@ const BUILTIN_REASONS = new Set([
 // (PROXY_TRANSPORT); every other failure reads as this.
 const FETCH_FAILED = "Request to the WebFetch proxy failed (transport error).";
 
-// The hosts whose name nobody can point elsewhere: numeric addresses, names
-// without a dot, and the suffixes reserved for local use. The owner of any
-// other name can move it to a local address after a rule allowed it.
-const LOCAL_NAME =
-	/^(?:\[.*\]|[\d.]+|[^.]+|.+\.(?:localhost|local|internal|home\.arpa))$/;
+// The hosts nobody can point elsewhere after a rule allowed them: numeric
+// addresses and localhost. Any other name's owner can, or for a local name
+// the network's DNS server or, over mDNS, any device on it.
+const LOCAL_NAME = /^(?:\[.*\]|[\d.]+|(?:.+\.)?localhost)$/;
 
 type Page = {
 	outcome: "ok" | "redirect" | "http_error";

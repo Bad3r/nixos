@@ -583,8 +583,10 @@ test(
 for (const [host, decision] of [
 	["127.0.0.1", "allow"],
 	["[::1]", "allow"],
-	["router", "allow"],
-	["activitywatch.internal", "allow"],
+	["app.localhost", "allow"],
+	["router", "ask"],
+	["nas.local", "ask"],
+	["activitywatch.internal", "ask"],
 	["docs.example.org", "ask"],
 	["localhost.example.org", "ask"],
 	["1.example", "ask"],

@@ -49,11 +49,13 @@ def _interfaces() -> list[Network]:
     ran = subprocess.run(
         [tools.IP, "-json", "address", "show"], capture_output=True, timeout=10, check=True
     )
+    # A point-to-point link's "address" is its peer, whose network prefixlen describes.
     return [
-        ipaddress.ip_network(f"{info['local']}/{info['prefixlen']}", strict=False)
+        ipaddress.ip_network(f"{info[end]}/{info['prefixlen']}", strict=False)
         for link in json.loads(ran.stdout)
         for info in link.get("addr_info", [])
-        if "local" in info
+        for end in ("local", "address")
+        if end in info
     ]
 
 
