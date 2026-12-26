@@ -346,6 +346,31 @@ in
             done
             stop done true > /dev/null
 
+            # So do the files and commits that changed inside it this round, whether the
+            # submodule was clean or dirty before, but not an older commit or another file.
+            inSub() { git -C "$repo/sub" -c user.name=t -c user.email=t@t "$@"; }
+            mkdir -p "$repo/sub/lib"
+            for change in 'Updated lib/one.nix.' 'Pushed COMMIT.' 'Updated lib/two.nix.' 'Built on OLD.' 'Updated one.nix.' done; do
+              old=$(inSub rev-parse HEAD)
+              payload '{}' | hook round-start
+              echo "$change" > "$repo/sub/lib/one.nix"
+              inSub add -A
+              inSub commit -q -m "$change"
+              new=$(inSub rev-parse --short HEAD)
+              reply=''${change/COMMIT/$new}
+              got=$(stop "''${reply/OLD/$old}")
+              case $change in
+                *lib/one* | *COMMIT*) echo "$got" | jq -e '(has("decision") | not) and (.systemMessage | contains("  sub"))' > /dev/null ;;
+                *) echo "$got" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null ;;
+              esac
+            done
+            stop done true > /dev/null
+            commit -m pin-submodule -- sub
+            payload '{}' | hook round-start
+            echo clean-start > "$repo/sub/lib/one.nix"
+            inSub commit -q -a -m clean-start
+            stop "Pushed $(inSub rev-parse --short HEAD)." | jq -e 'has("decision") | not' > /dev/null
+
             # Codex rounds are keyed by turn; a stop from another turn sees no snapshot.
             payload '{turn_id: "t1"}' | hook round-start
             echo turn > "$repo/turn.txt"
