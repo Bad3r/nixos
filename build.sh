@@ -242,8 +242,9 @@ trap_error() {
 }
 
 trap trap_error ERR
+NIX_TOKEN_FILE=""
 # Close redirected fds so tee subprocesses see EOF, then wait for them to flush.
-trap 'exec >&- 2>&-; wait' EXIT
+trap '[[ -z ${NIX_TOKEN_FILE} ]] || rm -f -- "${NIX_TOKEN_FILE}"; exec >&- 2>&-; wait' EXIT
 
 setup_logging() {
 	LOG_FILE="${LOG_DIR}/build-$(date +%Y%m%d-%H%M%S)-$$.log"
@@ -498,25 +499,25 @@ configure_nix_config() {
 	append_nix_config_line "allow-import-from-derivation = true"
 	append_nix_config_line "abort-on-warn = false"
 
-	# Append the token line only when a non-empty token is obtained. An empty
-	# value still sends an Authorization header that GitHub rejects with 401,
-	# so anonymous access must mean no access-tokens line at all.
-	# A configured host reads the token from its netrc-file, which keeps it out
-	# of the environment (modules/shell/zsh/nix-github-token.nix).
-	local github_token="" netrc_file
+	# A configured host reads the token from its netrc-file
+	# (modules/shell/zsh/nix-github-token.nix). Otherwise NIX_CONFIG includes a
+	# private file: nh passes NIX_CONFIG to sudo as an argument, which sudo logs.
+	# The token never enters a shell variable, because --verbose traces those.
+	local netrc_file
 	netrc_file="$(nix --extra-experimental-features nix-command config show netrc-file 2>/dev/null)" || netrc_file=""
-	local netrc_has_token=false
-	if [[ -n ${netrc_file} ]] && grep -qs '^machine api\.github\.com ' "${netrc_file}"; then
-		netrc_has_token=true
-	elif command -v gh >/dev/null 2>&1; then
-		github_token="$(gh auth token 2>/dev/null)" || github_token=""
-	fi
-	if [[ ${netrc_has_token} == "true" ]]; then
-		:
-	elif [[ -n ${github_token} ]]; then
-		append_nix_config_line "access-tokens = github.com=${github_token}"
-	else
-		status_msg "${YELLOW}" "No GitHub token from 'gh auth token'; github: inputs fetch anonymously."
+	if [[ -z ${netrc_file} ]] || ! grep -qs '^machine api\.github\.com ' "${netrc_file}"; then
+		# In a directory that every user can search: Nix fails on an include whose
+		# directory it cannot search, but skips a file it cannot read.
+		NIX_TOKEN_FILE="$(mktemp /dev/shm/build-sh-nix-token.XXXXXXXXXX)"
+		# An empty value would send an Authorization header that GitHub rejects
+		# with 401, so anonymous access must mean no access-tokens line at all.
+		if command -v gh >/dev/null 2>&1 &&
+			gh auth token 2>/dev/null | sed -n 's/^./access-tokens = github.com=&/p' >"${NIX_TOKEN_FILE}" &&
+			[[ -s ${NIX_TOKEN_FILE} ]]; then
+			append_nix_config_line "!include ${NIX_TOKEN_FILE}"
+		else
+			status_msg "${YELLOW}" "No GitHub token from 'gh auth token'; github: inputs fetch anonymously."
+		fi
 	fi
 
 	append_nix_config_line "warn-dirty = false"
