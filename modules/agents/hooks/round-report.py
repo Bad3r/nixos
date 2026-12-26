@@ -69,20 +69,20 @@ EXIT = re.compile(r"\b(?:exit|return)\s+(\d+)(?=[\s;)]|$)")
 DELIBERATE = re.compile(r"(?:^|[;\n&(){]|\b(?:then|else|do)\s)\s*(?:exit|return)\s+[^\s;)]")
 STATUS_TEST = re.compile(r"(?:test|\[\[?)(?:[\s)]|$)")
 KEYWORDS = re.compile(
-    r"\A(?:[\s()!]|[012]?>{1,2}(?:\s*[^\s;&|()<>]+)?|(?:if|elif|then|else|do|while|until)\s|(?:fi|done)\b)*"
+    r"\A(?:[\s()!]|[012]?>{1,2}(?:\s*[^\s;&|()<>]+)?|(?:if|elif|then|else|do|while|until)(?!\S)|(?:fi|done)\b)*"
 )
 # Commands that only read, unless an option makes their status a verdict.
 READER = re.compile(
     r"(?!(?:find\s.*-(?:exec|ok)|jq\s(?:.*\s)?-\w*e|.*--exit-status))"
     r"(?:awk|basename|cat|cut|date|dirname|find|head|jq|ls|mktemp|nproc|ps|pwd|readlink|realpath"
     r"|sed|sort|stat|tail|tr|uniq|wc"
-    rf"|{GIT}(?:branch|config|describe|log|ls-files|remote|rev-list|rev-parse|show|status)"
+    rf"|{GIT}(?:branch\s+--show-current|describe|log|ls-files|remote\s+(?:-v|get-url)|rev-list|rev-parse|show|status)"
     r"|gh\s+\w+\s+(?:list|view)|gh\s+api)(?:[\s)]|$)"
 )
 # Commands whose failure a later test cannot stand for.
 HARMLESS = re.compile(
     r"(?:(?:cd|pushd|popd|echo|printf|export|set|shopt|unset|true|false|:|let|read|shift|sleep"
-    r"|exit|return|break|continue|mkdir|touch|exec\s+\d*[<>]\S*)(?:[\s)]|$)"
+    r"|exit|return|break|continue|exec\s+\d*[<>]\S*)(?:[\s)]|$)"
     r"|(?:(?:local|declare|typeset|readonly)\s+(?:-\w+\s+)*)?\w+(?:\+?=[^\s()]*|\+\+|--)[\s)]*$)"
 )
 # Between these brackets, "&&" and "||" belong to the test.
@@ -101,6 +101,12 @@ COMMAND_ERROR = re.compile(
 )
 # Under pipefail, an error from a filter at the end of a pipeline.
 FILTER_ERROR = re.compile(r"^(?:head|tail|sort|uniq|wc|cat|tee): ", re.MULTILINE)
+# When a test decides, an error from a command that only reads.
+READER_ERROR = re.compile(
+    r"^(?:(?:fatal|error|gh|jq|GraphQL|HTTP \d+): |error connecting to "
+    r"|\w+: .*: (?:No such file|Permission denied|Is a directory|Not a directory)\b)",
+    re.MULTILINE,
+)
 ERREXIT = re.compile(
     r"\bset\s+(?:-\w*o\s+\w+\s+|-\w+\s+)*-\w*e|\b(?:set|setopt|shopt)\s[^;\n|&]*\berr_?exit\b",
     re.IGNORECASE,
@@ -124,14 +130,13 @@ LOOP = re.compile(
 )
 # Input for a loop or output of a group. Error output stays, since setup must not hide it.
 GROUP_INPUT = re.compile(r"\)[ \t]*0?<[ \t]*[^\s|;&()<>]+")
-GROUP_OUTPUT = re.compile(r"\)[ \t]*[012]?>")
+GROUP_OUTPUT = re.compile(r"(?:\)|\b(?:fi|done|esac))[ \t]*[012]?>")
 GROUP_REDIRECT = re.compile(r"\)[ \t]*[01]?[<>][ \t]*[^\s|;&()<>]+")
 # A guard that says why it ends the command.
 LOUD_EXIT = re.compile(r"\|\|\s*\(\s*(?:echo|printf)\s+[^\s;&|()>][^;&|()>]*;[^()]*\)")
 BRACE = re.compile(r"(?<![^\s;&|(])\{(?=\s)|(?<=[;\n\s])\}(?![^\s;&|)])")
 # Under pipefail these pass on the status of the command that feeds them.
 FILTER = re.compile(r"(?:head|tail|sort|uniq|wc|cat|tee)(?:[\s)]|$)")
-STATEMENT = re.compile(r"[;\n]|(?<![&|])&(?!&)")
 STATEMENT_END = re.compile(r"[;\n]|\|\||(?<![&|])&(?!&)")
 # A variable set to one substitution, as shell_code shows it.
 ASSIGNMENT = re.compile(r"(\w+=)\$_[\s)]*")
@@ -751,13 +756,15 @@ def substituted(command: str, status: int | None) -> list[str]:
     return [stage for body in bodies for stage in commands(flat_code(body, status, whole=True))]
 
 
-def stands_for_failure(command: str, status: int | None, deciding: Statements) -> bool:
+def stands_for_failure(command: str, status: int, error: str, deciding: Statements) -> bool:
     """Tell whether a deciding test can stand for a failure of another command.
 
     It can for any command before it, through a variable, a file or its output.
     """
     if not any(STATUS_TEST.match(part[-1]) for parts in deciding for part in parts):
         return False
+    if READER_ERROR.search(error):
+        return True
     code = flat_code(command, status, whole=True)
     return not all(
         HARMLESS.match(stage) or READER.match(stage) or ANSWERED[1].match(stage)
@@ -782,9 +789,11 @@ def hides_failure(command: str, status: int | None) -> bool:
         if GROUP_OUTPUT.search(code) or ">" in part or PIPE.search(part)
         for stage in commands(part)
     ]
+    if early or "$_" in last_statement(code):
+        hidden += substituted(command, status)
     return not all(
         SETUP.match(stage) or answer.match(stage) or (READER.match(stage) and "2>" not in stage)
-        for stage in [*hidden, *substituted(command, status)]
+        for stage in hidden
     )
 
 
@@ -809,7 +818,9 @@ def is_answer(command: str, status: int | None, error: str) -> bool:
     last = statements[-1]
     deciding = statements if ENDS_EARLY.search(code) else [last]
     pipefail = PIPEFAIL.search(code)
-    if stands_for_failure(command, status, deciding) or (silent and hides_failure(command, status)):
+    if stands_for_failure(command, status or 0, error, deciding) or (
+        silent and hides_failure(command, status)
+    ):
         return False
     # The status of name=$(...) is that of the code inside.
     if assignment := ASSIGNMENT.fullmatch(last[-1][-1]):
