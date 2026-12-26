@@ -27,6 +27,9 @@ BLOCKED_LABEL="status(blocked-upstream)"
 READY_LABEL="status(ready-to-unblock)"
 MARKER_DIGEST="<!-- upstream-tracker v1 -->"
 MARKER_PARSE="<!-- upstream-tracker v1 parse -->"
+# Tag shapes accepted by the release-stream and tag-stream version filters.
+RELEASE_VERSION_RE='^[0-9]+(\.[0-9]+)*[a-z]?(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+TAG_VERSION_RE='^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$'
 
 # ----- shared helpers ---------------------------------------------------------
 
@@ -359,6 +362,9 @@ parse_issue_body() {
 					continue
 					;;
 				esac
+				if [[ $sub_kind == "version" && ! $target_version =~ $RELEASE_VERSION_RE ]]; then
+					warnings+=("$section: releases URL \`$url\` target \`$target_version\` is not in a supported version form; use a stable version or a hyphenated prerelease like \`1.0.0-rc.1\`")
+				fi
 				if [[ $sub_kind == "version" && -n $contains_sha ]]; then
 					warnings+=("$section: releases URL \`$url\` has both \`target $target_op\` and \`contains @sha\`; using \`target $target_op\`")
 				fi
@@ -375,6 +381,9 @@ parse_issue_body() {
 				if [[ -n $tag_prefix ]] && ! ref_fragment_ok "$tag_prefix"; then
 					warnings+=("$section: tags URL \`$url\` has an invalid \`prefix\` \`$tag_prefix\`; skipping")
 					continue
+				fi
+				if [[ ! $target_version =~ $TAG_VERSION_RE ]]; then
+					warnings+=("$section: tags URL \`$url\` target \`$target_version\` is not in a supported version form; use a stable version or a hyphenated prerelease like \`1.0.0-rc.1\`")
 				fi
 				if [[ -n $contains_sha ]]; then
 					warnings+=("$section: tags URL \`$url\` ignores \`contains @sha\`; checking \`target $target_op\` only")
@@ -629,7 +638,7 @@ probe_release_stream_version() {
 		[[ -z $tag ]] && continue
 		strip="${tag#v}"
 		strip="${strip#V}"
-		[[ $strip =~ ^[0-9]+(\.[0-9]+)*[a-z]?(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] || continue
+		[[ $strip =~ $RELEASE_VERSION_RE ]] || continue
 		cmp_ver="${strip%%+*}"
 		if ((target_is_prerelease == 0)) && [[ $cmp_ver == *-* ]]; then
 			continue
@@ -693,7 +702,7 @@ probe_tag_stream_version() {
 		ver="${ver#/}"
 		ver="${ver#v}"
 		ver="${ver#V}"
-		[[ $ver =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?$ ]] || continue
+		[[ $ver =~ $TAG_VERSION_RE ]] || continue
 		if ((target_is_prerelease == 0)) && [[ $ver == *-* ]]; then
 			continue
 		fi
