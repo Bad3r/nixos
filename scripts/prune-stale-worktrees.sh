@@ -316,46 +316,63 @@ for extra in ${extra_repos[@]+"${extra_repos[@]}"}; do
 done
 
 # Per-repo working state, populated by load_repo_state.
-declare -A pre_fetch_sha=()
+declare -A last_upstream=() # branch -> last-seen commit of its upstream
 declare -A pull_heads=()
-declare -A pull_heads_loaded=()
+pull_heads_loaded=false
 declare -A branch_worktree=()
 declare -A worktree_locked=()
 declare -A worktree_registered=() # resolved path -> path as Git has it
 main_worktree=""
 main_branch=""
 
-snapshot_remote_refs() {
-	local repo line
-	pre_fetch_sha=()
-	while IFS= read -r line; do
-		[[ -n ${line} ]] || continue
-		pre_fetch_sha["${line%% *}"]="${line#* }"
-	done < <(git -C "$1" for-each-ref --format='%(refname:short) %(objectname)' refs/remotes)
+# Fetching with --prune deletes the tracking refs of the candidates, in a dry run
+# too. refs/prune-upstream keeps their commits for the runs that follow.
+remember_upstreams() {
+	local repo branch tracking_ref sha
+	repo="$1"
+	# First, because a leftover "a" would block recording "a/b".
+	while IFS= read -r branch; do
+		git -C "${repo}" show-ref --verify --quiet "refs/heads/${branch}" ||
+			git -C "${repo}" update-ref -d "refs/prune-upstream/${branch}" || return 1
+	done < <(git -C "${repo}" for-each-ref --format='%(refname:lstrip=2)' refs/prune-upstream)
+
+	while read -r branch tracking_ref; do
+		[[ ${tracking_ref} == refs/remotes/* ]] || continue
+		if sha="$(git -C "${repo}" rev-parse --verify --quiet "${tracking_ref}")"; then
+			printf 'update refs/prune-upstream/%s %s\n' "${branch}" "${sha}"
+		fi
+	done < <(git -C "${repo}" for-each-ref --format='%(refname:lstrip=2) %(upstream)' refs/heads) |
+		git -C "${repo}" update-ref --stdin || return 1
+
+	last_upstream=()
+	while read -r branch sha; do
+		last_upstream["${branch}"]="${sha}"
+	done < <(git -C "${repo}" for-each-ref --format='%(refname:lstrip=2) %(objectname)' refs/prune-upstream)
 }
 
-# is_on_remote <repo> <remote> <tip>
+# is_on_remote <repo> <tip>
 # True when a remote branch contains the tip or a pull request has it as its
-# head. GitHub keeps refs/pull/<n>/head after the branch is deleted.
+# head. GitHub keeps refs/pull/<n>/head after the branch is deleted, in the
+# repository that the pull request was opened against.
 is_on_remote() {
 	local repo remote tip containing heads sha
 	repo="$1"
-	remote="$2"
-	tip="$3"
+	tip="$2"
 	containing="$(git -C "${repo}" for-each-ref --count=1 --contains "${tip}" refs/remotes)" || return 1
 	[[ -z ${containing} ]] || return 0
-	[[ -n ${remote} ]] || return 1
-	if [[ -z ${pull_heads_loaded[${remote}]:-} ]]; then
-		pull_heads_loaded["${remote}"]=1
-		if ! heads="$(git -C "${repo}" ls-remote "${remote}" 'refs/pull/*/head' 2>/dev/null)"; then
-			error_msg "cannot list the pull requests of ${remote} for ${repo}"
-			return 1
-		fi
-		while IFS=$'\t' read -r sha _; do
-			[[ -z ${sha} ]] || pull_heads["${remote} ${sha}"]=1
-		done <<<"${heads}"
+	if [[ ${pull_heads_loaded} == false ]]; then
+		pull_heads_loaded=true
+		while IFS= read -r remote; do
+			if ! heads="$(git -C "${repo}" ls-remote "${remote}" 'refs/pull/*/head')"; then
+				error_msg "cannot list the pull requests of ${remote} for ${repo}"
+				continue
+			fi
+			while IFS=$'\t' read -r sha _; do
+				[[ -z ${sha} ]] || pull_heads["${sha}"]=1
+			done <<<"${heads}"
+		done < <(git -C "${repo}" remote)
 	fi
-	[[ -n ${pull_heads["${remote} ${tip}"]:-} ]]
+	[[ -n ${pull_heads["${tip}"]:-} ]]
 }
 
 load_worktree_map() {
@@ -488,23 +505,22 @@ delete_branch() {
 	# The explicit return keeps the backup mandatory even when this function
 	# runs in an if-condition context where errexit is suspended.
 	create_backup_ref "${repo}" "${branch}" "${tip}" || return 1
-	git -C "${repo}" branch -q -D "${branch}"
+	git -C "${repo}" branch -q -D "${branch}" || return 1
+	git -C "${repo}" update-ref -d "refs/prune-upstream/${branch}"
 }
 
 process_branch() {
-	local repo branch upstream tip remote worktree missing_path pushed drift reason status_class
+	local repo branch tip worktree missing_path pushed drift reason status_class
 	repo="$1"
 	branch="$2"
-	upstream="$3"
-	tip="$4"
-	remote="$5"
+	tip="$3"
 
 	worktree="${branch_worktree[${branch}]:-none}"
 	drift=""
 
-	if [[ -n ${upstream} && -n ${pre_fetch_sha[${upstream}]:-} ]]; then
+	if [[ -n ${last_upstream[${branch}]:-} ]]; then
 		# A branch behind its upstream has nothing of its own.
-		if git -C "${repo}" merge-base --is-ancestor "${tip}" "${pre_fetch_sha[${upstream}]}" 2>/dev/null; then
+		if git -C "${repo}" merge-base --is-ancestor "${tip}" "${last_upstream[${branch}]}" 2>/dev/null; then
 			pushed=verified
 		else
 			pushed=unpushed
@@ -512,7 +528,7 @@ process_branch() {
 	else
 		pushed=unverified
 	fi
-	if [[ ${pushed} != verified ]] && is_on_remote "${repo}" "${remote}" "${tip}"; then
+	if [[ ${pushed} != verified ]] && is_on_remote "${repo}" "${tip}"; then
 		pushed=verified
 	fi
 
@@ -623,12 +639,17 @@ process_branch() {
 }
 
 process_repo() {
-	local repo line branch upstream track tip remote
+	local repo branch upstream track tip
 	repo="$1"
 	pull_heads=()
-	pull_heads_loaded=()
+	pull_heads_loaded=false
 
-	snapshot_remote_refs "${repo}"
+	if ! remember_upstreams "${repo}"; then
+		error_msg "cannot record the upstream commits of ${repo}"
+		record_repo "${repo}" failed
+		count_blocked=$((count_blocked + 1))
+		return
+	fi
 
 	local fetch_err
 	if ! fetch_err="$(git -C "${repo}" fetch --all --prune --quiet 2>&1)"; then
@@ -644,7 +665,7 @@ process_repo() {
 
 	# %1f (unit separator) keeps empty fields intact; tab would collapse as
 	# IFS whitespace and shift fields for branches without an upstream.
-	while IFS=$'\x1f' read -r branch upstream track tip remote; do
+	while IFS=$'\x1f' read -r branch upstream track tip; do
 		[[ -n ${branch} ]] || continue
 		if [[ ${track} != "[gone]" ]]; then
 			if [[ -n ${upstream} ]]; then
@@ -654,9 +675,9 @@ process_repo() {
 			fi
 			continue
 		fi
-		process_branch "${repo}" "${branch}" "${upstream}" "${tip}" "${remote}"
+		process_branch "${repo}" "${branch}" "${tip}"
 	done < <(git -C "${repo}" for-each-ref \
-		--format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)%1f%(upstream:remotename)' refs/heads)
+		--format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname)' refs/heads)
 
 	# No 'git worktree prune': the next run would take a skipped candidate whose
 	# worktree it unregistered for a branch without one, and delete it.
