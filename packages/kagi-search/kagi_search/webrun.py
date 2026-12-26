@@ -935,7 +935,11 @@ def _query(call: _Call, request: Request, search: Searcher, query: Query) -> lis
     if time.monotonic() > call.deadline - SEARCH_START_MARGIN_SECONDS:
         call.log(f"search {query.q!r}: not started, the call's deadline is near")
         return None
-    since = None if query.recency is None else call.today - dt.timedelta(days=query.recency)
+    since = (
+        call.today - dt.timedelta(days=query.recency)
+        if query.recency is not None and query.recency < call.today.toordinal()
+        else None
+    )
     hits = search(
         query.q,
         allowed=allowed,

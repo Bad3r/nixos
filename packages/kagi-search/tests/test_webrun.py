@@ -427,6 +427,21 @@ class SearchTest(WebRunTestCase):
         emulator.call({"search_query": [{"q": "a", "recency": 7}, {"q": "b"}]})
         self.assertEqual(emulator.search.since, [dt.date(2026, 11, 1), None])
 
+    def test_large_recency_omits_start_date_instead_of_overflowing(self) -> None:
+        """A recency reaching before date.min omits from_date instead of raising OverflowError."""
+        emulator = self.emulator(GUIX_HITS)
+        today_ordinal = NOW.date().toordinal()
+        emulator.call(
+            {
+                "search_query": [
+                    {"q": "a", "recency": today_ordinal - 1},
+                    {"q": "b", "recency": today_ordinal},
+                    {"q": "c", "recency": 1_000_000_000},
+                ]
+            }
+        )
+        self.assertEqual(emulator.search.since, [dt.date.min, None, None])
+
     def test_a_search_ends_by_the_calls_deadline(self) -> None:
         """Each search is handed the call's deadline, so one started late cannot outlast it."""
         emulator = self.emulator(GUIX_HITS)
