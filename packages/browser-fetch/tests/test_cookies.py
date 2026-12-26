@@ -521,6 +521,17 @@ class JarTest(FreshClock):
         cookies.receive("http://a.example.org/", ["sid=x; Path=/"], NOW_US + 1000, None)
         self.assertEqual(cookies.pending(), [])
 
+    def test_secure_domain_cookie_does_not_cover_ip_by_suffix(self) -> None:
+        """A Secure domain cookie does not block an IP address sharing its suffix."""
+        for stored_host, url in (
+            (".0.1]", "http://[::ffff:10.0.0.1]/"),
+            (".0.0.1", "http://10.0.0.1/"),
+        ):
+            with self.subTest(stored_host=stored_host, url=url):
+                cookies = self.stored(cookie("sid", stored_host, secure=True))
+                cookies.receive(url, ["sid=x; Path=/"], NOW_US + 1000, None)
+                self.assertEqual([c.value for c in cookies.pending()], ["x"])
+
     def test_loopback_over_http_may_replace_a_secure_cookie(self) -> None:
         """Loopback is potentially trustworthy, so AddCookie lets it overlay a Secure cookie."""
         cookies = self.stored(cookie("sid", "localhost", secure=True))

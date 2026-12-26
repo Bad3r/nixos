@@ -287,7 +287,7 @@ def domain_match(request_host: str, cookie_host: str) -> bool:
 def _domain_covers(cookie: Cookie, host: str) -> bool:
     """CookieCommons::DomainMatches: host, dotted or not, is the cookie's or under its domain."""
     return cookie.host.removeprefix(".") == host or (
-        cookie.host.startswith(".") and host.endswith(cookie.host)
+        cookie.host.startswith(".") and host.endswith(cookie.host) and not _is_ip(host)
     )
 
 
