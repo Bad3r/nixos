@@ -424,9 +424,18 @@ class CpProgressTest(unittest.TestCase):
         for label, options, operands, expect_percent in (
             ("mixed_default", [], [a, c, dst], False),
             ("mixed_reflink_never", [("--reflink", "never")], [a, c, dst], True),
+            ("mixed_reflink_n", [("--reflink", "n")], [a, c, dst], True),
+            ("mixed_reflink_neve", [("--reflink", "neve")], [a, c, dst], True),
+            ("mixed_reflink_auto_prefix", [("--reflink", "au")], [a, c, dst], False),
             (
                 "mixed_reflink_last_wins",
                 [("--reflink", "never"), ("--reflink", "auto")],
+                [a, c, dst],
+                False,
+            ),
+            (
+                "mixed_reflink_prefix_last_wins",
+                [("--reflink", "n"), ("--reflink", "au")],
                 [a, c, dst],
                 False,
             ),

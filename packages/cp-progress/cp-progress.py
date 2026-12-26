@@ -140,7 +140,8 @@ class Sources:
             elif name in {"-a", "--archive", "-d", "-P", "--no-dereference"}:
                 self.follow_operands = self.follow_nested = False
             if name == "--reflink":
-                self._may_clone = value != "never"
+                # GNU cp accepts unambiguous prefixes; bare --reflink means always.
+                self._may_clone = not value or not "never".startswith(value)
         self.bytes = 0
         self.files = 0
         self.counted = False
