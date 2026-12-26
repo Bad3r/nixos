@@ -695,11 +695,15 @@ def edited_paths(payload: Json) -> list[Path]:
     else:
         names = []
     paths = [Path(str(payload.get("cwd") or Path.cwd())) / name for name in names]
-    return [path.parent.resolve() / path.name for path in paths]
+    named = [path.parent.resolve() / path.name for path in paths]
+    # An edit through a symlink changes the file it points to.
+    return list(dict.fromkeys([*named, *(path.resolve() for path in named)]))
 
 
 def log_edit(payload: Json) -> Json | None:
     """Record the state an edit tool call left each of its files in."""
+    if in_codex_home(Path(str(payload.get("cwd") or Path.cwd()))):
+        return None
     now = time.time()
     lines = [
         json.dumps({"time": now, "path": str(path), "state": path_state(path)}) + "\n"
@@ -714,7 +718,8 @@ def log_edit(payload: Json) -> Json | None:
 def logged_edits(log_path: Path, since: float) -> dict[str, str]:
     """The last recorded state of each path a session's edit tools touched since a time."""
     try:
-        if log_path.stat().st_mtime < since:
+        # File times can lag the clock that entries use by a few milliseconds.
+        if log_path.stat().st_mtime < since - 1:
             return {}
         lines = log_path.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -763,6 +768,12 @@ def log_line_count(log_path: Path) -> int:
         return 0
 
 
+def pins(top: Path, name: str, head: str) -> list[str | None]:
+    """The commits that head and the index record for a submodule."""
+    path = name.rstrip("/")
+    return [git(top, "rev-parse", "-q", "--verify", f"{ref}:{path}") for ref in (head, "")]
+
+
 def nested_snapshots(start: Json) -> dict[str, Json | None]:
     """Snapshot the dirty submodules and nested repositories a snapshot lists."""
     top = Path(str(start["top"]))
@@ -771,7 +782,11 @@ def nested_snapshots(start: Json) -> dict[str, Json | None]:
         for name in cast("dict[str, str]", start["files"])
         if (repo_path(top, name) / ".git").exists()
     ]
-    return {name: snapshot(repo_path(top, name)) for name in names[:NESTED_CAP]}
+    snapshots = {name: snapshot(repo_path(top, name)) for name in names[:NESTED_CAP]}
+    for name, inner in snapshots.items():
+        if inner:
+            inner["pins"] = pins(top, name, str(start["head"]))
+    return snapshots
 
 
 def round_start(payload: Json) -> Json | None:
@@ -908,9 +923,9 @@ def nested_start(start: Json, name: str) -> Json | None:
         return cast("dict[str, Json | None]", start.get("nested") or {}).get(name)
     # A submodule clean at round start had its pinned commit checked out.
     top = Path(str(start["top"]))
-    pinned = git(top, "rev-parse", "-q", "--verify", f"{start['head']}:{name.rstrip('/')}")
+    pinned = pins(top, name, str(start["head"]))[0]
     head = (pinned or "").strip()
-    return {"top": str(repo_path(top, name)), "head": head, "files": {}}
+    return {"top": str(repo_path(top, name)), "head": head, "files": {}, "pins": [pinned, pinned]}
 
 
 def nested_changes(start: Json, name: str) -> tuple[list[str], list[str]]:
@@ -938,12 +953,15 @@ def round_changes(directory: Path, start: Json) -> Changes:
     }
     changed |= nested.keys()
     elsewhere = edited_elsewhere(directory, sorted(changed), start)
-    for name, (files, commits) in nested.items():
-        inside: Json = {
-            "top": str(repo_path(Path(str(start["top"])), name)),
-            "time": start.get("time"),
-        }
-        if not commits and edited_elsewhere(directory, files, inside) == set(files):
+    top = Path(str(start["top"]))
+    for name, (files, _) in nested.items():
+        before = nested_start(start, name) or {}
+        inside: Json = {"top": str(repo_path(top, name)), "time": start.get("time")}
+        # No edit tool moves the submodule's own commit or the one its parent records.
+        moved = (
+            git(repo_path(top, name), "rev-parse", "-q", "--verify", "HEAD") or ""
+        ).strip() != before.get("head") or pins(top, name, "HEAD") != before.get("pins")
+        if not moved and edited_elsewhere(directory, files, inside) == set(files):
             elsewhere.add(name)
     return Changes(sorted(changed - elsewhere), sorted(elsewhere), nested)
 

@@ -7,12 +7,13 @@
 # each file in: a file still as another session's edit left it is listed apart
 # and needs no account. Changes made by commands are not logged and still count
 # for every session whose round they fall in, unless another session's edit tool
-# writes the same file afterwards, which credits the file to that session. Codex's PostToolUse carries
-# no exit code, so its rounds report files only. Antigravity's Stop reply has
-# no display-only field, so its report appears only when it sends the agent
-# back, and a command still running when run_command returns (past
-# WaitMsBeforeAsync) reports no exit code, so its failure goes unlogged. State
-# lives under the session's scratch directory.
+# writes the same file afterwards, which credits the file to that session. An
+# untracked directory with too many files to list is one entry, which always
+# counts for this session. Codex's PostToolUse carries no exit code, so its
+# rounds report files only. Antigravity's Stop reply has no display-only field,
+# so its report appears only when it sends the agent back, and a command still
+# running when run_command returns (past WaitMsBeforeAsync) reports no exit code,
+# so its failure goes unlogged. State lives under the session's scratch directory.
 { config, lib, ... }:
 let
   inherit (config.flake.lib.agents) scratchDir;
@@ -483,13 +484,16 @@ in
             stop done | jq -e '(has("decision") | not) and (.systemMessage | contains("theirs.txt"))' > /dev/null
 
             # The same holds inside a submodule, unless another file or a commit changed there too.
-            for extra in none file commit; do
+            for extra in none file commit pin undo; do
+              [ "$extra" != pin ] || inSub commit -q --allow-empty -m unpinned
               payload '{}' | hook round-start
               echo "$extra" >> "$repo/sub/shared.txt"
               edited other '{tool_name: "Edit", tool_input: {file_path: "sub/shared.txt"}}'
               case $extra in
                 file) echo x > "$repo/sub/own.txt" ;;
                 commit) inSub commit -q --allow-empty -m own ;;
+                pin) commit -m pin -- sub ;;
+                undo) inSub reset -q --soft HEAD~1 ;;
               esac
               got=$(stop done)
               if [ "$extra" = none ]; then
@@ -517,12 +521,30 @@ in
             stop done | jq -e '.decision == "block" and (.reason | contains("    theirs.txt"))' > /dev/null
             stop done true > /dev/null
 
+            # An edit through a symlink is an edit of the file it points to.
+            echo target > "$repo/target.txt"
+            ln -s target.txt "$repo/link.txt"
+            payload '{}' | hook round-start
+            echo linked >> "$repo/target.txt"
+            edited other '{tool_name: "Edit", tool_input: {file_path: "link.txt"}}'
+            stop done | jq -e '(has("decision") | not) and (.systemMessage | contains("target.txt"))' > /dev/null
+
+            # A log whose file time lags its entries by a few milliseconds still counts.
+            payload '{}' | hook round-start
+            echo lagging >> "$repo/theirs.txt"
+            edited other '{tool_name: "Edit", tool_input: {file_path: "theirs.txt"}}'
+            touch -d "@$(jq '.starts.main.time - 0.005' "$ROUND_REPORT_SCRATCH/sessions/s/hooks/round-report/state.json")" \
+              "$ROUND_REPORT_SCRATCH/sessions/other/hooks/round-report/edits.jsonl"
+            stop done | jq -e 'has("decision") | not' > /dev/null
+
             # Nothing runs inside CODEX_HOME (Codex memory consolidation).
             CODEX_HOME=$repo
             export CODEX_HOME
             payload '{}' | hook round-start
             echo mem > "$repo/memory.md"
             [ -z "$(stop done)" ]
+            edited memories '{tool_name: "Edit", tool_input: {file_path: "memory.md"}}'
+            [ ! -e "$ROUND_REPORT_SCRATCH/sessions/memories" ]
             unset CODEX_HOME
 
             # Outside a repository with nothing failed, the hook stays silent.
