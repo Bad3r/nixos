@@ -405,10 +405,10 @@ missing_worktree_history() {
 		[[ $(readlink -m -- "${link%/.git}") == "$(readlink -m -- "$2")" ]] || continue
 		[[ -d ${admin_dir}modules ]] || return 0
 		while IFS= read -r -d '' git_dir; do
-			git_dir="${git_dir%/objects}"
-			[[ -e ${git_dir}/HEAD ]] || continue
+			git_dir="${git_dir%/HEAD}"
+			[[ -d ${git_dir}/objects ]] || continue
 			submodule_history "${git_dir}" "${git_dir#"${admin_dir}modules/"}" || return 1
-		done < <(find "${admin_dir}modules" -type d -name objects -prune -print0)
+		done < <(find "${admin_dir}modules" -name HEAD -print0)
 		return 0
 	done
 	return 1
@@ -418,13 +418,12 @@ missing_worktree_history() {
 submodule_history() (
 	# core.worktree names the missing directory.
 	export GIT_DIR="$1" GIT_WORK_TREE=/
-	commits=(--branches)
-	if git rev-parse --verify --quiet HEAD >/dev/null; then
-		# The reflog has the commits that a detached HEAD has moved away from.
-		reflog="$(git reflog show --format=%H HEAD --)" || return 1
-		mapfile -t -O 1 commits <<<"HEAD${reflog:+$'\n'${reflog}}"
-	fi
-	git log --format="unpushed commit in $2: %h %s" "${commits[@]}" --not --remotes -- &&
+	# Git cannot list the reflog of an unborn HEAD, which may still name commits.
+	git rev-parse --verify --quiet HEAD >/dev/null || return 1
+	# The reflog has the commits that a detached HEAD has moved away from.
+	reflog="$(git reflog show --format=%H HEAD --)" || return 1
+	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
+	git log --format="unpushed commit in $2: %h %s" --branches "${commits[@]}" --not --remotes -- &&
 		git stash list --format="stash in $2: %gs"
 )
 

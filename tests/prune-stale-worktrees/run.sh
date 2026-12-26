@@ -434,20 +434,24 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	git -C "${source}" commit -q --allow-empty -m "initial submodule"
 	make_fixture missingsub
 	git -C "${repo}" -c protocol.file.allow=always submodule add -q "${source}" deps/sub
+	# Git names the submodule's repository after its path.
+	git -C "${repo}" -c protocol.file.allow=always submodule add -q "${source}" objects
 	git -C "${repo}" commit -q -m "add submodule"
 	git -C "${repo}" push -q origin main
 
-	for kind in commit left-commit stash unreadable pushed; do
+	for kind in commit left-commit named-objects unborn stash unreadable pushed; do
 		wt="${root}/proj/feat-sub-${kind}"
 		add_worktree_branch "feat/sub-${kind}" "${wt}"
 		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
 		sub="${wt}/deps/sub"
+		[[ ${kind} != named-objects ]] || sub="${wt}/objects"
 		init_repo_config "${sub}"
 		sub_git="$(git -C "${sub}" rev-parse --absolute-git-dir)"
 		case "${kind}" in
-		commit | left-commit)
+		commit | left-commit | named-objects | unborn)
 			git -C "${sub}" commit -q --allow-empty -m "only copy"
 			[[ ${kind} != left-commit ]] || git -C "${sub}" checkout -q origin/main
+			[[ ${kind} != unborn ]] || git -C "${sub}" checkout -q --orphan scratch
 			;;
 		stash)
 			printf '%s\n' secret >"${sub}/file"
@@ -469,11 +473,11 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
 			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
 		fi
-		for kind in commit left-commit stash unreadable; do
+		for kind in commit left-commit named-objects unborn stash unreadable; do
 			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
 			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
 		done
-		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 4 ]] ||
+		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 6 ]] ||
 			fail "missing-sub ${mode}: submodule repository deleted" "${out}"
 	done
 	assert_branch_absent feat/sub-pushed "missing-sub"
