@@ -24,7 +24,6 @@ import struct
 import sys
 from pathlib import Path
 
-STOCK_MS = 30_000
 MAX_TIMEOUT_MS = 600_000
 # JavaScriptCore tags a 32-bit integer in the upper half of its 64-bit value.
 INT32_TAG = 0xFFFE << 48
@@ -76,8 +75,7 @@ def main() -> int:
     sites = [
         match.start("ms")
         for match in INITIALIZERS.finditer(data)
-        if struct.unpack("<i", match["ms"])[0] in (STOCK_MS, wanted)
-        and pool_value(data, loaded, match) == INT32_TAG | MAX_TIMEOUT_MS
+        if pool_value(data, loaded, match) == INT32_TAG | MAX_TIMEOUT_MS
     ]
     if len(sites) != 1:
         sys.exit(

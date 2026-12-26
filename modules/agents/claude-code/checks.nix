@@ -519,6 +519,11 @@
             patch claude
             [ "$(stat -c %i claude)" = "$inode" ]
 
+            # A binary patched to another limit takes the new one.
+            binary retuned -DWALL_CLOCK=45000
+            patch retuned
+            cmp retuned expected
+
             # refused NAME: the patch fails and leaves the binary alone.
             refused() {
               cp "$1" before
@@ -529,12 +534,9 @@
               cmp "$1" before
             }
 
-            # Another limit, a changed stock value, an ambiguous match, and a copy
-            # that does not start.
+            # Another maximum, an ambiguous match, and a copy that does not start.
             binary other-limit -DMAX_TIMEOUT=500000
             refused other-limit
-            binary other-value -DWALL_CLOCK=45000
-            refused other-value
             binary double -DCOPIES=2
             refused double
             binary broken -DSTATUS=1
