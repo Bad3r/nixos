@@ -340,6 +340,36 @@ in
               cat actual-d-08h.err >&2
               exit 1
             fi
+            duration_playlist -d 010s >actual-d-010s
+            if ! diff -u duration-both actual-d-010s; then
+              echo "-d 010s did not match nine.mp4 and ten.mp4" >&2
+              exit 1
+            fi
+            if duration_playlist -d 9223372036854775808 \
+              >actual-d-i64.out 2>actual-d-i64.err; then
+              echo "-d 9223372036854775808 unexpectedly matched a video" >&2
+              exit 1
+            fi
+            if ! grep -Fq "No videos matched." actual-d-i64.err; then
+              echo "-d 9223372036854775808 failed with an unexpected error" >&2
+              cat actual-d-i64.err >&2
+              exit 1
+            fi
+            duration_playlist -d :9223372036854775808 >actual-d-max-i64
+            if ! diff -u duration-both actual-d-max-i64; then
+              echo "-d :9223372036854775808 did not match nine.mp4 and ten.mp4" >&2
+              exit 1
+            fi
+            if duration_playlist -d 18446744073709551616 \
+              >actual-d-u64.out 2>actual-d-u64.err; then
+              echo "-d 18446744073709551616 unexpectedly matched a video" >&2
+              exit 1
+            fi
+            if ! grep -Fq "No videos matched." actual-d-u64.err; then
+              echo "-d 18446744073709551616 failed with an unexpected error" >&2
+              cat actual-d-u64.err >&2
+              exit 1
+            fi
 
             # 6. Empty duration ranges are rejected and repeated -d resets bounds.
             if duration_playlist -d : >actual-d-colon.out 2>actual-d-colon.err; then

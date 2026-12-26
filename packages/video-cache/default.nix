@@ -43,10 +43,14 @@ writeShellApplication {
       if [[ "$val" =~ ^([0-9]+)([smh]?)$ ]]; then
         local n="''${BASH_REMATCH[1]}"
         local unit="''${BASH_REMATCH[2]}"
+        # Strip leading zeros instead of using 10# so large second counts are
+        # not truncated by bash's signed 64-bit arithmetic.
+        local trimmed="''${n#"''${n%%[!0]*}"}"
+        n="''${trimmed:-0}"
         case "$unit" in
-          h) echo $(( 10#$n * 3600 )) ;;
-          m) echo $(( 10#$n * 60 )) ;;
-          s|"") echo $(( 10#$n )) ;;
+          h) echo $(( n * 3600 )) ;;
+          m) echo $(( n * 60 )) ;;
+          s|"") echo "$n" ;;
         esac
       else
         echo -e "''${RED}Error: invalid duration '$val' (expected N, Ns, Nm, or Nh)''${NC}" >&2
