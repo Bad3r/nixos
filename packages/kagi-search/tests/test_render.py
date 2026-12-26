@@ -78,6 +78,40 @@ class RenderTest(unittest.TestCase):
             ["# T", "", "  * a", "    1. b", "    2. c", "", "k | v", "", "x", "  y"],
         )
 
+    def test_empty_list_items_do_not_leak_markers(self) -> None:
+        """An unused bullet or number is cleared when its item or list ends."""
+        cases = [
+            ("<ul><li><svg>icon</svg></li></ul><p>After</p>", ["After"]),
+            ("<ul><li><svg>icon</svg></ul><p>After</p>", ["After"]),
+            ("<ul><li><a href='https://b.org/'></a></li></ul><p>After</p>", ["After"]),
+            ("<ol><li>a</li><li></li></ol><h2>Next</h2>", ["  1. a", "", "## Next"]),
+            ("<ul><li><a href='https://b.org/'></li></a><p>After</p></ul>", ["    After"]),
+            ("<ul><li><a href='https://b.org/'></li></ul></a><p>After</p>", ["After"]),
+            ("<a href='https://b.org/'><ul><li></li></ul></a><p>After</p>", ["After"]),
+            ("<ul><li><a href='https://b.org/'></a>Text</li></ul>", ["  * Text"]),
+            (
+                "<ul><li>First<a href='https://b.org/'></li></a><p>After</p></ul>",
+                ["  * First", "    After"],
+            ),
+        ]
+        for markup, expected in cases:
+            with self.subTest(markup=markup):
+                self.assertEqual(render.render(html("https://a.org/", markup)).lines, expected)
+
+    def test_links_spanning_list_boundaries_keep_their_bullet(self) -> None:
+        """A link wrapping or spanning a list keeps its item's bullet when closed."""
+        cases = [
+            "<a href='https://b.org/'><ul><li>Item</li></ul></a>",
+            "<ul><li><a href='https://b.org/'>Item</ul>",
+            "<ul><li><a href='https://b.org/'>Item</li></ul></a>",
+        ]
+        for markup in cases:
+            with self.subTest(markup=markup):
+                self.assertEqual(
+                    render.render(html("https://a.org/", markup)).lines,
+                    ["  * \u30100\u2020Item\u2020b.org\u3011"],
+                )
+
     def test_long_lines_split_outside_link_markers(self) -> None:
         """Segments stay within the limit, keep markers whole, and rejoin to the line."""
         marker = "\u30107\u2020a link with spaces\u2020b.org\u3011"

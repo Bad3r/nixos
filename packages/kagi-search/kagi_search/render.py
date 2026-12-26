@@ -89,6 +89,7 @@ def _clean(text: str) -> str:
 class _Link:
     url: str | None
     parts: list[str]
+    drop_marker: bool = False
 
 
 @dataclass
@@ -173,22 +174,24 @@ class _Renderer(HTMLParser):
         self.link = None
         raw = "".join(link.parts)
         text = _clean(raw)
-        if not text:
-            return
-        if raw[:1].isspace():
-            self._text(" ")
-        if link.url is None:
-            self._text(text)
-        else:
-            number = self.link_ids.get(link.url)
-            if number is None:
-                number = self.link_ids[link.url] = len(self.links)
-                self.links.append(link.url)
-            host = urllib.parse.urlsplit(link.url).hostname
-            domain = "" if host == self.host else f"{LINK_SEPARATOR}{host}"
-            self.parts.append(f"{LINK_START}{number}{LINK_SEPARATOR}{text}{domain}{LINK_END}")
-        if raw[-1:].isspace():
-            self._text(" ")
+        if text:
+            if raw[:1].isspace():
+                self._text(" ")
+            if link.url is None:
+                self._text(text)
+            else:
+                number = self.link_ids.get(link.url)
+                if number is None:
+                    number = self.link_ids[link.url] = len(self.links)
+                    self.links.append(link.url)
+                host = urllib.parse.urlsplit(link.url).hostname
+                domain = "" if host == self.host else f"{LINK_SEPARATOR}{host}"
+                self.parts.append(f"{LINK_START}{number}{LINK_SEPARATOR}{text}{domain}{LINK_END}")
+            if raw[-1:].isspace():
+                self._text(" ")
+        if link.drop_marker:
+            self._flush()
+            self.marker = None
 
     def _skips(self, tag: str, values: dict[str, str | None]) -> bool:
         if tag in SKIPPED_TAGS:
@@ -196,6 +199,12 @@ class _Renderer(HTMLParser):
         if tag in OPTIONAL_END_TAGS:
             return False
         return "hidden" in values or values.get("aria-hidden") == "true"
+
+    def _clear_marker(self) -> None:
+        if self.link is None:
+            self.marker = None
+        else:
+            self.link.drop_marker = True
 
     def _open_list_item(self) -> None:
         self._block()
@@ -205,6 +214,8 @@ class _Renderer(HTMLParser):
         current.items += 1
         bullet = f"{current.items}. " if current.ordered else "* "
         self.marker = "  " * len(self.lists) + bullet
+        if self.link is not None:
+            self.link.drop_marker = False
 
     def _open_link(self, values: dict[str, str | None]) -> None:
         self._close_link()
@@ -214,8 +225,13 @@ class _Renderer(HTMLParser):
         self._block()
         self.lists.append(_List(ordered=ordered))
 
+    def _close_list_item(self) -> None:
+        self._block()
+        self._clear_marker()
+
     def _close_list(self) -> None:
         self._block()
+        self._clear_marker()
         if self.lists:
             self.lists.pop()
         if not self.lists:
@@ -271,6 +287,7 @@ class _Renderer(HTMLParser):
         actions: dict[str, Callable[[], None]] = {
             "title": lambda: setattr(self, "in_title", False),
             "a": self._close_link,
+            "li": self._close_list_item,
             "p": lambda: self._block(blank=True),
             "table": lambda: self._block(blank=True),
             "ul": self._close_list,
@@ -285,7 +302,7 @@ class _Renderer(HTMLParser):
         elif tag in HEADINGS:
             self._block(blank=True)
             self.heading = None
-        elif tag in BLOCK_TAGS or tag == "li":
+        elif tag in BLOCK_TAGS:
             self._block()
 
     @override
