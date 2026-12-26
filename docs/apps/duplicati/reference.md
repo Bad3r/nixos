@@ -57,14 +57,14 @@ The decrypted manifest is plain JSON. Top-level keys:
   "hostname": "<host>",
   "stateDir": "/var/lib/duplicati-r2",
   "targets": {
-    "<slug>": {
+    "<target>": {
       "enable": true,
       "path": "/abs/path/on/host",
       "onCalendar": "Tue,Fri 03:00:00",
       "retention": "12M:1M",
       "extraArgs": ["--throttle-upload=5MB"],
-      "stateDir": "/var/lib/duplicati-r2/<slug>",
-      "destSubpath": "<slug>"
+      "stateDir": "/var/lib/duplicati-r2/<target>",
+      "destSubpath": "<target>"
     }
   },
   "verify": {
@@ -74,20 +74,20 @@ The decrypted manifest is plain JSON. Top-level keys:
 }
 ```
 
-| Field                        | Required | Notes                                                                             |
-| ---------------------------- | -------- | --------------------------------------------------------------------------------- |
-| `environmentFile`            | no       | Falls back to `services.duplicati-r2.environmentFile`.                            |
-| `bucket`                     | no       | Falls back to `services.duplicati-r2.bucket`.                                     |
-| `hostname`                   | no       | Falls back to `services.duplicati-r2.hostname` then `config.networking.hostName`. |
-| `stateDir`                   | no       | Falls back to `services.duplicati-r2.stateDir`.                                   |
-| `targets.<slug>.enable`      | no       | Default `true`. Setting `false` skips the target without removing it.             |
-| `targets.<slug>.path`        | yes      | Absolute source path.                                                             |
-| `targets.<slug>.onCalendar`  | yes      | Targets without `onCalendar` are skipped with a stderr warning.                   |
-| `targets.<slug>.retention`   | no       | Omit (or `null`) for keep-all behavior.                                           |
-| `targets.<slug>.extraArgs`   | no       | Defaults to `[]`.                                                                 |
-| `targets.<slug>.stateDir`    | no       | Per-target override.                                                              |
-| `targets.<slug>.destSubpath` | no       | Defaults to the slug.                                                             |
-| `verify`                     | no       | Omit to disable verification timers across all targets.                           |
+| Field                          | Required | Notes                                                                             |
+| ------------------------------ | -------- | --------------------------------------------------------------------------------- |
+| `environmentFile`              | no       | Falls back to `services.duplicati-r2.environmentFile`.                            |
+| `bucket`                       | no       | Falls back to `services.duplicati-r2.bucket`.                                     |
+| `hostname`                     | no       | Falls back to `services.duplicati-r2.hostname` then `config.networking.hostName`. |
+| `stateDir`                     | no       | Falls back to `services.duplicati-r2.stateDir`.                                   |
+| `targets.<target>.enable`      | no       | Default `true`. Setting `false` skips the target without removing it.             |
+| `targets.<target>.path`        | yes      | Absolute source path.                                                             |
+| `targets.<target>.onCalendar`  | yes      | Targets without `onCalendar` are skipped with a stderr warning.                   |
+| `targets.<target>.retention`   | no       | Omit (or `null`) for keep-all behavior.                                           |
+| `targets.<target>.extraArgs`   | no       | Defaults to `[]`.                                                                 |
+| `targets.<target>.stateDir`    | no       | Per-target override.                                                              |
+| `targets.<target>.destSubpath` | no       | Defaults to the key.                                                              |
+| `verify`                       | no       | Omit to disable verification timers across all targets.                           |
 
 ## Generated runtime artifacts
 
@@ -106,17 +106,21 @@ The decrypted manifest is plain JSON. Top-level keys:
 
 ## Slug normalization
 
-Target attribute names are normalized into a slug used for both unit names and the per-target SQLite filename:
+Target attribute names are normalized into a slug used for unit names, the per-target SQLite filename and the lock:
 
 - Characters outside `[A-Za-z0-9_-]` are replaced with `-`.
-- Leading and trailing `-` are stripped.
-- An empty result becomes the literal string `target`.
+- Unit names also lose leading and trailing `-`, and an empty result becomes the literal string `target`.
+
+A target `photos.old.` has the units `duplicati-r2-backup-photos-old.*` and the database `duplicati-r2-photos-old-.sqlite`.
+
+Use only ASCII letters, digits, `.`, `_` and `-` in a target name.
+The generated units do not quote it, so a name with a space is never backed up.
 
 Slugs collide deterministically: `bank/data` and `bank-data` both normalize to `bank-data`. Pick attribute names that already match the normalized form to keep manifest, units, and SQLite filenames identical.
 
 ## Bucket layout
 
-Every backup target writes under `s3://<bucket>/<hostname>/<destSubpath>/`. The default `destSubpath` is the target slug, so a manifest entry keyed `photos` on host `<host>` lands at `s3://<bucket>/<host>/photos/`. Inside that prefix duplicati maintains its own object set (`*.dblock.zip.aes`, `*.dindex.zip.aes`, `*.dlist.zip.aes`).
+Every backup target writes under `s3://<bucket>/<hostname>/<destSubpath>/`. The default `destSubpath` is the target key, so a manifest entry keyed `photos` on host `<host>` lands at `s3://<bucket>/<host>/photos/`. Inside that prefix duplicati maintains its own object set (`*.dblock.zip.aes`, `*.dindex.zip.aes`, `*.dlist.zip.aes`).
 
 ## CLI tooling
 
@@ -127,7 +131,7 @@ Every backup target writes under `s3://<bucket>/<hostname>/<destSubpath>/`. The 
 | `pkgs.duplicati-r2-tools.list`    | `duplicati-r2-list`    | Per-target SQLite at `<stateDir>/duplicati-r2-<slug>.sqlite`, opened `mode=ro` (concurrent reader; URI percent-encoded).                                   | A   |
 | `pkgs.duplicati-r2-tools.extract` | `duplicati-r2-extract` | Per-target SQLite (`mode=ro`), R2 GETs (read-only) for the dblocks the requested file needs, AES decrypt in process memory, on-disk encrypted-block cache. | B   |
 
-`duplicati-r2-list` accepts the slug as a positional argument, resolves `<stateDir>` via `/run/duplicati-r2/config.json` (overridable with `--config` or `--db`), and never opens an R2 connection or AES decryption path. Operator workflow and full subcommand surface live in [`query.md`](query.md). Design rationale: [`../../drafts/duplicati-r2-readonly-mount-investigation.md`](../../drafts/duplicati-r2-readonly-mount-investigation.md) Sections 3 (SQL schema) and 5.1 (Cut A scope).
+`duplicati-r2-list` accepts the target key as a positional argument, resolves `<stateDir>` via `/run/duplicati-r2/config.json` (overridable with `--config` or `--db`), and never opens an R2 connection or AES decryption path. Operator workflow and full subcommand surface live in [`query.md`](query.md). Design rationale: [`../../drafts/duplicati-r2-readonly-mount-investigation.md`](../../drafts/duplicati-r2-readonly-mount-investigation.md) Sections 3 (SQL schema) and 5.1 (Cut A scope).
 
 `duplicati-r2-extract` resolves a single file (or a glob set) via the same SQLite resolver, fetches only the dblocks containing the file's content blocks from R2 (or a `file://` mirror), decrypts them through `pyAesCrypt`, and writes plaintext to a destination file, stdout, or an output directory. Plaintext never persists outside the operator-chosen sink. The workflow is in [`extract.md`](extract.md), and `--help` lists every flag. Design rationale: [`../../drafts/duplicati-r2-readonly-mount-investigation.md`](../../drafts/duplicati-r2-readonly-mount-investigation.md) Sections 4 (end-to-end design) and 5.2 (Cut B scope).
 

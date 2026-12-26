@@ -23,7 +23,7 @@ secrets/duplicati-config.json      (encrypted manifest, sops binary mode)
             |
             | systemd timers
             v
-duplicati-cli backup|test  ->  s3://<bucket>/<host>/<slug>/
+duplicati-cli backup|test  ->  s3://<bucket>/<host>/<target>/
 ```
 
 The generator is the only piece that runs at activation. After it exits, all backup and verify execution flows through plain systemd timers calling `duplicati-cli` with credentials sourced from the env file. State (per-target SQLite metadata) lives under `services.duplicati-r2.stateDir` and is the canonical source of truth for what is on R2.
@@ -41,7 +41,7 @@ Both are auto-installed on every host where `services.duplicati-r2.stateDirReada
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `modules/services/duplicati-r2.nix`         | Service module: options, manifest handling, generator/backup/verify scripts, sops template wiring. Exported as `flake.nixosModules."duplicati-r2"`.                                             |
 | `modules/apps/duplicati-r2-tools/nixos.nix` | Apps module that installs `duplicati-r2-list` and `duplicati-r2-extract` on PATH; auto-enables when `services.duplicati-r2.stateDirReadableBy` is non-empty.                                    |
-| `modules/hosts/common/duplicati.nix`        | Shared host wiring: gates enablement on the optional module, both encrypted payloads, and `sopsRuntimeReady`; maps `duplicatiStateDirReadable` to owner access.                                 |
+| `modules/hosts/common/duplicati.nix`        | Shared host wiring: gates enablement on the optional module, both encrypted payloads, `sopsRuntimeReady`, and `security.repoSecrets.enable`; maps `duplicatiStateDirReadable` to owner access.  |
 | `packages/duplicati-r2-tools/`              | Source for the operator-facing CLIs (`duplicati-r2-list`, `duplicati-r2-extract`) plus the local `pyAesCrypt` derivation and the synthetic AES test fixture generator.                          |
 | `secrets/duplicati-r2.yaml`                 | SOPS-encrypted credentials (R2 keys + duplicati passphrase).                                                                                                                                    |
 | `secrets/duplicati-config.json`             | SOPS-encrypted manifest in binary mode (the entire JSON manifest is the encrypted payload).                                                                                                     |
@@ -68,7 +68,7 @@ Upstream references: the [`duplicati/documentation`](https://github.com/duplicat
 ## Operating invariants
 
 For maintenance, run `scripts/duplicati-r2-repair.sh --help` and follow [recovery.md](recovery.md).
-An empty destination subpath uses the target slug, matching scheduled backups.
+An empty destination subpath uses the target key, matching scheduled backups.
 The destination endpoint uses `R2_S3_ENDPOINT`, then the host derived from `R2_ACCOUNT_ID`, even when `R2_S3_ENDPOINT_URL` is also set.
 Without either host source, the repair script accepts `R2_S3_ENDPOINT_URL` or `AWS_ENDPOINT_URL`; an unresolved endpoint aborts maintenance.
 
@@ -77,7 +77,7 @@ List/purge omit direct inherited `--include` and `--exclude` options because Dup
 Repair retains those filters.
 Explicit CLI passthrough and parameter files are forwarded unchanged; filters supplied through either still cause Duplicati to reject list/purge.
 
-- One R2 bucket holds backups for every host. Per-host isolation is by prefix (`<host>/`), per-target isolation is by sub-prefix (`<slug>/`).
+- One R2 bucket holds backups for every host. Per-host isolation is by prefix (`<host>/`), per-target isolation is by sub-prefix (`<target>/`).
 - The encrypted manifest is shared across hosts. Targets whose source path does not exist on a given host fail loudly with `SourceIsMissing` rather than silently writing under that host prefix.
 - Disabling a target (`enable: false` in the manifest) is the supported reversible mechanism. The generator removes its units on the next activation; remote backups stay intact.
 - The duplicati passphrase is per-archive. Rotating it abandons every existing backup. Treat it as immutable for the life of the bucket.

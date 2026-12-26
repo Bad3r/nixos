@@ -8,26 +8,26 @@ The users named there run it without `sudo`; for anyone else the database fails 
 
 ## Commands
 
-`<slug>` is the target's key in the manifest.
+`<target>` is the target's key in the manifest.
 
 ```bash
 # Snapshots, newest first: id, time, full-backup flag
-duplicati-r2-list versions <slug>
+duplicati-r2-list versions <target>
 
 # A directory in the latest snapshot, or in the one an id or a time selects
-duplicati-r2-list ls <slug> /abs/path
-duplicati-r2-list ls --snapshot 42 <slug> /abs/path
-duplicati-r2-list ls --snapshot 2026-04-01T00:00:00Z <slug> /abs/path
+duplicati-r2-list ls <target> /abs/path
+duplicati-r2-list ls --snapshot 42 <target> /abs/path
+duplicati-r2-list ls --snapshot 2026-04-01T00:00:00Z <target> /abs/path
 
 # Size, hash and modification time of one file
-duplicati-r2-list stat <slug> /abs/path/file.ext
+duplicati-r2-list stat <target> /abs/path/file.ext
 
 # Every snapshot that has a path
-duplicati-r2-list history <slug> /abs/path/file.ext
+duplicati-r2-list history <target> /abs/path/file.ext
 
 # Paths that match a glob or a regex; file contents are not searched
-duplicati-r2-list grep <slug> '*.torrent'
-duplicati-r2-list grep --regex <slug> '\.torrent$'
+duplicati-r2-list grep <target> '*.torrent'
+duplicati-r2-list grep --regex <target> '\.torrent$'
 ```
 
 A time selects the newest snapshot at or before it.
