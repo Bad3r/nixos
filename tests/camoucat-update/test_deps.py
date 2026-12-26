@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from updater import calculate_dependency_hash, load_hashes
+from updater import calculate_dependency_hash, load_hashes, restored_on_error
 from updater.hash import DUMMY_SHA256_HASH
 from updater.nix import NixCommandError
 
@@ -71,6 +71,36 @@ class DependencyHashTest(unittest.TestCase):
             self.assertEqual(raised.exception.code, 128 + signum)
             self.assertEqual(self.hashes.read_text(), BEFORE)
             self.assertEqual(signal.getsignal(signum), before)
+
+    def test_a_second_signal_does_not_stop_the_restore(self) -> None:
+        """A hangup from both the kernel and the shell still restores the file."""
+        write_text = Path.write_text
+
+        def interrupted_write(path: Path, text: str) -> int:
+            signal.raise_signal(signal.SIGHUP)
+            return write_text(path, text)
+
+        for first in (signal.SIGHUP, None):
+            self.hashes.write_text("new")
+            with (
+                self.subTest(first=first),
+                self.assertRaises((SystemExit, ValueError)),
+                mock.patch.object(Path, "write_text", interrupted_write),
+                restored_on_error(self.hashes),
+            ):
+                write_text(self.hashes, "")
+                if first is None:
+                    raise ValueError
+                signal.raise_signal(first)
+            self.assertEqual(self.hashes.read_text(), "new")
+
+    def test_an_ignored_signal_stays_ignored(self) -> None:
+        """A run under nohup survives the hangup."""
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        with restored_on_error(self.hashes):
+            signal.raise_signal(signal.SIGHUP)
+            self.hashes.write_text("new")
+        self.assertEqual(self.hashes.read_text(), "new")
 
 
 if __name__ == "__main__":
