@@ -256,7 +256,7 @@ def repo_path(top: Path, rel: str) -> Path:
 
 
 def path_state(path: Path, *, hash_content: bool = True) -> str:
-    """Fingerprint one dirty path: execute bit with content hash, size and mtime, link target, or nested repo."""
+    """Fingerprint one dirty path: mode and content, size and mtime, link target, or nested repo."""
     try:
         if path.is_symlink():
             return "link:" + str(path.readlink())
