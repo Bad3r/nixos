@@ -82,6 +82,12 @@ let
         "/games"
         "/media"
       ];
+      # /data mounts nofail, so the boot-time tmpfiles run can come before it.
+      onData = lib.partition (lib.hasPrefix "/data/") saveRoots;
+      saveRootAcl = lib.concatMapStringsSep "," (user: "u:${user}:rwX,d:u:${user}:rwx") [
+        config.services.qbittorrent.user
+        metaOwner.username
+      ];
       inherit (config.services.qbittorrent) profileDir;
       # The generated qBittorrent.conf is in the store, so the password hash
       # goes into the installed copy. Without a password, a random one keeps
@@ -269,6 +275,24 @@ let
                 # restart cannot leave wg-torrent up with no route.
                 "${tunnelPeerUnitName}" = {
                   partOf = [ tunnelUnit ];
+                };
+
+                # The same ACLs for the roots on /data, once it is mounted. The
+                # condition leaves the unit inactive while the volume is absent.
+                qbittorrent-data-acl = {
+                  description = "ACLs on the qBittorrent save roots under /data";
+                  wantedBy = [ "multi-user.target" ];
+                  after = [ "data.mount" ];
+                  before = [ qbittorrentUnit ];
+                  unitConfig.ConditionPathIsMountPoint = "/data";
+                  serviceConfig = {
+                    Type = "oneshot";
+                    ExecStart = "${config.systemd.package}/bin/systemd-tmpfiles --create ${
+                      pkgs.writeText "qbittorrent-data-acl.conf" (
+                        lib.concatMapStrings (root: "A+ ${root} - - - - ${saveRootAcl}\n") onData.right
+                      )
+                    }";
+                  };
                 };
 
                 qbittorrent = {
@@ -468,14 +492,13 @@ let
               # in by mv. A file of its own, sorted after the one above: in
               # one file the attribute order would put `A+` ahead of `d`, and
               # tmpfiles skips an ACL on a path that does not exist yet.
+              # The walk skips hard-linked files, with an error line for each,
+              # until fs.protected_hardlinks is on: see boot.kernelParams below.
               # The /data roots need no bind (ProtectSystem=full) and get no `d`
               # rule: /data mounts nofail, so one would create them on the root
               # filesystem on a boot without the volume.
-              tmpfiles.settings."20-qbittorrent-save-path-acl" = lib.genAttrs saveRoots (_: {
-                "A+".argument = lib.concatMapStringsSep "," (user: "u:${user}:rwX,d:u:${user}:rwx") [
-                  config.services.qbittorrent.user
-                  metaOwner.username
-                ];
+              tmpfiles.settings."20-qbittorrent-save-path-acl" = lib.genAttrs onData.wrong (_: {
+                "A+".argument = saveRootAcl;
               });
 
               sockets = {
@@ -517,6 +540,11 @@ let
                 };
               };
             };
+
+            # systemd-sysctl.service turns this on too, but nothing orders it
+            # before systemd-tmpfiles-setup.service. The kernel applies the
+            # parameter before it starts init, so neither unit waits.
+            boot.kernelParams = [ "sysctl.fs.protected_hardlinks=1" ];
 
             networking.firewall = {
               interfaces.${_firewallMeshInterface}.allowedTCPPorts = [ webuiPort ];

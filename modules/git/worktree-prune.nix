@@ -1,6 +1,7 @@
 /*
   Scheduled cleanup of local branches whose upstream is gone on the remote,
-  together with the worktrees backing them under the configured roots.
+  together with the worktrees backing them under the configured roots, and of
+  missing worktrees with a detached HEAD.
   Wraps scripts/prune-stale-worktrees.sh; the timer only ever runs the safe
   --apply mode, never --force. Deleted tips stay recoverable under
   refs/prune-backup/ for backupRetentionDays.

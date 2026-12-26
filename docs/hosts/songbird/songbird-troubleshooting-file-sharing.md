@@ -83,6 +83,14 @@ getfacl -p <folder>
 Move a folder that sits outside the roots under one of them.
 A folder moved in by `mv` carries no `user:qbittorrent` entry; apply the entries without waiting for the next switch or boot.
 
+For a root under `/data`:
+
+```sh
+sudo systemctl start qbittorrent-data-acl.service
+```
+
+For any other root:
+
 ```sh
 sudo systemd-tmpfiles --create --prefix=<root>
 ```
