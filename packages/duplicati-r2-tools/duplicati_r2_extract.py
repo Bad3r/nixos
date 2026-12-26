@@ -24,10 +24,12 @@ import io
 import json
 import os
 import re
+import signal
 import sqlite3
 import stat
 import struct
 import sys
+import tempfile
 import time
 import urllib.parse
 import zipfile
@@ -747,7 +749,7 @@ _HASH_BYTES_BY_NAME = {
 
 
 def base64url_name(hash_bytes: bytes) -> str:
-    return base64.urlsafe_b64encode(hash_bytes).rstrip(b"=").decode("ascii")
+    return base64.urlsafe_b64encode(hash_bytes).decode("ascii")
 
 
 def decode_db_hash(value: str | None, field: str) -> bytes:
@@ -781,10 +783,10 @@ class OpenedVolume:
             fail(f"{name}: not a zip after decrypt: {exc}", EXIT_DATA_ERR)
         try:
             with self._zip.open("manifest") as fh:
-                self.manifest = json.loads(fh.read().decode("utf-8"))
+                self.manifest = json.loads(fh.read().decode("utf-8-sig"))
         except KeyError:
             fail(f"{name}: missing manifest entry inside zip", EXIT_DATA_ERR)
-        except json.JSONDecodeError as exc:
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             fail(f"{name}: manifest is not valid JSON: {exc}", EXIT_DATA_ERR)
         self._validate_manifest(
             expected_blocksize,
@@ -1146,10 +1148,6 @@ class Extractor:
     ) -> None:
         entry = self.resolver.lookup_file(snapshot_id, abs_path)
         refs = self.resolver.block_refs(entry.blockset_id, entry.full_size)
-        if not refs:
-            # Zero-byte file: opener still needs to create the destination,
-            # but there is nothing to fetch, decrypt, hash, or write.
-            return
         digest = hashlib.new(self.file_hash_algo) if self.file_hash_algo else None
         bytes_written = 0
         for ref in refs:
@@ -1228,29 +1226,17 @@ def _ensure_private_dir(path: Path) -> None:
 def _atomic_writer(dest: Path):
     """Yield a writer for ``dest``; commit-on-success, unlink-on-failure.
 
-    Stages bytes through a sibling ``<dest>.partial`` file (mode 0600) and
+    Stages bytes through a unique sibling file (mode 0600) and
     atomically renames into place only after the body completes without
     raising. If the body raises (including ``SystemExit`` from ``fail()``),
     the partial file is closed and unlinked so a glob-mode operator does
     not have to clean up after a mid-batch failure.
     """
     _ensure_private_dir(dest.parent)
-    tmp = dest.with_suffix(dest.suffix + ".partial")
     try:
-        tmp.unlink()
-    except FileNotFoundError:
-        pass
+        fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".duplicati-", suffix=".partial")
     except OSError as exc:
-        fail(f"failed to remove stale output partial {tmp}: {exc}", EXIT_OPEN_ERR)
-    # Atomic creation at mode 0600. O_EXCL and O_NOFOLLOW refuse planted
-    # partials and final-component symlinks instead of truncating through them.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(str(tmp), flags, 0o600)
-    except FileExistsError:
-        fail(f"temporary output path already exists: {tmp}", EXIT_OPEN_ERR)
-    except OSError as exc:
-        fail(f"failed to create temporary output path {tmp}: {exc}", EXIT_OPEN_ERR)
+        fail(f"failed to create temporary output for {dest}: {exc}", EXIT_OPEN_ERR)
     fh = os.fdopen(fd, "wb")
     committed = False
     try:
@@ -1489,6 +1475,17 @@ def _load_manifest_for_layout(args: argparse.Namespace) -> dict | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Exit through SystemExit, so that an interrupted restore removes its plaintext partial file.
+    # Later signals are ignored, so that they cannot interrupt that cleanup.
+    def terminate(received: int, _frame: object) -> None:
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(signum, signal.SIG_IGN)
+        sys.exit(128 + received)
+
+    # An ignored signal stays ignored: nohup relies on it.
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(signum) != signal.SIG_IGN:
+            signal.signal(signum, terminate)
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -1510,6 +1507,8 @@ def main(argv: list[str] | None = None) -> int:
             fail("missing --output (use '-' for stdout)", EXIT_USAGE)
         if args.output_dir:
             fail("--output-dir is only valid with --include", EXIT_USAGE)
+        if os.path.isdir(args.output):
+            fail(f"--output {args.output} is a directory", EXIT_USAGE)
 
     # Database open (Cut A semantics).
     conn = open_db(resolve_db_path(args))

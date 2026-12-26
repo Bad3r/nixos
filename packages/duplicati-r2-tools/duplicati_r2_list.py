@@ -39,6 +39,13 @@ from duplicati_r2_common import (
 set_program_name("duplicati-r2-list")
 
 
+def iso_mtime(ticks: int | None) -> str:
+    # FilesetEntry.Lastmodified uses 100 ns ticks since 0001-01-01 UTC.
+    if ticks is None:
+        return "-"
+    return iso_utc((ticks - 621_355_968_000_000_000) // 10_000_000)
+
+
 def cmd_versions(args: argparse.Namespace) -> int:
     conn = open_db(resolve_db_path(args))
     rows = [
@@ -143,7 +150,7 @@ def cmd_ls(args: argparse.Namespace) -> int:
                     "name": r["name"],
                     "type": r["type"],
                     "size": r["size"],
-                    "mtime": iso_utc(r["mtime"]) if r["mtime"] is not None else None,
+                    "mtime": iso_mtime(r["mtime"]) if r["mtime"] is not None else None,
                 }
                 for r in rows
             ],
@@ -156,7 +163,7 @@ def cmd_ls(args: argparse.Namespace) -> int:
         {
             "type": r["type"],
             "size": human_size(r["size"]),
-            "mtime": iso_utc(r["mtime"]),
+            "mtime": iso_mtime(r["mtime"]),
             "name": r["name"],
         }
         for r in rows
@@ -198,7 +205,7 @@ def cmd_stat(args: argparse.Namespace) -> int:
         "snapshot_timestamp": iso_utc(snapshot["Timestamp"]),
         "size": row["size"],
         "hash": row["hash"],
-        "mtime": iso_utc(row["mtime"]),
+        "mtime": iso_mtime(row["mtime"]),
     }
     if args.json:
         print(json.dumps(record, indent=2))
@@ -229,7 +236,7 @@ def cmd_history(args: argparse.Namespace) -> int:
             "timestamp": iso_utc(r["Timestamp"]),
             "is_full_backup": bool(r["IsFullBackup"]),
             "size": r["size"],
-            "mtime": iso_utc(r["mtime"]),
+            "mtime": iso_mtime(r["mtime"]),
         }
         for r in conn.execute(
             """
@@ -323,7 +330,7 @@ def cmd_grep(args: argparse.Namespace) -> int:
 
     if args.json:
         emit_rows(
-            [{"path": r["path"], "size": r["size"], "mtime": iso_utc(r["mtime"])} for r in rows],
+            [{"path": r["path"], "size": r["size"], "mtime": iso_mtime(r["mtime"])} for r in rows],
             [],
             True,
             stream=True,
@@ -332,7 +339,7 @@ def cmd_grep(args: argparse.Namespace) -> int:
     table_rows = [
         {
             "size": human_size(r["size"]),
-            "mtime": iso_utc(r["mtime"]),
+            "mtime": iso_mtime(r["mtime"]),
             "path": r["path"],
         }
         for r in rows

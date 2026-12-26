@@ -48,7 +48,7 @@ stdenvNoCC.mkDerivation {
 
     # Generate a synthetic AES fixture (3 files, sized to exercise the
     # single-block / single-blocklist / multi-blocklist code paths) and a
-    # matching schema-v19 SQLite. The generator uses the same pyAesCrypt
+    # matching schema-v22 SQLite. The generator uses the same pyAesCrypt
     # decryptStream that production code uses, so a successful round-trip
     # validates the whole format implementation end-to-end.
     export FIX_PW=test
@@ -73,6 +73,26 @@ stdenvNoCC.mkDerivation {
       --cache-dir "$work/cache" --output "$work/tiny.out" test /tiny.txt
     test "$(stat -c%s "$work/tiny.out")" -eq 50
     cmp "$work/tiny.out" "$fixture/plaintext/tiny.txt"
+
+    # A zero length with a nonempty file's FullHash must not replace a good restore.
+    empty_db="$work/empty.sqlite"
+    cp "$db" "$empty_db"
+    tiny_id=$(sqlite3 "$empty_db" "SELECT BlocksetID FROM File WHERE Path = '/tiny.txt'")
+    sqlite3 "$empty_db" "UPDATE Blockset SET Length = 0 WHERE ID = $tiny_id"
+    rc=0
+    "$bin" --db "$empty_db" --source "file://$fixture" --passphrase-env FIX_PW \
+      --cache-size 0 --output "$work/tiny.out" test /tiny.txt || rc=$?
+    test "$rc" -eq 65
+    cmp "$work/tiny.out" "$fixture/plaintext/tiny.txt"
+
+    sqlite3 "$empty_db" "
+      DELETE FROM BlocksetEntry WHERE BlocksetID = $tiny_id;
+      UPDATE Blockset SET FullHash = '47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='
+        WHERE ID = $tiny_id;"
+    "$bin" --db "$empty_db" --source "file://$fixture" --passphrase-env FIX_PW \
+      --cache-size 0 --output "$work/empty.out" test /tiny.txt
+    test -f "$work/empty.out"
+    test ! -s "$work/empty.out"
 
     # Multi-block-no-blocklist (4 KiB / 1024 -> 4 BlocksetEntry rows).
     "$bin" --db "$db" --source "file://$fixture" --passphrase-env FIX_PW \
@@ -150,6 +170,11 @@ stdenvNoCC.mkDerivation {
       echo "must not leave a .partial sidecar after EXIT_DATA_ERR" >&2
       exit 1
     }
+    leftovers=$(find "$work" -maxdepth 1 -name '.duplicati-*.partial')
+    if [ -n "$leftovers" ]; then
+      echo "must not leave a .duplicati-*.partial temp file after EXIT_DATA_ERR" >&2
+      exit 1
+    fi
 
     # Missing path -> EXIT_OPEN_ERR (66).
     rc=0

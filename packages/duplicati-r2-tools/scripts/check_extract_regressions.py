@@ -346,7 +346,30 @@ def check_sink_partial_cleanup_not_following_symlink(work: Path) -> None:
         write(b"recovered")
     assert victim.read_text(encoding="utf-8") == "unchanged"
     assert output.read_bytes() == b"recovered"
-    assert not partial.exists()
+    assert partial.is_symlink()
+
+
+def check_output_preserves_siblings(work: Path) -> None:
+    output = work / "out"
+    sibling = work / "out.partial"
+    sibling.write_bytes(b"unrelated")
+    with _atomic_writer(output) as finish_last:
+        finish_last(b"first writer")
+        with _atomic_writer(output) as finish_first:
+            finish_first(b"second writer")
+        assert output.read_bytes() == b"second writer"
+    assert output.read_bytes() == b"first writer"
+    assert sibling.read_bytes() == b"unrelated"
+
+    try:
+        with _atomic_writer(output) as write:
+            write(b"incomplete")
+            raise OSError("interrupted")
+    except OSError as exc:
+        assert str(exc) == "interrupted"
+    assert output.read_bytes() == b"first writer"
+    assert sibling.read_bytes() == b"unrelated"
+    assert not list(work.glob(".duplicati-*.partial"))
 
 
 def check_cache_partial_symlink_not_followed(work: Path) -> None:
@@ -401,10 +424,10 @@ def check_block_hash_before_sink() -> None:
 
 
 def check_volume_manifest_validation() -> None:
-    def zip_bytes(manifest: dict[str, object]) -> bytes:
+    def zip_bytes(manifest_raw: bytes) -> bytes:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
-            zf.writestr("manifest", json.dumps(manifest).encode("utf-8"))
+            zf.writestr("manifest", manifest_raw)
         return buf.getvalue()
 
     valid_manifest = {
@@ -414,11 +437,28 @@ def check_volume_manifest_validation() -> None:
     }
     OpenedVolume(
         "valid.dblock.zip.aes",
-        zip_bytes(valid_manifest),
+        zip_bytes(json.dumps(valid_manifest).encode("utf-8")),
         1024,
         "SHA256",
         "SHA256",
     ).close()
+    OpenedVolume(
+        "bom.dblock.zip.aes",
+        zip_bytes(json.dumps(valid_manifest).encode("utf-8-sig")),
+        1024,
+        "SHA256",
+        "SHA256",
+    ).close()
+
+    expect_exit(
+        EXIT_DATA_ERR,
+        OpenedVolume,
+        "bad-utf8.dblock.zip.aes",
+        zip_bytes(b"\xff\xfe"),
+        1024,
+        "SHA256",
+        "SHA256",
+    )
 
     mismatch_manifest = dict(valid_manifest)
     mismatch_manifest["Blocksize"] = 2048
@@ -426,11 +466,28 @@ def check_volume_manifest_validation() -> None:
         EXIT_DATA_ERR,
         OpenedVolume,
         "mismatch.dblock.zip.aes",
-        zip_bytes(mismatch_manifest),
+        zip_bytes(json.dumps(mismatch_manifest).encode("utf-8")),
         1024,
         "SHA256",
         "SHA256",
     )
+
+
+def check_duplicati_dblock_format() -> None:
+    # These ZIP member names and manifest encoding come from a Duplicati 2.4.1.0 backup.
+    content = b"fixture-data\n"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "manifest",
+            b'\xef\xbb\xbf{"Blocksize":1048576,"BlockHash":"SHA256","FileHash":"SHA256"}',
+        )
+        zf.writestr("g6j9VVbjBNOdDe66PUUhW597BQFOejrXLphuMqUN58s=", content)
+    volume = OpenedVolume("fixture.dblock.zip.aes", buf.getvalue(), 1048576, "SHA256", "SHA256")
+    try:
+        assert volume.block_bytes(hashlib.sha256(content).digest()) == content
+    finally:
+        volume.close()
 
 
 def check_blocklist_lookup_batches_sql_vars() -> None:
@@ -596,7 +653,8 @@ def check_main_normalizes_include_pattern(work: Path) -> None:
           Timestamp INTEGER,
           IsFullBackup INTEGER
         );
-        INSERT INTO Configuration VALUES ('Version', '19');
+        CREATE TABLE Version (ID INTEGER PRIMARY KEY, Version INTEGER NOT NULL);
+        INSERT INTO Version VALUES (1, 19);
         INSERT INTO Fileset VALUES (7, 1700000000, 1);
         """
     )
@@ -801,9 +859,11 @@ def main(argv: list[str] | None = None) -> int:
     check_endpoint_host_strips_pasted_scheme()
     check_private_output_dirs(args.work)
     check_sink_partial_cleanup_not_following_symlink(args.work)
+    check_output_preserves_siblings(args.work)
     check_cache_partial_symlink_not_followed(args.work)
     check_block_hash_before_sink()
     check_volume_manifest_validation()
+    check_duplicati_dblock_format()
     check_blocklist_lookup_batches_sql_vars()
     check_blocksetentry_invalid_hash_exit_code()
     check_include_pattern_normalization()
