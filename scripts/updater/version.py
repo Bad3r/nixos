@@ -7,7 +7,6 @@ from functools import cmp_to_key
 from typing import cast
 
 from .http import JsonArray, fetch_json, fetch_text
-from .nix import run_command
 
 GITHUB_TAGS_PAGE_SIZE = 100
 
@@ -264,31 +263,6 @@ def fetch_github_latest_tag(
     return latest
 
 
-def fetch_npm_version(package: str) -> str:
-    """Fetch the latest version from npm registry.
-
-    Args:
-        package: npm package name
-
-    Returns:
-        Latest version
-
-    """
-    # Try using npm command first
-    try:
-        cmd = ["npm", "view", package, "version"]
-        result = run_command(cmd)
-        return result.stdout.strip()
-    except OSError:
-        # npm command not available, fallback to registry API
-        url = f"https://registry.npmjs.org/{package}/latest"
-        data = fetch_json(url)
-        if not isinstance(data, dict):
-            msg = f"Expected dict from npm registry, got {type(data)}"
-            raise TypeError(msg) from None
-        return cast("str", data["version"])
-
-
 # Parse versions into numeric components for proper comparison
 # Handle versions like "1.0.105", "0.61.0", "2025.11.06-8fe8a63", "v1.0.0"
 def parse_version(v: str) -> tuple[list[int], str]:
@@ -364,20 +338,6 @@ def compare_versions(v1: str, v2: str) -> int:
     # Numeric parts are equal, compare suffix lexicographically
     # No suffix is considered "greater" than having a suffix (1.0.0 > 1.0.0-beta)
     return _compare_suffixes(v1_suffix, v2_suffix)
-
-
-def should_update(current: str, latest: str) -> bool:
-    """Check if an update is needed.
-
-    Args:
-        current: Current version
-        latest: Latest available version
-
-    Returns:
-        True if update is needed
-
-    """
-    return compare_versions(current, latest) < 0
 
 
 def fetch_version_from_text(url: str, pattern: str) -> str:
