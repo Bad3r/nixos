@@ -123,8 +123,15 @@
             start_shell
             wait_for grep -q 'password dummy-two$' "$netrc"
             [ "$(stat -c %a "$netrc")" = 600 ]
-            # Logged out of gh.
+            # A locked keyring: no token, but gh still lists the account.
+            mkdir -p ${homeDirectory}/.config/gh
+            echo 'github.com:' > ${homeDirectory}/.config/gh/hosts.yml
             rm ${homeDirectory}/token
+            start_shell
+            sleep 1
+            grep -q 'password dummy-two$' "$netrc"
+            # Logged out of gh.
+            echo '{}' > ${homeDirectory}/.config/gh/hosts.yml
             start_shell
             wait_for netrc_gone
 
