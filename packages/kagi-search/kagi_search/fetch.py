@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import urllib.parse
 from dataclasses import dataclass
@@ -62,10 +63,10 @@ class Page:
 
 def normalize_url(url: str) -> str:
     """Return the URL ready to request; refuse anything but a plain http(s) URL."""
-    if "\\" in url or any(
+    if "\\" in re.split(r"[?#]", url, maxsplit=1)[0] or any(
         ord(char) <= LAST_CONTROL_CODE_POINT or ord(char) == DELETE_CODE_POINT for char in url
     ):
-        msg = "URLs with whitespace, control characters, or backslashes are refused"
+        msg = "URLs with whitespace, control characters, or a backslash in the address are refused"
         raise InvalidURLError(msg)
     try:
         parts = urllib.parse.urlsplit(url)

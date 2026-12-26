@@ -211,11 +211,11 @@ def _child(  # pragma: no cover - the child
         die_with_parent()
         os.close(read_end)
         if os.getppid() == parent:
-            hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+            soft, hard = resource.getrlimit(resource.RLIMIT_AS)
             limit = (
                 MEMORY_LIMIT_BYTES
-                if hard == resource.RLIM_INFINITY
-                else min(MEMORY_LIMIT_BYTES, hard)
+                if soft == resource.RLIM_INFINITY
+                else min(MEMORY_LIMIT_BYTES, soft)
             )
             resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
             try:

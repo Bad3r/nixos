@@ -102,11 +102,26 @@ class CheckUrlTest(unittest.TestCase):
                     urls.join("https://example.org", given), f"https://example.org{wanted}"
                 )
 
+    def test_join_keeps_empty_segments(self) -> None:
+        """A relative link leaves the empty segments of the page's path alone."""
+        base = "https://a.example/web/https://b.example/dir/page?q=/x"
+        for given, wanted in (
+            ("other", "/web/https://b.example/dir/other"),
+            ("./x//y?z", "/web/https://b.example/dir/x//y?z"),
+            ("../..", "/web/https://"),
+            ("../../..", "/web/https:/"),
+            ("?z", "/web/https://b.example/dir/page?z"),
+            ("/z", "/z"),
+        ):
+            with self.subTest(given=given):
+                self.assertEqual(urls.join(base, given), f"https://a.example{wanted}")
+        self.assertEqual(urls.join("https://a.example", "b"), "https://a.example/b")
+
     def test_join_encodes(self) -> None:
         """What browsers encode is encoded, escapes and the host stay."""
         self.assertEqual(
-            urls.join("https://a.example/", """/"<>^`{}|'[]?"<>^`{}|[]#"<>^`{}|[]"""),
-            "https://a.example/%22%3C%3E%5E%60%7B%7D|'[]?%22%3C%3E^`{}|[]#%22%3C%3E^%60{}|[]",
+            urls.join("https://a.example/", """/"<>^`{}|'[]?"<>^`{}|'[]#"<>^`{}|'[]"""),
+            "https://a.example/%22%3C%3E%5E%60%7B%7D|'[]?%22%3C%3E^`{}|%27[]#%22%3C%3E^%60{}|'[]",
         )
         self.assertEqual(
             urls.join("https://a.example/", "https://bücher.example/a b/é%2F?q=ü&r=[1]#ö"),

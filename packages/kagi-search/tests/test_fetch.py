@@ -38,6 +38,13 @@ class AddressTest(unittest.TestCase):
                     fetch.fetch_page(url)
             request.assert_not_called()
 
+    def test_a_backslash_in_the_query_is_encoded(self) -> None:
+        """Only one before the query can change the host or the path."""
+        self.assertEqual(
+            fetch.normalize_url("https://example.com/a?p=b\\c#d\\e"),
+            "https://example.com/a?p=b%5Cc#d%5Ce",
+        )
+
 
 TRICKLE_BYTES = 80
 TRICKLE_STEP = 0.05

@@ -707,7 +707,7 @@ def _shoot(
     image = Path(str(request["workdir"])) / browser.SCREENSHOT
     taken = _capture(page, image, until, full=request["screenshot"] == "full")
     _verify(page, policy, document)
-    if len(document) != shown:
+    if policy.blocked is not None or len(document) != shown:
         _discard(image)
         moved = "no screenshot was kept: the page navigated while it was taken"
         return {"screenshot": False, "warnings": [moved]}

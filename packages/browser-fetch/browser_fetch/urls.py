@@ -101,9 +101,9 @@ def request_host(url: str) -> str:
 
 
 # The ASCII punctuation that browsers write as it is in each part of a URL.
-_PLAIN_QUERY = "".join(set(string.punctuation) - set('"<>'))
-_PLAIN_FRAGMENT = "".join(set(_PLAIN_QUERY) - {"`"})
-_PLAIN_PATH = "".join(set(_PLAIN_QUERY) - set("^`{}"))
+_PLAIN_QUERY = "".join(set(string.punctuation) - set("\"'<>"))
+_PLAIN_FRAGMENT = "".join(set(string.punctuation) - set('"<>`'))
+_PLAIN_PATH = "".join(set(_PLAIN_FRAGMENT) - set("^{}"))
 
 # A path segment of one or two dots.
 _DOTS = re.compile(r"(?:^|(?<=/))(?:\.|%2e){1,2}(?=/|$)", re.IGNORECASE)
@@ -177,7 +177,13 @@ def join(base: str, location: str) -> str:
     Its dot segments are resolved, and what browsers encode is encoded: spaces,
     non-ASCII characters and some punctuation.
     """
-    parts = urlsplit(urljoin(base, _plain(location)))
+    location = _plain(location)
+    parts = urlsplit(urljoin(base, location))
+    relative = urlsplit(location)
+    if relative.path[:1] not in {"", "/"} and not relative.scheme:
+        # urljoin drops the empty segments of the path it puts together here.
+        folder = urlsplit(base).path.rpartition("/")[0]
+        parts = parts._replace(path=f"{folder}/{relative.path}")
     path, query, fragment = (
         quote(part, safe=safe, errors="surrogateescape")
         for part, safe in (
