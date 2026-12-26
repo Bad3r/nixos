@@ -142,6 +142,8 @@ let
           };
           "/nix/var/nix" = "read";
           "/run/user/1000/bus" = "read";
+          # Nix's GitHub credentials; without them private flake inputs fail with a 404.
+          "${osConfig.nix.settings.netrc-file}" = "read";
           "/data/git" = "read";
           "/data/projects" = "write";
           # Codex creates an empty .git in a writable root without one, and a killed

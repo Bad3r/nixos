@@ -59,7 +59,10 @@ in
         desktopEnabled: telemetry:
         import ./_settings.nix {
           inherit telemetry;
-          osConfig.programs = mkPrograms desktopEnabled;
+          osConfig = {
+            nix.settings.netrc-file = "/run/user/1000/nix-netrc";
+            programs = mkPrograms desktopEnabled;
+          };
           configDir = "/home/codex-config-check/.config/codex";
           cacheHome = "/home/codex-config-check/.cache";
           profileDirectory = "/etc/profiles/per-user/codex-config-check";
