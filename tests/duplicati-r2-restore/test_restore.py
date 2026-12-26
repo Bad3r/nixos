@@ -1,0 +1,119 @@
+# Copyright (c) 2026 Bad3r
+# ruff: noqa: PT009 -- the suite uses the standard-library unittest runner.
+
+"""Exercise the restore wrapper with generated manifests, SQLite files and a recording CLI."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import TypedDict
+
+SUBJECT = Path(__file__).resolve().parents[2] / "scripts/duplicati/duplicati-r2-restore.sh"
+
+
+class _Call(TypedDict):
+    endpoint: str
+    argv: list[str]
+
+
+class RestoreTests(unittest.TestCase):
+    """Run the wrapper as the current user with a private destination and environment."""
+
+    def setUp(self) -> None:
+        """Isolate every path used by the wrapper and its subprocesses."""
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.config = self.root / "config.json"
+        self.settings = self.root / "fixture.env"
+        self.calls = self.root / "calls.jsonl"
+        self.destination = self.root / "output"
+        self._write_settings("R2_S3_ENDPOINT=fixture.invalid")
+        self._write_target({})
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        cli = bindir / "duplicati-cli"
+        cli.write_text(
+            f"#!{shutil.which('bash')}\n"
+            """jq -cn --arg endpoint "$AWS_ENDPOINT_URL" --args """
+            """'{endpoint: $endpoint, argv: $ARGS.positional}' -- "$@" >>"$CALLS"\n"""
+        )
+        cli.chmod(0o700)
+        self.env = {
+            "PATH": f"{bindir}:{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "TMPDIR": str(self.root),
+            "CALLS": str(self.calls),
+            "DUPLICATI_R2_CONFIG": str(self.config),
+            "DUPLICATI_R2_LOCK_DIR": str(self.root / "locks"),
+        }
+        # As in the repair suite, substitute only the root check in a private copy.
+        guard = "if [[ ${EUID:-$(id -u)} -ne 0 ]]; then"
+        source = SUBJECT.read_text()
+        self.assertEqual(source.splitlines().count(guard), 1)
+        self.subject = self.root / "restore.sh"
+        self.subject.write_text(source.replace(guard + "\n", "if false; then\n"))
+
+    def _write_settings(self, *endpoints: str) -> None:
+        self.settings.write_text(
+            "AWS_ACCESS_KEY_ID=fixture\nAWS_SECRET_ACCESS_KEY=fixture\n"
+            "DUPLICATI_PASSPHRASE=fixture\n" + "\n".join(endpoints) + "\n"
+        )
+
+    def _write_target(self, target: dict[str, object]) -> None:
+        self.config.write_text(
+            json.dumps(
+                {
+                    "hostname": "test-host",
+                    "bucket": "test-bucket",
+                    "stateDir": str(self.state),
+                    "environmentFile": str(self.settings),
+                    "targets": {"photos": target},
+                }
+            )
+        )
+
+    def _restore(self, *options: str, expected: int = 0) -> str:
+        result = subprocess.run(
+            [
+                "bash",
+                self.subject,
+                "--restore-path",
+                self.destination,
+                "--chown",
+                "none",
+                *options,
+                "photos",
+                ".*",
+            ],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, expected, result.stderr + result.stdout)
+        return result.stdout if expected == 0 else result.stderr
+
+    def _last_call(self) -> _Call:
+        return json.loads(self.calls.read_text().splitlines()[-1])
+
+    def test_disabled(self) -> None:
+        """Explicit false blocks the restore before it touches the destination."""
+        self._write_target({"enable": False})
+        self.assertIn("target 'photos' is disabled", self._restore(expected=66))
+        self.assertFalse(self.calls.exists())
+        self.assertFalse(self.destination.exists())
+        enabled_targets: list[dict[str, object]] = [{}, {"enable": None}, {"enable": True}]
+        for target in enabled_targets:
+            self._write_target(target)
+            self._restore()
+            self.assertEqual(self._last_call()["argv"][0], "restore")
+            self.calls.unlink()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

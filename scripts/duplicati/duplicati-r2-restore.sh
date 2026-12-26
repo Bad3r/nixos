@@ -307,7 +307,7 @@ if ! jq -e --arg slug "$slug" '.targets[$slug]' "$config_path" >/dev/null 2>&1; 
 	exit 66
 fi
 
-target_enabled=$(jq -r --arg slug "$slug" '.targets[$slug].enable // true' "$config_path")
+target_enabled=$(jq -r --arg slug "$slug" '.targets[$slug].enable | if . == null then true else . end' "$config_path")
 if [[ $target_enabled != "true" ]]; then
 	echo "target '$slug' is disabled (enable: $target_enabled). Refusing to restore." >&2
 	exit 66
