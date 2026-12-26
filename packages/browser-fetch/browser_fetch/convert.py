@@ -142,6 +142,7 @@ class _Spans(HTMLParser):
         self._text = text
         self._stack: list[str] = []
         self._start = 0
+        self._closing = False
 
     def _offset(self) -> int:
         line, column = self.getpos()
@@ -167,8 +168,15 @@ class _Spans(HTMLParser):
             while self._stack.pop() != tag:
                 pass
             if not self._stack:
-                end = self._text.find(">", self._offset())
-                self.spans.append((self._start, len(self._text) if end < 0 else end + 1))
+                self._closing = True
+
+    @override
+    def parse_endtag(self, i: int) -> int:
+        end = super().parse_endtag(i)
+        if end >= 0 and self._closing:
+            self._closing = False
+            self.spans.append((self._start, self._offset() + (end - i)))
+        return end
 
     def close_spans(self) -> list[tuple[int, int]]:
         """Return the spans, an unclosed element running to the end."""

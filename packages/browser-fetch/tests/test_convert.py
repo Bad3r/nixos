@@ -115,6 +115,24 @@ class HtmlTest(unittest.TestCase):
             with self.subTest(html=html):
                 self.assertEqual(convert.strip_dropped(html), expected)
 
+    def test_dropped_end_tag_with_gt_in_attribute(self) -> None:
+        """End tags with '>' inside quoted attributes drop the whole closing tag."""
+        for html, expected in (
+            ('<noscript>x</noscript foo="a > b"><p>keep</p>', "<p>keep</p>"),
+            ("<iframe>x</iframe foo='a > b'><p>keep</p>", "<p>keep</p>"),
+            ('<template>x</template foo="a > b"><p>keep</p>', "<p>keep</p>"),
+            (
+                '<p>1</p>\r\n<noscript>x</noscript foo="a\n> b"><p>keep</p>',
+                "<p>1</p>\r\n<p>keep</p>",
+            ),
+            (
+                '<template><noscript>x</noscript foo="a > b"></template foo="c > d"><p>keep</p>',
+                "<p>keep</p>",
+            ),
+        ):
+            with self.subTest(html=html):
+                self.assertEqual(convert.strip_dropped(html), expected)
+
     def test_markdown(self) -> None:
         """Headings, links and lists survive."""
         markdown = convert.html_to_markdown(
