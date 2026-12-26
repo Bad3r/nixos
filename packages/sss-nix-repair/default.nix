@@ -132,6 +132,7 @@ writeShellApplication {
 
         VERIFY_LOG="$TMP_DIR/verify.log"
         BAD_PATHS="$TMP_DIR/bad-paths.txt"
+        STORE_LOST="$TMP_DIR/store-lost"
         USER_GENS="$TMP_DIR/user-generations.txt"
         SYSTEM_GENS="$TMP_DIR/system-generations.txt"
         ALL_USER_GENS="$TMP_DIR/all-user-generations.txt"
@@ -142,7 +143,7 @@ writeShellApplication {
 
         # shellcheck disable=SC2329
         cleanup() {
-          rm -f "$VERIFY_LOG" "$BAD_PATHS" "$USER_GENS" "$SYSTEM_GENS" "$ALL_USER_GENS" "$ALL_SYSTEM_GENS" "$USER_DELETE_FILE" "$SYSTEM_DELETE_FILE" "$ROOTS_TMP"
+          rm -f "$VERIFY_LOG" "$BAD_PATHS" "$STORE_LOST" "$USER_GENS" "$SYSTEM_GENS" "$ALL_USER_GENS" "$ALL_SYSTEM_GENS" "$USER_DELETE_FILE" "$SYSTEM_DELETE_FILE" "$ROOTS_TMP"
           rmdir "$TMP_DIR" 2>/dev/null || true
         }
 
@@ -196,11 +197,14 @@ writeShellApplication {
             } | sort -u |
               while IFS= read -r damaged; do
                 # Without sudo: a failed password prompt must not count as damage.
+                # These checks go through the Nix daemon, unlike the repair, and
+                # fail for healthy paths while it is away. So only a second failure
+                # counts, and none does when the store could not be reached.
+                nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 && continue
+                nix store info </dev/null >/dev/null 2>&1 || : > "$STORE_LOST"
                 nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 || printf '%s\n' "$damaged"
               done > "$BAD_PATHS"
-            # These checks go through the Nix daemon, unlike the repair. Without it,
-            # also when it stopped halfway, healthy paths look damaged.
-            if ! nix store info >/dev/null 2>&1; then
+            if [ -e "$STORE_LOST" ] || ! nix store info >/dev/null 2>&1; then
               warn "the Nix store cannot be reached without sudo; repaired paths were not checked"
               : > "$BAD_PATHS"
               if [ "$VERIFY_RC" -eq 0 ]; then

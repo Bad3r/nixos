@@ -121,3 +121,37 @@ grep -Fq 'the Nix store cannot be reached without sudo' "$test_root/output" || f
 if grep -Fq 'Corrupted user generations' "$test_root/output"; then fail 'an unreachable daemon marked generations as corrupted'; fi
 [[ -L $profile-3-link ]] || fail 'a generation was deleted without a reachable daemon'
 printf 'PASS no generation counts as corrupted while the daemon is unreachable\n'
+
+# Stands in for a connection that breaks once, and for a daemon that is back
+# before the checks end. Generation 3 is damaged, generation 4 is healthy.
+for lost in no yes; do
+	cat >"$test_root/bin/nix-store" <<EOF
+#!$(command -v bash)
+if [[ "\$*" == "--verify-path $cached" && ! -e "$test_root/broke" ]]; then
+	touch "$test_root/broke"
+	exit 1
+fi
+exec $(PATH=${PATH#*:} command -v nix-store) "\$@"
+EOF
+	cat >"$test_root/bin/nix" <<EOF
+#!$(command -v bash)
+if [[ "\$*" == "store info" && $lost == yes && -e "$test_root/broke" && ! -e "$test_root/back" ]]; then
+	touch "$test_root/back"
+	exit 1
+fi
+exec $(PATH=${PATH#*:} command -v nix) "\$@"
+EOF
+	chmod +x "$test_root/bin/nix-store" "$test_root/bin/nix"
+	rm -f "$test_root/broke"
+	hash -r
+	repair 1
+	[[ -e $test_root/broke ]] || fail 'the check of the healthy generation did not break'
+	if grep -Fxq "  $cached" "$test_root/output"; then fail 'a broken connection marked a healthy path as damaged'; fi
+	if [[ $lost == yes ]]; then
+		grep -Fq 'the Nix store cannot be reached without sudo' "$test_root/output" || fail 'a daemon that came back was not reported'
+		if grep -Fq 'Corrupted user generations' "$test_root/output"; then fail 'a generation was marked during an outage'; fi
+	else
+		grep -Fxq ':: Corrupted user generations: 3' "$test_root/output" || fail 'the damaged generation was not listed'
+	fi
+done
+printf 'PASS a connection that breaks for a moment marks no healthy generation\n'
