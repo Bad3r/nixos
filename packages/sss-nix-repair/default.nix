@@ -132,6 +132,7 @@ writeShellApplication {
 
         VERIFY_LOG="$TMP_DIR/verify.log"
         BAD_PATHS="$TMP_DIR/bad-paths.txt"
+        STORE_LOST="$TMP_DIR/store-lost"
         USER_GENS="$TMP_DIR/user-generations.txt"
         SYSTEM_GENS="$TMP_DIR/system-generations.txt"
         ALL_USER_GENS="$TMP_DIR/all-user-generations.txt"
@@ -142,7 +143,7 @@ writeShellApplication {
 
         # shellcheck disable=SC2329
         cleanup() {
-          rm -f "$VERIFY_LOG" "$BAD_PATHS" "$USER_GENS" "$SYSTEM_GENS" "$ALL_USER_GENS" "$ALL_SYSTEM_GENS" "$USER_DELETE_FILE" "$SYSTEM_DELETE_FILE" "$ROOTS_TMP"
+          rm -f "$VERIFY_LOG" "$BAD_PATHS" "$STORE_LOST" "$USER_GENS" "$SYSTEM_GENS" "$ALL_USER_GENS" "$ALL_SYSTEM_GENS" "$USER_DELETE_FILE" "$SYSTEM_DELETE_FILE" "$ROOTS_TMP"
           rmdir "$TMP_DIR" 2>/dev/null || true
         }
 
@@ -184,28 +185,31 @@ writeShellApplication {
             run_cmd sudo nix-store --verify --check-contents --repair
           else
             sudo nix-store --verify --check-contents --repair 2>&1 | tee "$VERIFY_LOG" || VERIFY_RC=$?
-            # The checks below go through the Nix daemon, unlike the repair. Without
-            # it, every path would look damaged.
-            if ! nix store info >/dev/null 2>&1; then
+            # Nix reports neither a failed rebuild nor its exit status, so check
+            # every path that it found damaged again.
+            # Nix reports a path that it drops from its database only once, so
+            # check the generations' own paths every time.
+            {
+              sed -nE "s/.*path '([^']*)' (was modified|disappeared).*/\\1/p" "$VERIFY_LOG"
+              for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
+                readlink "$link" || true
+              done
+            } | sort -u |
+              while IFS= read -r damaged; do
+                # Without sudo: a failed password prompt must not count as damage.
+                # These checks go through the Nix daemon, unlike the repair, and
+                # fail for healthy paths while it is away. So only a second failure
+                # counts, and none does when the store could not be reached.
+                nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 && continue
+                nix store info </dev/null >/dev/null 2>&1 || : > "$STORE_LOST"
+                nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 || printf '%s\n' "$damaged"
+              done > "$BAD_PATHS"
+            if [ -e "$STORE_LOST" ] || ! nix store info >/dev/null 2>&1; then
               warn "the Nix store cannot be reached without sudo; repaired paths were not checked"
+              : > "$BAD_PATHS"
               if [ "$VERIFY_RC" -eq 0 ]; then
                 VERIFY_RC=1
               fi
-            else
-              # Nix reports neither a failed rebuild nor its exit status, so check
-              # every path that it found damaged again.
-              # Nix reports a path that it drops from its database only once, so
-              # check the generations' own paths every time.
-              {
-                sed -nE "s/.*path '([^']*)' (was modified|disappeared).*/\\1/p" "$VERIFY_LOG"
-                for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
-                  readlink "$link" || true
-                done
-              } | sort -u |
-                while IFS= read -r damaged; do
-                  # Without sudo: a failed password prompt must not count as damage.
-                  nix-store --verify-path "$damaged" </dev/null >/dev/null 2>&1 || printf '%s\n' "$damaged"
-                done > "$BAD_PATHS"
             fi
             if [ -s "$BAD_PATHS" ] && [ "$VERIFY_RC" -eq 0 ]; then
               VERIFY_RC=1

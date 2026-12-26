@@ -49,6 +49,11 @@ class RenderTest(unittest.TestCase):
             ],
         )
 
+    def test_a_links_url_is_the_one_a_browser_requests(self) -> None:
+        """Characters that a URL cannot hold are encoded, so the link can be clicked."""
+        page = html("https://a.org/dir/page", '<a href="My File.pdf">File</a>')
+        self.assertEqual(render.render(page).links, ["https://a.org/dir/My%20File.pdf"])
+
     def test_structure(self) -> None:
         """Headings, lists, tables, and preformatted text keep their shape."""
         page = html(
