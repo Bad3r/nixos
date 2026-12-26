@@ -81,11 +81,25 @@ def pypi(name: str, version: str | None = None) -> dict[str, Any]:
     return cast("dict[str, Any]", fetch_json(f"https://pypi.org/pypi/{path}/json"))
 
 
-def sdist(release_files: list[dict[str, Any]]) -> dict[str, Any]:
-    """Return the source distribution among a release's files."""
+def _find_sdist(
+    release_files: list[dict[str, Any]], *, exact_pin: bool = False
+) -> dict[str, Any] | None:
+    """Prefer an available sdist, allowing a yanked fallback for an exact dependency."""
+    yanked = None
     for entry in release_files:
         if entry.get("packagetype") == "sdist":
-            return entry
+            if not entry.get("yanked"):
+                return entry
+            if yanked is None:
+                yanked = entry
+    return yanked if exact_pin else None
+
+
+def sdist(release_files: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the source distribution for an exact dependency."""
+    entry = _find_sdist(release_files, exact_pin=True)
+    if entry is not None:
+        return entry
     msg = "The release has no source distribution"
     raise RuntimeError(msg)
 
@@ -142,7 +156,9 @@ def paired_library(browsers: list[str], floor: str) -> tuple[str, str, str] | No
     for version in versions:
         if (_stable(version) or ()) < lowest or browsers[0] in found:
             break
-        entry = sdist(cast("list[dict[str, Any]]", data["releases"][version]))
+        entry = _find_sdist(cast("list[dict[str, Any]]", data["releases"][version]))
+        if entry is None:
+            continue
         pin = _member_json(str(entry["url"]), f"camoucat-{version}/camoucat_pin/browser-pin.json")
         for browser in browsers:
             if pin.get("tag") == f"v{browser}":
@@ -162,13 +178,18 @@ def pinned_release(name: str, version: str) -> tuple[dict[str, Any], dict[str, A
 def newest_below(name: str, ceiling: tuple[int, ...]) -> tuple[str, str]:
     """Return the newest stable release below ceiling and its sdist sha256."""
     data = pypi(name)
-    versions = [
-        v
-        for v in cast("dict[str, Any]", data["releases"])
-        if (parsed := _stable(v)) is not None and parsed < ceiling
-    ]
-    version = max(versions, key=lambda v: _stable(v) or ())
-    entry = sdist(cast("list[dict[str, Any]]", data["releases"][version]))
+    candidates: list[tuple[tuple[int, ...], str, dict[str, Any]]] = []
+    for version, files in cast("dict[str, list[dict[str, Any]]]", data["releases"]).items():
+        parsed = _stable(version)
+        if parsed is None or parsed >= ceiling:
+            continue
+        entry = _find_sdist(files)
+        if entry is not None:
+            candidates.append((parsed, version, entry))
+    if not candidates:
+        msg = f"No stable {name} release with a source distribution below {ceiling}"
+        raise RuntimeError(msg)
+    _, version, entry = max(candidates, key=lambda item: item[0])
     return version, str(entry["digests"]["sha256"])
 
 
