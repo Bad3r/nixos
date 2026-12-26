@@ -419,8 +419,7 @@ def _follow(run: _Fetch, url: str, target: str) -> Page:
             location = (response.header("location") or "").strip()
             if not location:
                 return Page("http_error", url, response.status, final_url=current)
-            # Servers send raw spaces, which browsers encode and curl refuses.
-            following = urljoin(current, location.replace(" ", "%20"))
+            following = urls.escape(urljoin(current, location))
             if urls.redirect_allowed(current, following):
                 current = following
                 continue

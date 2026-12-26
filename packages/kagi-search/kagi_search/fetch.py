@@ -134,7 +134,7 @@ def _page(target: str, fetched: browser_fetch.Page, warnings: list[str]) -> Page
         final,
         content_type,
         body,
-        redirected=urls.canonical(final) != urls.canonical(target),
+        redirected=urls.canonical(final, decode=False) != urls.canonical(target, decode=False),
         data=data,
         cut=cut,
         warnings=tuple(warnings),

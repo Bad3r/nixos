@@ -100,7 +100,9 @@ def _known(encoding: str | None) -> str | None:
         return None
     try:
         name = codecs.lookup(encoding).name
-    except LookupError:
+        # Names such as base64 are codecs that do not decode to text.
+        b"x".decode(name, errors="replace")
+    except LookupError, UnicodeError, ValueError:
         return None
     return "cp1252" if name in _WINDOWS_1252 else name
 

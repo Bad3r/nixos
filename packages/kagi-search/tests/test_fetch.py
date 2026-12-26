@@ -67,6 +67,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             "/ftp": "ftp://example.test/x",
             "/fine": "/page",
             "/space": "/my page",
+            "/accent": "/caf\u00e9".encode().decode("latin-1"),
+            "/a%2Fb": "/a/b",
             "/hop-space": f"http://localhost:{host.rsplit(':', 1)[-1]}/my page",
             "/hop-long": f"http://localhost:{host.rsplit(':', 1)[-1]}/{LONG_PATH}",
         }
@@ -205,6 +207,8 @@ class FetchTest(unittest.TestCase):
             ("/fine", f"{self.base}/page"),
             ("/hop", f"{other}/page"),
             ("/space", f"{self.base}/my%20page"),
+            ("/accent", f"{self.base}/caf%C3%A9"),
+            ("/a%2Fb", f"{self.base}/a/b"),
             ("/hop-space", f"{other}/my%20page"),
             ("/hop-long", f"{other}/{LONG_PATH}"),
         ):

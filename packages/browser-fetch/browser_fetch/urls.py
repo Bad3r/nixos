@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import string
 from urllib.parse import SplitResult, quote, unquote, urlsplit, urlunsplit
 
 import idna
@@ -130,6 +131,16 @@ def check_url(url: str, max_length: int | None = MAX_URL_LENGTH) -> str:
 
 # What stays unescaped once a path or query is decoded and encoded again.
 _KEEP = "/!$&'()*+,;=:@~-._"
+
+
+def escape(url: str) -> str:
+    """The URL with spaces and non-ASCII characters encoded, as browsers do for a Location."""
+    parts = urlsplit(url)
+    path, query, fragment = (
+        quote(part, safe=string.punctuation, errors="surrogateescape")
+        for part in (parts.path, parts.query, parts.fragment)
+    )
+    return urlunsplit(parts._replace(path=path, query=query, fragment=fragment))
 
 
 def canonical(url: str, *, decode: bool = True) -> str:

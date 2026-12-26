@@ -57,7 +57,7 @@ A service ref whose answer named no page, such as a `finance` one, goes back to 
 
 Search uses Kagi; `open`, `click`, `find`, and `screenshot` fetch pages as [browser-fetch](../browser-fetch/README.md) does, loopback and private addresses included ([fetcher](../../../packages/kagi-search/kagi_search/fetch.py)).
 Each fetch carries the cookie jar's cookies for its site, follows browser-fetch's proxy rules, and moves to Camoucat for a bot challenge or a page its scripts build.
-A redirect is followed to any host.
+A redirect is followed to any host; a session cookie set on the way does not reach the pages after a change of host.
 A fetch ends after 100 seconds, or 10 seconds before the call's own 150-second limit, and a body over 32 MiB is refused.
 
 `open`, `click`, and `find` read the first 5 MiB of a larger page.
