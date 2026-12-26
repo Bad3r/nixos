@@ -161,7 +161,8 @@ writeShellApplication {
           continue
         fi
         filepath="''${record#*$'\t'}"
-        if [[ "$filepath" == "''${VIDEO_DIR%/}"/* && -f "$filepath" ]]; then
+        # A scan never yields an empty, `.` or `..` segment.
+        if [[ "$filepath" == "''${VIDEO_DIR%/}"/* && ! "$filepath" =~ /\.{0,2}/ && -f "$filepath" ]]; then
           printf '%s\n' "$record"
         else
           ((removed++)) || true
