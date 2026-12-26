@@ -266,12 +266,12 @@ def fetch_github_latest_tag(
 # Parse versions into numeric components for proper comparison
 # Handle versions like "1.0.105", "0.61.0", "2025.11.06-8fe8a63", "v1.0.0"
 def parse_version(v: str) -> tuple[list[int], str]:
-    """Parse version into numeric parts and suffix."""
-    # Strip 'v' prefix if present
-    v = v.lstrip("v")
+    """Parse version into numeric parts and prerelease suffix."""
+    # Strip 'v' prefix and SemVer build metadata (+...).
+    v = v.lstrip("v").split("+", 1)[0]
 
-    # Split on common separators (-, +, etc) to separate numeric from suffix
-    parts = v.replace("+", "-").split("-", 1)
+    # Split on the first '-' to separate numeric parts from prerelease suffix.
+    parts = v.split("-", 1)
     numeric_str = parts[0]
     suffix = parts[1] if len(parts) > 1 else ""
 
@@ -299,11 +299,23 @@ def _compare_suffixes(v1_suffix: str, v2_suffix: str) -> int:
     """Compare semantic version suffixes after numeric components match."""
     if v1_suffix == v2_suffix:
         return 0
-    if not v1_suffix:
-        return 1
-    if not v2_suffix:
-        return -1
-    return _compare_strings(v1_suffix, v2_suffix)
+    if not v1_suffix or not v2_suffix:
+        return 1 if not v1_suffix else -1
+
+    parts1 = v1_suffix.split(".")
+    parts2 = v2_suffix.split(".")
+    for left, right in zip(parts1, parts2, strict=False):
+        if left == right:
+            continue
+        left_numeric = left.isascii() and left.isdigit()
+        right_numeric = right.isascii() and right.isdigit()
+        if left_numeric and right_numeric:
+            # Valid SemVer numeric identifiers have no leading zeroes.
+            return _compare_ints(len(left), len(right)) or _compare_strings(left, right)
+        if left_numeric != right_numeric:
+            return -1 if left_numeric else 1
+        return _compare_strings(left, right)
+    return _compare_ints(len(parts1), len(parts2))
 
 
 def compare_versions(v1: str, v2: str) -> int:
@@ -335,7 +347,6 @@ def compare_versions(v1: str, v2: str) -> int:
         if result != 0:
             return result
 
-    # Numeric parts are equal, compare suffix lexicographically
     # No suffix is considered "greater" than having a suffix (1.0.0 > 1.0.0-beta)
     return _compare_suffixes(v1_suffix, v2_suffix)
 

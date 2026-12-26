@@ -1,4 +1,4 @@
-_:
+{ inputs, ... }:
 let
   leasesModule =
     {
@@ -71,11 +71,9 @@ let
           in
           {
             description = "Stop ${network.bridge} learning addresses from link-local frames";
-            # A switch starts no unit wanted only by an already plugged device.
-            wantedBy = [
-              "multi-user.target"
-              device
-            ];
+            # Only the device unit pulls this in; workloads-linklocal-existing
+            # handles bridges already present at switch without waiting 90 s on absent ones.
+            wantedBy = [ device ];
             bindsTo = [ device ];
             after = [ device ];
             serviceConfig = {
@@ -85,6 +83,21 @@ let
             # The bridge learns from link-local frames before any prerouting rule sees them.
             script = "echo 1 > /sys/class/net/${network.bridge}/bridge/no_linklocal_learn";
           };
+      };
+
+      existingLinkLocal = lib.optionalAttrs (libvirtNetworks != { }) {
+        workloads-linklocal-existing = {
+          description = "Apply link-local learning policy to already present workload bridges";
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig.Type = "oneshot";
+          script = lib.concatStrings (
+            lib.mapAttrsToList (name: network: ''
+              if [ -e /sys/class/net/${network.bridge}/bridge/no_linklocal_learn ]; then
+                ${config.systemd.package}/bin/systemctl start --no-block workload-linklocal-${name}.service
+              fi
+            '') libvirtNetworks
+          );
+        };
       };
 
       # Guests attach only once the binding is loaded.
@@ -99,7 +112,7 @@ let
     {
       config = lib.mkMerge [
         # Pinned MACs mean nothing if a link-local frame can move them.
-        { systemd.services = lib.mapAttrs' linkLocalUnit libvirtNetworks; }
+        { systemd.services = lib.mapAttrs' linkLocalUnit libvirtNetworks // existingLinkLocal; }
 
         # The table outlives the service, so dropping the last bindLeases
         # network deletes it instead of leaving its rules on the bridge.
@@ -152,4 +165,48 @@ let
 in
 {
   flake.nixosModules."workloads-vms" = leasesModule;
+
+  perSystem =
+    { pkgs, lib, ... }:
+    let
+      fixture = inputs.nixpkgs.lib.nixosSystem {
+        modules = [
+          leasesModule
+          {
+            options.workloads.networks = lib.mkOption { type = lib.types.attrs; };
+            options.workloads.nftables.serviceTables = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+            };
+            config = {
+              nixpkgs.pkgs = pkgs;
+              system.stateVersion = "26.05";
+              workloads.networks.existing = {
+                bridge = "vn-existing";
+                libvirt = {
+                  enable = true;
+                  bindLeases = false;
+                  autostart = false;
+                };
+              };
+            };
+          }
+        ];
+      };
+      services = fixture.config.systemd.services;
+      device = ''sys-subsystem-net-devices-vn\x2dexisting.device'';
+      perBridge = services.workload-linklocal-existing;
+      dispatcher = services.workloads-linklocal-existing;
+    in
+    {
+      checks.workloads-linklocal =
+        assert perBridge.wantedBy == [ device ];
+        assert perBridge.bindsTo == [ device ];
+        assert lib.hasInfix "/sys/class/net/vn-existing/bridge/no_linklocal_learn" perBridge.script;
+        assert lib.elem "multi-user.target" dispatcher.wantedBy;
+        assert lib.hasInfix "if [ -e /sys/class/net/vn-existing/bridge/no_linklocal_learn ]"
+          dispatcher.script;
+        assert lib.hasInfix "start --no-block workload-linklocal-existing.service" dispatcher.script;
+        pkgs.runCommandLocal "workloads-linklocal" { } "touch $out";
+    };
 }

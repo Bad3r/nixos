@@ -53,7 +53,7 @@ def replace_once(
     flags: int = 0,
 ) -> str:
     """Replace exactly one match in default.nix."""
-    updated, count = re.subn(pattern, replacement, text, count=1, flags=flags)
+    updated, count = re.subn(pattern, replacement, text, flags=flags)
     if count != 1:
         msg = f"Expected one {description} match in {PACKAGE_FILE}, found {count}"
         raise RuntimeError(msg)
@@ -105,6 +105,13 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     """Update wappalyzer-next to the latest stable GitHub tag."""
     args = parse_args()
+    # Another updater writes the new version before its build is known to work.
+    with restored_on_error(PACKAGE_FILE):
+        update(args)
+
+
+def update(args: argparse.Namespace) -> None:
+    """Compare the versions, then write and build the latest one."""
     package_text = PACKAGE_FILE.read_text(encoding="utf-8")
     current = current_version(package_text)
     latest = fetch_github_latest_tag_version(OWNER, REPO, prefix="")
@@ -131,12 +138,11 @@ def main() -> None:
         print(f"{PACKAGE_FILE.relative_to(FLAKE_ROOT)} already matches {latest}")
         return
 
-    with restored_on_error(PACKAGE_FILE):
-        replace_text(PACKAGE_FILE, updated)
-        print(f"Updated {PACKAGE_FILE.relative_to(FLAKE_ROOT)} to {latest}")
+    replace_text(PACKAGE_FILE, updated)
+    print(f"Updated {PACKAGE_FILE.relative_to(FLAKE_ROOT)} to {latest}")
 
-        print("Validating package build...")
-        nix_build(PACKAGE_ATTR, no_link=True, capture_output=False)
+    print("Validating package build...")
+    nix_build(PACKAGE_ATTR, no_link=True, capture_output=False)
 
 
 if __name__ == "__main__":

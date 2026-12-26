@@ -44,6 +44,12 @@ fi
 if nh-thin-generations "${args[@]}" --windows invalid; then
 	fail "accepted a nonnumeric window count"
 fi
+for option in --profile --booted --windows --floor --now; do
+	if message=$(nh-thin-generations "${args[@]}" "$option" 2>&1); then
+		fail "accepted $option without a value"
+	fi
+	[[ $message == "nh-thin-generations: $option needs a value" ]] || fail "unclear message for $option: $message"
+done
 preview=$(nh-thin-generations "${args[@]}" --dry-run)
 kept=()
 deleted=()

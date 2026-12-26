@@ -4,18 +4,20 @@
 import json
 import os
 import pwd
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from sbx import export
 
 # Runs the receiver from this source tree, as the launcher does from the store.
 RECEIVER = [
     sys.executable,
-    "-c",
-    "import sys; from sbx.export import main; sys.exit(main(sys.argv[1:]))",
+    "-m",
+    "tests.export_receiver",
     "receive",
 ]
 
@@ -76,6 +78,41 @@ class ExportTest(unittest.TestCase):
             sorted(path.name for path in self.directory.iterdir()),
             ["20261001T000000Z", "20261003T000000Z"],
         )
+
+    def test_concurrent_receiver_preserves_active_copy(self) -> None:
+        """A second receiver must leave the first receiver's in-flight bytes intact."""
+        copy = export.copy_sparse
+
+        def overlap(fd: int, path: Path) -> None:
+            copy(fd, path)
+            other = subprocess.run(
+                [
+                    *RECEIVER,
+                    str(self.directory),
+                    "20261002T000000Z",
+                    "--min-free",
+                    "0",
+                    "--source",
+                    "[]",
+                    f"{fd}:nvram.fd",
+                ],
+                pass_fds=(fd,),
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertTrue(path.is_file(), "second receiver removed the active copy")
+            self.assertEqual(other.returncode, 1, other.stderr)
+            self.assertIn("export in progress", other.stderr)
+
+        with (self.golden / "nvram.fd").open("rb") as nvram:
+            files = [(nvram.fileno(), "nvram.fd")]
+            with patch.object(export, "copy_sparse", overlap):
+                first = export.receive(self.directory, "20261001T000000Z", files, [], 0)
+            self.assertEqual((first / "nvram.fd").read_bytes(), b"vars")
+            retry = export.receive(self.directory, "20261002T000000Z", files, [], 0)
+            self.assertEqual(retry, first)
 
     def test_refusals(self) -> None:
         """A missing golden copy, a FIFO, a link, and the free-space floor stop the export."""

@@ -19,4 +19,5 @@ Expiry and revoke both end it; [vsock grants](../apps/sbx/vsock-grants.md) end i
 `workload-grants.service` owns it and loads it with `add` and `flush chain` only, which keeps the elements; a switch, an `nftables` reload or restart, and a restart of the unit all leave live grants in place and ended ones cut.
 An `nftables` reload propagates to the unit, which recreates the chains when something deleted the table.
 A change to a set's type fails the unit until the table is recreated.
+Clearing the last allow rule revokes the live grants even when a present guest keeps the share helper available.
 With no rule and no present guest declared, the unit empties the set, deletes the marked conntrack entries, and deletes the table and the grant routes instead.
