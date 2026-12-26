@@ -48,8 +48,10 @@ GIT = r"git(?:\s+(?:-[Cc]\s+\S+|-(?![Cc]\s)\S+))*\s+"
 # failed unit or an unreachable manager can exit with the same status.
 ANSWERS = {
     1: (
-        r"grep|rg|egrep|fgrep|diff|cmp|test|\[|pgrep|which|command\s+-v"
+        r"grep|rg|egrep|fgrep|diff|cmp|test|\[|which|command\s+-v"
         rf"|{GIT}(?:diff|grep|check-ignore|merge-base\s+--is-ancestor)"
+        # With a pid file, status 1 can also mean that the file is unreadable.
+        r"|pgrep(?!\s[^|;&]*(?<=\s)(?:-\w*F|--pidfile))"
     ),
     8: r"gh\s+pr\s+checks",
 }
