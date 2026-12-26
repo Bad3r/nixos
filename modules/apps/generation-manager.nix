@@ -142,9 +142,13 @@ let
                     ;;
 
                   rollback)
-                    gens="''${2:-1}"
+                    gens="''${2-1}"
+                    if [[ ! $gens =~ ^[0-9]+$ ]] || ! [ "$gens" -gt 0 ] 2>/dev/null; then
+                      echo "Error: rollback count must be a positive integer: $gens" >&2
+                      exit 1
+                    fi
                     echo -e "''${YELLOW}Rolling back $gens generation(s)...''${NC}"
-                    for _ in $(seq 1 "$gens"); do
+                    for ((remaining = 10#$gens; remaining > 0; remaining--)); do
                       execute_cmd sudo nixos-rebuild switch --rollback
                     done
                     ;;
