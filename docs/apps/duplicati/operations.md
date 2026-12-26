@@ -30,11 +30,13 @@ Show it:
 sops -d --input-type binary --output-type binary secrets/duplicati-config.json | jq
 ```
 
-Create or replace it from a plaintext file.
+Create or replace it without writing the plaintext to disk.
 `--filename-override` makes the `.sops.yaml` rule for the target path select the recipient:
 
 ```bash
-cat > /tmp/manifest.json <<'JSON'
+sops -e --input-type binary --output-type binary \
+  --filename-override secrets/duplicati-config.json \
+  --output secrets/duplicati-config.json /dev/stdin <<'JSON'
 {
   "bucket": "<bucket>",
   "targets": {
@@ -47,26 +49,19 @@ cat > /tmp/manifest.json <<'JSON'
   "verify": { "onCalendar": "weekly", "samples": 50 }
 }
 JSON
-
-sops -e --input-type binary --output-type binary \
-  --filename-override secrets/duplicati-config.json \
-  /tmp/manifest.json > secrets/duplicati-config.json
-rip /tmp/manifest.json
 ```
 
 ## Change a target
 
-1. Set `filter` to a `jq` expression from the sections below, and apply it:
+1. Set `filter` to a `jq` expression from the sections below, and apply it.
+   A failed decryption or filter leaves the encrypted file as it was:
 
    ```bash
-   tmp=$(mktemp -d)
-   sops -d --input-type binary --output-type binary \
-     secrets/duplicati-config.json > "$tmp/manifest.json"
-   jq "$filter" "$tmp/manifest.json" > "$tmp/manifest.new.json"
-   sops -e --input-type binary --output-type binary \
-     --filename-override secrets/duplicati-config.json \
-     "$tmp/manifest.new.json" > secrets/duplicati-config.json
-   rip "$tmp"
+   manifest=$(sops -d --input-type binary --output-type binary \
+     secrets/duplicati-config.json | jq -e "$filter") &&
+     sops -e --input-type binary --output-type binary \
+       --filename-override secrets/duplicati-config.json \
+       --output secrets/duplicati-config.json /dev/stdin <<< "$manifest"
    ```
 
 2. Check a new schedule:
