@@ -34,6 +34,7 @@ writeShellApplication {
     QUIET=false
     SHUFFLE=false
     VIDEO_DIR=""
+    PATH_SET=false
     MIN=""
     MAX=""
 
@@ -108,11 +109,20 @@ writeShellApplication {
           exit 0
           ;;
         -p|--path)
+          if [[ $# -lt 2 ]]; then
+            echo -e "''${RED}Error: $1 requires a directory argument''${NC}" >&2
+            exit 1
+          fi
           VIDEO_DIR="$2"
+          PATH_SET=true
           shift 2
           ;;
         -s|--shuffle) SHUFFLE=true; shift ;;
         -d|--duration)
+          if [[ $# -lt 2 ]]; then
+            echo -e "''${RED}Error: $1 requires a duration range argument''${NC}" >&2
+            exit 1
+          fi
           parse_range "$2"
           shift 2
           ;;
@@ -126,7 +136,9 @@ writeShellApplication {
     done
 
     # Fallback chain: --path > $VID_DIR > $PWD
-    VIDEO_DIR="''${VIDEO_DIR:-''${VID_DIR:-$PWD}}"
+    if [[ "$PATH_SET" == false ]]; then
+      VIDEO_DIR="''${VID_DIR:-$PWD}"
+    fi
 
     # Validate directory
     if [[ ! -d "$VIDEO_DIR" ]]; then

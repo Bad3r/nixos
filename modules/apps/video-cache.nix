@@ -362,6 +362,30 @@ in
               exit 1
             fi
 
+            # 7. Missing option values and explicit empty paths fail cleanly.
+            for flag in -p --path -d --duration; do
+              if "$subject" "$flag" >missing-flag.out 2>missing-flag.err; then
+                echo "$flag without a value unexpectedly succeeded" >&2
+                exit 1
+              fi
+              if grep -Fq "unbound variable" missing-flag.err \
+                || ! grep -Fq -- "$flag" missing-flag.err; then
+                echo "$flag without a value failed with an unexpected error" >&2
+                cat missing-flag.err >&2
+                exit 1
+              fi
+            done
+            if VID_DIR="$duration_fixture" "$subject" -p "" --quiet \
+              >empty-path.out 2>empty-path.err; then
+              echo "-p \"\" unexpectedly fell back to VID_DIR" >&2
+              exit 1
+            fi
+            if ! grep -Fq "Directory does not exist" empty-path.err; then
+              echo "-p \"\" failed with an unexpected error" >&2
+              cat empty-path.err >&2
+              exit 1
+            fi
+
             touch "$out"
           '';
     };
