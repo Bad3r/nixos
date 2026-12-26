@@ -15,7 +15,7 @@ from kagi_search import cli, client, fetch, webrun
 from kagi_search.page import Hit
 
 from tests.captured import CAPTURED
-from tests.test_webrun import FakeFetch, FakeRender, FakeSearch, run_main
+from tests.test_webrun import FakeConvert, FakeFetch, FakeRender, FakeSearch, run_main
 
 SESSION = "parity-session"
 EXAMPLE = "https://example.com/"
@@ -47,6 +47,7 @@ class Replay:
         self.search = FakeSearch([])
         self.fetch = FakeFetch(PAGES)
         self.render = FakeRender(ARXIV_PAGES)
+        self.convert = FakeConvert()
         self.logged: list[str] = []
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{webrun.state_name(SESSION)}.json"
@@ -62,6 +63,7 @@ class Replay:
             search=self.search,
             fetch=self.fetch,
             render=self.render,
+            convert=self.convert,
             images=True,
             directory=self.directory,
             now=lambda: stamp,
@@ -230,6 +232,7 @@ class CaptureTest(ParityTestCase):
             search=search,
             fetch=replay.fetch,
             render=replay.render,
+            convert=replay.convert,
             images=True,
             directory=self.directory,
             now=lambda: at(22, 0, 0),

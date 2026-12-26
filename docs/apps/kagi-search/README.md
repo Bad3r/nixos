@@ -29,7 +29,8 @@ Verify that the output lists numbered hits with URLs.
 Each search is one request through browser-fetch's curl-impersonate, with the Camoucat fingerprint's headers and browser-fetch's [proxy rules](../browser-fetch/README.md#proxies); Camoucat never starts.
 The jar is read and written under browser-fetch's profile lock, and every cookie change in Kagi's response is written back to it as a fetch's is.
 No redirect is followed: one to Kagi's sign-in page means the session is gone, one to its challenge is a bot challenge, and any other fails the search with its target.
-While a [login](../browser-fetch/README.md#sign-in-to-a-site) holds the profile, the jar read gives up after browser-fetch's short wait, so the search finds no session.
+A search waits up to 25 seconds while a render or a [login](../browser-fetch/README.md#sign-in-to-a-site) holds the profile.
+After that it finds no session.
 
 ## Claude Code WebSearch
 
@@ -55,17 +56,21 @@ A call that mixes both kinds fails as a whole when either side fails, as one fai
 Page operations on a ref the service minted, such as `turn0image0`, run locally on the page the service's answer named; Codex passes that page in the request's `refs` field, and the emulator keeps it with its own refs.
 A service ref whose answer named no page, such as a `finance` one, goes back to the service.
 
-Search uses Kagi; `open`, `click`, and `find` fetch pages directly, loopback and private addresses included.
-They answer a PDF as not accessible.
-They read only the first 5 MiB of a larger page.
+Search uses Kagi; `open`, `click`, `find`, and `screenshot` fetch pages as [browser-fetch](../browser-fetch/README.md) does, loopback and private addresses included ([fetcher](../../../packages/kagi-search/kagi_search/fetch.py)).
+Each fetch carries the cookie jar's cookies for its site, follows browser-fetch's proxy rules, and moves to Camoucat for a bot challenge or a page its scripts build.
+A redirect is followed to any host; a session cookie set on the way does not reach the pages after a change of host.
+A fetch ends after 100 seconds, or 10 seconds before the call's own 150-second limit, and a body over 32 MiB is refused.
+
+`open`, `click`, and `find` read the first 5 MiB of a larger page.
 A line under the page's header then says at which line it was cut off, and that the line total and `find` stop there.
+They read a PDF as the text browser-fetch converts it to; a PDF without text, such as a scan, has no readable lines.
 
 Codex sees the service's own wording, failures included; the real reasons go to `~/.local/state/kagi-search/web-run.log`.
 The exceptions are a page cut off at 5 MiB and a query the call had no time left to run, which the service has no wording for.
 The query's block says it was not run.
 It stands first in the output with the names of any queries that found nothing, so the output limit cuts neither.
 
-`screenshot` reads PDFs up to 32 MiB and adds the page as an image after the service's text, rendered by PDFium in a child process that bubblewrap confines, with no network and no files but the Nix store, under memory and time limits ([renderer](../../../packages/kagi-search/kagi_search/pdf.py)).
+`screenshot` adds the PDF page as an image after the service's text, rendered by PDFium in a child process that bubblewrap confines, with no network and no files but the Nix store, under memory and time limits ([renderer](../../../packages/kagi-search/kagi_search/pdf.py)).
 The image travels in the response's `content` items, which the patch passes to the model.
 `CODEX_WEB_RUN_IMAGES=0` in Codex's environment turns the images off, and a screenshot then answers as a failed one.
 
@@ -85,8 +90,9 @@ grep -E 'no image of|is not accessible' ~/.local/state/kagi-search/web-run.log |
 
 ## No Kagi session in browser-fetch's profile
 
-`kagi-search` exits 3 when the jar holds no `kagi_session` for `kagi.com`, cannot be read, or stays locked by a login past the wait.
-Close any open login window, then sign in as [Sign in](#sign-in) shows.
+`kagi-search` exits 3 when the jar holds no `kagi_session` for `kagi.com`, cannot be read, or stays locked by a render or a login past the wait.
+If the message says that the profile was busy, close any open login window and try again.
+Otherwise sign in as [Sign in](#sign-in) shows.
 
 ## Kagi rejected the session
 

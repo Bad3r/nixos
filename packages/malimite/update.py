@@ -29,7 +29,7 @@ FLAKE_ROOT, PACKAGE_DIR = bootstrap(__file__, PACKAGE_NAME)
 PACKAGE_FILE = PACKAGE_DIR / "default.nix"
 sys.path.insert(0, str(FLAKE_ROOT / "scripts"))
 
-from updater import JsonObject, calculate_platform_hashes, fetch_json  # noqa: E402
+from updater import JsonObject, calculate_platform_hashes, fetch_json, replace_text  # noqa: E402
 
 
 def current_version(text: str) -> str:
@@ -252,7 +252,7 @@ def main() -> None:
         print_diff(package_text, updated)
         return
 
-    PACKAGE_FILE.write_text(updated, encoding="utf-8")
+    replace_text(PACKAGE_FILE, updated)
     print(f"Updated {PACKAGE_FILE.relative_to(FLAKE_ROOT)} to {latest}")
 
 

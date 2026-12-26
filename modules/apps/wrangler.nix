@@ -39,6 +39,9 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ cfg.package ];
+
+        # Also read by the project-local Wrangler that npx and pnpm run.
+        environment.sessionVariables.WRANGLER_SEND_METRICS = "false";
       };
     };
 in

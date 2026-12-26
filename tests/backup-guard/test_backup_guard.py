@@ -171,6 +171,12 @@ class BackupGuardProperties(unittest.TestCase):
         Path(root, "backups").mkdir()
         # An existing backups/ in a repo is part of the project.
         self.assertFalse(denied(bash("cp config backups/config", cwd=root), DISK_GUARD))
+        self.assertFalse(
+            denied(bash("mkdir -p backups && cp config backups/", cwd=root), DISK_GUARD)
+        )
+        self.assertFalse(
+            denied(bash("mkdir -p backups/new && cp config backups/config", cwd=root), DISK_GUARD)
+        )
         Path(root, "src", "snapshots").mkdir(parents=True)
         self.assertFalse(denied(bash("cp new.snap src/snapshots/new.snap", cwd=root), DISK_GUARD))
         self.assertFalse(denied(bash("cp tsconfig.json backup-cli/", cwd=root), DISK_GUARD))
@@ -235,6 +241,29 @@ class BackupGuardProperties(unittest.TestCase):
             check=True,
         )
         self.assertEqual(quiet.stdout, "")
+
+    def test_backup_advice_preserves_staged_changes(self) -> None:
+        """An index entry can differ from both HEAD and the working file."""
+        reason = GUARD.evaluate(bash("git branch snapshot"))
+        self.assertIn("`git diff --cached --binary --no-textconv --no-ext-diff`", reason)
+        self.assertIn("`git diff --binary --no-textconv --no-ext-diff`", reason)
+        self.assertIn("separate", reason)
+        copy_reason = GUARD.evaluate(bash("cp config config.bak"))
+        self.assertIn("uncommitted", copy_reason)
+
+    def test_editor_filenames_after_double_dash(self) -> None:
+        """An editor can read a file literally named -i.bak."""
+        for command in ("sed -n -e p", "perl -ne 'print'"):
+            with self.subTest(command=command):
+                self.assertFalse(denied(bash(f"{command} -- -i.bak record.txt")))
+                self.assertTrue(denied(bash(f"{command} -i.bak -- -input")))
+
+    def test_double_quoted_line_continuation(self) -> None:
+        """Wrapping a quoted scratch path across source lines preserves the path."""
+        wrapped = TMP.replace("sessions", "ses\\\nsions")
+        self.assertFalse(denied(bash(f'cp report "{wrapped}/report.bak"')))
+        literal = TMP.replace("sessions", "ses\nsions")
+        self.assertTrue(denied(bash(f'cp report "{literal}/report.bak"')))
 
 
 if __name__ == "__main__":

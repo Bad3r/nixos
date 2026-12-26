@@ -196,14 +196,75 @@ git -C "$mirror" fetch -q origin
 git -C "$upstream" branch -D -q topic
 touch -d '2 hours ago' "$mirror/.git/refs/remotes/origin/topic.lock"
 touch "$mirror/.git/refs/remotes/origin/live.lock"
-touch -d '2 hours ago' "$mirror/.git/index.lock"
+touch -d '2 hours ago' "$mirror/.git/logs/HEAD.lock"
+touch -d '2 hours ago' "$mirror/.git/index.lock" "$mirror/.git/HEAD.lock" "$mirror/.git/packed-refs.lock" "$mirror/.git/packed-refs.new"
+mkdir -p "$mirror/.git/objects/info/commit-graphs"
+touch -d '2 hours ago' "$mirror/.git/objects/info/commit-graphs/commit-graph-chain.lock" "$mirror/.git/objects/pack/multi-pack-index.lock"
 sync_ok
 [[ ! -e $mirror/.git/refs/remotes/origin/topic.lock ]] || fail 'stale ref lock survived'
+[[ ! -e $mirror/.git/logs/HEAD.lock ]] || fail 'stale reflog lock survived'
 [[ ! -e $mirror/.git/index.lock ]] || fail 'stale index lock survived'
+[[ ! -e $mirror/.git/HEAD.lock && ! -e $mirror/.git/packed-refs.lock ]] || fail 'stale HEAD or packed-refs lock survived'
+[[ ! -e $mirror/.git/packed-refs.new ]] || fail 'stale packed-refs.new survived'
+[[ -z $(find "$mirror/.git/objects" -name '*.lock') ]] || fail 'stale object lock survived'
 [[ -e $mirror/.git/refs/remotes/origin/live.lock ]] || fail 'fresh ref lock removed'
 git -C "$mirror" rev-parse --verify -q refs/remotes/origin/topic >/dev/null && fail 'pruned branch survived'
 grep -Fq 'removed stale locks' "$case_root/sync.log" || fail 'stale lock removal not logged'
 printf '%s\n' 'ok: stale ref and index locks are cleared and a fresh ref lock is kept'
+
+new_case partial-packs
+touch -d '2 days ago' "$mirror/.git/objects/pack/tmp_pack_stale" "$mirror/.git/objects/pack/tmp_idx_stale"
+touch "$mirror/.git/objects/pack/tmp_pack_live"
+sync_ok
+[[ ! -e $mirror/.git/objects/pack/tmp_pack_stale && ! -e $mirror/.git/objects/pack/tmp_idx_stale ]] || fail 'partial pack survived'
+[[ -e $mirror/.git/objects/pack/tmp_pack_live ]] || fail 'fresh partial pack removed'
+grep -Fq 'removed partial packs' "$case_root/sync.log" || fail 'partial pack removal not logged'
+printf '%s\n' 'ok: old partial packs are cleared and a fresh one is kept'
+
+# The Nix sandbox refuses setgid bits.
+sed 's/chmod g+s/true/; s/delay=15/delay=0/' "$worker" >"$test_root/worker"
+chmod +x "$test_root/worker"
+real_worker="$worker"
+worker="$test_root/worker"
+new_case interrupted-clone
+rm -r "$mirror"
+printf '*.txt filter=stall\n' >"$upstream/.gitattributes"
+printf 'last\n' >"$upstream/zz-last"
+git -C "$upstream" add .gitattributes zz-last
+git -C "$upstream" commit -qm attributes
+git config --global filter.stall.smudge "touch '$case_root/stalled'; sleep 60; cat"
+set -m
+"$worker" "$spec" >"$case_root/sync.log" 2>&1 &
+clone_pid=$!
+set +m
+for _ in {1..100}; do
+	[[ ! -e $case_root/stalled ]] || break
+	sleep 0.1
+done
+[[ -e $case_root/stalled ]] || fail 'the clone did not reach its checkout'
+kill -KILL -- "-$clone_pid"
+wait "$clone_pid" 2>/dev/null || true
+git config --global --remove-section filter.stall
+sync_ok
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after an interrupted clone'
+[[ $(ls -A "$GIT_MIRROR_ROOT") == "$GIT_MIRROR_STAMP_NAME"$'\n'"${mirror##*/}" ]] || fail 'a partial clone was left behind'
+sync_ok
+printf '%s\n' 'ok: an interrupted first clone is repeated'
+
+new_case failed-checkout
+rm -r "$mirror"
+printf '*.txt filter=flaky\n' >"$upstream/.gitattributes"
+git -C "$upstream" add .gitattributes
+git -C "$upstream" commit -qm attributes
+git config --global filter.flaky.required true
+git config --global filter.flaky.smudge "test -e '$case_root/failed' || { touch '$case_root/failed'; exit 1; }; cat"
+sync_ok
+git config --global --remove-section filter.flaky
+grep -Fq 'checkout failed (attempt 1/3)' "$case_root/sync.log" || fail 'the first checkout did not fail'
+[[ $(grep -Fc 'Cloning into' "$case_root/sync.log") == 1 ]] || fail 'a failed checkout repeated the download'
+[[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after a failed checkout'
+printf '%s\n' 'ok: a failed first checkout is repeated without a second download'
+worker="$real_worker"
 
 add_gitlink() {
 	git -C "$upstream" update-index --add --cacheinfo "160000,$(git -C "$upstream" rev-parse HEAD),$1"

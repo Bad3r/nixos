@@ -101,10 +101,14 @@
           gnugrep
           parallel
           syncRepoScript
+          util-linux
         ];
         text = ''
           set -eu
           umask 002
+          # A run started by hand must not hold the lock at a credential prompt.
+          # The empty value keeps git from the SSH_ASKPASS dialog.
+          export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=
           export GIT_MIRROR_ROOT="${cfg.root}"
           export GIT_MIRROR_STAMP_NAME=${lib.escapeShellArg cfg.stampName}
           export GIT_MIRROR_MAX_BACKUPS=${toString cfg.maxBackups}
@@ -124,6 +128,13 @@
             rootRef = "$GIT_MIRROR_ROOT";
             stampRef = "$GIT_MIRROR_STAMP_NAME";
           }}
+
+          # A worker deletes the partial clone it finds, so runs must not overlap.
+          exec 9<"$GIT_MIRROR_ROOT"
+          if ! flock --nonblock 9; then
+            log "waiting for another run"
+            flock 9
+          fi
 
           ${lib.optionalString firefoxDocs.enable ''
             export GIT_MIRROR_FIREFOX_DOCS_REPO_SPEC=${lib.escapeShellArg firefoxDocs.repoSpec}

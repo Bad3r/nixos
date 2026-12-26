@@ -22,7 +22,7 @@ from typing import NoReturn
 DEFAULT_CONFIG = "/run/duplicati-r2/config.json"
 DEFAULT_STATE_DIR = "/var/lib/duplicati-r2"
 SCHEMA_SLUG_RE = re.compile(r"[^A-Za-z0-9_\-]")
-SUPPORTED_SCHEMA_VERSIONS = {"19"}
+SUPPORTED_SCHEMA_VERSIONS = {19, 22}
 # Sentinel BlocksetIDs from Duplicati's Library/Main/Database/LocalDatabase.cs.
 # Used to identify directory and symlink entries that have no row in Blockset.
 FOLDER_BLOCKSET_ID = -100
@@ -96,7 +96,11 @@ def parse_snapshot(value: str | None) -> tuple[str, int | str] | None:
 def iso_utc(epoch: int | None) -> str:
     if epoch is None:
         return "-"
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (
+        datetime.fromtimestamp(epoch, tz=timezone.utc)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
 
 
 def human_size(n: int | None) -> str:
@@ -177,6 +181,17 @@ def resolve_db_path(args: argparse.Namespace) -> str:
     return candidates[0]
 
 
+# The file could not be read now, which says nothing about its content.
+_UNREADABLE = {
+    sqlite3.SQLITE_BUSY,
+    sqlite3.SQLITE_CANTOPEN,
+    sqlite3.SQLITE_IOERR,
+    sqlite3.SQLITE_LOCKED,
+    sqlite3.SQLITE_PERM,
+    sqlite3.SQLITE_READONLY,
+}
+
+
 def open_db(db_path: str) -> sqlite3.Connection:
     if not os.path.exists(db_path):
         fail(f"database not found: {db_path}")
@@ -188,12 +203,20 @@ def open_db(db_path: str) -> sqlite3.Connection:
         fail(f"sqlite open failed for {db_path}: {exc}")
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only = ON")
-    version_row = conn.execute("SELECT Value FROM Configuration WHERE Key = 'Version'").fetchone()
-    if version_row is None:
-        fail(f"{db_path} missing Configuration.Version row", EXIT_DATA_ERR)
-    if str(version_row["Value"]) not in SUPPORTED_SCHEMA_VERSIONS:
+    try:
+        version_row = conn.execute("SELECT Version FROM Version").fetchone()
+    except sqlite3.DatabaseError as exc:
+        # The low byte of an extended result code is its primary code.
+        unreadable = exc.sqlite_errorcode & 0xFF in _UNREADABLE
         fail(
-            f"{db_path} schema version {version_row['Value']!r} is not in supported set {sorted(SUPPORTED_SCHEMA_VERSIONS)}",
+            f"{db_path} cannot read schema version: {exc}",
+            EXIT_OPEN_ERR if unreadable else EXIT_DATA_ERR,
+        )
+    if version_row is None:
+        fail(f"{db_path} missing Version row", EXIT_DATA_ERR)
+    if version_row["Version"] not in SUPPORTED_SCHEMA_VERSIONS:
+        fail(
+            f"{db_path} schema version {version_row['Version']!r} is not in supported set {sorted(SUPPORTED_SCHEMA_VERSIONS)}",
             EXIT_DATA_ERR,
         )
     return conn

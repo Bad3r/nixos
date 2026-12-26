@@ -66,6 +66,24 @@ run_unit 100 verify
 grep -Fq 'Database file does not exist' "$test_root/output" || fail 'verify hid the missing database'
 printf 'PASS verify without a database fails\n'
 
+cp "$test_root/config.json" "$test_root/config.good"
+set_extra_args() {
+	jq --argjson args "$1" '.targets.photos.extraArgs = $args' "$test_root/config.good" >"$test_root/config.json"
+}
+for args in '"--exclude=*.tmp"' '{}' '[1]' '["--exclude=*.tmp",["nested"]]' '["--exclude=a\u0000b"]' false; do
+	set_extra_args "$args"
+	for operation in backup verify; do
+		run_unit 1 "$operation"
+		grep -Fq 'invalid extraArgs for target photos' "$test_root/output" || fail "$operation accepted extraArgs $args"
+		[[ ! -s $test_root/calls ]] || fail "$operation called duplicati-cli with invalid extraArgs"
+	done
+done
+set_extra_args '["--exclude=a\nb", "", "--exclude=*.tmp\n"]'
+run_unit 100 verify
+[[ $(jq -c '.[-2:]' "$test_root/calls") == '["--exclude=a\nb","--exclude=*.tmp\n"]' ]] || fail 'an extra argument was split'
+mv "$test_root/config.good" "$test_root/config.json"
+printf 'PASS extra arguments stay whole and invalid ones are refused\n'
+
 for file in one two three; do
 	head -c 200000 /dev/urandom >"$test_root/source/$file"
 	run_unit 0 backup

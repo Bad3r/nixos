@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from urllib.parse import SplitResult, quote, unquote, urlsplit, urlunsplit
+import string
+from urllib.parse import SplitResult, quote, unquote, urljoin, urlsplit, urlunsplit
 
 import idna
 
@@ -99,17 +100,77 @@ def request_host(url: str) -> str:
     return _ascii_host(urlsplit(url).hostname or "")
 
 
-def check_url(url: str) -> str:
+# The ASCII punctuation that browsers write as it is in each part of a URL.
+_PLAIN_QUERY = "".join(set(string.punctuation) - set("\"'<>"))
+_PLAIN_FRAGMENT = "".join(set(string.punctuation) - set('"<>`'))
+_PLAIN_PATH = "".join(set(_PLAIN_FRAGMENT) - set("^{}"))
+
+# What browsers drop around a URL: spaces and control characters.
+_AROUND = "".join(map(chr, range(0x21)))
+
+# A path segment of one or two dots.
+_DOTS = re.compile(r"(?:^|(?<=/))(?:\.|%2e){1,2}(?=/|$)", re.IGNORECASE)
+
+
+def _plain(url: str) -> str:
+    """The URL with the slashes and dot segments a browser reads in it spelled plainly.
+
+    Before the query, a backslash is a slash, and a segment's dots may be %2e.
+    Spaces around the URL are dropped.
+    """
+    url = url.strip(_AROUND)
+    end = re.search(r"[?#]", url)
+    head, rest = (url[: end.start()], url[end.start() :]) if end else (url, "")
+    return (
+        _DOTS.sub(lambda dots: dots[0].lower().replace("%2e", "."), head.replace("\\", "/")) + rest
+    )
+
+
+def _resolve_dots(path: str) -> str:
+    """The path without its "." and ".." segments, as the URL standard parses them."""
+    segments = path.split("/")
+    kept: list[str] = []
+    for index, segment in enumerate(segments):
+        if segment not in {".", ".."}:
+            kept.append(segment)
+            continue
+        # The first segment is the empty one before the leading slash.
+        if segment == ".." and len(kept) > 1:
+            kept.pop()
+        if index == len(segments) - 1:
+            kept.append("")
+    return "/".join(kept)
+
+
+def _encoded(parts: SplitResult) -> SplitResult:
+    """The URL's parts with what browsers encode in them encoded, and dot segments resolved.
+
+    That is spaces, non-ASCII characters and some punctuation; an escape stays.
+    """
+    path, query, fragment = (
+        quote(part, safe=safe, errors="surrogateescape")
+        for part, safe in (
+            (parts.path, _PLAIN_PATH),
+            (parts.query, _PLAIN_QUERY),
+            (parts.fragment, _PLAIN_FRAGMENT),
+        )
+    )
+    return parts._replace(path=_resolve_dots(path), query=query, fragment=fragment)
+
+
+def check_url(url: str, max_length: int | None = MAX_URL_LENGTH) -> str:
     """Return the URL to request, with its own scheme; raise UrlError otherwise.
 
     The host is written as the URL standard serializes it, so a Unicode name
-    becomes its A-labels and a numeric host its dotted address.
+    becomes its A-labels and a numeric host its dotted address, and the path is
+    the one a browser requests: backslashes are slashes, dot segments are
+    resolved, and what browsers encode is encoded. max_length is WebFetch's limit; None is no limit.
     """
-    if len(url) > MAX_URL_LENGTH:
+    if max_length is not None and len(url) > max_length:
         msg = "Invalid URL"
         raise UrlError(msg)
     try:
-        parts = urlsplit(url)
+        parts = urlsplit(_plain(url))
         port = parts.port
     except ValueError:
         msg = "Invalid URL"
@@ -124,25 +185,40 @@ def check_url(url: str) -> str:
     host = _ascii_host(host)
     named = f"[{host}]" if ":" in host else host
     netloc = named if port in {None, DEFAULT_PORTS[parts.scheme]} else f"{named}:{port}"
-    return urlunsplit(parts._replace(netloc=netloc))
+    return urlunsplit(_encoded(parts)._replace(netloc=netloc))
 
 
 # What stays unescaped once a path or query is decoded and encoded again.
 _KEEP = "/!$&'()*+,;=:@~-._"
 
 
+def join(base: str, location: str) -> str:
+    """The URL browsers request for a Location that the page at base answers.
+
+    Its dot segments are resolved, and what browsers encode is encoded.
+    """
+    location = _plain(location)
+    parts = urlsplit(urljoin(base, location))
+    relative = urlsplit(location)
+    if relative.path[:1] not in {"", "/"} and not relative.scheme:
+        # urljoin drops the empty segments of the path it puts together here.
+        folder = urlsplit(base).path.rpartition("/")[0]
+        parts = parts._replace(path=f"{folder}/{relative.path}")
+    return urlunsplit(_encoded(parts))
+
+
 def canonical(url: str, *, decode: bool = True) -> str:
     """The URL with spelling differences gone, for comparing two that name one resource.
 
     The scheme and host are lowercased, the host in A-labels, a default port
-    and the fragment are dropped, an empty path is "/", and the path and
-    query are decoded and encoded again, so Firefox's percent-encoding of a
-    Unicode path matches the URL as written. Without decode an escape stays
-    as it is, so %2F in a path is no slash and the relative links of two
-    equal URLs resolve alike.
+    and the fragment are dropped, an empty path is "/", its dot segments are
+    resolved, and the path and query are decoded and encoded again, so
+    Firefox's percent-encoding of a Unicode path matches the URL as written.
+    Without decode an escape stays as it is, so %2F in a path is no slash and
+    the relative links of two equal URLs resolve alike.
     """
     try:
-        parts = urlsplit(url)
+        parts = urlsplit(_plain(url))
         port = parts.port
         host = _ascii_host(parts.hostname or "")
     except ValueError, UrlError:
@@ -150,11 +226,14 @@ def canonical(url: str, *, decode: bool = True) -> str:
     scheme = parts.scheme.lower()
     named = f"[{host}]" if ":" in host else host
     netloc = named if port in {None, DEFAULT_PORTS.get(scheme)} else f"{named}:{port}"
+    parts = parts._replace(path=_resolve_dots(parts.path))
     if decode:
         parts = parts._replace(path=unquote(parts.path), query=unquote(parts.query))
     keep = _KEEP if decode else _KEEP + "%"
-    path = quote(parts.path or "/", safe=keep)
-    query = quote(parts.query, safe=keep + "?")
+    # An argument's bytes that are not UTF-8 arrive as surrogates.
+    path = quote(parts.path or "/", safe=keep, errors="surrogateescape")
+    # Firefox writes an apostrophe in a query as %27.
+    query = quote(parts.query, safe=keep.replace("'", "") + "?", errors="surrogateescape")
     return urlunsplit((scheme, netloc, path, query, ""))
 
 

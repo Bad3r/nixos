@@ -111,6 +111,14 @@ let
           };
           "opt/chrome/policies/managed/default-search-provider.json".text =
             builtins.toJSON managedDefaultSearchProvider;
+          # Feedback surveys follow MetricsReportingEnabled. Safe Browsing keeps its default.
+          "opt/chrome/policies/managed/telemetry.json".text = builtins.toJSON {
+            MetricsReportingEnabled = false;
+            UrlKeyedAnonymizedDataCollectionEnabled = false;
+            DomainReliabilityAllowed = false;
+            # No field trials, but critical security and stability fixes still apply.
+            ChromeVariations = 1;
+          };
           "opt/chrome/policies/managed/webhid-allow-devices.json" =
             lib.mkIf (cfg.webHidAllowDevicesForUrls != [ ])
               {
