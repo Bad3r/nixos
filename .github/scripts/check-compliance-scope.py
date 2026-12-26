@@ -377,6 +377,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/sync-pre-commit-hooks/",
         "scripts/hooks/",
     ),
+    "script-tests-url-catalog-add": (
+        "modules/meta/script-tests.nix",
+        "tests/url-catalog-add/",
+        "scripts/url-catalog-add.py",
+    ),
     "script-tests-usbguard-ensure-allow": (
         "modules/meta/script-tests.nix",
         "tests/usbguard-ensure-allow/",

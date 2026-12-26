@@ -453,6 +453,20 @@ let
         ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
     };
+    url-catalog-add = {
+      dir = ../../tests/url-catalog-add;
+      subjects = [
+        {
+          src = ../../scripts/url-catalog-add.py;
+          dest = "scripts/url-catalog-add.py";
+        }
+      ];
+      extraInputs = pkgs: [
+        (pkgs.python3.withPackages (ps: [
+          ps.ruamel-yaml
+        ]))
+      ];
+    };
     usbguard-ensure-allow = {
       dir = ../../tests/usbguard-ensure-allow;
       subjects = [
