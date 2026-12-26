@@ -312,10 +312,9 @@ def redirect_allowed(origin: str, target: str) -> bool:
         upgrade = (source.scheme, dest.scheme) == ("http", "https")
         if (dest.scheme != source.scheme and not upgrade) or _port(dest) != _port(source):
             return False
-    except ValueError:
+        hosts = {_strip_www(_ascii_host(parts)) for parts in (source, dest)}
+    except ValueError, UrlError:
         return False
-    source_host = source.hostname or ""
-    bare = _strip_www(source_host)
     if dest.username is not None or dest.password is not None:
         return False
-    return _strip_www(dest.hostname or "") == bare
+    return len(hosts) == 1

@@ -433,7 +433,8 @@ def _follow(run: _Fetch, url: str, target: str) -> Page:
                 return Page("http_error", url, response.status, final_url=current)
             following = urls.join(current, location)
             if urls.redirect_allowed(current, following):
-                current = following
+                # The next request and its cookies need the host in A-labels.
+                current = urls.check_url(following, None)
                 continue
             return Page(
                 "redirect",

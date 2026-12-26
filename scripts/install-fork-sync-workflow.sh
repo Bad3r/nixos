@@ -183,10 +183,8 @@ if [[ ${tracked} == true ]] && git -C "${clone_path}" diff --quiet HEAD -- "${wo
 else
 	git -C "${clone_path}" add "${workflow_rel_path}"
 	# Leave out what the user has staged for another commit.
-	# GitHub can list inherited workflows only after the push, which would start
-	# them. [skip ci] stops that; schedule and dispatch still work.
 	git -C "${clone_path}" commit \
-		-m 'ci: add scheduled upstream sync workflow [skip ci]' \
+		-m 'ci: add scheduled upstream sync workflow' \
 		-m 'Replaces the manual git-fork-sync cadence for this fork. The job calls
 POST /repos/{owner}/{repo}/merge-upstream every 8 hours to merge the
 same-named upstream branch server side. A merge conflict fails the run with

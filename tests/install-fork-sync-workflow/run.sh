@@ -67,7 +67,6 @@ printf '#!%s\nexit 1\n' "$bash_path" >"$remote/hooks/pre-receive"
 chmod +x "$remote/hooks/pre-receive"
 if "$bash_path" "$subject" "$clone" >"$test_root/output" 2>&1; then fail 'a refused push succeeded'; fi
 [[ $(git -C "$clone" show --format= --name-only HEAD) == "$workflow" ]] || fail 'the commit holds more than the workflow'
-[[ $(git -C "$clone" log -1 --format=%B) == *'[skip ci]'* ]] || fail 'the push can start inherited workflows'
 [[ $(git -C "$clone" diff --cached --name-only) == draft ]] || fail 'the staged file is no longer staged'
 printf 'ok: the commit leaves out other staged files\n'
 

@@ -200,11 +200,15 @@ class RedirectTest(unittest.TestCase):
         self.assertTrue(urls.redirect_allowed("https://a.example/x", "https://a.example/y"))
         self.assertTrue(urls.redirect_allowed("https://a.example/", "https://www.a.example/"))
         self.assertTrue(urls.redirect_allowed("https://www.a.example/", "https://a.example/z"))
+        self.assertTrue(
+            urls.redirect_allowed("https://xn--bcher-kva.example/", "https://b\u00fccher.example/x")
+        )
 
     def test_other_host(self) -> None:
         """Another host or a subdomain is reported."""
         self.assertFalse(urls.redirect_allowed("https://a.example/", "https://b.example/"))
         self.assertFalse(urls.redirect_allowed("https://a.example/", "https://cdn.a.example/"))
+        self.assertFalse(urls.redirect_allowed("https://a.example/", "https://1.2.3.999/"))
 
     def test_scheme_port_credentials(self) -> None:
         """A scheme or port change and credentials are reported, save http to https."""
