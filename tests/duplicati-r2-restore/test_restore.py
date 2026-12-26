@@ -173,14 +173,17 @@ class RestoreTests(unittest.TestCase):
         db.executescript(
             """
             CREATE TABLE Fileset (ID INTEGER PRIMARY KEY, Timestamp INTEGER);
-            CREATE TABLE File (ID INTEGER PRIMARY KEY, Path TEXT, BlocksetID INTEGER);
+            CREATE TABLE File (
+                ID INTEGER PRIMARY KEY, Path TEXT, BlocksetID INTEGER, MetadataID INTEGER
+            );
+            CREATE TABLE Metadataset (ID INTEGER PRIMARY KEY, BlocksetID INTEGER);
             CREATE TABLE FilesetEntry (FilesetID INTEGER, FileID INTEGER);
             CREATE TABLE Blockset (ID INTEGER PRIMARY KEY, Length INTEGER);
             CREATE TABLE BlocksetEntry (BlocksetID INTEGER, BlockID INTEGER);
             CREATE TABLE Block (ID INTEGER PRIMARY KEY, VolumeID INTEGER);
             CREATE TABLE Remotevolume (ID INTEGER PRIMARY KEY, Name TEXT, Size INTEGER, State TEXT);
             INSERT INTO Fileset VALUES (1, 100);
-            INSERT INTO File VALUES (1, '/old', 1);
+            INSERT INTO File VALUES (1, '/old', 1, 1);
             INSERT INTO FilesetEntry VALUES (1, 1);
             INSERT INTO Blockset VALUES (1, 7);
             INSERT INTO BlocksetEntry VALUES (1, 1);
@@ -210,6 +213,29 @@ class RestoreTests(unittest.TestCase):
         self._assert_impact(self._restore("--dry-run"), 1, 7, 19)
         self.assertEqual(self._db_path.read_bytes(), before)
 
+    def test_metadata_volumes(self) -> None:
+        """The ceiling covers metadata in its own volume, also for a folder without contents."""
+        with closing(sqlite3.connect(self._db_path)) as db:
+            self._create_database(db)
+            db.executescript(
+                """
+                INSERT INTO Metadataset VALUES (1, 2);
+                INSERT INTO Blockset VALUES (2, 5);
+                INSERT INTO BlocksetEntry VALUES (2, 2);
+                INSERT INTO Block VALUES (2, 2);
+                INSERT INTO Remotevolume VALUES (2, 'metadata', 23, 'Verified');
+                """
+            )
+            output = self._restore("--dry-run")
+            self.assertIn("Plaintext bytes: 7 (", output)
+            self.assertIn("Unique dblocks : 2\n", output)
+            self.assertIn("Fetch ceiling  : 42 (", output)
+            db.execute("UPDATE File SET Path = '/old/', BlocksetID = -100")
+            db.commit()
+        output = self._restore("--dry-run")
+        self.assertIn("Unique dblocks : 1\n", output)
+        self.assertIn("Fetch ceiling  : 23 (", output)
+
     def test_wal(self) -> None:
         """All dry-run stages see the committed snapshot while the writer holds the WAL."""
         with closing(sqlite3.connect(self._db_path)) as writer:
@@ -223,7 +249,7 @@ class RestoreTests(unittest.TestCase):
                 """
                 BEGIN;
                 INSERT INTO Fileset VALUES (2, 200);
-                INSERT INTO File VALUES (2, '/new', 2);
+                INSERT INTO File VALUES (2, '/new', 2, 1);
                 INSERT INTO FilesetEntry VALUES (2, 2);
                 INSERT INTO Blockset VALUES (2, 32);
                 INSERT INTO BlocksetEntry VALUES (2, 2);
