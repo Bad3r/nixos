@@ -211,9 +211,18 @@ in
             failed 'nix build' 'Exit code 1\nwarning: dirty\n\u001b[31;1merror:\u001b[0m builder failed\n  see the log'
             failed 'tool.sh' 'Exit code 3\n== tool 1.0 ==\ndisk quota exceeded\n'
             failed 'silent' 'Exit code 4'
+            failed 'python3 -m unittest' 'Exit code 1\nTraceback (most recent call last):\n  File \"t.py\", line 5, in test_a\nAssertionError: 1 != 2\n\nRan 1 test in 0.001s\n\nFAILED (failures=1)'
+            failed 'npm install' 'Exit code 1\nnpm error code E404\nnpm error 404 Not Found\nnpm error A complete log of this run can be found in: /x.log'
+            failed 'cargo run' 'Exit code 101\nthread main panicked at src/main.rs:2:5:\nindex out of bounds\nnote: run with a backtrace'
+            failed 'cargo build' 'Exit code 101\nerror[E0308]: mismatched types\nerror: could not compile `x` (bin \"x\") due to 1 previous error'
+            failed 'cargo test' 'Exit code 101\nthread main panicked at src/lib.rs:2:5:\nleft != right\nerror: test failed, to rerun pass `--lib`'
+            failed 'nix build top' 'Exit code 1\nerror: Cannot build foo.drv.\n       Reason: builder failed with exit code 3.\nerror: Cannot build top.drv.\n       Reason: 1 dependency failed.'
+            failed 'grep --nope' 'Exit code 2\ngrep: unrecognized option --nope\nUsage: grep [OPTION]...\nTry grep --help for more information.'
+            failed 'bad syntax' 'Exit code 2\nbash: -c: line 1: syntax error near unexpected token `)`\nbash: -c: line 1: `echo )`'
+            failed 'pytest slow' 'Exit code 143\nCommand timed out after 2m 0s\ntest_a PASSED'
             payload '{tool_name: "Edit", tool_input: {file_path: "/e"}, error: "String not found.\nerror: file text"}' | hook log-failure
             got=$(stop done)
-            echo "$got" | jq -e '.decision == "block" and (.reason | contains("python3 a.py -> queue.Empty: no items\n") and contains("pip install p -> mod.Missing: no x\n") and contains("nix build -> error: builder failed\n") and contains("tool.sh -> disk quota exceeded\n") and contains("silent -> Exit code 4\n") and contains("/e -> String not found.\n"))' > /dev/null
+            echo "$got" | jq -e '.decision == "block" and (.reason | contains("python3 a.py -> queue.Empty: no items\n") and contains("pip install p -> mod.Missing: no x\n") and contains("nix build -> error: builder failed\n") and contains("tool.sh -> disk quota exceeded\n") and contains("silent -> Exit code 4\n") and contains("unittest -> AssertionError: 1 != 2\n") and contains("npm install -> npm error code E404\n") and contains("cargo run -> index out of bounds\n") and contains("cargo build -> error[E0308]: mismatched types\n") and contains("cargo test -> left != right\n") and contains("nix build top -> error: Cannot build foo.drv.\n") and contains("grep --nope -> grep: unrecognized option --nope\n") and contains("bad syntax -> bash: -c: line 1: syntax error near") and contains("pytest slow -> Command timed out after 2m 0s\n") and contains("/e -> String not found.\n"))' > /dev/null
 
             # Edits to a file already dirty, renames and commits are all listed.
             payload '{}' | hook round-start

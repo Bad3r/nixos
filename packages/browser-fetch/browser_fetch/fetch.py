@@ -86,6 +86,8 @@ class Page:
     outcome: Literal["ok", "redirect", "http_error"]
     url: str
     status: int
+    # Where the redirects ended, the base of the page's relative links.
+    final_url: str | None = None
     content_type: str = ""
     bytes: int = 0
     text: str = ""
@@ -96,6 +98,8 @@ class Page:
     retry_after: str | None = None
     saved_path: str | None = None
     saved_bytes: int | None = None
+    # Where the render's image was saved.
+    screenshot: str | None = None
     # Whether a document converter wrote the text, rather than raw bytes.
     converted: bool = False
     # What the fetch did without, for BROWSER_FETCH_DEBUG.
@@ -123,6 +127,8 @@ class Settings:
     # Whether the profile's cookie jar is read and written at all.
     use_cookies: bool = True
     browser_mode: BrowserMode = "auto"
+    # Whether an HTML page's text is its source rather than Markdown.
+    raw: bool = False
     deadline: float = 240.0
     clock: Callable[[], float] = time.monotonic
 
@@ -290,6 +296,7 @@ class Client:
 
 
 def _save_binary(body: bytes, content_type: str, save_dir: Path) -> Path:
+    """Write a body, or a page's screenshot, to a new private file in save_dir."""
     save_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     extension = _EXTENSIONS.get(convert.media_type(content_type), "bin")
     name = f"webfetch-{time.time_ns() // 1_000_000}-{secrets.token_hex(3)}.{extension}"
@@ -300,11 +307,24 @@ def _save_binary(body: bytes, content_type: str, save_dir: Path) -> Path:
     return path
 
 
+def _keep_screenshot(run: _Fetch, page: Page, image: bytes) -> None:
+    """Save the render's image; the page stands without it."""
+    try:
+        page.screenshot = str(_save_binary(image, "image/png", run.settings.save_dir))
+    except OSError as error:
+        run.warnings.append(f"the screenshot could not be saved: {error}")
+
+
+def _html_text(run: _Fetch, html: str) -> str:
+    """The page's source when the fetch asks for it, otherwise its Markdown."""
+    return html if run.settings.raw else convert.html_to_markdown(html, run.left())
+
+
 def _content(run: _Fetch, page: Page, body: bytes) -> None:
     """Fill the page's text the way WebFetch reads each content type."""
     content_type = page.content_type
     if convert.is_html(content_type):
-        page.text = convert.html_to_markdown(convert.decode(body, content_type), run.left())
+        page.text = _html_text(run, convert.decode(body, content_type))
         return
     if convert.is_binary(content_type):
         saved = _save_binary(body, content_type, run.settings.save_dir)
@@ -334,19 +354,29 @@ def _via_browser(run: _Fetch, url: str, page_url: str, reason: str) -> Page:
             redirect_to=rendered.blocked.target,
         )
     if not _successful(rendered.status):
-        return Page("http_error", url, rendered.status, via="browser", reason=reason)
+        return Page(
+            "http_error",
+            url,
+            rendered.status,
+            final_url=rendered.url,
+            via="browser",
+            reason=reason,
+        )
     page = Page(
         "ok",
         url,
         rendered.status,
+        final_url=rendered.url,
         content_type=rendered.content_type,
         via="browser",
         reason=reason,
     )
+    if rendered.screenshot is not None:
+        _keep_screenshot(run, page, rendered.screenshot)
     if rendered.html is not None:
         # The DOM is text already; its meta charset no longer applies.
         page.bytes = len(rendered.html.encode("utf-8", "surrogatepass"))
-        page.text = convert.html_to_markdown(rendered.html, run.left())
+        page.text = _html_text(run, rendered.html)
     else:
         page.bytes = len(rendered.body)
         _content(run, page, rendered.body)
@@ -391,7 +421,7 @@ def _follow(run: _Fetch, url: str, target: str) -> Page:
         if response.status in urls.REDIRECT_STATUSES:
             location = (response.header("location") or "").strip()
             if not location:
-                return Page("http_error", url, response.status)
+                return Page("http_error", url, response.status, final_url=current)
             following = urljoin(current, location)
             if urls.redirect_allowed(current, following):
                 current = following
@@ -412,12 +442,25 @@ def _answer(run: _Fetch, url: str, current: str, response: curl.Response) -> Pag
     body = response.body.read_bytes()
     content_type = response.header("content-type") or ""
     html = convert.decode(body, content_type) if convert.is_html(content_type) else None
-    page = Page("ok", url, response.status, content_type=content_type, bytes=len(body))
+    page = Page(
+        "ok",
+        url,
+        response.status,
+        final_url=current,
+        content_type=content_type,
+        bytes=len(body),
+    )
     ok = _successful(response.status)
     visible = None
-    if html is not None and ok:
-        page.text = convert.html_to_markdown(html, run.left())
-        visible = convert.visible_length(page.text)
+    # Raw needs the Markdown only to spot a page its scripts have yet to build.
+    if html is not None and ok and (not run.settings.raw or run.settings.browser_mode == "auto"):
+        try:
+            page.text = convert.html_to_markdown(html, run.left())
+            visible = convert.visible_length(page.text)
+        except convert.ConversionError as error:
+            if not run.settings.raw:
+                raise
+            run.warnings.append(f"whether scripts build the page was not checked: {error}")
     reason = challenge.detect(response.status, response.headers, html, visible)
     if reason is not None and run.settings.browser_mode == "auto":
         try:
@@ -430,7 +473,15 @@ def _answer(run: _Fetch, url: str, current: str, response: curl.Response) -> Pag
                 f"the browser could not render the page, so curl's copy stands: {error}"
             )
     if not ok:
-        return Page("http_error", url, response.status, retry_after=_retry_after(response))
+        return Page(
+            "http_error",
+            url,
+            response.status,
+            final_url=current,
+            retry_after=_retry_after(response),
+        )
     if html is None:
         _content(run, page, body)
+    elif run.settings.raw:
+        page.text = html
     return page
