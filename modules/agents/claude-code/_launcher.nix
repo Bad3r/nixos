@@ -48,6 +48,10 @@ let
     export PATH=${rmShim}/bin''${PATH:+:$PATH}
 
     ${sessionTmpdir "CLAUDE_CODE_SESSION_ID"}
+    # settings.json names the scratch root even while its volume is not mounted.
+    if [ ! -d "''${TMPDIR:-/tmp}" ] || [ ! -w "''${TMPDIR:-/tmp}" ]; then
+      export TMPDIR=/tmp
+    fi
 
     # Claude Code runs its shell tool as `bash [OPTS] <command> [ARG...]`. OPTS is
     # any order/mix of short flags (-c, -l, -i, or bundles like -lc) and long
@@ -110,7 +114,9 @@ let
   '';
 
   # Also written to settings.json `env`, which reaches sessions that skip this
-  # launcher, such as the desktop app's, which run its own Claude binary.
+  # launcher, such as the desktop app's, which run its own Claude binary. Claude
+  # restores its own PATH in the shell, and there that PATH lacks the rm shim: a
+  # plain `rm` still goes to the trash, but `command rm` and `xargs rm` do not.
   sessionEnv = {
     # Scratch root for Claude's own temp; its shell tool narrows TMPDIR per session.
     TMPDIR = scratchDir;
