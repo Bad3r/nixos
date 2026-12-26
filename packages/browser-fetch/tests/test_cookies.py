@@ -645,6 +645,33 @@ class DatabaseTest(FreshClock):
         self.assertEqual((row["value"], row["creationTime"]), ("new", created))
         self.assertGreater(created, old.created)
 
+    def test_expires_at_date_after_creation_clock_bump_still_deletes_and_resets(self) -> None:
+        """Expires equal to Date deletes even when CREATION.next() crosses a millisecond."""
+        old = replace(parsed("sid=old; Max-Age=600; Path=/"), created=5)
+        date = "Fri, 15 Jan 2027 08:00:00 GMT"
+        now = NOW_US + 999
+        jar.CREATION.last = 0
+        self.store(old)
+        cookies = jar.Jar.of(jar.read(self.database))
+        cookies.receive(URL, ["other=1; Path=/", f"sid=; Expires={date}; Path=/"], now, date)
+        self.store(*cookies.pending(), now=now)
+        self.assertEqual(rows(self.database), [])
+
+        jar.CREATION.last = 0
+        self.store(old)
+        cookies = jar.Jar.of(jar.read(self.database))
+        cookies.receive(
+            URL,
+            ["other=1; Path=/", f"sid=; Expires={date}; Path=/", "sid=new; Max-Age=600; Path=/"],
+            now,
+            date,
+        )
+        created = cookies.changed[old.key].created
+        self.store(*cookies.pending(), now=now)
+        (row,) = rows(self.database)
+        self.assertEqual((row["value"], row["creationTime"]), ("new", created))
+        self.assertGreater(created, old.created)
+
     def test_deletion_reaches_a_row_the_fetch_never_read(self) -> None:
         """A deletion received while the jar went unread removes the row all the same."""
         self.store(parsed("sid=secret; Max-Age=600; Path=/"), parsed("keep=1; Max-Age=600; Path=/"))

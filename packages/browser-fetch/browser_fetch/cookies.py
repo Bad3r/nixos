@@ -525,9 +525,7 @@ def _expiry(attributes: _Attributes, created_ms: int, date: str | None) -> int |
         return EXPIRED_MS
     if max_age and max_age.isascii() and max_age.isdigit():
         seconds = int(max_age)
-        if seconds == 0:
-            return EXPIRED_MS
-        return created_ms + min(seconds, MAXAGE_CAP_SECONDS) * 1000
+        return EXPIRED_MS if seconds == 0 else created_ms + min(seconds, MAXAGE_CAP_SECONDS) * 1000
     if not attributes.expires:
         return None
     expires = _time_ms(attributes.expires)
@@ -536,6 +534,8 @@ def _expiry(attributes: _Attributes, created_ms: int, date: str | None) -> int |
     # The server's clock, from its Date header, against this one.
     server = _time_ms(date) if date else None
     if server is not None:
+        if expires <= server:
+            return EXPIRED_MS
         expires += created_ms - server
     return min(expires, cap)
 
