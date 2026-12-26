@@ -4,9 +4,13 @@
 """Update the vendored Gecko Violentmonkey userscripts from their branches."""
 
 import re
+import shutil
+import signal
 import sys
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
+from tempfile import mkdtemp
 from typing import Any, cast
 from urllib.parse import urlencode
 
@@ -27,6 +31,7 @@ from updater import (  # noqa: E402
     fetch_json,
     fetch_text,
     load_hashes,
+    package_lock,
     save_hashes,
 )
 
@@ -35,6 +40,8 @@ META_BLOCK_RE = re.compile(
     r"(?:^|\n).*?//[\x20\t]*==UserScript==(?P<body>[\s\S]*?\n).*?//[\x20\t]*==/UserScript=="
 )
 META_ITEM_RE = re.compile(r"(?:^|\n).*?//[\x20\t]*@(?P<key>\S+)(?P<value>.*)")
+
+SIGNALS = (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP)
 
 LIST_KEYS = {
     "include",
@@ -125,16 +132,7 @@ def date_to_epoch_ms(value: str) -> int:
     return int(datetime.fromisoformat(value).timestamp() * 1000)
 
 
-def save_script_source(path: Path, code: str) -> bool:
-    """Write a vendored userscript source file when its content changed."""
-    if path.exists() and path.read_text() == code:
-        return False
-
-    path.write_text(code)
-    return True
-
-
-def update_pin(name: str, pin: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+def update_pin(name: str, pin: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """Refresh one userscript from the head of its branch.
 
     The commit is not recorded: a rebased fork branch gets new commit ids for
@@ -143,7 +141,6 @@ def update_pin(name: str, pin: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     repo = cast("str", pin["repo"])
     branch = cast("str", pin["branch"])
     path = cast("str", pin["path"])
-    source_file = cast("str", pin["sourceFile"])
 
     commit = github_path_commit(repo, branch, path)
     latest_rev = cast("str", commit["sha"])
@@ -153,28 +150,80 @@ def update_pin(name: str, pin: dict[str, Any]) -> tuple[dict[str, Any], bool]:
 
     print(f"{name}: {repo} {branch} at {latest_rev[:12]} ({commit_date})")
 
-    source_changed = save_script_source(PINS_FILE.parent / source_file, code)
     new_pin = {
         **pin,
         "updatedAt": date_to_epoch_ms(commit_date),
         "meta": latest_meta,
     }
-    changed = new_pin != pin or source_changed
-    print("  Updated" if changed else "  Already up to date")
-    return new_pin, changed
+    return new_pin, code
+
+
+def stage_updates(
+    stage: Path, pins: dict[str, Any], updates: dict[str, tuple[dict[str, Any], str]]
+) -> dict[Path, Path]:
+    """Write the replacement files off to the side."""
+    replacements: dict[Path, Path] = {}
+    pins_changed = False
+
+    for index, (name, (new_pin, code)) in enumerate(updates.items()):
+        pin = pins[name]
+        target = PINS_FILE.parent / pin["sourceFile"]
+        if not target.exists() or target.read_text() != code:
+            staged = stage / f"source-{index}"
+            staged.write_text(code)
+            replacements[target] = staged
+        if new_pin != pin:
+            pins[name] = new_pin
+            pins_changed = True
+
+    if pins_changed:
+        staged = stage / "pins.json"
+        save_hashes(staged, pins)
+        replacements[PINS_FILE] = staged
+    return replacements
+
+
+def publish(replacements: dict[Path, Path], rollback: ExitStack) -> None:
+    """Publish the pin file last and record how to undo each completed replacement."""
+    for target, staged in replacements.items():
+        if target.exists():
+            backup = staged.with_suffix(".original") / target.name
+            backup.parent.mkdir()
+            backup.hardlink_to(target)
+            staged.chmod(target.stat().st_mode)
+            staged.replace(target)
+            rollback.callback(backup.replace, target)
+        else:
+            staged.replace(target)
+            rollback.callback(target.unlink)
 
 
 def main() -> None:
-    """Update all Gecko userscripts."""
-    pins = load_hashes(PINS_FILE)
-    changed = False
-
-    for name, pin in list(pins.items()):
-        pins[name], pin_changed = update_pin(name, cast("dict[str, Any]", pin))
-        changed = changed or pin_changed
-
-    if changed:
-        save_hashes(PINS_FILE, pins)
+    """Update all Gecko userscripts under one writer lock."""
+    with ExitStack() as resources:
+        resources.enter_context(package_lock(PINS_FILE))
+        pins = load_hashes(PINS_FILE)
+        updates = {name: update_pin(name, pin) for name, pin in pins.items()}
+        # Only local work is left. A signal waits for it, so it leaves neither
+        # a stage directory nor a new source beside the old pins.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        resources.callback(signal.pthread_sigmask, signal.SIG_SETMASK, mask)
+        stage = Path(mkdtemp(prefix=".gecko-update-", dir=PINS_FILE.parent))
+        cleanup = resources.enter_context(ExitStack())
+        cleanup.callback(shutil.rmtree, stage)
+        replacements = stage_updates(stage, pins, updates)
+        rollback = ExitStack()
+        try:
+            publish(replacements, rollback)
+        except BaseException:
+            try:
+                rollback.close()
+            except BaseException as error:
+                cleanup.pop_all()
+                error.add_note(f"Rollback incomplete. Recover the original files from {stage}")
+                raise
+            raise
+    print("Updated" if replacements else "Already up to date")
 
 
 if __name__ == "__main__":

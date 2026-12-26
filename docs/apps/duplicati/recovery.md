@@ -20,7 +20,7 @@ Failure modes, repair flow, and the impact-analysis playbook for missing or dama
 A missing volume is fully replaced only when every constituent block can be located in still-present source data; only then does repair drop the old volume and its index files from the database. Blocks that cannot be recovered stay missing, and the files referencing them remain broken until `purge-broken-files` removes them from the snapshots.
 
 ```bash
-sudo scripts/duplicati-r2-repair.sh --rebuild-missing-dblocks <slug>
+sudo scripts/duplicati-r2-repair.sh --rebuild-missing-dblocks <target>
 ```
 
 The script reads the destination, the credentials and the database path from the runtime manifest.
@@ -32,8 +32,8 @@ If repair completes cleanly, the next scheduled backup proceeds normally.
 If the source is gone or only partially present, repair logs which volumes it could not rebuild and exits with the affected files still marked broken in the snapshot. The supported escape hatch lists the affected paths and then removes them from the snapshots:
 
 ```bash
-sudo scripts/duplicati-r2-repair.sh --list-broken-files <slug>
-sudo scripts/duplicati-r2-repair.sh --purge-broken-files <slug>
+sudo scripts/duplicati-r2-repair.sh --list-broken-files <target>
+sudo scripts/duplicati-r2-repair.sh --purge-broken-files <target>
 ```
 
 `purge-broken-files` does not delete remote volumes by itself; orphan dblocks become eligible for the next compact pass. After it succeeds, regular `restore` works for everything else without the missing-file error.
@@ -114,15 +114,18 @@ At 200 samples, a few runs find corruption in 0.5% of the volumes with high prob
 
 A database that is damaged, lost or out of step after a crash can be rebuilt from R2 alone.
 Run these from the repository root.
-A target key that is not in [slug form](reference.md#slug-normalization) needs its slug in the unit, lock and file names:
+The manifest and the repair script know a target by its key, and the unit, lock and file names use its [slug](reference.md#slug-normalization).
+For most targets all three values below are the same, but the slug of `archive.2026` is `archive-2026`, and unit names also lose a `-` at either end:
 
 ```bash
+target=<target>
 slug=<slug>
-dir=$(sudo jq -r --arg slug "$slug" \
-  '.targets[$slug].stateDir // .stateDir // "/var/lib/duplicati-r2"' /run/duplicati-r2/config.json)
+unit=<slug in unit names>
+dir=$(sudo jq -r --arg target "$target" \
+  '.targets[$target].stateDir // .stateDir // "/var/lib/duplicati-r2"' /run/duplicati-r2/config.json)
 
 # Keep the units from running without a database
-sudo systemctl stop duplicati-r2-{backup,verify}-"$slug".{timer,service}
+sudo systemctl stop duplicati-r2-{backup,verify}-"$unit".{timer,service}
 
 # Keep a damaged database and its journal files for a later look; skip this if they are gone
 kept="$dir/damaged-$slug-$(date -u +%Y%m%d-%H%M%S)"
@@ -130,8 +133,8 @@ sudo mkdir "$kept"
 sudo flock "/run/duplicati-r2/locks/$slug.lock" \
   find "$dir" -maxdepth 1 -name "duplicati-r2-$slug.sqlite*" -exec mv -t "$kept" {} +
 
-sudo scripts/duplicati-r2-repair.sh "$slug" &&
-  sudo systemctl start duplicati-r2-{backup,verify}-"$slug".timer
+sudo scripts/duplicati-r2-repair.sh "$target" &&
+  sudo systemctl start duplicati-r2-{backup,verify}-"$unit".timer
 ```
 
 If the repair fails, the timers stay stopped until the next reboot or deploy.

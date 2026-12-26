@@ -209,10 +209,13 @@ pkgs.writeShellApplication {
 
     # Fetch's auto-maintenance detaches.
     # Git flushes a fetched pack to the disk, but not loose objects.
-    retry_git "fetch" git -C "$dir" -c maintenance.auto=false -c fetch.unpackLimit=1 remote update --prune || exit 1
+    # It also stores the remote's default branch, which can change.
+    retry_git "fetch" git -C "$dir" -c maintenance.auto=false -c fetch.unpackLimit=1 -c remote.origin.followRemoteHEAD=always \
+      remote update --prune || exit 1
 
     tracking=$(git -C "$dir" rev-parse --abbrev-ref '@{u}' 2>/dev/null) || \
-      tracking="origin/$(git -C "$dir" remote show origin | awk '/HEAD branch/ {print $3}')"
+      tracking=$(git -C "$dir" symbolic-ref --short refs/remotes/origin/HEAD) || \
+      { log "$spec: no default branch known"; exit 1; }
 
     local_sha=$(git -C "$dir" rev-parse HEAD)
     remote_sha=$(git -C "$dir" rev-parse "$tracking")

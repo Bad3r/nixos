@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-exec python3 "$(dirname -- "$0")/test_update.py"
+dir="$(dirname -- "$0")"
+python3 "$dir/test_update.py"
+python3 "$dir/test_staging.py"
