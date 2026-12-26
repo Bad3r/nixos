@@ -236,6 +236,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/hosts/common/checks.nix",
         "modules/hosts/common/gsettings.nix",
     ),
+    "shell/cmd-clipboard": ("modules/shell/cmd-clipboard.nix",),
     "shell/zsh-startup": (
         "modules/shell/zsh/",
         "modules/apps/kitty/home.nix",
