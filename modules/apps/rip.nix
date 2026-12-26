@@ -18,7 +18,7 @@
   Notes:
     * `rm` is aliased to `rip`; the agent `rm` shim runs it with rm's own flags only.
     * An operand that is itself a mount point is skipped: trash-put cannot move it intact.
-    * Trash entries on the home filesystem and in `extraTrashPaths` expire ten days after they were trashed.
+    * Trash entries on the home filesystem and in `extraTrash` expire ten days after they were trashed.
 */
 let
   ripModule =
@@ -32,7 +32,6 @@ let
     let
       cfg = config.programs.rip.extended;
       owner = metaOwner.username;
-      userTrashPaths = [ "/home/${owner}/.local/share/Trash" ] ++ cfg.extraTrashPaths;
 
       ripWrapper = pkgs.rip.override { trash-cli = cfg.package; };
 
@@ -44,47 +43,46 @@ let
           pkgs.findutils
         ];
         text = ''
-          status=0
-          for trash_dir; do
-            linked=""
-            for dir in "$trash_dir/files" "$trash_dir/info" "$trash_dir"; do
-              [[ ! -L $dir ]] || linked=$dir
-            done
-            if [[ $linked ]]; then
-              printf 'not emptying: %s is a link\n' "$linked" >&2
-              # The home trash is normally a link to the store.
-              [[ $linked == "$trash_dir" ]] || status=1
-              continue
+          trash_dir=$1
+          # The home trash is normally a link to the store.
+          if [[ -L $trash_dir ]]; then
+            printf 'not emptying: %s is a link\n' "$trash_dir" >&2
+            exit 0
+          fi
+          for dir in "$trash_dir/files" "$trash_dir/info"; do
+            if [[ -L $dir ]]; then
+              printf 'not emptying: %s is a link\n' "$dir" >&2
+              exit 1
             fi
-
-            # trash-put moves a directory together with the mounts inside it, and
-            # trash-empty would delete what is on them. mountinfo has resolved paths
-            # with backslash, space, tab and newline as octal escapes.
-            enc="$(realpath -m -- "$trash_dir")"
-            enc="''${enc//\\/\\134}"
-            enc="''${enc// /\\040}"
-            enc="''${enc//$'\t'/\\011}"
-            enc="''${enc//$'\n'/\\012}"
-            while read -r _ _ _ _ mount_point _; do
-              if [[ $mount_point == "$enc/files/"* ]]; then
-                printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
-                status=1
-                continue 2
-              fi
-            done </proc/self/mountinfo
-
-            trash-empty -f --trash-dir "$trash_dir" 10
-
-            # trash-empty exits 0 when it cannot delete an entry, and drops its
-            # .trashinfo file all the same.
-            [[ -d $trash_dir/files ]] || continue
-            while IFS= read -r -d "" entry; do
-              if [[ ! -e $trash_dir/info/''${entry##*/}.trashinfo ]]; then
-                printf 'left in the trash: %s\n' "$entry" >&2
-                status=1
-              fi
-            done < <(find "$trash_dir/files" -mindepth 1 -maxdepth 1 -print0)
           done
+
+          # trash-put moves a directory together with the mounts inside it, and
+          # trash-empty would delete what is on them. mountinfo has resolved paths
+          # with backslash, space, tab and newline as octal escapes.
+          enc="$(realpath -m -- "$trash_dir")"
+          enc="''${enc//\\/\\134}"
+          enc="''${enc// /\\040}"
+          enc="''${enc//$'\t'/\\011}"
+          enc="''${enc//$'\n'/\\012}"
+          while read -r _ _ _ _ mount_point _; do
+            if [[ $mount_point == "$enc/files/"* ]]; then
+              printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
+              exit 1
+            fi
+          done </proc/self/mountinfo
+
+          trash-empty -f --trash-dir "$trash_dir" 10
+
+          # trash-empty exits 0 when it cannot delete an entry, and drops its
+          # .trashinfo file all the same.
+          [[ -d $trash_dir/files ]] || exit 0
+          status=0
+          while IFS= read -r -d "" entry; do
+            if [[ ! -e $trash_dir/info/''${entry##*/}.trashinfo ]]; then
+              printf 'left in the trash: %s\n' "$entry" >&2
+              status=1
+            fi
+          done < <(find "$trash_dir/files" -mindepth 1 -maxdepth 1 -print0)
           exit "$status"
         '';
       };
@@ -105,7 +103,7 @@ let
         '';
       };
 
-      expiryService = trashDirs: {
+      expiryService = trashDir: writableDir: {
         # For newuidmap and newgidmap.
         path = [ "/run/wrappers" ];
         serviceConfig = {
@@ -116,17 +114,17 @@ let
           # `podman unshare`, the owner can delete read-only directories and
           # files of rootless containers.
           ProtectSystem = "strict";
-          ReadWritePaths = map (dir: "-\"${dir}\"") trashDirs;
+          # "strict" leaves /home writable.
+          ProtectHome = "read-only";
+          ReadWritePaths = [ "-\"${writableDir}\"" ];
           PrivateTmp = true;
-          ExecStart = lib.escapeShellArgs (
-            [
-              (lib.getExe' pkgs.util-linux "unshare")
-              "--map-root-user"
-              "--map-auto"
-              (lib.getExe cfg.expirePackage)
-            ]
-            ++ trashDirs
-          );
+          ExecStart = lib.escapeShellArgs [
+            (lib.getExe' pkgs.util-linux "unshare")
+            "--map-root-user"
+            "--map-auto"
+            (lib.getExe cfg.expirePackage)
+            trashDir
+          ];
         };
       };
 
@@ -227,22 +225,45 @@ let
             `rip-expire-trash.timer` deletes entries daily, ten days after they
             were trashed. Files in the store without a `.trashinfo` record cannot
             be restored, and it deletes them at any age.
-            `rip-expire-user-trash.timer` does the same for a real directory at
-            `~/.local/share/Trash` and for `extraTrashPaths`, from ten days after
-            its first run.
+            `rip-expire-trash-<name>.timer` does the same for each directory in
+            `extraTrash`, from ten days after its first run.
           '';
           example = "/home/alice/.local/share/Trash";
         };
 
-        extraTrashPaths = lib.mkOption {
-          type = lib.types.listOf lib.types.path;
-          default = [ ];
+        extraTrash = lib.mkOption {
+          type = lib.types.attrsOf (
+            lib.types.submodule (
+              { config, ... }:
+              {
+                options = {
+                  path = lib.mkOption {
+                    type = lib.types.path;
+                    description = "The trash directory.";
+                  };
+                  writablePath = lib.mkOption {
+                    type = lib.types.path;
+                    default = config.path;
+                    defaultText = lib.literalExpression "config.path";
+                    description = ''
+                      Directory that the service may change. systemd follows a link
+                      here, so where a sandboxed program can replace `path` itself,
+                      set this to a parent directory that it cannot replace.
+                    '';
+                  };
+                };
+              }
+            )
+          );
+          default = { };
           description = ''
-            Trash directories of the owner on other volumes, whose entries also
-            expire after ten days. `trash-cli` creates `.Trash-<uid>` at the root
-            of the volume.
+            Other trash directories of the owner, whose entries also expire after
+            ten days. `trash-cli` creates `.Trash-<uid>` at the root of each other
+            volume. `home`, the trash of the home directory, is always included.
           '';
-          example = [ "/data/.Trash-1000" ];
+          example = {
+            data.path = "/data/.Trash-1000";
+          };
         };
 
         expirePackage = lib.mkOption {
@@ -255,6 +276,9 @@ let
       };
 
       config = lib.mkIf cfg.enable {
+        # A real directory here is not the store.
+        programs.rip.extended.extraTrash.home.path = "/home/${owner}/.local/share/Trash";
+
         environment.shellAliases.rm = "rip";
 
         environment.systemPackages = [
@@ -293,26 +317,35 @@ let
           };
 
           services = {
-            rip-expire-trash = expiryService [ cfg.trashPath ] // {
+            rip-expire-trash = expiryService cfg.trashPath cfg.trashPath // {
               description = "Delete trash entries older than ten days";
             };
-            rip-expire-user-trash = lib.recursiveUpdate (expiryService userTrashPaths) {
-              description = "Delete entries older than ten days from the other trash directories";
-              serviceConfig = {
-                StateDirectory = "rip-expire-user-trash";
-                # These directories held entries before anything expired there, so
-                # nothing is deleted in the first ten days.
-                ExecCondition = "${lib.getExe trashNotice} %S/rip-expire-user-trash/first-run";
-              };
-            };
-          };
-          timers = lib.genAttrs [ "rip-expire-trash" "rip-expire-user-trash" ] (_: {
-            wantedBy = [ "timers.target" ];
-            timerConfig = {
-              OnCalendar = "daily";
-              Persistent = true;
-            };
-          });
+          }
+          # One service each, so that a link in one trash directory reaches no other.
+          // lib.mapAttrs' (
+            name: trash:
+            lib.nameValuePair "rip-expire-trash-${name}" (
+              lib.recursiveUpdate (expiryService trash.path trash.writablePath) {
+                description = "Delete entries older than ten days from ${trash.path}";
+                serviceConfig = {
+                  StateDirectory = "rip-expire-trash-${name}";
+                  # The directory held entries before anything expired there, so
+                  # nothing is deleted in the first ten days.
+                  ExecCondition = "${lib.getExe trashNotice} %S/rip-expire-trash-${name}/first-run";
+                };
+              }
+            )
+          ) cfg.extraTrash;
+          timers =
+            lib.genAttrs
+              ([ "rip-expire-trash" ] ++ map (name: "rip-expire-trash-${name}") (lib.attrNames cfg.extraTrash))
+              (_: {
+                wantedBy = [ "timers.target" ];
+                timerConfig = {
+                  OnCalendar = "daily";
+                  Persistent = true;
+                };
+              });
         };
       };
     };

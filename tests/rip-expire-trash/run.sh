@@ -66,21 +66,13 @@ fi
 grep -q 'left in the trash: .*/read-only$' "$test_root/output" || fail "$(<"$test_root/output")"
 printf 'PASS an entry that could not be deleted fails the run\n'
 
-# The other trash directory is still emptied.
-other="$test_root/other"
-mkdir -p "$other" "$test_root/kept/files" "$test_root/kept/info"
+mkdir -p "$test_root/kept/files" "$test_root/kept/info" "$test_root/other"
 echo content >"$test_root/kept/files/file"
 ln -s "$test_root/kept" "$test_root/link"
-echo content >expired
-trash-put --trash-dir "$other" expired
-sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$other/info/expired.trashinfo"
-rip-expire-trash "$test_root/link" "$other" || fail 'a trash directory that is a link is an error'
+rip-expire-trash "$test_root/link" 2>/dev/null || fail 'a trash directory that is a link is an error'
+ln -s "$test_root/kept/files" "$test_root/other/files"
+if rip-expire-trash "$test_root/other" 2>/dev/null; then fail 'a linked files directory went unreported'; fi
 [[ -e $test_root/kept/files/file ]] || fail 'files behind a link were deleted'
-[[ ! -e $other/files/expired ]] || fail 'the second trash directory was not emptied'
-rmdir "$other/files"
-ln -s "$test_root/kept/files" "$other/files"
-if rip-expire-trash "$other" 2>/dev/null; then fail 'a linked files directory went unreported'; fi
-[[ -e $test_root/kept/files/file ]] || fail 'files behind a linked files directory were deleted'
 printf 'PASS links are not followed\n'
 
 rip-expire-trash "$test_root/none" || fail 'a missing trash directory is an error'
