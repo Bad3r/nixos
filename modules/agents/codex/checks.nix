@@ -78,6 +78,7 @@ in
       execPolicy = import ./_exec-policy.nix {
         inherit lib pkgs;
         scratchDir = "/tmp/codex-config-check-scratch";
+        profileDirectory = "/etc/profiles/per-user/codex-config-check";
         # /build is the build folder in the Nix sandbox.
         writableDirs = [ "/build/data/projects" ];
       };
@@ -351,10 +352,12 @@ in
                   exit 1
                 fi
               done
-              [ "$(decision /run/current-system/sw/bin/cat x)" = allow ] || {
-                echo "FAIL: the system's cat is not allowed" >&2
-                exit 1
-              }
+              for path in /run/current-system/sw/bin/cat /etc/profiles/per-user/codex-config-check/bin/eza; do
+                [ "$(decision "$path" x)" = allow ] || {
+                  echo "FAIL: $path is not allowed" >&2
+                  exit 1
+                }
+              done
               touch "$out"
             '';
 

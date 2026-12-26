@@ -1,6 +1,7 @@
 {
   lib,
   pkgs,
+  profileDirectory,
   scratchDir,
   # The folders with a write rule of their own.
   writableDirs,
@@ -429,7 +430,10 @@ let
       ++ lib.concatMap (cmd: [
         (execPolicyHostExecutable {
           name = cmd;
-          paths = [ "/run/current-system/sw/bin/${cmd}" ];
+          paths = [
+            "/run/current-system/sw/bin/${cmd}"
+            "${profileDirectory}/bin/${cmd}"
+          ];
         })
         (execPolicyRule { pattern = [ cmd ]; })
       ]) readOnlyCommands
