@@ -247,6 +247,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/lib/octicons/",
         "modules/stylix/",
     ),
+    "script-tests-agents-scratch-sweep": (
+        "modules/meta/script-tests.nix",
+        "tests/agents-scratch-sweep/",
+        "modules/agents/scratch-dir.nix",
+    ),
     "script-tests-backup-guard": (
         "modules/meta/script-tests.nix",
         "tests/backup-guard/",
