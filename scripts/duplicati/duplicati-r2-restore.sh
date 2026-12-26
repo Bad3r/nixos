@@ -476,21 +476,19 @@ if "$dry_run"; then
 		exit 66
 	fi
 
-	src_uri="file:${db_path}?mode=ro&immutable=1&nolock=1"
-
 	fileset_query_status=0
 	if [[ -n $version_arg ]]; then
-		fileset_id=$(sqlite3 "$src_uri" "SELECT ID FROM Fileset ORDER BY Timestamp DESC LIMIT 1 OFFSET ${version_arg};") ||
+		fileset_id=$(sqlite3 -readonly "$db_path" "SELECT ID FROM Fileset ORDER BY Timestamp DESC LIMIT 1 OFFSET ${version_arg};") ||
 			fileset_query_status=$?
 	elif [[ -n $time_arg ]]; then
 		epoch=$(date -d "$time_arg" +%s 2>/dev/null) || {
 			echo "could not parse --time '$time_arg'" >&2
 			exit 64
 		}
-		fileset_id=$(sqlite3 "$src_uri" "SELECT ID FROM Fileset WHERE Timestamp <= ${epoch} ORDER BY Timestamp DESC LIMIT 1;") ||
+		fileset_id=$(sqlite3 -readonly "$db_path" "SELECT ID FROM Fileset WHERE Timestamp <= ${epoch} ORDER BY Timestamp DESC LIMIT 1;") ||
 			fileset_query_status=$?
 	else
-		fileset_id=$(sqlite3 "$src_uri" "SELECT ID FROM Fileset ORDER BY Timestamp DESC LIMIT 1;") ||
+		fileset_id=$(sqlite3 -readonly "$db_path" "SELECT ID FROM Fileset ORDER BY Timestamp DESC LIMIT 1;") ||
 			fileset_query_status=$?
 	fi
 	if [[ $fileset_query_status -ne 0 ]]; then
@@ -504,7 +502,7 @@ if "$dry_run"; then
 	fi
 
 	fileset_ts_status=0
-	fileset_ts=$(sqlite3 "$src_uri" "SELECT datetime(Timestamp, 'unixepoch') FROM Fileset WHERE ID = ${fileset_id};") ||
+	fileset_ts=$(sqlite3 -readonly "$db_path" "SELECT datetime(Timestamp, 'unixepoch') FROM Fileset WHERE ID = ${fileset_id};") ||
 		fileset_ts_status=$?
 	if [[ $fileset_ts_status -ne 0 ]]; then
 		echo "fileset timestamp query failed (sqlite3 exit ${fileset_ts_status}); db locked, corrupt, or schema drift?" >&2
@@ -519,7 +517,7 @@ if "$dry_run"; then
 
 	echo "Scanning fileset for matching paths..."
 	set +e
-	sqlite3 -ascii -noheader "$src_uri" "
+	sqlite3 -readonly -ascii -noheader "$db_path" "
     SELECT f.ID, f.Path
     FROM File f
     JOIN FilesetEntry fse ON fse.FileID = f.ID
@@ -560,7 +558,7 @@ if "$dry_run"; then
 	# a clean run.
 	impact_status=0
 	impact_output=$(
-		sqlite3 -separator ' ' -noheader "$src_uri" <<SQL
+		sqlite3 -readonly -separator ' ' -noheader "$db_path" <<SQL
 .bail on
 CREATE TEMP TABLE matching_ids (ID INTEGER PRIMARY KEY);
 .mode tabs

@@ -173,7 +173,7 @@ class RestoreTests(unittest.TestCase):
         )
 
     def _assert_impact(self, output: str, fileset: int, plain: int, encrypted: int) -> None:
-        timestamp = {1: "1970-01-01 00:01:40"}[fileset]
+        timestamp = {1: "1970-01-01 00:01:40", 2: "1970-01-01 00:03:20"}[fileset]
         self.assertIn(f"Fileset        : ID={fileset} ({timestamp} UTC)\n", output)
         self.assertIn("Files matched  : 1\n", output)
         self.assertIn(f"Plaintext bytes: {plain} (", output)
@@ -192,6 +192,40 @@ class RestoreTests(unittest.TestCase):
         before = self._db_path.read_bytes()
         self._assert_impact(self._restore("--dry-run"), 1, 7, 19)
         self.assertEqual(self._db_path.read_bytes(), before)
+
+    def test_wal(self) -> None:
+        """All dry-run stages see the committed snapshot while the writer holds the WAL."""
+        with closing(sqlite3.connect(self._db_path)) as writer:
+            self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            self._create_database(writer)
+            self.assertEqual(
+                writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone(), (0, 0, 0)
+            )
+            before = self._db_path.read_bytes()
+            writer.executescript(
+                """
+                BEGIN;
+                INSERT INTO Fileset VALUES (2, 200);
+                INSERT INTO File VALUES (2, '/new', 2);
+                INSERT INTO FilesetEntry VALUES (2, 2);
+                INSERT INTO Blockset VALUES (2, 32);
+                INSERT INTO BlocksetEntry VALUES (2, 2);
+                INSERT INTO Block VALUES (2, 2);
+                INSERT INTO Remotevolume VALUES (2, 'new-block', 57, 'Verified');
+                COMMIT;
+                BEGIN;
+                INSERT INTO Fileset VALUES (3, 300);
+                """
+            )
+            wal = Path(f"{self._db_path}-wal")
+            committed = wal.read_bytes()
+            self.assertTrue(committed)
+            self.assertEqual(self._db_path.read_bytes(), before)
+            self._assert_impact(self._restore("--dry-run"), 2, 32, 57)
+            self._assert_impact(self._restore("--dry-run", "--version", "1"), 1, 7, 19)
+            self._assert_impact(self._restore("--dry-run", "--time", "@200"), 2, 32, 57)
+            self.assertEqual(self._db_path.read_bytes(), before)
+            self.assertEqual(wal.read_bytes(), committed)
 
 
 if __name__ == "__main__":
