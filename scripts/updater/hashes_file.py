@@ -9,13 +9,12 @@ import json
 import os
 import shutil
 import signal
-import tempfile
 from contextlib import contextmanager
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from pathlib import Path
     from types import FrameType
 
 
@@ -27,6 +26,14 @@ _SIGNALS = (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP)
 
 class UpdateRunningError(RuntimeError):
     """Another updater is changing the same package."""
+
+
+class UnfinishedUpdateError(RuntimeError):
+    """An earlier updater was killed before it could check or restore the file."""
+
+
+def _backup_path(path: Path) -> Path:
+    return path.with_name(f".{path.name}.orig")
 
 
 @contextmanager
@@ -47,6 +54,16 @@ def package_lock(path: Path) -> Generator[None]:
         except BlockingIOError:
             msg = f"Another updater is changing {path}. Run this one again when it is done."
             raise UpdateRunningError(msg) from None
+        # Only a killed updater leaves its backup. The file may have been edited since,
+        # so it is not put back here.
+        backup = _backup_path(path)
+        if backup.exists():
+            msg = (
+                f"An earlier update of {path} was stopped before its build was checked. "
+                f"The old contents are in {backup}. Move that file back over {path.name}, "
+                "or delete it to keep the current contents, then run this again."
+            )
+            raise UnfinishedUpdateError(msg)
         _locked.add(directory)
         try:
             yield
@@ -79,16 +96,17 @@ def replace_text(path: Path, text: str) -> None:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
-def _copy(path: Path) -> Path:
-    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".orig", dir=path.parent)
-    os.close(descriptor)
-    copy = Path(name)
+def _copy(path: Path, backup: Path) -> None:
+    """Copy a file so that the backup is complete whenever it exists."""
+    temporary = backup.with_name(f"{backup.name}.tmp")
     try:
-        shutil.copy(path, copy)
+        shutil.copy(path, temporary)
+        with temporary.open("rb") as copy:
+            os.fsync(copy.fileno())
+        temporary.rename(backup)
     except BaseException:
-        copy.unlink()
+        temporary.unlink(missing_ok=True)
         raise
-    return copy
 
 
 @contextmanager
@@ -111,16 +129,23 @@ def _restored_on_error(path: Path) -> Generator[None]:  # noqa: C901
     # By default SIGQUIT, SIGTERM and SIGHUP end Python without running a finally block.
     # An ignored signal stays ignored, as under nohup.
     handlers = {signum: signal.getsignal(signum) for signum in _SIGNALS}
+    backup = _backup_path(path)
+    old = path.read_text()
+    # Inside another block for the same file, the backup is that block's.
+    nested = backup.exists()
 
     def restore() -> None:
         try:
-            os.replace(backup, path)  # noqa: PTH105
+            if not nested:
+                os.replace(backup, path)  # noqa: PTH105
         except FileNotFoundError:
-            # A second signal moved it already.
+            # A second signal moved it already, or `git clean` deleted it.
             pass
         except OSError as error:
             error.add_note(f"The old contents are in {backup}")
             raise
+        if path.read_text() != old:
+            replace_text(path, old)
 
     def restore_and_exit(signum: int, _frame: FrameType | None) -> NoReturn:
         # Restore here: the exception can cut the except clause below short.
@@ -131,7 +156,8 @@ def _restored_on_error(path: Path) -> Generator[None]:  # noqa: C901
     mask = signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
     try:
         # Copied first: a failed build can leave no room to write the contents again.
-        backup = _copy(path)
+        if not nested:
+            _copy(path, backup)
     except BaseException:
         signal.pthread_sigmask(signal.SIG_SETMASK, mask)
         raise
@@ -146,7 +172,8 @@ def _restored_on_error(path: Path) -> Generator[None]:  # noqa: C901
         restore()
         raise
     else:
-        backup.unlink(missing_ok=True)
+        if not nested:
+            backup.unlink(missing_ok=True)
     finally:
         for signum, handler in handlers.items():
             signal.signal(signum, handler)
