@@ -2,7 +2,12 @@
 # snapshots the git tree when a user turn starts and, when the agent stops,
 # shows the files changed and calls failed that round and sends the agent
 # back once to lead with its change summary and append unmentioned files,
-# failure accounting, and test or check outcomes. Codex's PostToolUse carries
+# failure accounting, and test or check outcomes. Git cannot tell which session
+# changed a file in a shared checkout, so edit tools log the state they leave
+# each file in: a file still as another session's edit left it is listed apart
+# and needs no account. Changes made by commands are not logged and still count
+# for every session whose round they fall in, unless another session's edit tool
+# writes the same file afterwards, which credits the file to that session. Codex's PostToolUse carries
 # no exit code, so its rounds report files only. Antigravity's Stop reply has
 # no display-only field, so its report appears only when it sends the agent
 # back, and a command still running when run_command returns (past
@@ -43,6 +48,16 @@ in
       timeout = 10;
       package = pkgs: script pkgs "log-failure";
       antigravity.matcher = "*";
+    };
+
+    round-report-edits = {
+      name = "round-report-edits";
+      event = "PostToolUse";
+      timeout = 10;
+      package = pkgs: script pkgs "log-edit";
+      antigravity.matcher = "write_file|edit_file";
+      claude.matcher = "Write|Edit|MultiEdit|NotebookEdit";
+      codex.matcher = "apply_patch";
     };
 
     # Antigravity has no prompt event; a user turn starts at its first PreInvocation.
@@ -312,6 +327,49 @@ in
             [ -z "$(stop done false '{turn_id: "t2"}')" ]
             stop done false '{turn_id: "t1"}' | jq -e '.reason | contains("turn.txt")' > /dev/null
 
+            # A file another session's edit tool left as it is now needs no account from
+            # this session; one this session edited, or that changed since, does.
+            edited() { jq -nc --arg s "$1" --arg cwd "$repo" "{session_id: \$s, cwd: \$cwd} + $2" | hook log-edit; }
+            ln -s "$repo" "$PWD/repo-link"
+            payload '{}' | hook round-start
+            for f in theirs patched moved ours after shell; do echo "$f" > "$repo/$f.txt"; done
+            edited other "{tool_name: \"Write\", tool_input: {file_path: \"$PWD/repo-link/theirs.txt\"}}"
+            edited other '{tool_name: "apply_patch", tool_input: {command: "*** Begin Patch\n*** Update File: patched.txt\n+x\n*** Update File: gone.txt\n*** Move to: moved.txt\n*** End Patch"}}'
+            edited other '{tool_name: "Edit", tool_input: {file_path: "ours.txt"}}'
+            edited other '{tool_name: "Edit", tool_input: {file_path: "after.txt"}}'
+            edited s '{tool_name: "Edit", agent_id: "a1", tool_input: {file_path: "ours.txt"}}'
+            echo formatted >> "$repo/after.txt"
+            # Committing the other session's files moves HEAD without changing who edited them.
+            git -C "$repo" add theirs.txt patched.txt
+            commit -m theirs -- theirs.txt patched.txt
+            got=$(stop done)
+            echo "$got" | jq -e '.decision == "block" and (.reason | split("\n") | map(select(startswith("    "))) == ["    after.txt", "    ours.txt", "    shell.txt"])' > /dev/null
+            echo "$got" | jq -e '.systemMessage | contains("Files changed this round (3)") and contains("Files another session edited this round (3):\n  moved.txt\n  patched.txt\n  theirs.txt")' > /dev/null
+            stop done true > /dev/null
+
+            # With nothing of its own changed, the round ends without a block.
+            payload '{}' | hook round-start
+            echo again >> "$repo/theirs.txt"
+            edited other '{tool_name: "Edit", tool_input: {file_path: "theirs.txt"}}'
+            stop done | jq -e '(has("decision") | not) and (.systemMessage | contains("theirs.txt"))' > /dev/null
+
+            # A mode change after that edit is this session's to account for.
+            payload '{}' | hook round-start
+            echo script >> "$repo/theirs.txt"
+            edited other '{tool_name: "Edit", tool_input: {file_path: "theirs.txt"}}'
+            chmod +x "$repo/theirs.txt"
+            stop done | jq -e '.decision == "block" and (.reason | contains("    theirs.txt"))' > /dev/null
+            stop done true > /dev/null
+            chmod -x "$repo/theirs.txt"
+
+            # An edit from before the round credits nobody, even when the file returns to that state.
+            cp "$repo/theirs.txt" theirs-saved
+            echo interim >> "$repo/theirs.txt"
+            payload '{}' | hook round-start
+            cp theirs-saved "$repo/theirs.txt"
+            stop done | jq -e '.decision == "block" and (.reason | contains("    theirs.txt"))' > /dev/null
+            stop done true > /dev/null
+
             # Nothing runs inside CODEX_HOME (Codex memory consolidation).
             CODEX_HOME=$repo
             export CODEX_HOME
@@ -429,6 +487,19 @@ in
             agyRan 'cat build.log' 0 'Command exited with code 1.' > /dev/null
             agy '{hookEventName: "PostToolUse", error: "", toolCall: {id: "b", name: "run_command", args: {CommandLine: "nix build"}}, result: "Task: c/task-1\nStatus: RUNNING\nLog: file:///x\n\nCommand output:\nCommand exited with code 1.\n"}' | hook log-failure > /dev/null
             [ "$(wc -l < "$agyState/failures.jsonl")" -eq 4 ]
+
+            # Edits by another session need no account; a failed edit credits nobody.
+            agyStart 0 > /dev/null
+            echo one > "$repo/agy-other.txt"
+            other='{conversationId: "other", rootConversationId: "other"}'
+            agyEdited() { agy "{hookEventName: \"PostToolUse\", error: \"$1\", toolCall: {id: \"e\", name: \"edit_file\", args: {Path: \"$repo/agy-other.txt\"}}, result: \"Edited.\"} + $other" | hook log-edit; }
+            respond done
+            agyEdited 'no match' > /dev/null
+            agyStop 0 | jq -e '.decision == "continue" and (.reason | contains("    agy-other.txt"))' > /dev/null
+            got=$(agyEdited "")
+            [ -z "$got" ]
+            got=$(agyStop 0)
+            [ -z "$got" ]
 
             # Subagents log failures into the root session but start and end no rounds:
             # a subagent's first invocation does not replace the turn's snapshot.
