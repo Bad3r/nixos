@@ -43,6 +43,8 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ cfg.package ];
+
+        environment.sessionVariables.GLAB_SEND_TELEMETRY = "false";
       };
     };
 in

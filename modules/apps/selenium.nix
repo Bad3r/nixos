@@ -34,6 +34,9 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ cfg.package ];
+
+        # Selenium Manager otherwise reports each run to plausible.io.
+        environment.sessionVariables.SE_AVOID_STATS = "true";
       };
     };
 in

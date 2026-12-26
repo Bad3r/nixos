@@ -43,7 +43,9 @@ let
       };
 
       config = lib.mkIf cfg.enable {
-        environment.systemPackages = [ cfg.package ];
+        environment.systemPackages = [
+          (import ./_projectdiscovery.nix { inherit lib pkgs; } cfg.package)
+        ];
       };
     };
 in
