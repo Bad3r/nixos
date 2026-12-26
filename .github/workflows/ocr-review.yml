@@ -145,6 +145,13 @@ jobs:
             --effort high
             --add-dir pr-head
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(ocr delegate preview:*),Bash(ocr delegate rule:*),Bash(git -C pr-head --no-pager diff:*),Bash(git -C pr-head --no-pager show:*),Bash(git -C pr-head --no-pager log:*),Bash(git -C pr-head --no-pager blame:*),Bash(flake-eval:*),Bash(gh pr view ${{ steps.pr.outputs.number }}:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ steps.pr.outputs.number }}/comments --paginate),Read,Grep,Glob"
+      # The action refuses to run when this file differs from the default branch,
+      # and still succeeds. It writes no execution file then.
+      - name: Fail without a review
+        if: steps.claude.outputs.execution_file == ''
+        run: |
+          echo "::error::No review ran. The action skips a run whose workflow file differs from the default branch; see the previous step's log."
+          exit 1
       # Claude Code's final message is the summary. Posting it here keeps the
       # model from quoting Markdown into a shell command.
       - name: Post summary
