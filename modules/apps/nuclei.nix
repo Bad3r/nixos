@@ -19,6 +19,9 @@
     -o <file>: Write findings to the specified output file.
     -j / -jsonl: Emit JSON-line output suitable for downstream tooling.
     -ud <dir>: Override the templates directory.
+
+  Notes:
+    * Templates come from the nuclei-templates source and update with the flake; `-update-templates` does nothing.
 */
 _:
 let
@@ -31,6 +34,19 @@ let
     }:
     let
       cfg = config.programs.nuclei.extended;
+
+      # nuclei installs templates through the update check that the wrapper turns
+      # off. The source is the release it would download; the package leaves out
+      # the workflows.
+      templates = config.programs.nuclei-templates.extended.package.src;
+
+      # Lists the denial-of-service and similar templates that default scans
+      # skip. nuclei reads it only from the config directory and runs without it.
+      linkIgnoreFile = ''
+        nucleiConfig="''${NUCLEI_CONFIG_DIR:-''${XDG_CONFIG_HOME:-$HOME/.config}/nuclei}"
+        mkdir -p "$nucleiConfig"
+        ln -sfn ${templates}/.nuclei-ignore "$nucleiConfig/.nuclei-ignore"
+      '';
     in
     {
       options.programs.nuclei.extended = {
@@ -44,7 +60,18 @@ let
       };
 
       config = lib.mkIf cfg.enable {
-        environment.systemPackages = [ cfg.package ];
+        environment.systemPackages = [
+          (import ./_projectdiscovery.nix {
+            inherit lib pkgs;
+            wrapperArgs = [
+              "--set-default"
+              "NUCLEI_TEMPLATES_DIR"
+              templates
+              "--run"
+              linkIgnoreFile
+            ];
+          } cfg.package)
+        ];
       };
     };
 in
