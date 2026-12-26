@@ -47,11 +47,13 @@ in
           sessions="$scratch/sessions"
           harness="${import ./_harness-tmp.nix "$scratch"}"
 
-          # Sandboxed agents can replace it, and the globs below would follow a link.
-          if [ -L "$sessions" ]; then
-            echo "$sessions is a symlink; nothing swept" >&2
-            exit 1
-          fi
+          # Sandboxed agents can replace these, and the globs below would follow a link.
+          for dir in "$sessions" "$harness"; do
+            if [ -L "$dir" ]; then
+              echo "$dir is a symlink; nothing swept" >&2
+              exit 1
+            fi
+          done
 
           failed=0
           live=" "
