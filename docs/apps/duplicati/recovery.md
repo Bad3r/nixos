@@ -89,7 +89,7 @@ sqlite3 -header "$DB" "
 "
 ```
 
-The output has one row per damaged path, and `bad_blocks / total_blocks` is the part of each file that is lost.
+The output has one row per damaged version of a file, and `bad_blocks / total_blocks` is the part of that version that is lost.
 Duplicati's `restore` refuses to write a damaged file, even when only one block is missing.
 Use `purge-broken-files` to clean up the snapshot, then restore the rest.
 
@@ -130,13 +130,13 @@ export PASSPHRASE="$DUPLICATI_PASSPHRASE"
 
 dest="s3://${R2_BUCKET}/$(hostname --short)/<slug>?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio&s3-server-name=${R2_S3_ENDPOINT}"
 
-# Move the damaged DB aside (do not delete; useful for forensics).
-ts=$(date -u +%Y%m%d-%H%M%S)
-mv /var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite \
-   /var/lib/duplicati-r2/backup-duplicati-r2-<slug>-${ts}.sqlite
+# Keep a damaged DB for a later look.
+db=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite
+if [[ -e $db ]]; then
+  mv "$db" "/var/lib/duplicati-r2/backup-duplicati-r2-<slug>-$(date -u +%Y%m%d-%H%M%S).sqlite"
+fi
 
-duplicati-cli repair "$dest" \
-  --dbpath=/var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite
+duplicati-cli repair "$dest" --dbpath="$db"
 RECREATE
 ```
 

@@ -31,13 +31,15 @@ Show it:
 sops -d --input-type binary --output-type binary secrets/duplicati-config.json | jq
 ```
 
-Create or replace it without writing the plaintext to disk.
-`--filename-override` makes the `.sops.yaml` rule for the target path select the recipient:
+Create it, or edit it by hand, in `$EDITOR`:
 
 ```bash
-sops -e --input-type binary --output-type binary \
-  --filename-override secrets/duplicati-config.json \
-  --output secrets/duplicati-config.json /dev/stdin <<'JSON'
+sops edit --input-type binary --output-type binary secrets/duplicati-config.json
+```
+
+A small manifest:
+
+```json
 {
   "bucket": "<bucket>",
   "targets": {
@@ -49,7 +51,6 @@ sops -e --input-type binary --output-type binary \
   },
   "verify": { "onCalendar": "weekly", "samples": 50 }
 }
-JSON
 ```
 
 ## Change a target
@@ -94,8 +95,10 @@ Pick one of these, because each replaces the `filter` before it:
 filter='.targets["<slug>"].onCalendar = "Mon..Fri 02:00:00"'
 filter='.targets["<slug>"].path = "/new/abs/path"'
 filter='.targets["<slug>"].extraArgs += ["--throttle-upload=10MB"]'
-filter='del(.targets["<slug>"].retention)' # keep every version
+filter='del(.targets["<slug>"].retention)'
 ```
+
+Without `retention`, the target keeps every version.
 
 ### Disable a target
 
