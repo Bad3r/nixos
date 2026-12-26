@@ -834,8 +834,10 @@ def _shown(page: Page, state: dict[str, Any]) -> str:
         return ""
 
 
-def _verify_response(policy: Policy, response: Response, seen: set[int], landed: str) -> str | None:
-    """Check one response's unseen redirect hops; return its URL, or None if blocked."""
+def _verify_response(
+    policy: Policy, response: Response, seen: set[int], landed: str, landed_status: int
+) -> tuple[str, int] | None:
+    """Check one response's unseen redirect hops; return its URL and status, or None if blocked."""
     hops: list[Request] = [response.request]
     request: Request | None = response.request.redirected_from
     while request is not None and id(request) not in seen:
@@ -855,7 +857,7 @@ def _verify_response(policy: Policy, response: Response, seen: set[int], landed:
             allowed = policy.follows(landed, start.url)
             origin = landed
         if not allowed:
-            policy.block(origin, start.url, 0)
+            policy.block(origin, start.url, landed_status)
             return None
         seen.add(id(start))
     for before, after in itertools.pairwise(hops):
@@ -864,7 +866,7 @@ def _verify_response(policy: Policy, response: Response, seen: set[int], landed:
             policy.block(before.url, after.url, sent.status if sent is not None else 0)
             return None
         seen.add(id(after))
-    return hops[-1].url
+    return hops[-1].url, response.status
 
 
 def _verify(page: Page, policy: Policy, document: list[Response]) -> None:
@@ -876,11 +878,12 @@ def _verify(page: Page, policy: Policy, document: list[Response]) -> None:
         return
     seen: set[int] = set()
     landed = policy.target
+    landed_status = 0
     for response in document:
-        next_landed = _verify_response(policy, response, seen, landed)
-        if next_landed is None:
+        step = _verify_response(policy, response, seen, landed, landed_status)
+        if step is None:
             return
-        landed = next_landed
+        landed, landed_status = step
     final = page.url
     if final.startswith(("about:", "data:")) or policy.blocked is not None:
         return

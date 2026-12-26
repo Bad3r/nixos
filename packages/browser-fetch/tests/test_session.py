@@ -475,6 +475,43 @@ class DriveTest(unittest.TestCase):
         result = self.drive(FakePage([FakeRequest(TARGET), FakeRequest(evil), FakeRequest(TARGET)]))
         self.assertEqual(result["blocked"], {"origin": TARGET, "target": evil, "status": 200})
 
+    def test_verify_blocks_later_response_with_origin_status(self) -> None:
+        """A later disallowed response reports the status of the document it leaves."""
+        evil = "https://b.example/evil"
+        plain = "http://a.example/start"
+        secure = "https://a.example/secure"
+        for name, requests, expected in (
+            (
+                "detour",
+                [
+                    FakeRequest(TARGET, status=404),
+                    FakeRequest(evil, status=302),
+                    FakeRequest(TARGET),
+                ],
+                {"origin": TARGET, "target": evil, "status": 404},
+            ),
+            (
+                "jump",
+                [FakeRequest(TARGET, status=403), FakeRequest(evil, status=200)],
+                {"origin": TARGET, "target": evil, "status": 403},
+            ),
+        ):
+            with self.subTest(case=name):
+                self.policy = session.Policy(target=TARGET, token="t")  # noqa: S106
+                self.policy.ready.set()
+                result = self.drive(FakePage(requests))
+                self.assertEqual(result["blocked"], expected)
+        with self.subTest(case="downgrade"):
+            self.policy = session.Policy(target=plain, token="t")  # noqa: S106
+            self.policy.ready.set()
+            self.policy.check("navigate", "", plain, 0)
+            self.policy.check("redirect", plain, secure, 301)
+            first = FakeRequest(plain, status=301)
+            result = self.drive(
+                FakePage([first, FakeRequest(secure, first, status=404), FakeRequest(plain)])
+            )
+            self.assertEqual(result["blocked"], {"origin": secure, "target": plain, "status": 404})
+
     def test_script_navigation_blocked_during_goto_has_the_documents_status(self) -> None:
         """A page's own cross-host navigation, refused before goto returns, reports its status.
 
