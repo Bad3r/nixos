@@ -17,6 +17,7 @@ let
   folders = [
     "/data/projects"
     "/data/projects/igit"
+    config.flake.lib.agents.scratchDir
   ];
 in
 {
@@ -33,8 +34,12 @@ in
         runtimeInputs = [
           pkgs.findutils
           pkgs.gnugrep
+          pkgs.procps
         ];
         text = ''
+          # A sandbox could start after the mount check and lose its .git, so wait
+          # until no Codex runs.
+          if pgrep -x codex >/dev/null; then exit 0; fi
           folders=(${lib.escapeShellArgs folders})
           for folder in "''${folders[@]}"; do
             placeholder="$folder/.git"

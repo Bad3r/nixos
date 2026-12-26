@@ -5,7 +5,8 @@ set -euo pipefail
 TEST_ROOT=$(mktemp -d)
 export TEST_ROOT
 sandbox=
-trap '[ -z "$sandbox" ] || kill "$sandbox"; rm -r "$TEST_ROOT"' EXIT
+codex=
+trap 'for pid in $sandbox $codex; do kill "$pid"; done; rm -r "$TEST_ROOT"' EXIT
 
 fail() {
 	printf 'FAIL: %s\n' "$*" >&2
@@ -27,6 +28,21 @@ if unshare -rm true 2>/dev/null; then
 	read -r -u "$ready" state || fail 'the test could not mount a folder'
 	[[ $state == mounted ]] || fail "unexpected output: $state"
 fi
+
+# The kernel names a process after its file.
+cp "$BASH" "$TEST_ROOT/codex"
+"$TEST_ROOT/codex" -c 'read -r -t 600 <> <(:)' &
+codex=$!
+for _ in {1..50}; do
+	if pgrep -x codex >/dev/null; then break; fi
+	sleep 0.1
+done
+codex-git-placeholder-test-subject
+[[ -d $TEST_ROOT/leftover/.git ]] || fail 'an empty .git was removed while Codex runs'
+printf 'PASS nothing is removed while Codex runs\n'
+kill "$codex"
+wait "$codex" 2>/dev/null || true
+codex=
 
 codex-git-placeholder-test-subject
 

@@ -90,6 +90,7 @@ let
         ];
       extraInputs = pkgs: [
         pkgs.gnused
+        pkgs.procps
         pkgs.util-linux
       ];
     };
