@@ -424,7 +424,13 @@ def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) ->
                 # The archive stays on disk while it is extracted, so its size counts too.
                 _check_members(members, source.name, budget - size, stage.stat().st_blksize)
                 tar.extractall(stage, members=members, filter="data")
-        except (tarfile.TarError, ValueError) as error:
+        except (
+            tarfile.TarError,
+            ValueError,
+            OverflowError,
+            IndexError,
+            RecursionError,
+        ) as error:
             msg = f"the guest archive is invalid: {error}"
             raise SbxError(msg, code="agent-reply") from error
 

@@ -587,6 +587,83 @@ class WindowsTest(unittest.TestCase):
         self.assertEqual(refused.exception.code, "agent-reply")
         self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
 
+    def test_copy_out_rejects_archive_exceptions(self) -> None:
+        """Out-of-range times, truncated sparse headers, and deep archives yield agent-reply."""
+        self.create()
+        (self.backend.drive / "out" / "dir").mkdir(parents=True)
+        real_powershell = self.backend.powershell
+
+        def raw_header(
+            name: str, typeflag: bytes, size: int = 0, mtime: bytes | None = None
+        ) -> bytearray:
+            header = bytearray(512)
+            encoded = name.encode("ascii")
+            header[: len(encoded)] = encoded
+            header[100:108] = b"0000644\x00"
+            header[108:116] = b"0000000\x00"
+            header[116:124] = b"0000000\x00"
+            header[124:136] = f"{size:011o}\x00".encode("ascii")
+            header[136:148] = b"00000000000\x00" if mtime is None else mtime
+            header[156:157] = typeflag
+            header[257:265] = b"ustar  \x00"
+            return header
+
+        def checksum(header: bytearray) -> bytes:
+            header[148:156] = b"        "
+            header[148:156] = f"{sum(header):06o}\x00 ".encode("ascii")
+            return bytes(header)
+
+        def pax_bytes(headers: dict[str, str]) -> bytes:
+            buffer = io.BytesIO()
+            with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
+                info = tarfile.TarInfo("dir/file")
+                info.size = 1
+                info.pax_headers = headers
+                tar.addfile(info, io.BytesIO(b"x"))
+            return buffer.getvalue()
+
+        base256_header = checksum(
+            raw_header("dir/file", tarfile.REGTYPE, size=1, mtime=b"\x80" + (1 << 70).to_bytes(11))
+        )
+        truncated_sparse = raw_header("dir/sparse", tarfile.GNUTYPE_SPARSE)
+        truncated_sparse[482] = 1
+        chained_gnulong = (
+            b"".join(checksum(raw_header(f"h{i}", tarfile.GNUTYPE_LONGNAME)) for i in range(400))
+            + b"\x00" * 1024
+        )
+        chained_pax = (
+            b"".join(checksum(raw_header(f"h{i}", tarfile.XHDTYPE)) for i in range(400))
+            + b"\x00" * 1024
+        )
+        deep_path = "dir/" + "/".join(["a"] * 1000) + "/f"
+
+        cases = (
+            ("pax-mtime-overflow", pax_bytes({"mtime": "1e30"})),
+            ("gnu-base256-mtime-overflow", base256_header + b"x" + b"\x00" * 1535),
+            ("truncated-gnu-sparse", checksum(truncated_sparse)),
+            ("chained-gnulong", chained_gnulong),
+            ("chained-pax", chained_pax),
+            ("deep-pax-path", pax_bytes({"path": deep_path})),
+        )
+        for label, raw in cases:
+
+            def powershell(
+                script: str, data: dict[str, str], *, payload: bytes = raw
+            ) -> dict[str, Any]:
+                if windows.PACK not in script:
+                    return real_powershell(script, data)
+                self.backend.host(data["archive"]).write_bytes(payload)
+                return {"exitcode": 0}
+
+            with (
+                self.subTest(case=label),
+                mock.patch.object(self.backend, "powershell", side_effect=powershell),
+            ):
+                with self.assertRaises(SbxError) as refused:
+                    self.sandboxes().copy(r"w:C:\out\dir", None)
+                self.assertEqual(refused.exception.code, "agent-reply")
+                self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+
     def test_gc_prunes_superseded_exports(self) -> None:
         """Pruning keeps the newest export and any a sandbox uses, and skips partial ones."""
         older, used = (self.base_dir / version for version in VERSIONS)
