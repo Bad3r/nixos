@@ -152,9 +152,53 @@ class DependencyHashTest(unittest.TestCase):
         ):
             self.hashes.write_text("new")
             raise ValueError
-        (backup,) = self.hashes.parent.glob(".hashes.json.*.orig")
+        (backup,) = self.hashes.parent.glob(".hashes.json.orig")
         self.assertEqual(backup.read_text(), BEFORE)
         self.assertIn(str(backup), raised.exception.__notes__[0])
+
+    def test_a_killed_updater_is_reported(self) -> None:
+        """The next run stops instead of taking the unbuilt version for the current one."""
+        script = (
+            "import os, signal, sys; from pathlib import Path; from updater import *\n"
+            "path = Path(sys.argv[1])\n"
+            "with restored_on_error(path):\n"
+            "    save_hashes(path, {'version': '2.0'})\n"
+            "    os.kill(os.getpid(), signal.SIGKILL)\n"
+        )
+        environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+        killed = subprocess.run(
+            [sys.executable, "-c", script, self.hashes], env=environment, check=False
+        )
+        self.assertEqual(killed.returncode, -signal.SIGKILL)
+        backup = self.hashes.with_name(".hashes.json.orig")
+        self.assertEqual(backup.read_text(), BEFORE)
+        with self.assertRaisesRegex(RuntimeError, "was killed or could not restore the file"):
+            load_hashes(self.hashes)
+        self.assertEqual(backup.read_text(), BEFORE)
+        # Back at the old contents, by hand or with `git checkout`, nothing is left to do.
+        self.hashes.write_text(BEFORE)
+        self.assertEqual(load_hashes(self.hashes)["version"], "1.0")
+        self.assertFalse(backup.exists())
+
+    def test_a_deleted_backup_does_not_stop_the_restore(self) -> None:
+        """`git clean -f` during the build removes the untracked backup."""
+        with self.assertRaises(ValueError), restored_on_error(self.hashes):
+            save_hashes(self.hashes, {"version": "2.0"})
+            self.hashes.with_name(".hashes.json.orig").unlink()
+            raise ValueError
+        self.assertEqual(self.hashes.read_text(), BEFORE)
+
+    def test_a_block_inside_another_restores_its_own_contents(self) -> None:
+        """A dependency hash is calculated inside the block that also covers the build."""
+        with self.assertRaises(KeyError), restored_on_error(self.hashes):
+            save_hashes(self.hashes, {"version": "2.0"})
+            with self.assertRaises(ValueError), restored_on_error(self.hashes):
+                save_hashes(self.hashes, {"version": "3.0"})
+                raise ValueError
+            self.assertEqual(load_hashes(self.hashes), {"version": "2.0"})
+            raise KeyError
+        self.assertEqual(self.hashes.read_text(), BEFORE)
+        self.assertEqual(list(self.hashes.parent.iterdir()), [self.hashes])
 
     def test_a_signal_waits_for_the_save(self) -> None:
         """Ctrl-C during a save leaves the complete new file."""
