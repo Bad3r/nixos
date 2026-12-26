@@ -36,7 +36,7 @@
 | RTX 5080                 | `10de:2c02` | `0000:02:00.0`        | nvidia                |
 | RTX 5080 HDMI audio      | `10de:22e9` | `0000:02:00.1`        | snd_hda_intel         |
 | SATA controller (disk S) | `8086:7f62` | `0000:80:17.0`        | ahci                  |
-| HDA controller           | `8086:7f50` | `0000:80:1f.3`        | snd_hda_intel         |
+| HDA controller           | `8086:7f50` | `0000:80:1f.3`        | none, removed by udev |
 | Realtek RTL8126 5GbE     | `10ec:8126` | `0000:84:00.0`        | r8169                 |
 | Intel I226-V 2.5GbE      | `8086:125c` | `0000:85:00.0`        | igc                   |
 | Intel BE200 Wi-Fi 7      | `8086:272b` | `0000:86:00.0`        | iwlwifi               |
@@ -53,6 +53,7 @@
 - The DIMMs run at 8000 MT/s because their DDR5-8400 XMP profile, and 8200, are unstable on this host. The fallback ladder runs down to the CPU's native DDR5-6400; four DIMMs forfeit 8400.
 - Case fans and the AIO pump follow BIOS Q-Fan curves, and the RTX 5080's fans follow the card's own curve.
 - Use only the PSU's own modular cables. A cable from another unit can damage drives.
+- The motherboard's HDMI and DisplayPort outputs carry no sound, because a udev rule in [hardware-config.nix](../../../modules/hosts/songbird/hardware-config.nix) removes the HDA controller behind them.
 - Remove the GPU with Q-Release Slim: lift the rear-I/O end at an angle, never pull it straight out.
 
 ### UEFI settings

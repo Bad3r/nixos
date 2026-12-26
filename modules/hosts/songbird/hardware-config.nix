@@ -28,12 +28,10 @@ _: {
         # Explicit firmware set, verified against the drivers the stock install
         # bound: iwlwifi (Intel BE200 Wi-Fi 7, iwlwifi-gl-*), btintel/btusb
         # (ibt-*), r8169 for the Realtek RTL8126 5 GbE (rtl_nic/rtl8126a-*),
-        # i915 DMC/GuC/HuC for the Xe-LPG iGPU, and the SOF path the Arrow
-        # Lake HDA controller can select (sof-audio-pci-intel-mtl). NVIDIA GSP
-        # firmware ships with the driver package (hardware.nvidia.gsp).
+        # and i915 DMC/GuC/HuC for the Xe-LPG iGPU. NVIDIA GSP firmware ships
+        # with the driver package (hardware.nvidia.gsp).
         firmware = lib.mkAfter [
           pkgs.linux-firmware
-          pkgs.sof-firmware
           pkgs.wireless-regdb
         ];
       };
@@ -137,6 +135,14 @@ _: {
       };
 
       swapDevices = [ { device = "/dev/mapper/cryptswap"; } ];
+
+      # The chipset HDA controller (0000:80:1f.3). Its codec #0 never answers, so
+      # snd_hda_intel falls back from MSI to IRQ 16 and floods it until the
+      # kernel disables the line, which the CPU's thermal driver shares. Only
+      # HDMI and DisplayPort audio of the iGPU goes through it.
+      services.udev.extraRules = ''
+        ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x8086", ATTR{device}=="0x7f50", ATTR{remove}="1"
+      '';
 
       # Thunderbolt 4 / USB4 device authorization for the two rear ports
       # (0000:00:0d.2).
