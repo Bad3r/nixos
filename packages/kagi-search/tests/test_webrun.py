@@ -984,6 +984,42 @@ class ScreenshotTest(WebRunTestCase):
         response = self.pdf_emulator().call({"open": [{"ref_id": "https://x.org/"}]})
         self.assertNotIn("content", response)
 
+    def test_screenshot_and_unreadable_page_refs_persist_across_turns(self) -> None:
+        """Refs minted by NO_READABLE_LINES opens and screenshots resolve in later turns."""
+        scan_url = "https://x.org/scan.pdf"
+        scan_emulator = self.emulator(
+            pages={
+                scan_url: fetch.Page(
+                    scan_url, "application/pdf", None, redirected=False, data=PDF_BYTES
+                )
+            }
+        )
+        scan_emulator.render = FakeRender(1)
+        scan_emulator.convert = unittest.mock.Mock(return_value="")
+        first_scan = scan_emulator.call({"open": [{"ref_id": scan_url}]}, id="scan")
+        self.assertIn(webrun.NO_READABLE_LINES, output(first_scan))
+        self.assertIn(CITE_VIEW.format(0), output(first_scan))
+        second_scan = scan_emulator.call(
+            {"screenshot": [{"ref_id": "turn0view0", "pageno": 0}]}, id="scan"
+        )
+        self.assertNotEqual(output(second_scan), webrun.UNKNOWN_REF)
+        scan_content = cast("list[dict[str, str]]", second_scan["content"])
+        self.assertEqual(scan_content[1], shot(PDF_BYTES, 0))
+
+        pdf_emulator = self.pdf_emulator()
+        first_shot = pdf_emulator.call({"screenshot": [{"ref_id": PDF_URL, "pageno": 0}]})
+        self.assertIn(CITE_VIEW.format(0), output(first_shot))
+        follow_up = pdf_emulator.call(
+            {
+                "screenshot": [{"ref_id": "turn0view0", "pageno": 1}],
+                "open": [{"ref_id": "turn0view0"}],
+            }
+        )
+        self.assertNotEqual(output(follow_up), webrun.UNKNOWN_REF)
+        follow_content = cast("list[dict[str, str]]", follow_up["content"])
+        self.assertEqual(follow_content[1], shot(PDF_BYTES, 1))
+        self.assertIn("L2: Abstract", output(follow_up))
+
 
 class WindowTest(WebRunTestCase):
     """lineno positioning and truncation to the output budget."""

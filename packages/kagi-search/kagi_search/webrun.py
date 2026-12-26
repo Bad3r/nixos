@@ -1007,13 +1007,14 @@ def _view(call: _Call, operation: Operation, budget: int) -> None:
         _not_accessible(call, ref_id, source, url, error)
         return
     if operation.kind == "screenshot":
-        _screenshot(call, operation, page, ref_id)
+        _screenshot(call, operation, page, ref_id, ref)
         return
     rendered = render(page) if page.body is not None else None
     if rendered is None or not rendered.lines:
         title = rendered.title if rendered else ""
         text = NO_READABLE_LINES_CUT if page.cut else NO_READABLE_LINES
         call.blocks.append(f"{title} ({page.url})\n{cite(ref_id)} {text}")
+        call.new_refs[ref_id] = Ref(page.url, title or (ref.title if ref else ""))
         return
     _show(call, operation, page, rendered=rendered, ref_id=ref_id, ref=ref, budget=budget)
 
@@ -1046,7 +1047,9 @@ def _show(  # noqa: PLR0913 - the parts of one page view
     call.new_refs[ref_id] = Ref(page.url, title, rendered.links)
 
 
-def _screenshot(call: _Call, operation: Operation, page: Page, ref_id: str) -> None:
+def _screenshot(
+    call: _Call, operation: Operation, page: Page, ref_id: str, ref: Ref | None
+) -> None:
     source = operation.source()
     if page.content_type != PDF_TYPE:
         call.blocks.append(invalid_call_block(ref_id, SCREENSHOT_NOT_PDF))
@@ -1061,6 +1064,7 @@ def _screenshot(call: _Call, operation: Operation, page: Page, ref_id: str) -> N
         return
     call.shots[len(call.blocks)] = image.data_url()
     call.blocks.append(f" ({page.url})\n{cite(ref_id)} ")
+    call.new_refs[ref_id] = Ref(page.url, ref.title if ref else "")
 
 
 def _time(call: _Call, group: Group, now: dt.datetime) -> None:
