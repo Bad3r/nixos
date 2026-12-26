@@ -97,7 +97,7 @@ Precondition: the host is registered, with a module directory and policy flags i
 
    ```sh
    NH_BYPASS_ROOT_CHECK=1 nix --extra-experimental-features "nix-command flakes" shell nixpkgs#git nixpkgs#nh -c ./build.sh --bootstrap --skip-hooks --allow-dirty --host <host> --boot
-   useradd --uid 1000 vx && passwd vx
+   useradd --uid 1000 vx; passwd vx
    ```
 
    A freshly installed target ships no `git`, which `--allow-dirty` needs for `build.sh`'s secrets guard, and enables no experimental features, so both landing that checkout and running this command need the `nix shell nixpkgs#git nixpkgs#nh` wrapper shown above; [Songbird runbook: reinstall](../hosts/songbird/songbird-runbook-reinstall.md) works through this exact case end to end.

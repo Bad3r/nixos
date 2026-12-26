@@ -80,7 +80,7 @@ Precondition: disk A boots the installer's stock configuration, with no checkout
    ```sh
    cd ~/nixos
    NH_BYPASS_ROOT_CHECK=1 nix --extra-experimental-features "nix-command flakes" shell nixpkgs#git nixpkgs#nh -c ./build.sh --bootstrap --skip-hooks --allow-dirty -t songbird --boot
-   useradd --uid 1000 vx && passwd vx
+   useradd --uid 1000 vx; passwd vx
    ```
 
    `nix shell nixpkgs#git` supplies `git`, since the stock system ships none and both the Nix git fetcher and the secrets guard shell out to it.
@@ -88,7 +88,6 @@ Precondition: disk A boots the installer's stock configuration, with no checkout
    `-t songbird` is required because `build.sh` defaults the target to `$(hostname)`, still `nixos` under the stock configuration.
    `--boot` installs the generation for the next reboot instead of switching the running session live, and Home Manager moves any pre-existing `$HOME` file it manages aside with the `.hm.bk` extension rather than failing activation.
    `--bootstrap` replaces the daemon's substituters and keys with the fleet caches, which only root may do, before `modules/hosts/common/nix-substituters.nix` activates, and `--skip-hooks` drops the `pre-commit run --all-files` stage that would build the whole devshell first; `nix flake check` still runs.
-   `NH_BYPASS_ROOT_CHECK=1` is required because `nh os` refuses to run as an effective uid of 0, and the stock configuration has no other account to run it from.
    `useradd` and `passwd` give the owner a password before the reboot, because the configuration declares the account without one; activation keeps the password and fills in the rest of the account.
 
 Verification: reboot; the initrd asks for the root passphrase once, and `cryptroot`, `cryptswap`, and `data` all open from that single prompt.
@@ -137,7 +136,8 @@ sudo cryptsetup open <partition> data
 sudo mkfs.xfs -L data /dev/mapper/data
 ```
 
-`luksFormat` mints the container's `crypto_LUKS` UUID, so record `/dev/disk/by-uuid/$(blkid -s UUID -o value <partition>)` in that option only after it, commit it, and run `./build.sh` before the reboot below, because the running generation's initrd names the old UUID until then.
+`luksFormat` mints the container's `crypto_LUKS` UUID, so record `/dev/disk/by-uuid/$(blkid -s UUID -o value <partition>)` in that option only after it, commit it, and run `./build.sh` before the reboot below.
+The running generation's initrd names the old UUID until then.
 
 1. Add the root passphrase as an extra key slot:
 
