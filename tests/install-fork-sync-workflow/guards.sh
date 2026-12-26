@@ -295,6 +295,7 @@ test_fork_and_branch_guards() {
 	export FAKE_ORIGIN_URL="https://github.com/Bad3r/fork-a.git"
 
 	reset_gh nofork
+	export GH_ACTIONS_ENABLED="false"
 	export GH_PARENT=""
 	run_sut "${out}" "${err}" "${CLONE_DIR}"
 	assert_rc "no fork parent" 1 "${err}"
@@ -302,6 +303,7 @@ test_fork_and_branch_guards() {
 	assert_no_remote_changes "${CLONE_DIR}" "${BARE_REPO}" "${GH_LOG}"
 
 	reset_gh wrongbranch
+	export GH_ACTIONS_ENABLED="false"
 	"${REAL_GIT}" -C "${CLONE_DIR}" checkout -q -b feature
 	export GH_PARENT="Upstream/fork-a"
 	export GH_DEFAULT_BRANCH="main"
