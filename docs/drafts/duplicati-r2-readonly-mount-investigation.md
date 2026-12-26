@@ -408,10 +408,10 @@ The marginal benefit of a separate read-only pair is small. Cut B reuses `/etc/d
 
 ```
 duplicati-r2-list versions <target>
-duplicati-r2-list ls       <target> [<snapshot>] <path>
-duplicati-r2-list stat     <target> [<snapshot>] <path>
+duplicati-r2-list ls       <target> <path> [--snapshot <id|timestamp>]
+duplicati-r2-list stat     <target> <path> [--snapshot <id|timestamp>]
 duplicati-r2-list history  <target> <path>
-duplicati-r2-list grep     <target> <pattern>           # path-glob, not content
+duplicati-r2-list grep     <target> <pattern> [--snapshot <id|timestamp>]   # path-glob, not content
 ```
 
 **Build cost**: ~1 day. Pure SQL queries, one Python or Bash script. Test surface is fully offline (use a synthetic SQLite DB seeded by `duplicati-cli backup` against `/tmp`); the shipped install check also covers literal directory prefixes containing SQLite `GLOB` metacharacters.
