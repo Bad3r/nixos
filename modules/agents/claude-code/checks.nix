@@ -717,6 +717,24 @@
               fi
               [ "$(cat "$HOME/.claude/settings.json")" = "[]" ]
 
+              # A bad ~/.claude.json aborts before settings.json or the state record changes.
+              n=0
+              for bad in '[]' '{"mcpServers":[]}'; do
+                n=$((n + 1))
+                seed "bad-claude-json-$n"
+                put ${liveSettings} "$HOME/.claude/settings.json"
+                put ${previousState} "$HOME/.claude/.nix-managed.json"
+                printf '%s' "$bad" >"$HOME/.claude.json"
+                if apply; then
+                  echo "FAIL: bad ~/.claude.json accepted: $bad" >&2
+                  exit 1
+                fi
+                cmp ${liveSettings} "$HOME/.claude/settings.json"
+                cmp ${previousState} "$HOME/.claude/.nix-managed.json"
+                [ "$(cat "$HOME/.claude.json")" = "$bad" ]
+                [ -z "$(find "$HOME" -name '*.nix-??????')" ]
+              done
+
               echo "ok: claude-code-apply-config contract" >$out
             '';
 

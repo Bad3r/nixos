@@ -67,32 +67,33 @@ let
         printf '%s\n' '{"version":1,"settings":[],"claudeJson":[],"mcpServers":[]}' >"$previous"
       fi
 
-      # merge TARGET TEMPLATE FILTER: a missing or empty TARGET reads as {}; anything
-      # but one JSON object aborts before TARGET is replaced.
-      merge() {
-        local target=$1 template=$2 filter=$3 tmp
-        tmp=$(mktemp "$target.nix-XXXXXX")
-        tmp_files+=("$tmp")
+      # stage_merge TARGET TEMPLATE FILTER: a missing or empty TARGET reads as {};
+      # anything but one JSON object aborts before any live file is replaced.
+      # Leaves the staged file path in staged_tmp.
+      stage_merge() {
+        local target=$1 template=$2 filter=$3
+        staged_tmp=$(mktemp "$target.nix-XXXXXX")
+        tmp_files+=("$staged_tmp")
         if ! {
           if [ -s "$target" ]; then cat -- "$target"; else printf '{}\n'; fi
         } | jq --slurp --arg target "$target" \
           --slurpfile nix "$template" --slurpfile state "$previous" '
             if length == 1 and (.[0] | type) == "object" then .[0]
             else error("\($target) is not a single JSON object") end
-            | '"$filter" >"$tmp"; then
+            | '"$filter" >"$staged_tmp"; then
           echo "claude-code-apply-config: $target left unchanged" >&2
           exit 1
         fi
-        mv -f -- "$tmp" "$target"
       }
 
-      merge "$settings" "$settings_template" '
+      stage_merge "$settings" "$settings_template" '
         $nix[0] as $declared
         | reduce (($state[0].settings) - ($declared | keys))[] as $key (.; del(.[$key]))
         | . + $declared
       '
+      settings_tmp=$staged_tmp
 
-      merge "$claude_json" "$claude_json_template" '
+      stage_merge "$claude_json" "$claude_json_template" '
         ($nix[0] | del(.mcpServers)) as $declared
         | ($nix[0].mcpServers // {}) as $servers
         | reduce (($state[0].claudeJson) - ($declared | keys))[] as $key (.; del(.[$key]))
@@ -104,11 +105,15 @@ let
             | . + $servers
           )
       '
+      claude_json_tmp=$staged_tmp
 
-      tmp=$(mktemp "$state.nix-XXXXXX")
-      tmp_files+=("$tmp")
-      cat -- "$state_template" >"$tmp"
-      mv -f -- "$tmp" "$state"
+      state_tmp=$(mktemp "$state.nix-XXXXXX")
+      tmp_files+=("$state_tmp")
+      cat -- "$state_template" >"$state_tmp"
+
+      mv -f -- "$settings_tmp" "$settings"
+      mv -f -- "$claude_json_tmp" "$claude_json"
+      mv -f -- "$state_tmp" "$state"
 
       echo "Claude Code: settings.json and .claude.json updated"
     '';
