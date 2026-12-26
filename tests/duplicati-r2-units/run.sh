@@ -184,3 +184,38 @@ grep -Fq 'malformed line in environment file' "$test_root/output" || fail 'malfo
 [[ ! -s $test_root/calls ]] || fail 'verify ran with malformed env file'
 mv "$test_root/credentials.good" "$test_root/credentials"
 printf 'PASS env file is parsed literally, preserves exports and quotes, and rejects malformed lines\n'
+
+# URL-only endpoints populate s3-server-name, and missing endpoints fail closed.
+cp "$test_root/credentials" "$test_root/credentials.good"
+for endpoint in \
+	'R2_S3_ENDPOINT_URL=https://url.example|url.example' \
+	'R2_S3_ENDPOINT_URL=https://url.example/path|url.example' \
+	'AWS_ENDPOINT_URL=https://aws.example|aws.example'; do
+	cat >"$test_root/credentials" <<ENV
+AWS_ACCESS_KEY_ID=synthetic-key
+AWS_SECRET_ACCESS_KEY=synthetic-secret
+DUPLICATI_PASSPHRASE=synthetic-passphrase
+${endpoint%%|*}
+ENV
+	expected_host="${endpoint#*|}"
+	for operation in backup verify; do
+		run_unit 100 "$operation"
+		dest=$(jq -r '.[1]' "$test_root/calls")
+		[[ $dest == *"&s3-server-name=$expected_host"* ]] || fail "$operation omitted s3-server-name=$expected_host: $dest"
+	done
+done
+for bad_endpoint in '' 'R2_S3_ENDPOINT_URL=https://'; do
+	cat >"$test_root/credentials" <<ENV
+AWS_ACCESS_KEY_ID=synthetic-key
+AWS_SECRET_ACCESS_KEY=synthetic-secret
+DUPLICATI_PASSPHRASE=synthetic-passphrase
+$bad_endpoint
+ENV
+	for operation in backup verify; do
+		run_unit 1 "$operation"
+		grep -Fq 'R2 endpoint missing' "$test_root/output" || fail "$operation did not report missing endpoint"
+		[[ ! -s $test_root/calls ]] || fail "$operation called duplicati-cli without an endpoint"
+	done
+done
+mv "$test_root/credentials.good" "$test_root/credentials"
+printf 'PASS URL-only endpoints resolve and missing endpoints fail closed\n'

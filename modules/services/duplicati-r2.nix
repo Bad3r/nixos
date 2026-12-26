@@ -335,10 +335,18 @@ let
 
         encoded_subpath=$(jq -nr --arg s "$dest_subpath" '$s | @uri')
 
-        server_param=""
-        if [ -n "$endpoint_host" ]; then
-          server_param="&s3-server-name=$endpoint_host"
+        server_host="$endpoint_host"
+        if [ -z "$server_host" ]; then
+          server_host="''${R2_S3_ENDPOINT_URL:-''${AWS_ENDPOINT_URL:-}}"
+          server_host="''${server_host#https://}"
+          server_host="''${server_host#http://}"
+          server_host="''${server_host%%/*}"
         fi
+        if [ -z "$server_host" ]; then
+          echo "Duplicati R2: R2 endpoint missing" >&2
+          exit 1
+        fi
+        server_param="&s3-server-name=$server_host"
 
         dest="s3://$bucket/$hostname/$encoded_subpath?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio''${server_param}"
 
