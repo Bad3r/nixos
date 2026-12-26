@@ -102,6 +102,13 @@ class CheckUrlTest(unittest.TestCase):
                     urls.join("https://example.org", given), f"https://example.org{wanted}"
                 )
 
+    def test_bytes_that_are_not_utf8_are_compared(self) -> None:
+        """An argument's stray byte equals its escape instead of raising."""
+        self.assertEqual(
+            urls.canonical("https://a.example/\udcff?\udcfe", decode=False),
+            "https://a.example/%FF?%FE",
+        )
+
     def test_join_keeps_empty_segments(self) -> None:
         """A relative link leaves the empty segments of the page's path alone."""
         base = "https://a.example/web/https://b.example/dir/page?q=/x"
