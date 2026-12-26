@@ -70,8 +70,8 @@ pkgs.writeShellApplication {
         declare -A staged=()
         while IFS= read -r -d "" path; do
           staged[$path]=1
-        done < <(git -C "$dir" diff --cached --no-renames --ignore-submodules=all --name-only --diff-filter=A -z HEAD)
-        git -C "$dir" diff --no-renames --ignore-submodules=all --name-only --diff-filter=A -z HEAD "$target" |
+        done < <(git -C "$dir" diff --cached --no-renames --ignore-submodules=all --name-only --diff-filter=A -z HEAD --)
+        git -C "$dir" diff --no-renames --ignore-submodules=all --name-only --diff-filter=A -z HEAD "$target" -- |
           while IFS= read -r -d "" path; do
             [ -z "''${staged[$path]:-}" ] || continue
             # Behind a link is another file, not one that the reset wrote.
@@ -200,7 +200,8 @@ pkgs.writeShellApplication {
         # Left by a checkout that was killed. No other sync uses this directory.
         find "$partial/.git" \( -name '*.lock' -o -name packed-refs.new \) -type f -delete
         # The downloaded commit may be one that cannot be checked out.
-        retry_git "fetch" git -C "$partial" -c maintenance.auto=false fetch --prune origin || exit 1
+        # Git flushes a fetched pack to the disk, but not loose objects.
+        retry_git "fetch" git -C "$partial" -c maintenance.auto=false -c fetch.unpackLimit=1 fetch --prune origin || exit 1
         if git -C "$partial" update-ref HEAD '@{upstream}'; then
           # Without an index, the reset would keep files that upstream deleted since.
           git -C "$partial" clean -ffdxq || { log "$spec: clean failed"; exit 1; }
@@ -241,7 +242,10 @@ pkgs.writeShellApplication {
     remote_sha=$(git -C "$dir" rev-parse "$tracking")
 
     update_mark="$dir/.git/git-mirror-update"
+    label=git-mirror
     if [ -e "$update_mark" ]; then
+      # Counted apart: an update that keeps failing adds a stash on every sync.
+      label=git-mirror-unfinished
       stage_unfinished_update || { log "$spec: cannot stage the files of an unfinished update"; exit 1; }
     fi
 
@@ -253,9 +257,9 @@ pkgs.writeShellApplication {
     fi
 
     if [ -n "$dirty" ]; then
-      git -C "$dir" -c submodule.recurse=false stash push -m "git-mirror: $(date -u +%Y%m%dT%H%M%SZ)" || { log "$spec: stash failed"; exit 1; }
+      git -C "$dir" -c submodule.recurse=false stash push -m "$label: $(date -u +%Y%m%dT%H%M%SZ)" || { log "$spec: stash failed"; exit 1; }
       # Prune old stashes (reverse order to avoid index shifting)
-      git -C "$dir" stash list | awk -F: '/git-mirror:/ {print $1}' | tail -n +"$((max_backups + 1))" | \
+      git -C "$dir" stash list | awk -F: -v label=" $label:" 'index($0, label) {print $1}' | tail -n +"$((max_backups + 1))" | \
         tac | xargs -r -I{} git -C "$dir" stash drop {} 2>/dev/null || true
     fi
 

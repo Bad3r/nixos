@@ -103,6 +103,7 @@ An untracked or ignored local file or directory conflicts with a path in upstrea
 A non-empty submodule directory also blocks an upstream revision that drops or replaces that submodule.
 The preceding `refusing to overwrite local path` line names the collision.
 The sync stops before stashing, so the checkout, index, and tracked edits stay as they were.
+After an interrupted update, the files that it had written are already staged.
 
 Move the conflicting local path outside the mirror, then start a sync.
 Local files at unrelated paths need no action.
@@ -111,7 +112,7 @@ Local files at unrelated paths need no action.
 
 Git could not write the backup branch, so the sync stopped before the reset with the diverged commits still on `HEAD`.
 Git's error above this line names the cause, such as a full filesystem or an unwritable `.git/refs` directory.
-Uncommitted changes from that run already sit in the newest `git-mirror:` stash:
+Uncommitted changes from that run already sit in the newest `git-mirror:` stash, or `git-mirror-unfinished:` after an interrupted update:
 
 ```sh
 git -C "$LOCAL_MIRRORS/<dir>" stash list

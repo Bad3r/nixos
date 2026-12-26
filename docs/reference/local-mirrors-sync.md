@@ -25,7 +25,7 @@ An existing mirror goes through these steps:
 
 A failed clone, first checkout, or fetch is retried with a growing delay before the spec fails.
 A first checkout that failed or was interrupted is repeated by the next sync without a second download.
-An update that was interrupted is finished by the next sync, which stashes the files it had already written.
+An update that was interrupted is finished by the next sync, which stashes the files it had already written as `git-mirror-unfinished:`.
 After a power loss or `SIGKILL`, a lock that git left behind can delay this until the lock is an hour old.
 Any failed spec fails the whole run once the other specs finish.
 
@@ -37,7 +37,7 @@ Optional local ignore rules belong in `.git/info/exclude`.
 
 Tracked edits survive as a stash, and local commits survive on a backup branch.
 A stash or backup branch that git cannot create, as during a conflicted merge, fails the spec before the reset.
-`programs.gitMirror.maxBackups` caps each kind per mirror.
+`programs.gitMirror.maxBackups` caps each kind per mirror, and counts `git-mirror-unfinished:` stashes apart.
 
 Local files are neither backed up nor pruned by sync.
 If upstream introduces a conflicting file or directory, move the local path elsewhere before retrying.

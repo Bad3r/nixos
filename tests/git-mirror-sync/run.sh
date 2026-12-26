@@ -310,7 +310,8 @@ new_case stopped-before-first-write
 mkdir "$upstream/real"
 printf 'behind the link\n' >"$upstream/real/file"
 ln -s real "$upstream/linked"
-git -C "$upstream" add real linked
+printf 'named like a revision\n' >"$upstream/HEAD"
+git -C "$upstream" add real linked HEAD
 git -C "$upstream" commit -qm link
 sync_ok
 rm "$upstream/linked"
@@ -329,6 +330,29 @@ sync_ok
 [[ $(git -C "$mirror" show stash:added) == 'edited since' ]] || fail 'an unstaged edit was lost'
 [[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after an early stop'
 printf '%s\n' 'ok: an update stopped before its first write is finished'
+
+new_case failing-update
+printf 'tracked edit\n' >"$mirror/source.txt"
+sync_ok
+printf '*.bad filter=broken\n' >"$mirror/.git/info/attributes"
+printf 'added\n' >"$upstream/added"
+printf 'broken\n' >"$upstream/zz.bad"
+git -C "$upstream" add added zz.bad
+git -C "$upstream" commit -qm broken
+git config --global filter.broken.required true
+git config --global filter.broken.smudge false
+for _ in {1..5}; do
+	# Two equal stashes in one second are one commit.
+	sleep 1
+	if "$worker" "$spec" >"$case_root/sync.log" 2>&1; then fail 'the broken update succeeded'; fi
+	grep -Fq 'update failed' "$case_root/sync.log" || fail "$(<"$case_root/sync.log")"
+done
+git config --global --remove-section filter.broken
+[[ $(git -C "$mirror" stash list | grep -c 'git-mirror-unfinished:') == 3 ]] || fail 'the stashes of failing updates are not capped'
+edit="$(git -C "$mirror" stash list | sed -n 's/^\(stash@{[0-9]*}\).* git-mirror: .*/\1/p')"
+[[ $(git -C "$mirror" show "$edit:source.txt") == 'tracked edit' ]] || fail 'failing updates pushed out a tracked edit'
+sync_ok
+printf '%s\n' 'ok: an update that keeps failing keeps earlier stashes'
 
 new_case failed-checkout
 rm -r "$mirror"
