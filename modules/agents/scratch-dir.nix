@@ -88,6 +88,12 @@ in
             return "$unread"
           }
 
+          # The unit can only write to the scratch root, and trash-put would pick the
+          # trash of the whole volume.
+          toTrash() {
+            trash-put --trash-dir "$scratch/.Trash-$(id -u)" -- "$1"
+          }
+
           # A killed process leaves its socket file behind, so look for an open one.
           # Only names are compared, because a process can bind a relative path.
           socketOpen() {
@@ -117,7 +123,7 @@ in
               idleFor "$dir" 7 || idle=$?
               if [ "$idle" = 0 ]; then
                 echo "trashing idle session dir ''${dir%/}"
-                trash-put -- "''${dir%/}" || {
+                toTrash "''${dir%/}" || {
                   echo "failed to trash ''${dir%/}" >&2
                   failed=1
                 }
@@ -152,7 +158,7 @@ in
               idleFor "$entry" "$harnessDays" || idle=$?
               if [ "$idle" = 0 ]; then
                 echo "trashing idle harness temp $entry"
-                trash-put -- "$entry" || {
+                toTrash "$entry" || {
                   echo "failed to trash $entry" >&2
                   failed=1
                 }
@@ -232,22 +238,16 @@ in
             User = owner;
             Group = "users";
             ExecStart = lib.getExe sweep;
-          }
-          # The symlink checks run once, and a sandboxed agent could swap a folder
-          # after them. The whole volume stays writable: its trash is outside the
-          # scratch root, and a mount of its own there would turn moves into copies.
-          // lib.optionalAttrs (mountGate.unitConfig ? ConditionPathIsMountPoint) {
+            # The symlink checks run once, and a sandboxed agent could swap a folder
+            # after them. A link must not lead to anything Codex cannot write itself.
             ProtectSystem = "strict";
-            # "strict" leaves /home and /run/user writable. The sweep only reads there.
+            # "strict" leaves /home, /run/user and the two /dev folders writable.
             ProtectHome = "read-only";
-            ReadWritePaths = [ mountGate.unitConfig.ConditionPathIsMountPoint ];
             InaccessiblePaths = [
-              # "strict" leaves these writable too.
               "/dev/shm"
               "-/dev/mqueue"
-              # Codex cannot write to the mirrors, so a link must not lead there.
-              "-${config.localMirrors.root}"
             ];
+            ReadWritePaths = [ "-${scratchDir}" ];
           };
         };
         timers.agents-scratch-sweep = {
