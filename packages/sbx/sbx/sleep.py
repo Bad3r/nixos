@@ -354,12 +354,13 @@ class Sleep:
 
     def restore(self) -> None:
         """Restore every recorded sandbox and resync clocks; expiry is left to `sbx gc`."""
-        names = self._recorded("saved")
-        if not names:
+        if not self._recorded("saved"):
             return
         # Restored guests join the daemon's cgroup, so it must run in the slice.
         backend = self.sandboxes.backend(require_slice=True)
         with self.sandboxes.locked(LOCK_WAIT):
+            # A save that held the lock can have added names.
+            names = self._recorded("saved")
             sandboxes = self._by_name()
             job_deadline = time.monotonic() + JOB_WAIT
             unresolved: list[str] = []

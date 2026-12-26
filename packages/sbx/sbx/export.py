@@ -183,7 +183,8 @@ def receive(
         return current[-1]
     target = directory / version
     if current and version < current[-1].name:
-        msg = f"export time {version} precedes the newest base {current[-1].name}; check the clock"
+        newest = current[-1].name
+        msg = f"export {version} is older than {newest}; the clock was wrong for one of them"
         raise ExportError(msg)
     if target.exists():
         msg = f"{target} exists; retry in a second"
