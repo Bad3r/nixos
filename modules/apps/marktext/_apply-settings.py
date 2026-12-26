@@ -39,7 +39,7 @@ def encode_preferences(data: dict) -> bytes:
         ensure_ascii=False,
         indent=2,
         allow_nan=False,
-    ).encode("utf-8")
+    ).encode("utf-8", errors="backslashreplace")
 
 
 def decode_preferences(raw: bytes) -> dict:

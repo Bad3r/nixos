@@ -532,6 +532,16 @@ let
         ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
     };
+    marktext = {
+      dir = ../../tests/marktext;
+      subjects = [
+        {
+          src = ../../modules/apps/marktext/_apply-settings.py;
+          dest = "modules/apps/marktext/_apply-settings.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
   };
 in
 {

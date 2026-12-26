@@ -350,6 +350,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "packages/kitty-ssh-url-handler/",
         "modules/apps/kitty/",
     ),
+    "script-tests-marktext": (
+        "modules/meta/script-tests.nix",
+        "tests/marktext/",
+        "modules/apps/marktext/_apply-settings.py",
+    ),
     "script-tests-nh-thin-generations": (
         "modules/meta/script-tests.nix",
         "tests/nh-thin-generations/",
