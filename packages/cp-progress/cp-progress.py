@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from typing import NoReturn
 
 SHOW_AFTER_SECONDS = 1.0
@@ -124,7 +125,25 @@ class Sources:
         self.files = 0
         self.counted = False
         self._hard_links: set[Identity] = set()
-        if names.isdisjoint(UNKNOWN_TOTAL_OPTIONS):
+        self._countable = names.isdisjoint(UNKNOWN_TOTAL_OPTIONS)
+        self.merges = self.recursive and self._merges(options, operands)
+
+    def _merges(self, options: list[tuple[str, str]], operands: list[str]) -> bool:
+        """Tell whether a source folder already exists in the destination."""
+        target = operands[-1] if operands else ""
+        nested = True
+        for name, value in options:
+            if name in {"-t", "--target-directory"}:
+                target = value
+            elif name in {"-T", "--no-target-directory", "--parents"}:
+                nested = False
+        if not nested:
+            return Path(target).is_dir()
+        return any(Path(target, os.path.basename(path.rstrip("/"))).is_dir() for path in self.paths)  # noqa: PTH119
+
+    def start_counting(self) -> None:
+        """Count in the background, unless the options leave the total open."""
+        if self._countable:
             threading.Thread(target=self._count, daemon=True).start()
 
     def _count(self) -> None:
@@ -164,12 +183,24 @@ class Sources:
             self.bytes += min(info.st_size, info.st_blocks * 512)
 
 
+def inherited_descriptors() -> frozenset[str]:
+    """List the file descriptors that the shell opened."""
+    inherited: set[str] = set()
+    for fd in os.listdir("/proc/self/fd"):  # noqa: PTH208
+        # The one that lists the folder is closed by now.
+        with contextlib.suppress(OSError):
+            if os.get_inheritable(int(fd)):
+                inherited.add(fd)
+    return frozenset(inherited)
+
+
 class CopiedBytes:
     """How much file data a process has copied."""
 
-    def __init__(self, pid: int) -> None:
+    def __init__(self, pid: int, inherited: frozenset[str] = frozenset()) -> None:
         """Open the counters of a process that has just started."""
         self.pid = pid
+        self._inherited = inherited
         self._io: int | None = None
         # Once the process exits, only root could still open this file. A quick
         # copy can be over by now, and then there is nothing to show.
@@ -201,6 +232,8 @@ class CopiedBytes:
         # The file can be closed at any moment.
         with contextlib.suppress(OSError):
             for fd in os.listdir(f"/proc/{self.pid}/fd"):  # noqa: PTH208
+                if fd in self._inherited:
+                    continue
                 with open(f"/proc/{self.pid}/fdinfo/{fd}", encoding="ascii") as fdinfo:  # noqa: PTH123
                     position = int(fdinfo.readline().split()[1])
                     flags = int(fdinfo.readline().split()[1], 8)
@@ -269,7 +302,8 @@ class ProgressLine:
         if self.copied < MIN_COPIED_BYTES:
             # The last file named may still be in progress.
             done = max(0, self.files_started - 1)
-            if not sources.counted or not sources.files:
+            # cp doesn't name a folder that already exists, so the total would be too high.
+            if not sources.counted or not sources.files or sources.merges:
                 return f"{done} files"
             done = min(done, sources.files)
             percent = min(99, done * 100 // sources.files)
@@ -381,7 +415,7 @@ def die_from(signal_number: int) -> NoReturn:
 def main() -> int:
     """Run cp and return its exit status."""
     args = sys.argv[1:]
-    if not (sys.stdout.isatty() and sys.stderr.isatty()) or os.environ.get("TERM") == "dumb":
+    if not (os.isatty(1) and os.isatty(2)) or os.environ.get("TERM") == "dumb":
         run_plain_cp(args)
     try:
         options, operands = getopt.gnu_getopt(args, SHORT_OPTIONS, LONG_OPTIONS)
@@ -407,6 +441,8 @@ def main() -> int:
         # An ignored signal stays ignored, for cp too.
         if signal.getsignal(number) != signal.SIG_IGN:
             signal.signal(number, forward)
+    sources = Sources(options, operands)
+    inherited = inherited_descriptors()
     # An operand such as <(command) names an open file descriptor.
     with subprocess.Popen(
         ["cp", "-v", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=False
@@ -415,7 +451,8 @@ def main() -> int:
         # One can arrive before cp exists.
         for number in received:
             send(cp, number)
-        line = ProgressLine(Sources(options, operands), CopiedBytes(cp.pid))
+        sources.start_counting()
+        line = ProgressLine(sources, CopiedBytes(cp.pid, inherited))
         watch(cp, line)
         # What cp read since the last update stays readable until it is waited for.
         line.measure()

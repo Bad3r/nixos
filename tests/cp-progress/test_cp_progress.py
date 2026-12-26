@@ -16,12 +16,13 @@ import select
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-SUBJECT = shutil.which("cp-progress") or "cp-progress"
+SUBJECT = shutil.which("cp-progress") or sys.exit("cp-progress is not on PATH")
 LOADER = importlib.machinery.SourceFileLoader("cp_progress", SUBJECT)
 MIB = 1024 * 1024
 TIMEOUT = 20.0
@@ -35,9 +36,13 @@ class Terminal:
         self.output = ""
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
-            os.chdir(cwd)
-            os.environ.update(TERM="xterm", LC_ALL="C")
-            os.execvp(command[0], command)  # noqa: S606
+            try:
+                os.chdir(cwd)
+                os.environ.update(TERM="xterm", LC_ALL="C")
+                os.execvp(command[0], command)  # noqa: S606
+            finally:
+                # A child that stays here would run the remaining tests as well.
+                os._exit(127)
 
     def read(self, pattern: str | None = None) -> str:
         """Read until the pattern shows up, or to the end."""
@@ -82,7 +87,8 @@ def snapshot(root: Path) -> dict[str, tuple[object, ...]]:
         if path.is_symlink():
             content = path.readlink()
         elif path.is_file():
-            content = path.read_bytes()
+            # Without the zeros of the sparse file, which make a failure unreadable.
+            content = (info.st_size, path.read_bytes().rstrip(b"\0"))
         same_as = inodes.setdefault(info.st_ino, name)
         result[name] = (oct(info.st_mode), content, same_as)
     return result
@@ -266,16 +272,22 @@ class CpProgressTest(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         LOADER.exec_module(module)
         (self.root / "source").write_bytes(b"x" * 4 * MIB)
+        measured: list[int] = []
         with (
             (self.root / "source").open("rb") as source,
             (self.root / "copy").open("wb") as output,
             subprocess.Popen(["sleep", "60"], stdin=source, stdout=output) as process,
         ):
             copied = module.CopiedBytes(process.pid)
-            for size, expected in ((4 * MIB, 0), (3 * MIB, 3 * MIB)):
+            # Its own start-up reads must be over.
+            before = -1
+            while before != (before := copied.read()):
+                time.sleep(0.2)
+            for size in (4 * MIB, 3 * MIB):
                 output.truncate(size)
-                self.assertAlmostEqual(copied.read(), expected, delta=MIB / 2)
+                measured.append(round(copied.read() / MIB))
             process.kill()
+        self.assertEqual(measured, [0, 3])
 
     def test_no_percentage_when_unknown(self) -> None:
         """With -u the files cp will skip aren't known, so no total is shown."""
@@ -325,6 +337,36 @@ class CpProgressTest(unittest.TestCase):
         terminal.read("MiB of")
         os.kill(terminal.pid, signal.SIGHUP)
         time.sleep(0.5)
+        (root / "fifo").write_text("")
+        self.assertEqual(terminal.finish(), 0)
+
+    def test_closed_output(self) -> None:
+        """Without a stderr or stdout the file is still copied."""
+        root = self.fixture("work")
+        for closed in ("1", "2"):
+            script = f'"{SUBJECT}" new copy{closed} {closed}>&-'
+            self.assertEqual(Terminal(["bash", "-c", script], root).finish(), 0)
+            self.assertEqual((root / f"copy{closed}").read_text(), "new")
+
+    def test_existing_folder(self) -> None:
+        """Files copied into an existing copy get no percentage, as cp skips its folders."""
+        root = self.slow_job([])
+        (root / "tree/sub").mkdir(parents=True)
+        (root / "tree/file").touch()
+        (root / "dir/tree").mkdir()
+        terminal = Terminal([SUBJECT, "-r", "--copy-contents", "tree", "fifo", "dir"], root)
+        terminal.read(r"cp \d files")
+        (root / "fifo").write_text("")
+        self.assertEqual(terminal.finish(), 0)
+        self.assertNotIn("%", terminal.output)
+
+    def test_open_log_of_the_shell(self) -> None:
+        """A file the shell has open for writing isn't copied data."""
+        root = self.slow_job([b"x" * MIB] * 2)
+        (root / "log").write_bytes(b"x" * 3 * MIB)
+        script = f'exec 3>>log; exec "{SUBJECT}" 0 fifo 1 dir'
+        terminal = Terminal(["bash", "-c", script], root)
+        terminal.read(r"cp  50%  1\.0 MiB of 2\.0 MiB")
         (root / "fifo").write_text("")
         self.assertEqual(terminal.finish(), 0)
 
