@@ -704,7 +704,10 @@ def round_end(payload: Json) -> Json | None:
 
 
 def path_mentioned(path: str, message: str, top: str | None = None) -> bool:
-    """Tell whether path appears as a complete relative or repo-rooted path token."""
+    """Tell whether path appears as a complete relative or repo-rooted path token.
+
+    A submodule or nested repository is one entry to git, so a path inside it counts too.
+    """
     prefixes = [r"\./"]
     if top:
         clean_top = top.rstrip("/")
@@ -716,12 +719,10 @@ def path_mentioned(path: str, message: str, top: str | None = None) -> bool:
             prefixes.append(rf"~/{re.escape(clean_top.removeprefix(home + '/'))}/")
     prefix = f"(?:{'|'.join(prefixes)})?"
     target = rf"{re.escape(path.rstrip('/'))}/?" if path.endswith("/") else re.escape(path)
-    return bool(
-        re.search(
-            rf"(?<![A-Za-z0-9_./~-]){prefix}{target}(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_-])",
-            message,
-        ),
-    )
+    end = r"(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_-])"
+    if top and (Path(top) / path / ".git").exists():
+        target, end = re.escape(path.rstrip("/")), rf"(?:/|{end})"
+    return bool(re.search(rf"(?<![A-Za-z0-9_./~-]){prefix}{target}{end}", message))
 
 
 def display_path(path: str) -> str:

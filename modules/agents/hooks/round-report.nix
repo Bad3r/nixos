@@ -315,6 +315,22 @@ in
             stop "Updated $repo/app.py:12." | jq -e '.decision == "block" and (.reason | split("\n") | index("    tests/test_app.py") and (index("    app.py") | not))' > /dev/null
             HOME=$PWD stop "Updated ~/repo/app.py:12 and [test_app.py](file://$repo/tests/test_app.py#L1)." | jq -e 'has("decision") | not' > /dev/null
 
+            # A changed submodule is named by its own path or by one inside it; a plain
+            # directory, a similar name or a path that only contains the name does not count.
+            git init -q sub-origin
+            git -C sub-origin -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+            git -C "$repo" -c protocol.file.allow=always submodule --quiet add "$PWD/sub-origin" sub
+            commit -m add-submodule -- .gitmodules sub
+            for reply in "Edited sub/file.txt." "Edited $repo/sub/file.txt:3." "Edited sub/." "Edited sub." "Edited subs/file.txt." "Edited other/sub/file.txt." "Edited sub-x/file.txt."; do
+              payload '{}' | hook round-start
+              echo x > "$repo/sub/f$RANDOM$RANDOM.txt"
+              case $reply in
+                *subs/* | *other/* | *sub-x/*) stop "$reply" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null ;;
+                *) stop "$reply" | jq -e '(has("decision") | not) and (.systemMessage | contains("  sub"))' > /dev/null ;;
+              esac
+            done
+            stop done true > /dev/null
+
             # Codex rounds are keyed by turn; a stop from another turn sees no snapshot.
             payload '{turn_id: "t1"}' | hook round-start
             echo turn > "$repo/turn.txt"
