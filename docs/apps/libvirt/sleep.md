@@ -78,7 +78,8 @@ journalctl -b -u workloads-vm-wake.service
 virsh -r -c qemu:///system list --all --managed-save
 ```
 
-Fix: start a saved guest, which restores its managed save, then resume it if it is paused.
+Fix: resume a guest that is only paused.
+Start a saved guest, which restores its managed save, then resume it if it is paused.
 A guest that was paused when it was saved comes back paused:
 
 ```sh
@@ -86,7 +87,7 @@ virsh -c qemu:///system start <name>
 virsh -c qemu:///system resume <name>
 ```
 
-A guest restored by hand keeps the clock of its save.
+A guest restored or resumed by hand, or restored by libvirt at boot, has a stale clock.
 If it has a guest agent, set the clock once the host's is synchronized:
 
 ```sh

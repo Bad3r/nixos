@@ -89,6 +89,7 @@ cat "$XDG_RUNTIME_DIR/sbx/paused" "$XDG_RUNTIME_DIR/sbx/saved"
 
 Fix: a name left in a record is retried by running its phase again.
 After resuming a recorded sandbox by hand, run `sbx sleep resume` once to clear its name; a later wake otherwise resumes it even if it was paused on purpose.
+That run does not set the guest's clock, so use the `domtime` step below.
 
 ```sh
 sbx sleep restore
@@ -113,7 +114,7 @@ virsh -c qemu:///session start sbx-<name>
 virsh -c qemu:///session resume sbx-<name>
 ```
 
-The guest still has the clock of its save.
+A guest restored or resumed by hand has a stale clock.
 Once `timedatectl` reports the host clock synchronized and the guest agent is up, set it:
 
 ```sh
