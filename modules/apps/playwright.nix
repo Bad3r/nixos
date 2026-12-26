@@ -12,11 +12,12 @@
     test: Run end-to-end tests with Playwright Test.
     open: Launch an interactive browser session for manual inspection.
     codegen: Record interactions and generate Playwright scripts.
-    --channel <channel>: Choose a Chromium-based browser channel such as `chrome`.
+    --browser <browser>: Use Playwright's own `chromium`, `firefox` or `webkit`.
     --user-data-dir <directory>: Persist session data in a dedicated profile path.
 
   Notes:
     * `test` takes its browser from `playwright.config.*`.
+    * `--channel chrome` can't work, because Playwright looks for it only in /opt/google/chrome.
 */
 _:
 let
@@ -29,15 +30,17 @@ let
     }:
     let
       cfg = config.programs.playwright.extended;
-      browserIsChromium = cfg.browser == "chromium";
-
       browserExecutable =
-        if cfg.browser == "google-chrome" then lib.getExe pkgs.google-chrome else lib.getExe pkgs.chromium;
+        if cfg.browser == "google-chrome" then
+          lib.getExe config.programs.google-chrome.extended.package
+        else
+          lib.getExe pkgs.chromium;
 
       wrappedPlaywright = pkgs.writeShellApplication {
         name = "playwright";
         runtimeInputs = [
           pkgs.coreutils
+          pkgs.util-linux
           cfg.package
         ];
         text = /* bash */ ''
@@ -57,41 +60,36 @@ let
           has_flag() {
             local flag="$1"
             for arg in "''${args[@]}"; do
-              if [ "$arg" = "$flag" ]; then
+              # A short flag's value may follow directly, as in -bfirefox.
+              if [[ "$arg" == "$flag" || "$arg" == "$flag="* || ("$flag" == -? && "$arg" == "$flag"*) ]]; then
                 return 0
               fi
-              case "$arg" in
-                "$flag"=*)
-                  return 0
-                  ;;
-              esac
             done
             return 1
           }
 
-          ${lib.optionalString browserIsChromium ''
-            export PWTEST_CLI_EXECUTABLE_PATH="${browserExecutable}"
-          ''}
-
           case "$command_name" in
-            open|codegen|pdf|screenshot)
-              if ! has_flag "--browser" && ! has_flag "-b"; then
+            open|codegen)
+              # Playwright would use this path and profile for any browser, so a call
+              # that names one goes without them. --device names one too.
+              if ! has_flag "--browser" && ! has_flag "-b" && ! has_flag "--channel" && ! has_flag "--device"; then
                 extra_args+=("--browser=chromium")
+                export PWTEST_CLI_EXECUTABLE_PATH="${browserExecutable}"
+
+                ${lib.optionalString cfg.useDedicatedProfile ''
+                  if ! has_flag "--user-data-dir"; then
+                    profile_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/${cfg.profileDirectory}"
+                    mkdir -p "$profile_dir"
+                    # Playwright keeps the lock until it exits.
+                    exec 9<"$profile_dir"
+                    if flock -n 9; then
+                      extra_args+=("--user-data-dir=$profile_dir")
+                    else
+                      echo "playwright: the profile is in use, so this session starts with an empty one" >&2
+                    fi
+                  fi
+                ''}
               fi
-
-              ${lib.optionalString (cfg.browser == "google-chrome") ''
-                if ! has_flag "--channel"; then
-                  extra_args+=("--channel=chrome")
-                fi
-              ''}
-
-              ${lib.optionalString cfg.useDedicatedProfile ''
-                if ! has_flag "--user-data-dir"; then
-                  profile_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/${cfg.profileDirectory}"
-                  mkdir -p "$profile_dir"
-                  extra_args+=("--user-data-dir=$profile_dir")
-                fi
-              ''}
               ;;
           esac
 
@@ -120,9 +118,9 @@ let
           ];
           default = "google-chrome";
           description = ''
-            Browser backend for Playwright CLI browser-launch commands.
-            `google-chrome` uses the Chrome channel; `chromium` uses the system
-            Chromium binary via `PWTEST_CLI_EXECUTABLE_PATH`.
+            Browser that `open` and `codegen` start when the call names none.
+            The wrapper passes its path in `PWTEST_CLI_EXECUTABLE_PATH`.
+            `screenshot` and `pdf` use the Chromium bundled with Playwright.
           '';
         };
 
@@ -130,8 +128,9 @@ let
           type = lib.types.bool;
           default = true;
           description = ''
-            Whether to pass `--user-data-dir` for browser-launch commands.
-            This keeps automation data in an isolated profile.
+            Whether `open` and `codegen` keep their data in a profile of their own.
+            It is used when the call names no browser, device or `--user-data-dir`.
+            One session at a time can use it; a second one starts with an empty profile.
           '';
         };
 
@@ -148,6 +147,10 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ wrappedPlaywright ];
+
+        programs.google-chrome.extended.enable = lib.mkIf (cfg.browser == "google-chrome") (
+          lib.mkOverride 1050 true
+        );
       };
     };
 in

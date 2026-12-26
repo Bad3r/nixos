@@ -335,6 +335,8 @@ _: {
                     if vim.b[args.buf].scratch_slugified then return end
 
                     local name = vim.api.nvim_buf_get_name(args.buf)
+                    -- `:w copy.txt` leaves the scratch file as it is.
+                    if args.match ~= name then return end
                     local basename = vim.fn.fnamemodify(name, ":t")
                     if not basename:match("^scratch%-%d%d%d%d%-%d%d%-%d%d%-%d%d%d%d%d%d%-%x%x%x%x%.md$") then return end
 
@@ -364,6 +366,8 @@ _: {
                     if not ok then return end
                     vim.api.nvim_buf_set_name(args.buf, new_path)
                     vim.b[args.buf].scratch_slugified = true
+                    -- Vim refuses a plain :w to a file the buffer has not written under its new name.
+                    vim.api.nvim_buf_call(args.buf, function() vim.cmd("silent write!") end)
                   end,
                 })
 

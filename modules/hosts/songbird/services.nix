@@ -5,13 +5,16 @@
   ...
 }:
 let
-  inherit (config.flake.lib.nixos) _firewallLocalNetworkCidrs;
+  inherit (config.flake.lib.nixos)
+    _firewallLocalAcceptRule
+    _firewallLocalNetworkCidrs
+    _firewallMeshInterface
+    ;
   sambaSecretFile = secretsRoot + "/songbird.yaml";
   sambaSecretExists = builtins.pathExists sambaSecretFile;
   songbirdSopsRuntimeReady = config.flake.lib.nixos.hosts.songbird.sopsRuntimeReady;
-  # The LAN CIDRs firewallLocalTcpPortRanges admits, applied at the Samba layer
-  # because openFirewall opens 139/445 on every interface. hosts deny = ALL also
-  # closes the IPv6 path, matching that IPv4-only scoping.
+  # The LAN CIDRs the firewall admits, applied at the Samba layer too. hosts
+  # deny = ALL also closes the IPv6 path, matching that IPv4-only scoping.
   sambaHostsAllow = [
     "127.0.0.1"
     "::1"
@@ -364,6 +367,25 @@ in
         };
       };
 
+      # Samba and WS-Discovery. Discovery is multicast, so it stays on the LAN.
+      networking.firewall = {
+        interfaces.${_firewallMeshInterface}.allowedTCPPorts = [
+          139
+          445
+        ];
+        extraInputRules =
+          _firewallLocalAcceptRule "tcp" [
+            139
+            445
+            5357
+          ]
+          + _firewallLocalAcceptRule "udp" [
+            137
+            138
+            3702
+          ];
+      };
+
       services = {
         cloudflared.enable = true;
 
@@ -397,7 +419,6 @@ in
 
         samba = {
           enable = true;
-          openFirewall = true;
           settings = {
             global = {
               "map to guest" = "Bad User";
@@ -410,10 +431,7 @@ in
           };
         };
 
-        samba-wsdd = {
-          enable = true;
-          openFirewall = true;
-        };
+        samba-wsdd.enable = true;
 
         # A non-empty settings makes /etc/lact/config.yaml a store symlink, so
         # lactd cannot save GUI changes; they last only until it restarts.

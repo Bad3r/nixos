@@ -76,8 +76,8 @@ The unit requires `nftables.service` and `workload-egress.service` and runs afte
 
 ## Firewall ownership
 
-While a Podman network is declared, `/etc/containers/containers.conf` sets netavark's `firewall_driver` to `none`, so netavark writes no table and `inet workload` alone filters and masquerades the bridges.
-`/etc/containers/containers.rootless.conf` restores `nftables` for rootless Podman, whose networks live inside its own namespace.
+While a Podman network is declared, `/etc/containers/containers.conf.d/00-nixos.conf` sets netavark's `firewall_driver` to `none`, so netavark writes no table and `inet workload` alone filters and masquerades the bridges.
+`/etc/containers/containers.rootless.conf.d/10-firewall.conf` restores `nftables` for rootless Podman, whose networks live inside its own namespace.
 Rootful containers outside `workloads.services`, including any on `podman0`, therefore get no port forwarding or masquerade from netavark.
 
 Published ports are DNAT rules in the `services-output` chain of `inet workload`, from `127.0.0.1` to the container's address.

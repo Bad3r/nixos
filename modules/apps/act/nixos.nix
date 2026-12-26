@@ -34,6 +34,8 @@ let
 
       wrappedAct = pkgs.writeShellApplication {
         name = "act";
+        # The check reports the OS and version; Nix manages updates.
+        runtimeEnv.ACT_DISABLE_VERSION_CHECK = "1";
         text = ''
           prev=""
           for arg in "$@"; do

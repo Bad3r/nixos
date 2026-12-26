@@ -283,7 +283,8 @@ class DeadlineTest(ParityTestCase):
         with unittest.mock.patch.object(webrun, "CALL_DEADLINE_SECONDS", TEST_MARGIN_SECONDS):
             response = replay.call({"search_query": [{"q": "a"}]})
         self.assertEqual(replay.search.calls, [])
-        self.assertEqual(response["output"], webrun.EMPTY_SEARCH)
+        self.assertIn(webrun.SEARCH_NOT_RUN, cast("str", response["output"]))
+        self.assertIsNone(FORBIDDEN.search(cast("str", response["output"])))
 
 
 SLOW_FETCH_SECONDS = 0.15

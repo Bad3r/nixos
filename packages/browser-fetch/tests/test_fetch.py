@@ -294,6 +294,43 @@ class FetchTest(unittest.TestCase):
         page = fetch.fetch("https://a.example/", self.settings)
         self.assertIn("café “quoted” naïve", page.text)
 
+    def test_raw_gives_the_source_curl_got(self) -> None:
+        """With raw, an HTML page's text is its source, and the redirects' end is kept."""
+        self.fake.serve(
+            {
+                "https://a.example/": {"status": 301, "headers": {"Location": "/deep/"}},
+                "https://a.example/deep/": {"status": 200, "headers": HTML, "body": PAGE},
+            }
+        )
+        raw = dataclasses.replace(self.settings, raw=True)
+        page = fetch.fetch("https://a.example/", raw)
+        self.assertEqual((page.via, page.text), ("curl", PAGE))
+        self.assertEqual((page.url, page.final_url), (URL, "https://a.example/deep/"))
+
+    def test_raw_survives_a_failed_conversion(self) -> None:
+        """A page the converter cannot read still has a source, returned with a warning."""
+        self.fake.serve({URL: {"status": 200, "headers": HTML, "body": PAGE}})
+        broken = convert.ConversionError("no converter")
+        with unittest.mock.patch.object(convert, "html_to_markdown", side_effect=broken):
+            page = fetch.fetch(URL, dataclasses.replace(self.settings, raw=True))
+            self.assertEqual((page.via, page.text), ("curl", PAGE))
+            self.assertIn("no converter", page.warnings[0])
+            with self.assertRaises(convert.ConversionError):
+                fetch.fetch(URL, self.settings)
+            never = dataclasses.replace(self.settings, raw=True, browser_mode="never")
+            self.assertEqual(fetch.fetch(URL, never).warnings, [])
+
+    def test_raw_gives_the_rendered_dom(self) -> None:
+        """With raw, a page its scripts build still goes to the browser, whose DOM is the text."""
+        self.fake.serve(
+            {"https://a.example/": {"status": 200, "headers": HTML, "body": "<script></script>"}}
+        )
+        self.browser.rendered = self.rendered(url="https://a.example/app")
+        raw = dataclasses.replace(self.settings, raw=True)
+        page = fetch.fetch("https://a.example/", raw)
+        self.assertEqual((page.via, page.text), ("browser", PAGE))
+        self.assertEqual(page.final_url, "https://a.example/app")
+
     def test_browser_document_keeps_its_bytes(self) -> None:
         """A non-HTML document the browser ended on is saved from its bytes, not DOM text."""
         self.fake.serve(

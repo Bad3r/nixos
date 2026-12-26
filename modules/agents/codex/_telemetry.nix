@@ -1,8 +1,7 @@
 # Local Codex telemetry with content filtering before file export.
 {
   pkgs,
-  # Off until nixpkgs ships a working otelcol-contrib: 0.155 fails to build on Go 1.27,
-  # 0.164 panics at startup (open-telemetry/opentelemetry-collector-contrib#51868).
+  # Off by choice: the exporters also make Codex ask OpenAI for each finished turn's cost.
   enabled ? false,
 }:
 let

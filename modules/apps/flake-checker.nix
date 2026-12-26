@@ -38,6 +38,8 @@ let
 
       config = lib.mkIf cfg.enable {
         environment.systemPackages = [ cfg.package ];
+
+        environment.sessionVariables.NIX_FLAKE_CHECKER_NO_TELEMETRY = "true";
       };
     };
 in

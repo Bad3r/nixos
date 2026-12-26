@@ -42,6 +42,7 @@ A preset or color picked in Settings > Appearance lasts until the next switch.
 `agy` accepts `--disable_telemetry` only on `acp`, so the wrapper injects it there and rejects falsy overrides before `--`.
 Every patch set applies by default.
 Root `agy` sessions (TUI, `-p`, `--hub`) have no telemetry flag, so the `telemetry` patch sets `DisableTelemetry` in the in-process Language Server and the CLI.
+The CLI and Hub wrappers export `DISABLE_TELEMETRY=1`, because the Modern Web Guidance plugin's command-line tool otherwise sends its search queries to Google.
 The `auto_update` patch makes the background updater return before it checks for a release.
 The `file_watcher_log` patch drops the `file_watcher.go:194` log line that floods the log at shutdown.
 The `risk_monitors` patch bypasses `jetski.getMendelConfig` in `jetski.getMonitorsConfig` so monitor evaluation falls back to the empty manager.
@@ -53,12 +54,15 @@ The `builtins` patch ungates all Mendel-gated built-in skills and plugins (`unga
 The `internal_url_policy` patch disables the `InternalURLPolicy` blocklist checks in `urlutils` and `permissions`.
 The `template_overrides` patch runs in `local-first` mode, so a section's own template loads before server model prompt sections, `snapshotmendelfp`, and server Mendel overrides.
 The server text applies only when that load fails.
+Without server text, a failed load stops the conversation or, as with `work_efficiently`, silently uses the built-in text.
 A section whose file is missing from `TEMPLATE_DATA_DIR` uses the template embedded in `agy`, and an empty server section can still remove a section from the prompt.
 Edit prompts and assets directly in the [local template tree](../../../modules/agents/antigravity-cli/templates/).
 For text shared by several agents, edit the [included fragment](../../../modules/agents/antigravity-cli/templates/fragments/builtin_agents/).
 For a change specific to one agent, edit its [template source](../../../modules/agents/antigravity-cli/templates/builtin_agents/).
 The CLI and Hub load the flat directory rendered from these files.
 The `antigravity-cli/binary-patches` check compares the rendered file list with the templates and assets extracted from the pinned CLI.
+The `antigravity-cli/prompt-templates` check sends a prompt through the wrapped CLI to a local stand-in for the Gemini API and looks for the local templates in the system prompt.
+It covers only the sections of a print-mode system prompt, not agent, browser, or model-specific templates.
 Set `templatesDir` to a Nix path or package to render a complete replacement tree.
 An absolute path string points directly to an existing flat runtime tree.
 A section without a template keeps its built-in string.
@@ -117,13 +121,14 @@ Configure overrides under `programs."antigravity-cli".extended.proxy` and `templ
 
 ## Validation
 
-Build the Antigravity activation, shim, binary patch, proxy, shell wrapper, and shared hook checks before switching:
+Build the Antigravity activation, shim, binary patch, prompt template, proxy, shell wrapper, and shared hook checks before switching:
 
 ```sh
 nix build --accept-flake-config --no-link \
   '.#checks.x86_64-linux."antigravity-cli/activation-merge"' \
   '.#checks.x86_64-linux."antigravity-cli/agentapi-shims"' \
   '.#checks.x86_64-linux."antigravity-cli/binary-patches"' \
+  '.#checks.x86_64-linux."antigravity-cli/prompt-templates"' \
   '.#checks.x86_64-linux."antigravity-cli/proxy-overrides"' \
   '.#checks.x86_64-linux."antigravity-cli/shell-wrapper"' \
   '.#checks.x86_64-linux."agents/hooks/backup-guard"' \

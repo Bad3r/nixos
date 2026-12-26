@@ -82,13 +82,7 @@ let
     # Core settings
     inherit (osConfig.programs.codex.extended) model;
     review_model = "gpt-6.2-sol";
-    approval_policy.granular = {
-      sandbox_approval = true;
-      rules = true;
-      mcp_elicitations = true;
-      request_permissions = true;
-      skill_approval = true;
-    };
+    approval_policy = "on-request";
     approvals_reviewer = "auto_review";
     default_permissions = "workspace";
     web_search = "live";
@@ -148,11 +142,18 @@ let
           };
           "/nix/var/nix" = "read";
           "/run/user/1000/bus" = "read";
+          # Nix's GitHub credentials; without them private flake inputs fail with a 404.
+          "${osConfig.nix.settings.netrc-file}" = "read";
           "/data/git" = "read";
           "/data/projects" = "write";
+          # Codex creates an empty .git in a writable root without one, and a killed
+          # run leaves it behind. Claude's Remote Control refuses such a folder.
+          "/data/projects/.git" = "write";
+          "/data/projects/igit/.git" = "write";
           "${homeDir}/.cache/nix" = "write";
           "${homeDir}/trees" = "write";
           "${homeDir}/.cache/uv" = "write";
+          "${homeDir}/.cache/treefmt" = "write";
           "${homeDir}/git" = "write";
           "${homeDir}/igit" = "write";
           "${homeDir}/nixos" = "write";

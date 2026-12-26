@@ -56,15 +56,37 @@ pkgs.writeShellApplication {
       git -C "$dir" -c maintenance.commit-graph.auto=1 maintenance run --auto || { log "$spec: maintenance failed"; exit 1; }
     }
 
+    clone_partial() {
+      rm -rf "$partial"
+      git clone --no-checkout "$url" "$partial"
+    }
+
     clear_stale_locks() {
       # A run killed mid-fetch or mid-reset leaves ref and index locks that git
-      # never clears. A ref lock fails every later prune of its ref, and the
-      # index lock fails every later stash and reset. A live lock exists for
-      # seconds at most.
-      stale="$(find "$dir/.git" \( -path "$dir/.git/refs/*" -o -path "$dir/.git/index.lock" \) \
-        -name '*.lock' -type f -mmin +60 -print -delete)"
+      # never clears. A ref lock fails every later prune of its ref, the
+      # packed-refs lock every later prune, and the HEAD and index locks every
+      # later stash and reset. A leftover packed-refs.new blocks the prune like
+      # its lock, and the two object locks fail every later maintenance run. A
+      # reflog lock fails the expiry in it, or every later stash drop.
+      # A live lock exists for seconds at most.
+      stale="$(find "$dir/.git" \( -path "$dir/.git/refs/*.lock" \
+        -o -path "$dir/.git/packed-refs.lock" -o -path "$dir/.git/packed-refs.new" \
+        -o -path "$dir/.git/logs/*.lock" \
+        -o -path "$dir/.git/HEAD.lock" -o -path "$dir/.git/index.lock" \
+        -o -path "$dir/.git/objects/info/commit-graphs/commit-graph-chain.lock" \
+        -o -path "$dir/.git/objects/pack/multi-pack-index.lock" \) \
+        -type f -mmin +60 -print -delete)"
       if [ -n "$stale" ]; then
         log "$spec: removed stale locks: $stale"
+      fi
+    }
+
+    clear_stale_packs() {
+      # A killed fetch leaves its partial pack, which a geometric repack never
+      # deletes. A day is longer than any live fetch.
+      stale="$(find "$dir/.git/objects/pack" -name 'tmp_*' -type f -mmin +1440 -print -delete)"
+      if [ -n "$stale" ]; then
+        log "$spec: removed partial packs: $stale"
       fi
     }
 
@@ -143,8 +165,16 @@ pkgs.writeShellApplication {
 
     # Clone if missing
     if [ ! -d "$dir" ]; then
-      retry_git "clone" git clone "$url" "$dir" || exit 1
-      chmod g+s "$dir" || { log "$spec: chmod failed"; exit 1; }
+      # A clone killed during checkout would look like a mirror full of local
+      # changes, so it only gets its name once it is complete.
+      partial="$GIT_MIRROR_ROOT/.partial-''${dir##*/}"
+      retry_git "clone" clone_partial || exit 1
+      # Separate, so that a failed smudge filter does not repeat the download.
+      retry_git "checkout" git -C "$partial" reset -q --hard || exit 1
+      chmod g+s "$partial" || { log "$spec: chmod failed"; exit 1; }
+      # A power loss must not keep the new name and lose the files.
+      sync -f "$partial" || { log "$spec: flush failed"; exit 1; }
+      mv -T "$partial" "$dir" || { log "$spec: rename failed"; exit 1; }
       run_maintenance
       log "$spec: cloned"
       exit 0
@@ -153,6 +183,7 @@ pkgs.writeShellApplication {
     [ -d "$dir/.git" ] || { log "$spec: not a git repo"; exit 1; }
 
     clear_stale_locks
+    clear_stale_packs
 
     # Fetch's auto-maintenance detaches.
     retry_git "fetch" git -C "$dir" -c maintenance.auto=false remote update --prune || exit 1

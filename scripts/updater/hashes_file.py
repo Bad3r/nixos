@@ -5,10 +5,63 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, cast
+import os
+import signal
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+    from types import FrameType
+
+
+_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def _replace_text(path: Path, text: str) -> None:
+    # A signal waits until the file is complete, and never finds it empty.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
+    try:
+        temporary = path.with_name(f".{path.name}.tmp")
+        temporary.write_text(text)
+        os.replace(temporary, path)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+
+@contextmanager
+def restored_on_error(path: Path) -> Iterator[None]:
+    """Put the file's contents back when the block raises or is interrupted.
+
+    A new version left there would make the next run report "Already up to date".
+
+    Args:
+        path: Path to hashes.json file
+
+    """
+    original_text = path.read_text()
+    # By default SIGTERM and SIGHUP end Python without running a finally block.
+    # An ignored signal stays ignored, as under nohup.
+    handlers = {signum: signal.getsignal(signum) for signum in _SIGNALS}
+
+    def restore_and_exit(signum: int, _frame: FrameType | None) -> NoReturn:
+        # Restore here: the exception can cut the except clause below short.
+        _replace_text(path, original_text)
+        raise SystemExit(128 + signum)
+
+    for signum in _SIGNALS:
+        if handlers[signum] is not signal.SIG_IGN:
+            signal.signal(signum, restore_and_exit)
+
+    try:
+        yield
+    except BaseException:
+        _replace_text(path, original_text)
+        raise
+    finally:
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
 
 
 def load_hashes(path: Path) -> dict[str, Any]:
@@ -32,4 +85,4 @@ def save_hashes(path: Path, data: dict[str, Any]) -> None:
         data: Dictionary to save
 
     """
-    path.write_text(json.dumps(data, indent="\t") + "\n")
+    _replace_text(path, json.dumps(data, indent="\t") + "\n")

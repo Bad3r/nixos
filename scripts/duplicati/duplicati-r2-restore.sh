@@ -65,6 +65,8 @@ Options:
 Environment variables:
   DUPLICATI_R2_CONFIG      Override path to /run/duplicati-r2/config.json.
   DUPLICATI_R2_LOG_LEVEL   Default for --log-level.
+  DUPLICATI_R2_LOCK_DIR    Override directory of the per-target locks
+                           (default: /run/duplicati-r2/locks).
 
 Exit codes:
   0    success (or dry-run completed)
@@ -139,6 +141,8 @@ require_cmd grep
 require_cmd awk
 require_cmd wc
 require_cmd find
+require_cmd flock
+require_cmd install
 require_cmd numfmt
 require_cmd hostname
 require_cmd date
@@ -602,14 +606,6 @@ fi
 
 # === Real-run path ===
 
-if [[ ! -r $db_path ]]; then
-	echo "WARNING: local db at $db_path is missing or unreadable."
-	echo "  duplicati-cli will trigger an implicit recreate, downloading every dindex."
-	echo "  This can take hours on a multi-TiB archive at single-stream R2 throughput."
-	echo "  Consider restoring the per-target SQLite from a sidecar copy first."
-	echo
-fi
-
 # Only content the restore must not disturb makes the path "populated". An
 # existing but empty directory has nothing to protect, so its root still gets
 # the chown/chmod below; otherwise a `mkdir` beforehand would leave the target
@@ -761,6 +757,24 @@ if [[ -L $restore_path ]]; then
 	echo "--restore-path must not be a symlink: $restore_path" >&2
 	echo "  It was created or replaced while this run was starting." >&2
 	exit 64
+fi
+
+# modules/services/duplicati-r2.nix takes the same lock for backup and verify
+# units. Taken before the restore marker, which must not include the wait.
+lock_dir="${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2/locks}"
+install -d -m 0700 "$lock_dir"
+exec 9>>"$lock_dir/$db_slug.lock"
+if ! flock --nonblock 9; then
+	echo "Waiting for another operation on ${slug} to finish." >&2
+	flock 9
+fi
+
+if [[ ! -r $db_path ]]; then
+	echo "WARNING: local db at $db_path is missing or unreadable."
+	echo "  duplicati-cli will trigger an implicit recreate, downloading every dindex."
+	echo "  This can take hours on a multi-TiB archive at single-stream R2 throughput."
+	echo "  Consider restoring the per-target SQLite from a sidecar copy first."
+	echo
 fi
 
 # Marker plus pre-existing-directory inventory scope the post-restore chown

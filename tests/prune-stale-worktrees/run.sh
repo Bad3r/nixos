@@ -282,6 +282,8 @@ test_removes_branch_with_pull_request_on_another_remote() {
 	make_fixture forkpr
 	wt="${root}/proj/feat-gamma"
 	add_worktree_branch feat/gamma "${wt}"
+	git -C "${wt}" commit -q --allow-empty -m "commit on the branch"
+	git -C "${wt}" push -q origin feat/gamma
 	git clone -q --bare "${origin}" "${tmpdir}/forkpr-parent.git"
 	git -C "${tmpdir}/forkpr-parent.git" update-ref refs/pull/7/head refs/heads/feat/gamma
 	git -C "${tmpdir}/forkpr-parent.git" update-ref -d refs/heads/feat/gamma

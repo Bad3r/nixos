@@ -91,24 +91,14 @@ in
               )
             )
             {
-              bitwarden = {
-                criteria.class = "(?i)^bitwarden$";
-                command = "floating enable, ${topRight}";
-              };
-              bitwarden-extension = {
-                criteria = {
-                  window_type = "dialog";
-                  title = "(?i)Extension:.*Bitwarden";
-                };
-                command = topRight;
-              };
               calendar = {
                 # gsimplecal owns placement through mainwindow_position and mainwindow_yoffset.
                 criteria.class = "(?i)^gsimplecal$";
                 command = "floating enable, border none";
               };
               devtools = {
-                criteria.class = "(?i)^devtools$";
+                # The browser's class; only the instance names the separate window.
+                criteria.instance = "(?i)^devtools$";
                 command = "floating enable, ${topRight}";
               };
               dialog = {
@@ -129,7 +119,7 @@ in
                 command = "floating enable, move position ${protonvpnX} px ${yPos} px";
               };
               settings-dialog = {
-                criteria.class = "(?i)^(?:qt5ct|pinentry)$";
+                criteria.class = "(?i)^(?:qt[56]ct|pinentry-qt)$";
                 command = "floating enable, focus";
               };
               steam-americas = {
