@@ -260,7 +260,7 @@ def repo_path(top: Path, rel: str) -> Path:
 
 
 def path_state(path: Path, *, hash_content: bool = True) -> str:
-    """Fingerprint one dirty path: execute bit with content hash, size and mtime, link target, or nested repo."""
+    """Fingerprint one dirty path: mode and content, size and mtime, link target, or nested repo."""
     try:
         if path.is_symlink():
             return "link:" + str(path.readlink())
@@ -438,19 +438,21 @@ def first_line(text: object, limit: int = 200) -> str:
 def error_line(output: str, limit: int = 200) -> str:
     """The line of a failed command's output that names the error, or its last line."""
     last = named = ""
-    in_traceback = False
+    traceback_indent: int | None = None
     for line in ANSI_STYLE.sub("", output).splitlines():
         text = line.strip()
         if not text:
             continue
         last = text
+        indent = len(line) - len(line.lstrip())
         if text == TRACEBACK:
-            in_traceback = True
-        elif in_traceback and not line[0].isspace():
-            # The exception follows the indented frames, whatever its name.
-            in_traceback = False
-            named = text
-        elif not in_traceback and ERROR_LINE.search(text):
+            traceback_indent = indent
+        elif traceback_indent is not None:
+            # The exception follows the deeper frames, whatever its name.
+            if indent <= traceback_indent:
+                traceback_indent = None
+                named = text
+        elif ERROR_LINE.search(text):
             named = text
     return (named or last)[:limit]
 
