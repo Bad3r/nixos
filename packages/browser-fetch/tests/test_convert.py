@@ -103,6 +103,18 @@ class HtmlTest(unittest.TestCase):
         """An unclosed noscript drops the rest of the page."""
         self.assertEqual(convert.strip_dropped("<p>a</p><noscript><p>b"), "<p>a</p>")
 
+    def test_rawtext_mismatched_and_self_closing_dropped_elements(self) -> None:
+        """Rawtext noscript, mismatched end tags and self-closing tags preserve page content."""
+        for html, expected in (
+            ('<noscript><iframe src="x"></noscript><p>keep</p>', "<p>keep</p>"),
+            ("<noscript><template>hi</noscript><p>keep</p>", "<p>keep</p>"),
+            ("<template>a</noscript><p>hidden</p></template><p>keep</p>", "<p>keep</p>"),
+            ('<iframe title="a > b" /><p>keep</p>', "<p>keep</p>"),
+            ('<template><iframe title="a > b" />hidden</template><p>keep</p>', "<p>keep</p>"),
+        ):
+            with self.subTest(html=html):
+                self.assertEqual(convert.strip_dropped(html), expected)
+
     def test_markdown(self) -> None:
         """Headings, links and lists survive."""
         markdown = convert.html_to_markdown(

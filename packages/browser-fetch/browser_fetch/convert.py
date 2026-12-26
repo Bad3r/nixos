@@ -135,12 +135,12 @@ class _Spans(HTMLParser):
     """Finds the source spans of the elements to drop."""
 
     def __init__(self, text: str) -> None:
-        super().__init__(convert_charrefs=True)
+        super().__init__(convert_charrefs=True, scripting=True)
         self.spans: list[tuple[int, int]] = []
         # getpos() counts lines at "\n" alone, unlike str.splitlines().
         self._lines = [0] + [match.end() for match in re.finditer("\n", text)]
         self._text = text
-        self._depth = 0
+        self._stack: list[str] = []
         self._start = 0
 
     def _offset(self) -> int:
@@ -150,21 +150,29 @@ class _Spans(HTMLParser):
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _DROPPED:
-            if self._depth == 0:
+            if not self._stack:
                 self._start = self._offset()
-            self._depth += 1
+            self._stack.append(tag)
+
+    @override
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _DROPPED and not self._stack:
+            start = self._offset()
+            raw = self.get_starttag_text() or ""
+            self.spans.append((start, start + len(raw)))
 
     @override
     def handle_endtag(self, tag: str) -> None:
-        if tag in _DROPPED and self._depth > 0:
-            self._depth -= 1
-            if self._depth == 0:
+        if tag in _DROPPED and tag in self._stack:
+            while self._stack.pop() != tag:
+                pass
+            if not self._stack:
                 end = self._text.find(">", self._offset())
                 self.spans.append((self._start, len(self._text) if end < 0 else end + 1))
 
     def close_spans(self) -> list[tuple[int, int]]:
         """Return the spans, an unclosed element running to the end."""
-        if self._depth > 0:
+        if self._stack:
             self.spans.append((self._start, len(self._text)))
         return self.spans
 
