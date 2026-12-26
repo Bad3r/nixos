@@ -6,6 +6,7 @@ service may change. A sandboxed program can write to some of these directories, 
 everything is opened relative to an open directory and no link is followed.
 """
 
+import contextlib
 import os
 import re
 import shutil
@@ -16,7 +17,6 @@ from pathlib import Path
 
 MAX_AGE = timedelta(days=10)
 SUFFIX = ".trashinfo"
-DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 def _report(message: str) -> None:
@@ -80,10 +80,14 @@ def _delete(files: int, name: str) -> None:
         os.unlink(name, dir_fd=files)
 
 
-def _expire(path: str, files: int, info: int) -> int:
+def _names(directory: int | None) -> list[str]:
+    return [] if directory is None else sorted(os.listdir(directory))  # noqa: PTH208
+
+
+def _expire(path: str, files: int, info: int | None) -> int:
     status = 0
     limit = datetime.now() - MAX_AGE  # noqa: DTZ005
-    for record in sorted(os.listdir(info)):
+    for record in _names(info):
         name = record.removesuffix(SUFFIX)
         # Without a name, these would stand for the files directory or the trash.
         if name == record or name in {"", ".", ".."}:
@@ -92,22 +96,36 @@ def _expire(path: str, files: int, info: int) -> int:
         try:
             if _deletion_date(info, record) >= limit:
                 continue
+        except FileNotFoundError:
+            # Restored or emptied during the run, as below.
+            continue
         except (OSError, ValueError) as error:
             _report(f"kept, its record is unreadable: {path}/files/{name}: {error}")
             continue
         try:
             _delete(files, name)
             # Last, so that the next run tries again what could not be deleted.
-            os.unlink(record, dir_fd=info)
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(record, dir_fd=info)
         except OSError as error:
             _report(f"left in the trash: {path}/files/{name}: {error}")
             status = 1
 
-    records = set(os.listdir(info))
-    for name in sorted(os.listdir(files)):
+    # trash-put writes the record first, so what is listed here has one below.
+    names = _names(files)
+    records = set(_names(info))
+    for name in names:
         if f"{name}{SUFFIX}" not in records:
             _report(f"kept, it has no record of when it was trashed: {path}/files/{name}")
     return status
+
+
+def _open(path: str, parent: int | None = None) -> int | None:
+    """Open a directory that is no link, or return None when it is missing."""
+    try:
+        return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    except FileNotFoundError:
+        return None
 
 
 def main() -> int:
@@ -119,20 +137,18 @@ def main() -> int:
         _report(f"not emptying: {path} is a link")
         return 0
     try:
-        trash = os.open(path, DIRECTORY)
-    except FileNotFoundError:
-        return 0
-    if reason := _blocked(trash, writable):
-        _report(f"not emptying: {reason}")
+        if (trash := _open(path)) is None:
+            return 0
+        if reason := _blocked(trash, writable):
+            _report(f"not emptying: {reason}")
+            return 1
+        files = _open("files", trash)
+        info = _open("info", trash)
+    except OSError as error:
+        _report(f"not emptying {path}: {error}")
         return 1
-    try:
-        files = os.open("files", DIRECTORY, dir_fd=trash)
-        info = os.open("info", DIRECTORY, dir_fd=trash)
-    except FileNotFoundError:
+    if files is None:
         return 0
-    except NotADirectoryError as error:
-        _report(f"not emptying: {path}/{error.filename} is a link or not a directory")
-        return 1
     return _expire(path, files, info)
 
 

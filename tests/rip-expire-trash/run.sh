@@ -97,7 +97,8 @@ if unshare -rm true 2>/dev/null; then
 	echo content >"$test_root/folder/files/file"
 	# shellcheck disable=SC2016 # Expanded by the inner shell.
 	unshare -rm bash -c 'mount --bind "$1" "$2" && exec rip-expire-trash "$2"' _ \
-		"$test_root/folder" "$trash" 2>/dev/null || fail 'a mount on the trash directory is an error'
+		"$test_root/folder" "$trash" 2>"$test_root/output" || fail 'a mount on the trash directory is an error'
+	grep -q 'no record .*/file$' "$test_root/output" || fail 'files without an info directory went unreported'
 	[[ -e $test_root/folder/files/file ]] || fail 'files on a mount on the trash directory were deleted'
 	printf 'PASS a mount on or below the files directory is left alone\n'
 
@@ -130,6 +131,9 @@ ln -s "$test_root/kept" "$test_root/link"
 rip-expire-trash "$test_root/link" 2>/dev/null || fail 'a trash directory that is a link is an error'
 ln -s "$test_root/kept/files" "$test_root/other/files"
 if rip-expire-trash "$test_root/other" 2>/dev/null; then fail 'a linked files directory went unreported'; fi
+touch "$test_root/no-directory"
+if rip-expire-trash "$test_root/no-directory" 2>"$test_root/output"; then fail 'a file as the trash went unreported'; fi
+[[ $(<"$test_root/output") == "not emptying $test_root/no-directory: "* ]] || fail "$(<"$test_root/output")"
 [[ -e $test_root/kept/files/file ]] || fail 'files behind a link were deleted'
 printf 'PASS links are not followed\n'
 
