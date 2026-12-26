@@ -171,8 +171,9 @@ class Sources:
             if not self.recursive or identity in parents:
                 return
             pending.append((path, parents | {identity} if self.follow_nested else parents))
-        elif self.preserve_links and info.st_nlink > 1:
-            # cp then copies the data of hard links once.
+        elif self.preserve_links and (info.st_nlink > 1 or follow):
+            # With links preserved, cp copies a file once and hard-links repeats
+            # when it has multiple links or was reached by following links.
             if identity in self._hard_links:
                 self.files += 1
                 return

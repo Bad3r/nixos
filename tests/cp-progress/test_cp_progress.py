@@ -21,11 +21,24 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import types
 
 SUBJECT = shutil.which("cp-progress") or sys.exit("cp-progress is not on PATH")
 LOADER = importlib.machinery.SourceFileLoader("cp_progress", SUBJECT)
 MIB = 1024 * 1024
 TIMEOUT = 20.0
+
+
+def load_subject() -> types.ModuleType:
+    """Import the packaged cp-progress script as a module."""
+    spec = importlib.util.spec_from_loader(LOADER.name, LOADER)
+    assert spec is not None  # noqa: S101
+    module = importlib.util.module_from_spec(spec)
+    LOADER.exec_module(module)
+    return module
 
 
 class Terminal:
@@ -267,10 +280,7 @@ class CpProgressTest(unittest.TestCase):
 
     def test_clone_is_not_copied_data(self) -> None:
         """A complete output with its offset at 0 is a clone, a partial one isn't."""
-        spec = importlib.util.spec_from_loader(LOADER.name, LOADER)
-        assert spec is not None  # noqa: S101
-        module = importlib.util.module_from_spec(spec)
-        LOADER.exec_module(module)
+        module = load_subject()
         (self.root / "source").write_bytes(b"x" * 4 * MIB)
         measured: list[int] = []
         with (
@@ -319,6 +329,52 @@ class CpProgressTest(unittest.TestCase):
             terminal.read(rf"cp  99%  {total}\.0 MiB of {total}\.0 MiB")
             (root / "fifo").write_text("")
             self.assertEqual(terminal.finish(), 0)
+
+    def test_followed_links_counted_once(self) -> None:
+        """Symlinks to one file count once only when cp preserves links."""
+        root = self.slow_job([b"x" * MIB])
+        (root / "l1").symlink_to(root / "0")
+        (root / "l2").symlink_to(root / "0")
+        for index, (options, total) in enumerate(
+            (
+                (["-aL"], "1"),
+                (["-aH"], "1"),
+                (["-rL"], "2"),
+                (["-aL", "--no-preserve=links"], "2"),
+            )
+        ):
+            with self.subTest(options=options):
+                target = root / f"dir{index}"
+                target.mkdir()
+                command = [SUBJECT, *options, "--reflink=never", "--copy-contents"]
+                command += ["l1", "l2", "fifo", str(target)]
+                terminal = Terminal(command, root)
+                terminal.read(rf"cp  99%  {total}\.0 MiB of {total}\.0 MiB")
+                (root / "fifo").write_text("")
+                self.assertEqual(terminal.finish(), 0)
+
+        # Check combinations that differ in whether links are followed.
+        module = load_subject()
+        real_dir = root / "real"
+        real_dir.mkdir()
+        (real_dir / "f").write_bytes(b"x" * MIB)
+        (root / "l3").symlink_to(real_dir / "f")
+        (root / "l4").symlink_to(real_dir / "f")
+        (root / "tree").mkdir()
+        (root / "tree/sub").mkdir()
+        (root / "tree/sub/g").write_bytes(b"x" * MIB)
+        (root / "tree/sdir").symlink_to("sub")
+        for options, sources, expected_mib, expected_files in (
+            ([("-L", ""), ("--preserve", "links")], [str(root / "l3"), str(root / "l4")], 1, 2),
+            ([("--preserve", "links")], [str(root / "l3"), str(root / "l4")], 1, 2),
+            ([("-a", ""), ("-H", "")], [str(real_dir), str(root / "l3")], 2, 3),
+            ([("-a", ""), ("-L", "")], [str(root / "tree")], 1, 5),
+        ):
+            with self.subTest(sources_options=options):
+                counted = module.Sources(options, [*sources, str(root / "dir")])
+                counted._count()  # noqa: SLF001
+                self.assertEqual(round(counted.bytes / MIB), expected_mib)
+                self.assertEqual(counted.files, expected_files)
 
     def test_killed(self) -> None:
         """A cp killed outright ends the wrapper the same way."""
