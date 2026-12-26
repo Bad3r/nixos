@@ -4,7 +4,8 @@ set -euo pipefail
 # Runs the expiry script against a trash filled by the real trash-cli.
 test_root=$(mktemp -d)
 trap 'chmod -R u+w "$test_root"; rm -r "$test_root"' EXIT
-export HOME="$test_root/home"
+# The space is escaped in mountinfo.
+export HOME="$test_root/home dir"
 trash="$HOME/.local/share/Trash"
 mkdir -p "$HOME/work"
 cd "$HOME/work"

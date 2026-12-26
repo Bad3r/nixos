@@ -46,9 +46,15 @@ let
           trash_dir=$1
 
           # trash-put moves a directory together with the mounts inside it, and
-          # trash-empty would delete what is on them.
+          # trash-empty would delete what is on them. mountinfo has resolved paths
+          # with backslash, space, tab and newline as octal escapes.
+          enc="$(realpath -m -- "$trash_dir")"
+          enc="''${enc//\\/\\134}"
+          enc="''${enc// /\\040}"
+          enc="''${enc//$'\t'/\\011}"
+          enc="''${enc//$'\n'/\\012}"
           while read -r _ _ _ _ mount_point _; do
-            if [[ $mount_point == "$trash_dir/files/"* ]]; then
+            if [[ $mount_point == "$enc/files/"* ]]; then
               printf 'not emptying: %s is still mounted\n' "$mount_point" >&2
               exit 1
             fi
