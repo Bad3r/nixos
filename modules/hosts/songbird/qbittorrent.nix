@@ -511,6 +511,8 @@ let
                   socketConfig = {
                     ListenStream = "127.0.0.1:${toString webuiPort}";
                     ReusePort = true;
+                    # This listener asks no login, so no workload may connect.
+                    IPAddressDeny = "172.16.0.0/12";
                   };
                 };
               };
