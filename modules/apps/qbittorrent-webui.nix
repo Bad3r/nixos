@@ -89,7 +89,7 @@ let
                 if staged=$(stage "$path"); then
                   sources+=("file://$staged")
                 else
-                  notify -u critical "qBittorrent" "Failed to stage $(basename "$path") in $staging"
+                  notify -u critical "qBittorrent" "Failed to stage $(basename -- "$path") in $staging"
                   status=1
                 fi
                 ;;
@@ -253,6 +253,19 @@ in
               exit 1
             fi
             grep -qxF 'Failed to stage missing.torrent in /proc/self/cwd/staging' notify-send.log
+
+            rc=0
+            "$subject" -missing.torrent 2>dash.err || rc=$?
+            if [ "$rc" -ne 1 ]; then
+              echo "expected exit 1 for the leading-dash missing file, got $rc" >&2
+              exit 1
+            fi
+            if grep -Fq 'basename:' dash.err; then
+              echo "basename parsed -missing.torrent as an option" >&2
+              cat dash.err >&2
+              exit 1
+            fi
+            grep -qxF 'Failed to stage -missing.torrent in /proc/self/cwd/staging' notify-send.log
 
             opened=$(cat xdg-open.log)
             prefix='http://webui.invalid:8989/#download='
