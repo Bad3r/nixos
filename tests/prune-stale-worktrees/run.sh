@@ -613,6 +613,8 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 		done
 		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 9 ]] ||
 			fail "missing-sub ${mode}: submodule repository deleted" "${out}"
+		[[ $(grep -c "stash in deps/sub: " "${out}") -eq 2 ]] ||
+			fail "missing-sub ${mode}: expected one line for each stash" "${out}"
 		assert_contains "${out}" "unreadable history in .*/modules/deps/sub" "missing-sub ${mode}"
 	done
 	assert_branch_absent feat/sub-pushed "missing-sub"
@@ -634,6 +636,7 @@ test_fetch_does_not_unregister_missing_worktrees() {
 
 	out="${tmpdir}/autogc.out"
 	run_sut "${out}" --repo "${repo}" --root "${root}"
+	assert_contains "${out}" "repo=.* fetch=ok" "autogc"
 	[[ -d ${repo}/.git/worktrees/gone-dir ]] || fail "autogc: fetch unregistered the worktree" "${out}"
 	pass
 }

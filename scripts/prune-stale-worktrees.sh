@@ -474,8 +474,13 @@ submodule_history() (
 	reflog="$(git reflog show --format=%H HEAD --)" || return 1
 	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
 	git log --format="unpushed commit in $2: %h %s" \
-		--exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- &&
-		git stash list --format="stash in $2: %gs"
+		--exclude=refs/stash --exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- || return 1
+	stashes="$(git stash list --format="stash in $2: %gs")" || return 1
+	# The list comes from the reflog, which can be gone while the stash is not.
+	if [[ -z ${stashes} ]] && git show-ref --verify --quiet refs/stash; then
+		stashes="$(git log -1 --format="stash in $2: %s" refs/stash --)" || return 1
+	fi
+	[[ -z ${stashes} ]] || printf '%s\n' "${stashes}"
 )
 
 default_branch_of() {
