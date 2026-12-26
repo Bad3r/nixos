@@ -562,7 +562,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	git -C "${repo}" commit -q -m "add submodule"
 	git -C "${repo}" push -q origin main
 
-	for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable pushed; do
+	for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable no-reflog pushed; do
 		wt="${root}/proj/feat-sub-${kind}"
 		add_worktree_branch "feat/sub-${kind}" "${wt}"
 		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
@@ -580,6 +580,13 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 				git -C "${sub}" reflog expire --expire=now --all
 			fi
 			[[ ${kind} != unborn ]] || git -C "${sub}" checkout -q --orphan scratch
+			;;
+		no-reflog)
+			git -C "${sub}" commit -q --allow-empty -m "only copy"
+			git -C "${sub}" checkout -q origin/main
+			# Unreadable for root too.
+			rm "${sub_git}/logs/HEAD"
+			mkdir "${sub_git}/logs/HEAD"
 			;;
 		stash | expired-stash | archived)
 			printf '%s\n' secret >"${sub}/file"
@@ -607,11 +614,11 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
 			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
 		fi
-		for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable; do
+		for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable no-reflog; do
 			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
 			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
 		done
-		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' | wc -l) -ge 9 ]] ||
+		[[ $(find "${repo}/.git/worktrees" -path '*/modules/deps/sub/HEAD' -type f | wc -l) -ge 10 ]] ||
 			fail "missing-sub ${mode}: submodule repository deleted" "${out}"
 		[[ $(grep -c "stash in deps/sub: " "${out}") -eq 2 ]] ||
 			fail "missing-sub ${mode}: expected one line for each stash" "${out}"

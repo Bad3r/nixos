@@ -470,6 +470,8 @@ submodule_history() (
 	export GIT_DIR="$1" GIT_WORK_TREE=/
 	# Git cannot list the reflog of an unborn HEAD, which may still name commits.
 	git rev-parse --verify --quiet HEAD >/dev/null || return 1
+	# Git ignores a reflog that it cannot open.
+	[[ ! -e $1/logs/HEAD || (-f $1/logs/HEAD && -r $1/logs/HEAD) ]] || return 1
 	# The reflog has the commits that a detached HEAD has moved away from.
 	reflog="$(git reflog show --format=%H HEAD --)" || return 1
 	mapfile -t commits <<<"HEAD${reflog:+$'\n'${reflog}}"
