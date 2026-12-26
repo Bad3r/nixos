@@ -36,6 +36,7 @@ from kagi_search.fetch import (
     PDF_TYPE,
     FetchError,
     Page,
+    cut_text,
     fetch_page,
     pdf_text,
 )
@@ -845,7 +846,8 @@ class _Call:
             except FetchError as error:
                 cached = error
             else:
-                cached = dataclasses.replace(cached, body=text, data=None)
+                body, cut = cut_text(text)
+                cached = dataclasses.replace(cached, body=body, data=None, cut=cut)
             self.texts[url] = cached
         if isinstance(cached, FetchError):
             raise cached

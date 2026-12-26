@@ -108,7 +108,7 @@ def normalize_url(url: str) -> str:
     )
 
 
-def _cut(text: str) -> tuple[str, bool]:
+def cut_text(text: str) -> tuple[str, bool]:
     """Return the text's first MAX_PAGE_BYTES in UTF-8 and whether it goes on after them."""
     encoded = text.encode("utf-8", "replace")
     if len(encoded) <= MAX_PAGE_BYTES:
@@ -129,7 +129,7 @@ def _page(target: str, fetched: browser_fetch.Page, warnings: list[str]) -> Page
             raise FetchError(msg)
         data = saved.read_bytes()
     elif not convert.is_binary(content_type):
-        body, cut = _cut(fetched.text)
+        body, cut = cut_text(fetched.text)
     return Page(
         final,
         content_type,

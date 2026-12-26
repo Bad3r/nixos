@@ -696,6 +696,18 @@ class ViewTest(WebRunTestCase):
         )
         self.assertTrue(any("HTTP 404 Not Found" in line for line in emulator.logged))
 
+    def test_a_long_pdf_text_is_cut_as_a_page_is(self) -> None:
+        """A PDF's text past the page limit is cut, and the answer says so."""
+        url = "https://x.org/a.pdf"
+        page = fetch.Page(url, "application/pdf", None, redirected=False, data=b"%PDF")
+        for limit, cut in ((5 * 1024 * 1024, False), (12, True)):
+            with (
+                self.subTest(limit=limit),
+                unittest.mock.patch.object(fetch, "MAX_PAGE_BYTES", limit),
+            ):
+                text = output(self.emulator(pages={url: page}).call({"open": [{"ref_id": url}]}))
+                self.assertEqual(("Page cut off" in text, "Abstract" in text), (cut, not cut))
+
     def test_plain_text_and_unshowable_types(self) -> None:
         """Plain text keeps its lines, an unreadable PDF fails, an image has no readable lines."""
         emulator = self.emulator(
