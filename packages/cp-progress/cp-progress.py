@@ -353,6 +353,14 @@ def watch(cp: subprocess.Popen[bytes], line: ProgressLine) -> None:
                 next_update = time.monotonic() + REDRAW_SECONDS
 
 
+def send(cp: subprocess.Popen[bytes], number: int) -> None:
+    """Signal cp without reaping it, which Popen.send_signal() can do."""
+    # The counters are gone once cp is reaped.
+    if cp.returncode is None:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(cp.pid, number)
+
+
 def die_from(signal_number: int) -> NoReturn:
     """End the way cp ended, so the shell sees an interrupt as one."""
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -384,7 +392,7 @@ def main() -> int:
     def forward(number: int, _frame: object) -> None:
         received.append(number)
         for process in running:
-            process.send_signal(number)
+            send(process, number)
 
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
         signal.signal(number, forward)
@@ -395,7 +403,7 @@ def main() -> int:
         running.append(cp)
         # One can arrive before cp exists.
         for number in received:
-            cp.send_signal(number)
+            send(cp, number)
         line = ProgressLine(Sources(options, operands), CopiedBytes(cp.pid))
         watch(cp, line)
         # What cp read since the last update stays readable until it is waited for.
