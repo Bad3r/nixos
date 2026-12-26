@@ -388,4 +388,19 @@ let
 in
 {
   flake.nixosModules."workloads-vms" = unitsModule;
+
+  perSystem =
+    { pkgs, ... }:
+    {
+      checks.workloads-reconciler-media =
+        pkgs.runCommandLocal "workloads-reconciler-media"
+          {
+            passthru.runtimeCheck = true;
+            nativeBuildInputs = [ pkgs.python3 ];
+          }
+          ''
+            python3 -I ${./_reconciler-test.py} ${./_reconciler.py}
+            touch "$out"
+          '';
+    };
 }

@@ -423,6 +423,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
     ),
+    "workloads-reconciler-media": (
+        "modules/workloads/vms/units.nix",
+        "modules/workloads/vms/_reconciler.py",
+        "modules/workloads/vms/_reconciler-test.py",
+    ),
     "script-tests-sss-nix-repair": (
         "modules/meta/script-tests.nix",
         "tests/sss-nix-repair/",
