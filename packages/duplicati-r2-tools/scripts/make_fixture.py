@@ -326,7 +326,8 @@ def main() -> int:
     cur = conn.cursor()
     cur.executescript(
         """
-        PRAGMA user_version = 19;
+        CREATE TABLE Version (ID INTEGER PRIMARY KEY, Version INTEGER NOT NULL);
+        INSERT INTO Version VALUES (1, 22);
         CREATE TABLE Configuration (Key TEXT PRIMARY KEY, Value TEXT);
         CREATE TABLE PathPrefix (ID INTEGER PRIMARY KEY, Prefix TEXT NOT NULL UNIQUE);
         CREATE TABLE FileLookup (
@@ -392,7 +393,6 @@ def main() -> int:
             ("blocksize", str(BLOCK_SIZE)),
             ("blockhash", HASH_NAME),
             ("filehash", HASH_NAME),
-            ("Version", "19"),
         ],
     )
     cur.execute("INSERT INTO PathPrefix VALUES (1, '/')")

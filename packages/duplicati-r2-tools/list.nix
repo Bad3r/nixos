@@ -141,6 +141,11 @@ stdenvNoCC.mkDerivation {
       exit 1
     }
 
+    sqlite3 "$db" 'UPDATE Version SET Version = 999 WHERE ID = 1'
+    rc=0
+    "$bin" --db "$db" versions test 2>/dev/null || rc=$?
+    test "$rc" -eq 65
+
     # When the manifest is unreadable, the fallback probes the slug-subdir
     # variant first; this is the path reported in the failure message.
     fallback_err=$( "$bin" --config /nonexistent/manifest.json versions test 2>&1 || true )

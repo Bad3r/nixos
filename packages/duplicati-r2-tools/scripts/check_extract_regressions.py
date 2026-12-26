@@ -596,7 +596,8 @@ def check_main_normalizes_include_pattern(work: Path) -> None:
           Timestamp INTEGER,
           IsFullBackup INTEGER
         );
-        INSERT INTO Configuration VALUES ('Version', '19');
+        CREATE TABLE Version (ID INTEGER PRIMARY KEY, Version INTEGER NOT NULL);
+        INSERT INTO Version VALUES (1, 19);
         INSERT INTO Fileset VALUES (7, 1700000000, 1);
         """
     )

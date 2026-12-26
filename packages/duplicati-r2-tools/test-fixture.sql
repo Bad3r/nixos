@@ -3,13 +3,13 @@
 -- (Block, BlocksetEntry, Remotevolume, BlocklistHash, ...) is omitted because
 -- Cut A is metadata-only.
 
-PRAGMA user_version = 19;
+CREATE TABLE Version (ID INTEGER PRIMARY KEY, Version INTEGER NOT NULL);
+INSERT INTO Version VALUES (1, 19);
 
 CREATE TABLE Configuration (Key TEXT PRIMARY KEY, Value TEXT);
 INSERT INTO Configuration VALUES
   ('blocksize', '102400'),
-  ('blockhash', 'SHA256'),
-  ('Version', '19');
+  ('blockhash', 'SHA256');
 
 CREATE TABLE PathPrefix (ID INTEGER PRIMARY KEY, Prefix TEXT NOT NULL UNIQUE);
 INSERT INTO PathPrefix VALUES

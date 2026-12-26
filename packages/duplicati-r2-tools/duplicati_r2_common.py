@@ -22,7 +22,7 @@ from typing import NoReturn
 DEFAULT_CONFIG = "/run/duplicati-r2/config.json"
 DEFAULT_STATE_DIR = "/var/lib/duplicati-r2"
 SCHEMA_SLUG_RE = re.compile(r"[^A-Za-z0-9_\-]")
-SUPPORTED_SCHEMA_VERSIONS = {"19"}
+SUPPORTED_SCHEMA_VERSIONS = {19, 22}
 # Sentinel BlocksetIDs from Duplicati's Library/Main/Database/LocalDatabase.cs.
 # Used to identify directory and symlink entries that have no row in Blockset.
 FOLDER_BLOCKSET_ID = -100
@@ -188,12 +188,15 @@ def open_db(db_path: str) -> sqlite3.Connection:
         fail(f"sqlite open failed for {db_path}: {exc}")
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only = ON")
-    version_row = conn.execute("SELECT Value FROM Configuration WHERE Key = 'Version'").fetchone()
+    try:
+        version_row = conn.execute("SELECT Version FROM Version").fetchone()
+    except sqlite3.DatabaseError as exc:
+        fail(f"{db_path} cannot read schema version: {exc}", EXIT_DATA_ERR)
     if version_row is None:
-        fail(f"{db_path} missing Configuration.Version row", EXIT_DATA_ERR)
-    if str(version_row["Value"]) not in SUPPORTED_SCHEMA_VERSIONS:
+        fail(f"{db_path} missing Version row", EXIT_DATA_ERR)
+    if version_row["Version"] not in SUPPORTED_SCHEMA_VERSIONS:
         fail(
-            f"{db_path} schema version {version_row['Value']!r} is not in supported set {sorted(SUPPORTED_SCHEMA_VERSIONS)}",
+            f"{db_path} schema version {version_row['Version']!r} is not in supported set {sorted(SUPPORTED_SCHEMA_VERSIONS)}",
             EXIT_DATA_ERR,
         )
     return conn

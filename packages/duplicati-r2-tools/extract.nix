@@ -48,7 +48,7 @@ stdenvNoCC.mkDerivation {
 
     # Generate a synthetic AES fixture (3 files, sized to exercise the
     # single-block / single-blocklist / multi-blocklist code paths) and a
-    # matching schema-v19 SQLite. The generator uses the same pyAesCrypt
+    # matching schema-v22 SQLite. The generator uses the same pyAesCrypt
     # decryptStream that production code uses, so a successful round-trip
     # validates the whole format implementation end-to-end.
     export FIX_PW=test
