@@ -365,7 +365,7 @@ _: {
                     vim.api.nvim_buf_set_name(args.buf, new_path)
                     vim.b[args.buf].scratch_slugified = true
                     -- Vim refuses a plain :w to a file the buffer has not written under its new name.
-                    vim.api.nvim_buf_call(args.buf, function() vim.cmd("silent! write!") end)
+                    vim.api.nvim_buf_call(args.buf, function() vim.cmd("silent write!") end)
                   end,
                 })
 
