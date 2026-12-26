@@ -6,10 +6,12 @@ set -euo pipefail
 test_root=$(mktemp -d)
 trap 'chmod -R u+w "$test_root"; rm -r "$test_root"' EXIT
 mkdir -p "$test_root/bin" "$test_root/home" "$test_root/paths"
-# TRUST_STATUS stands in for the signature check's own exit code.
+# TRUST_STATUS stands in for the signature check's own exit code. ROOT_REMOTE is
+# the store that only root reaches.
 cat >"$test_root/bin/sudo" <<EOF
 #!$(command -v bash)
 if [[ -n \${TRUST_STATUS-} && "\$*" == "nix store verify "* ]]; then exit "\$TRUST_STATUS"; fi
+if [[ -n \${ROOT_REMOTE-} ]]; then export NIX_REMOTE="\$ROOT_REMOTE"; fi
 exec "\$@"
 EOF
 chmod +x "$test_root/bin/sudo"
@@ -113,3 +115,9 @@ for run in first second; do
 	grep -Fxq ':: Corrupted user generations: 3' "$test_root/output" || fail "the $run run did not find generation 3"
 done
 printf 'PASS a generation whose own path is missing is listed on every run\n'
+
+ROOT_REMOTE=$NIX_REMOTE NIX_REMOTE="unix://$test_root/no-daemon" repair 1 --yes
+grep -Fq 'the Nix store cannot be reached without sudo' "$test_root/output" || fail 'an unreachable daemon was not reported'
+if grep -Fq 'Corrupted user generations' "$test_root/output"; then fail 'an unreachable daemon marked generations as corrupted'; fi
+[[ -L $profile-3-link ]] || fail 'a generation was deleted without a reachable daemon'
+printf 'PASS no generation counts as corrupted while the daemon is unreachable\n'

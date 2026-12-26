@@ -129,12 +129,15 @@ SUBSTITUTED = re.compile(r"(?<!\\)(?:\$\(|`)")
 REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+")
 ERROR_REDIRECT = re.compile(r"(?<!\d)2>&\d+|&>")
 ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
-# A line that says what went wrong: "error: ...", "ValueError: ...", "FAILED ...".
+# A line that says what went wrong: "error: ...", "ValueError: ...".
 ERROR_LINE = re.compile(
     r"(?:^|[\s:\]])[\w.]*(?:error|exception|fatal|panic)(?:\[\w+\])?:\s*\S"
-    r"|^failed\b|\bpanicked at\b",
+    r"|\bpanicked at\b",
     re.IGNORECASE,
 )
+# A summary, or npm's report of one error over several lines. The first one counts, and
+# only when no line above it names the error.
+WEAK_ERROR_LINE = re.compile(r"^(?:failed\b|npm (?:error|err!) )", re.IGNORECASE)
 TRACEBACK = "Traceback (most recent call last):"
 # Dirty submodules and nested repositories whose own state is recorded at round start.
 NESTED_CAP = 20
@@ -502,13 +505,17 @@ def error_line(output: str, limit: int = 200) -> str:
     """The line of a failed command's output that names the error, or its last line."""
     last = named = ""
     traceback_indent: int | None = None
+    panicked = False
     for line in ANSI_STYLE.sub("", output).splitlines():
         text = line.strip()
         if not text:
             continue
         last = text
         indent = len(line) - len(line.lstrip())
-        if text == TRACEBACK:
+        if panicked:
+            panicked = False
+            named = text
+        elif text == TRACEBACK:
             traceback_indent = indent
         elif traceback_indent is not None:
             # The exception follows the deeper frames, whatever its name.
@@ -516,6 +523,10 @@ def error_line(output: str, limit: int = 200) -> str:
                 traceback_indent = None
                 named = text
         elif ERROR_LINE.search(text):
+            named = text
+            # Rust puts the reason on the line after "thread 'main' panicked at src/main.rs:2:5:".
+            panicked = "panicked at" in text and text.endswith(":")
+        elif not named and WEAK_ERROR_LINE.search(text):
             named = text
     return (named or last)[:limit]
 

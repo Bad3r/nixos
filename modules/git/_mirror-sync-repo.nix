@@ -58,7 +58,7 @@ pkgs.writeShellApplication {
 
     clone_partial() {
       rm -rf "$partial"
-      git clone "$url" "$partial"
+      git clone --no-checkout "$url" "$partial"
     }
 
     clear_stale_locks() {
@@ -78,6 +78,15 @@ pkgs.writeShellApplication {
         -type f -mmin +60 -print -delete)"
       if [ -n "$stale" ]; then
         log "$spec: removed stale locks: $stale"
+      fi
+    }
+
+    clear_stale_packs() {
+      # A killed fetch leaves its partial pack, which a geometric repack never
+      # deletes. A day is longer than any live fetch.
+      stale="$(find "$dir/.git/objects/pack" -name 'tmp_*' -type f -mmin +1440 -print -delete)"
+      if [ -n "$stale" ]; then
+        log "$spec: removed partial packs: $stale"
       fi
     }
 
@@ -160,7 +169,11 @@ pkgs.writeShellApplication {
       # changes, so it only gets its name once it is complete.
       partial="$GIT_MIRROR_ROOT/.partial-''${dir##*/}"
       retry_git "clone" clone_partial || exit 1
+      # Separate, so that a failed smudge filter does not repeat the download.
+      retry_git "checkout" git -C "$partial" reset -q --hard || exit 1
       chmod g+s "$partial" || { log "$spec: chmod failed"; exit 1; }
+      # A power loss must not keep the new name and lose the files.
+      sync -f "$partial" || { log "$spec: flush failed"; exit 1; }
       mv -T "$partial" "$dir" || { log "$spec: rename failed"; exit 1; }
       run_maintenance
       log "$spec: cloned"
@@ -170,6 +183,7 @@ pkgs.writeShellApplication {
     [ -d "$dir/.git" ] || { log "$spec: not a git repo"; exit 1; }
 
     clear_stale_locks
+    clear_stale_packs
 
     # Fetch's auto-maintenance detaches.
     retry_git "fetch" git -C "$dir" -c maintenance.auto=false remote update --prune || exit 1

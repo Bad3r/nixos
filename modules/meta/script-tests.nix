@@ -32,6 +32,17 @@ let
       packages = _: [ nixosConfigurations.songbird.config.system.build.nh-thin-generations ];
       extraInputs = pkgs: [ pkgs.nixVersions.latest ];
     };
+    rip-expire-trash = {
+      dir = ../../tests/rip-expire-trash;
+      subjects = [ ];
+      packages = _: [ nixosConfigurations.songbird.config.programs.rip.extended.expirePackage ];
+      extraInputs = pkgs: [
+        pkgs.trash-cli
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.util-linux
+      ];
+    };
     backup-guard = {
       dir = ../../tests/backup-guard;
       subjects = [
@@ -96,7 +107,11 @@ let
             };
           })
         ];
-      extraInputs = pkgs: [ pkgs.gnugrep ];
+      extraInputs = pkgs: [
+        pkgs.findutils
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
     };
     duplicati-r2-repair = {
       dir = ../../tests/duplicati-r2-repair;
@@ -184,6 +199,7 @@ let
       extraInputs = pkgs: [
         pkgs.util-linux
         pkgs.jq
+        pkgs.findutils
         pkgs.gnused
       ];
     };

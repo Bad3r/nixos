@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Runs the expiry script against a trash filled by the real trash-cli.
+test_root=$(mktemp -d)
+trap 'chmod -R u+w "$test_root"; rm -r "$test_root"' EXIT
+# The space is escaped in mountinfo.
+export HOME="$test_root/home dir"
+trash="$HOME/.local/share/Trash"
+mkdir -p "$HOME/work"
+cd "$HOME/work"
+
+fail() {
+	printf 'FAIL: %s\n' "$*" >&2
+	exit 1
+}
+
+for name in recent expired .hidden read-only; do
+	mkdir -p "$name/src"
+	echo content >"$name/src/file"
+	touch -d '40 days ago' "$name/src/file"
+done
+trash-put recent expired .hidden
+for name in expired .hidden; do
+	sed -i "s/^DeletionDate=.*/DeletionDate=$(date -d '11 days ago' +%FT%T)/" "$trash/info/$name.trashinfo"
+done
+
+mkdir "$trash/files/no-record"
+echo content >"$trash/files/no-record/file"
+
+rip-expire-trash "$trash" >"$test_root/output" 2>&1 || fail "exit $?: $(<"$test_root/output")"
+
+[[ $(<"$trash/files/recent/src/file") == content ]] || fail 'a recently trashed directory lost its old file'
+[[ -e $trash/info/recent.trashinfo ]] || fail 'a recently trashed directory cannot be restored'
+printf 'PASS a recently trashed directory keeps its old files\n'
+
+[[ $(ls -A "$trash/files") == recent ]] || fail "expired entries are left: $(ls -A "$trash/files")"
+printf 'PASS expired entries and those without a record are deleted\n'
+
+# Needs a mount namespace, which not every build sandbox allows.
+if unshare -rm true 2>/dev/null; then
+	mkdir -p mounted/data "$test_root/volume"
+	echo content >"$test_root/volume/file"
+	trash-put mounted
+	sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$trash/info/mounted.trashinfo"
+	# shellcheck disable=SC2016 # Expanded by the inner shell.
+	if unshare -rm bash -c 'mount --bind "$1" "$2" && exec rip-expire-trash "$3"' _ \
+		"$test_root/volume" "$trash/files/mounted/data" "$trash" >"$test_root/output" 2>&1; then
+		fail 'a mount below the trash went unreported'
+	fi
+	grep -q 'not emptying: .*/mounted/data is still mounted' "$test_root/output" || fail "$(<"$test_root/output")"
+	[[ -e $test_root/volume/file && -e $trash/files/mounted ]] || fail 'files on a mount below the trash were deleted'
+	printf 'PASS a mount below the trash is left alone\n'
+	rip-expire-trash "$trash" || fail 'the entry was not deleted after the unmount'
+else
+	printf 'SKIP a mount below the trash: no mount namespace here\n'
+fi
+
+# The service can delete this one; the test cannot.
+chmod a-w read-only/src
+trash-put read-only
+sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$trash/info/read-only.trashinfo"
+if rip-expire-trash "$trash" >"$test_root/output" 2>&1; then
+	fail 'an entry that could not be deleted went unreported'
+fi
+grep -q 'left in the trash: .*/read-only$' "$test_root/output" || fail "$(<"$test_root/output")"
+printf 'PASS an entry that could not be deleted fails the run\n'
+
+rip-expire-trash "$test_root/none" || fail 'a missing trash directory is an error'
+printf 'PASS a missing trash directory is fine\n'
