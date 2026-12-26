@@ -145,15 +145,12 @@ let
           # Nix's GitHub credentials; without them private flake inputs fail with a 404.
           "${osConfig.nix.settings.netrc-file}" = "read";
           "/data/git" = "read";
+          # No rule for a .git here or for :tmpdir: a rule grants the target of a symlink,
+          # and a sandboxed command can put one there. git-placeholder.nix removes the
+          # empty .git that a killed run leaves behind.
           "/data/projects" = "write";
-          # Codex creates an empty .git in a writable root without one, and a killed
-          # run leaves it behind. Claude's Remote Control refuses such a folder.
-          "/data/projects/.git" = "write";
-          "/data/projects/igit/.git" = "write";
-          # Covers TMPDIR too. No :tmpdir rule: it grants the target of a symlink, and
-          # a sandboxed command can put one in place of the harness temp dir.
+          # Covers TMPDIR too.
           "${scratchDir}" = "write";
-          "${scratchDir}/.git" = "write";
           "${homeDir}/.cache/nix" = "write";
           "${homeDir}/trees" = "write";
           "${homeDir}/.cache/uv" = "write";

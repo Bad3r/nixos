@@ -78,6 +78,21 @@ let
         pkgs.util-linux
       ];
     };
+    codex-git-placeholder = {
+      dir = ../../tests/codex-git-placeholder;
+      subjects = [ ];
+      packages =
+        { pkgs, ... }:
+        [
+          (pkgs.writeShellScriptBin "codex-git-placeholder-test-subject" ''
+            sed "s|^folders=.*|folders=(\"$TEST_ROOT\"/{leftover,new,repository,linked,mounted,none})|" ${nixosConfigurations.songbird.config.systemd.services.codex-git-placeholder-cleanup.serviceConfig.ExecStart} | bash
+          '')
+        ];
+      extraInputs = pkgs: [
+        pkgs.gnused
+        pkgs.util-linux
+      ];
+    };
     agents-scratch-sweep = {
       dir = ../../tests/agents-scratch-sweep;
       subjects = [ ];
