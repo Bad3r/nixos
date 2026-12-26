@@ -61,3 +61,7 @@ printf 'PASS harness temp that cannot be read stays and is reported\n'
 chmod 700 "$sessions/unreadable/work" "$harness/unreadable/work"
 agents-scratch-sweep-test-subject >"$output" 2>&1 || fail 'the sweep fails without an unreadable folder'
 printf 'PASS the next run succeeds once the folder can be read\n'
+
+chmod 000 "$harness/claude-1000"
+if agents-scratch-sweep-test-subject >"$output" 2>&1; then fail 'an unreadable Claude temp folder went unreported'; fi
+printf 'PASS a Claude temp folder that cannot be listed fails the run\n'
