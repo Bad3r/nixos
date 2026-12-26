@@ -120,6 +120,7 @@ REF_NAMESPACES = frozenset(
 )
 
 REPO_HINT = (
+    " Git history and the reflog already keep every commit."
     " Save staged changes with `git diff --cached --binary --no-textconv --no-ext-diff`"
     " and unstaged changes with `git diff --binary --no-textconv --no-ext-diff`."
     " Write each patch to a separate new file under"
@@ -129,7 +130,10 @@ ASK_HINT = (
     " If this is not a backup, ask the user before retrying under another name;"
     " a backup the user asked for is theirs to run."
 )
-TRACKED_HINT = " Git history preserves the committed version. Save uncommitted changes separately."
+TRACKED_HINT = (
+    " For a file git tracks, history preserves the committed version."
+    " Save uncommitted changes separately."
+)
 
 
 @dataclass
