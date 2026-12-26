@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import signal
 import tempfile
 import unittest
@@ -55,9 +57,19 @@ class DependencyHashTest(unittest.TestCase):
                 self.calculate(error)
             self.assertEqual(self.hashes.read_text(), BEFORE)
 
+    def test_a_failed_write_leaves_no_temporary_file(self) -> None:
+        """A full disk keeps the old file and nothing else."""
+        with (
+            mock.patch("updater.hashes_file.os.replace", side_effect=OSError("disk full")),
+            self.assertRaises(OSError),
+        ):
+            save_hashes(self.hashes, {"version": "2.0"})
+        self.assertEqual(self.hashes.read_text(), BEFORE)
+        self.assertEqual(list(self.hashes.parent.iterdir()), [self.hashes])
+
     def test_a_signal_restores_the_file(self) -> None:
-        """SIGTERM and SIGHUP end the updater only after the file is back."""
-        for signum in (signal.SIGTERM, signal.SIGHUP):
+        """SIGQUIT, SIGTERM and SIGHUP end the updater only after the file is back."""
+        for signum in (signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP):
             before = signal.getsignal(signum)
 
             def build(*_args: object, signum: int = signum, **_kwargs: object) -> None:
@@ -75,31 +87,72 @@ class DependencyHashTest(unittest.TestCase):
 
     def test_a_second_signal_does_not_stop_the_restore(self) -> None:
         """A hangup from both the kernel and the shell still restores the file."""
-        write_text = Path.write_text
+        replace = os.replace
+        for first in (signal.SIGHUP, None):
+            second = [signal.SIGHUP]
 
-        # While the file is written, and just before signals are blocked for it.
-        for target, name in ((Path, "write_text"), (signal, "pthread_sigmask")):
-            for first in (signal.SIGHUP, None):
-                original = getattr(target, name)
-                second = [signal.SIGHUP]
+            def interrupted(*args: Any, second: Any = second) -> None:
+                if second:
+                    signal.raise_signal(second.pop())
+                replace(*args)
 
-                def interrupted(*args: Any, original: Any = original, second: Any = second) -> Any:
-                    if second:
-                        signal.raise_signal(second.pop())
-                    return original(*args)
+            with (
+                self.subTest(first=first),
+                self.assertRaises(SystemExit),
+                mock.patch("updater.hashes_file.os.replace", interrupted),
+                restored_on_error(self.hashes),
+            ):
+                self.hashes.write_text("")
+                if first is None:
+                    raise ValueError
+                signal.raise_signal(first)
+            self.assertEqual(second, [])
+            self.assertEqual(self.hashes.read_text(), BEFORE)
 
-                write_text(self.hashes, "new")
-                with (
-                    self.subTest(name=name, first=first),
-                    self.assertRaises(SystemExit),
-                    mock.patch.object(target, name, interrupted),
-                    restored_on_error(self.hashes),
-                ):
-                    write_text(self.hashes, "")
-                    if first is None:
-                        raise ValueError
-                    signal.raise_signal(first)
-                self.assertEqual(self.hashes.read_text(), "new")
+    def test_a_full_disk_does_not_stop_the_restore(self) -> None:
+        """The file comes back without writing anything, and keeps its mode."""
+        self.hashes.chmod(0o644)
+        with self.assertRaises(ValueError), restored_on_error(self.hashes):
+            self.hashes.write_text("new")
+            full = mock.patch.object(Path, "write_text", side_effect=OSError("disk full"))
+            full.start()
+            self.addCleanup(full.stop)
+            raise ValueError
+        self.assertEqual(self.hashes.read_text(), BEFORE)
+        self.assertEqual(self.hashes.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(list(self.hashes.parent.iterdir()), [self.hashes])
+
+    def test_a_signal_never_leaves_the_backup(self) -> None:
+        """Neither one while the copy is made nor one while it is removed."""
+        for target, name in ((shutil, "copy"), (Path, "unlink")):
+            original = getattr(target, name)
+
+            def interrupted(*args: Any, original: Any = original, **kwargs: Any) -> Any:
+                signal.raise_signal(signal.SIGHUP)
+                return original(*args, **kwargs)
+
+            with (
+                self.subTest(name=name),
+                self.assertRaises(SystemExit),
+                mock.patch.object(target, name, interrupted),
+                restored_on_error(self.hashes),
+            ):
+                pass
+            self.assertEqual(self.hashes.read_text(), BEFORE)
+            self.assertEqual(list(self.hashes.parent.iterdir()), [self.hashes])
+
+    def test_a_failed_restore_keeps_the_backup(self) -> None:
+        """The error says where the old contents are."""
+        with (
+            self.assertRaises(OSError) as raised,
+            mock.patch("updater.hashes_file.os.replace", side_effect=OSError("I/O error")),
+            restored_on_error(self.hashes),
+        ):
+            self.hashes.write_text("new")
+            raise ValueError
+        (backup,) = self.hashes.parent.glob(".hashes.json.*.orig")
+        self.assertEqual(backup.read_text(), BEFORE)
+        self.assertIn(str(backup), raised.exception.__notes__[0])
 
     def test_a_signal_waits_for_the_save(self) -> None:
         """Ctrl-C during a save leaves the complete new file."""
@@ -124,6 +177,7 @@ class DependencyHashTest(unittest.TestCase):
             signal.raise_signal(signal.SIGHUP)
             self.hashes.write_text("new")
         self.assertEqual(self.hashes.read_text(), "new")
+        self.assertEqual(list(self.hashes.parent.iterdir()), [self.hashes])
 
 
 if __name__ == "__main__":
