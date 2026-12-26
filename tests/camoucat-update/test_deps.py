@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import sys
+import signal
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(sys.argv.pop(1)).resolve() / "scripts"))
-
-from updater import calculate_dependency_hash, load_hashes  # noqa: E402
-from updater.hash import DUMMY_SHA256_HASH  # noqa: E402
-from updater.nix import NixCommandError  # noqa: E402
+from updater import calculate_dependency_hash, load_hashes
+from updater.hash import DUMMY_SHA256_HASH
+from updater.nix import NixCommandError
 
 BEFORE = '{\n\t"version": "1.0",\n\t"vendorHash": "sha256-old"\n}\n'
 FOUND = "sha256-" + "B" * 43 + "="
@@ -55,6 +53,24 @@ class DependencyHashTest(unittest.TestCase):
             with self.subTest(raised=raised), self.assertRaises(raised):
                 self.calculate(error)
             self.assertEqual(self.hashes.read_text(), BEFORE)
+
+    def test_a_signal_restores_the_file(self) -> None:
+        """SIGTERM and SIGHUP end the updater only after the file is back."""
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            before = signal.getsignal(signum)
+
+            def build(*_args: object, signum: int = signum, **_kwargs: object) -> None:
+                signal.raise_signal(signum)
+
+            with (
+                self.subTest(signum=signum),
+                mock.patch("updater.deps.nix_build", build),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                calculate_dependency_hash(".#x", "vendorHash", self.hashes, {"version": "2.0"})
+            self.assertEqual(raised.exception.code, 128 + signum)
+            self.assertEqual(self.hashes.read_text(), BEFORE)
+            self.assertEqual(signal.getsignal(signum), before)
 
 
 if __name__ == "__main__":
