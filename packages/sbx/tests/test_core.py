@@ -3,6 +3,7 @@
 
 import base64
 import dataclasses
+import errno
 import itertools
 import json
 import os
@@ -1033,6 +1034,34 @@ class SandboxesTest(Fixture):
         self.assertEqual(refused.exception.code, "exists")
         self.assertEqual(target.read_text(), "1")
         self.assertTrue(second.exists())
+
+    def test_cross_device_publish_preserves_existing_sibling(self) -> None:
+        """A file left beside the destination survives both publication and a rejected retry."""
+        staged = self.scratch / "staged"
+        staged.write_text("new copy")
+        target = self.scratch / "tmp" / "out"
+        sibling = target.with_name(".sbx-01234567")
+        sibling.write_text("previous contents")
+        rename = fsutil._rename_noreplace  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+        def cross_device(source: Path, destination: Path) -> None:
+            if source == staged:
+                raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+            rename(source, destination)
+
+        with (
+            mock.patch.object(fsutil, "_rename_noreplace", side_effect=cross_device),
+            mock.patch("secrets.token_hex", return_value="01234567"),
+        ):
+            fsutil.publish(staged, target)
+            self.assertEqual(sibling.read_text(), "previous contents")
+            staged.write_text("retry")
+            with self.assertRaises(SbxError) as refused:
+                fsutil.publish(staged, target)
+            self.assertEqual(refused.exception.code, "exists")
+        self.assertEqual(target.read_text(), "new copy")
+        self.assertEqual(sibling.read_text(), "previous contents")
+        self.assertEqual(set(target.parent.iterdir()), {target, sibling})
 
     def test_ssh_status_before_the_deadline(self) -> None:
         """An attached command's own exit 124 is no timeout, and an early ssh 255 is transport."""
