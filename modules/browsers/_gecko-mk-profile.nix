@@ -20,8 +20,6 @@
   lib,
   config,
   osConfig,
-  firefoxpwaEnabled ? false,
-  firefoxpwaPackage ? pkgs.firefoxpwa,
 }:
 let
   igpuVulkanDecode = lib.attrByPath [ "gpu" "intel" "vulkanDecode" "enable" ] false osConfig;
@@ -35,8 +33,6 @@ let
       config
       lib
       pkgs
-      firefoxpwaEnabled
-      firefoxpwaPackage
       ;
   };
   geckoChrome = import ./_gecko-chrome.nix { };

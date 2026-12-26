@@ -27,6 +27,7 @@ esac
 GH
 } >"$test_root/bin/gh"
 # Git passes the remote command as the last argument.
+# shellcheck disable=SC2016 # The stub expands it.
 {
 	printf '#!%s\n' "$bash_path"
 	printf 'cd %q && git shell -c "${@: -1}"\n' "$test_root/remote"
@@ -62,3 +63,5 @@ git -C "$clone" commit -qm draft
 "$bash_path" "$subject" "$clone" >"$test_root/output" 2>&1 || fail 'the third run failed'
 if git -C "$remote" cat-file -e main:draft 2>/dev/null; then fail 'an unrelated commit was pushed'; fi
 printf 'ok: a run with a current workflow pushes nothing\n'
+
+PATH="${PATH#*:}" bash "$(dirname "$subject")/../tests/install-fork-sync-workflow/guards.sh"

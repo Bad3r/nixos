@@ -285,6 +285,14 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "scripts/updater_bootstrap.py",
         "scripts/updater/",
     ),
+    "script-tests-restringer-update": (
+        "modules/meta/script-tests.nix",
+        "tests/restringer-update/",
+        "packages/restringer/update.py",
+        "packages/restringer/default.nix",
+        "scripts/updater_bootstrap.py",
+        "scripts/updater/",
+    ),
     "script-tests-ci-check-compliance-scope": (
         "modules/meta/script-tests.nix",
         "tests/ci-check-compliance-scope/",
@@ -341,6 +349,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/flake-ref/",
         "scripts/lib/flake-ref.sh",
+    ),
+    "script-tests-generation-manager": (
+        "modules/meta/script-tests.nix",
+        "tests/generation-manager/",
+        "modules/apps/generation-manager.nix",
     ),
     "script-tests-git-mirror-sync": (
         "modules/meta/script-tests.nix",
@@ -412,7 +425,17 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/rip-expire-trash/",
         "modules/apps/rip.nix",
+        "modules/apps/_rip-expire-trash.py",
         "modules/hosts/songbird/",
+    ),
+    "script-tests-update-gecko-userscripts": (
+        "modules/meta/script-tests.nix",
+        "tests/update-gecko-userscripts/",
+        "flake.nix",
+        "scripts/update-gecko-userscripts.py",
+        "modules/browsers/_gecko-nixpkgs-review-gha.user.js",
+        "modules/browsers/_gecko-userscripts.json",
+        "scripts/updater/",
     ),
     "script-tests-run-packages-updaters": (
         "modules/meta/script-tests.nix",
@@ -429,10 +452,20 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
     ),
+    "workloads-reconciler-media": (
+        "modules/workloads/vms/units.nix",
+        "modules/workloads/vms/_reconciler.py",
+        "modules/workloads/vms/_reconciler-test.py",
+    ),
     "script-tests-sss-nix-repair": (
         "modules/meta/script-tests.nix",
         "tests/sss-nix-repair/",
         "packages/sss-nix-repair/",
+    ),
+    "script-tests-updater-lib": (
+        "modules/meta/script-tests.nix",
+        "tests/updater-lib/",
+        "scripts/updater/",
     ),
     "script-tests-sync-pre-commit-hooks": (
         "modules/meta/script-tests.nix",

@@ -48,8 +48,7 @@ in
     };
     # Kept through the shutdown wipe. Firefox deprecates this use of Allow in
     # favor of SanitizeOnShutdown.Exceptions, but that policy and
-    # ClearOnShutdown also turn the wipe on, and the firefoxpwa runtime reads
-    # these policies too (see modules/hosts/common/browser-gateway-doh.nix).
+    # ClearOnShutdown also turn the wipe on.
     Cookies.Allow = [
       "https://github.com"
       "https://kagi.com"
