@@ -70,14 +70,12 @@ def _deletion_date(info: int, record: str) -> datetime:
 
 
 def _delete(files: int, name: str) -> None:
-    try:
-        mode = os.stat(name, dir_fd=files, follow_symlinks=False).st_mode
-    except FileNotFoundError:
-        return
-    if stat.S_ISDIR(mode):
-        shutil.rmtree(name, dir_fd=files)
-    else:
-        os.unlink(name, dir_fd=files)
+    # Restored or emptied during the run.
+    with contextlib.suppress(FileNotFoundError):
+        if stat.S_ISDIR(os.stat(name, dir_fd=files, follow_symlinks=False).st_mode):
+            shutil.rmtree(name, dir_fd=files)
+        else:
+            os.unlink(name, dir_fd=files)
 
 
 def _names(directory: int | None) -> list[str]:
@@ -154,7 +152,7 @@ def main() -> int:
     # Without this, a link with a slash after it would be followed.
     path = os.path.normpath(sys.argv[1])
     if path.startswith("/"):
-        return _run(path, sys.argv[2] if len(sys.argv) > 2 else None)  # noqa: PLR2004
+        return _run(path, os.path.normpath(sys.argv[2]) if len(sys.argv) > 2 else None)  # noqa: PLR2004
     _report(f"not emptying {path}: not an absolute path")
     return 1
 

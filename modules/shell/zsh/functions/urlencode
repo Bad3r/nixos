@@ -1,8 +1,13 @@
 emulate -L zsh
 zmodload zsh/langinfo
 
+# zparseopts also takes options out of words such as -rate, and drops a lone -.
 local -a opts
-zparseopts -D -E -a opts r m P
+while [[ ${1-} =~ '^-[rmP]+$' ]]; do
+  opts+=(-${(s::)^1#-})
+  shift
+done
+if [[ ${1-} == -- ]]; then shift; fi
 
 local in_str="$@"
 local spaces_as_plus
@@ -13,11 +18,12 @@ local encoding=$langinfo[CODESET]
 local safe_encodings
 safe_encodings=(UTF-8 utf8 US-ASCII)
 if [[ -z ${safe_encodings[(r)$encoding]} ]]; then
-  str=$(echo -E "$str" | iconv -f $encoding -t UTF-8)
+  str=$(print -rn -- "$str" | iconv -f "$encoding" -t UTF-8 && print -rn -- x)
   if [[ $? != 0 ]]; then
-    echo "Error converting string from $encoding to UTF-8" >&2
+    print -u2 -- "Error converting string from $encoding to UTF-8"
     return 1
   fi
+  str=${str%x}
 fi
 
 local i byte ord LC_ALL=C
@@ -42,9 +48,9 @@ for (( i = 1; i <= ${#str}; ++i )); do
     if [[ "$byte" == " " && -n $spaces_as_plus ]]; then
       url_str+="+"
     else
-      ord=$(( [##16] #byte ))
+      printf -v ord '%02X' $(( #byte ))
       url_str+="%$ord"
     fi
   fi
 done
-echo -E "$url_str"
+print -r -- "$url_str"

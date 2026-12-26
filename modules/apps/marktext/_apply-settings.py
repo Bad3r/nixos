@@ -39,7 +39,7 @@ def encode_preferences(data: dict) -> bytes:
         ensure_ascii=False,
         indent=2,
         allow_nan=False,
-    ).encode("utf-8")
+    ).encode("utf-8", errors="backslashreplace")
 
 
 def decode_preferences(raw: bytes) -> dict:
@@ -178,15 +178,10 @@ def _ensure_config_and_create(config_dir: Path, prefs_path: Path, managed: dict)
     """Prepare config_dir and create prefs_path if missing; return exit code or None to merge."""
     try:
         config_dir.mkdir(parents=True, exist_ok=True)
-        if (
-            not prefs_path.is_symlink()
-            and not prefs_path.exists()
-            and create_exclusive(prefs_path, encode_preferences(managed), DEFAULT_MODE)
-        ):
-            return 0
         target = prefs_path.resolve()
-        if not target.exists():
-            atomic_write(prefs_path, encode_preferences(managed), DEFAULT_MODE)
+        if not target.exists() and create_exclusive(
+            target, encode_preferences(managed), DEFAULT_MODE
+        ):
             return 0
     except OSError as exc:
         print(f"marktext: failed to prepare {prefs_path}: {exc}", file=sys.stderr)

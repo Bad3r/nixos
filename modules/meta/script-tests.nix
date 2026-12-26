@@ -471,6 +471,16 @@ let
         pkgs.gnused
       ];
     };
+    post-checkout = {
+      dir = ../../tests/post-checkout;
+      subjects = [
+        {
+          src = ../../scripts/hooks/git/post-checkout;
+          dest = "scripts/hooks/git/post-checkout";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.gnugrep ];
+    };
     pr-comments-mgmt = {
       dir = ../../tests/pr-comments-mgmt;
       subjects = [
@@ -638,6 +648,16 @@ let
         ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
     };
+    marktext = {
+      dir = ../../tests/marktext;
+      subjects = [
+        {
+          src = ../../modules/apps/marktext/_apply-settings.py;
+          dest = "modules/apps/marktext/_apply-settings.py";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.python3 ];
+    };
     cache-coverage = {
       dir = ../../tests/cache-coverage;
       subjects = [
@@ -655,6 +675,7 @@ let
         }
       ];
       extraInputs = pkgs: [
+        pkgs.nix
         pkgs.python3
         pkgs.jq
         pkgs.gnused
