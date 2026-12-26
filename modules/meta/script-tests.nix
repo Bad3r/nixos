@@ -202,6 +202,16 @@ let
           '')
         ];
     };
+    install-fork-sync-workflow = {
+      dir = ../../tests/install-fork-sync-workflow;
+      subjects = [
+        {
+          src = ../../scripts/install-fork-sync-workflow.sh;
+          dest = "scripts/install-fork-sync-workflow.sh";
+        }
+      ];
+      extraInputs = _: [ ];
+    };
     prune-old-stashes = {
       dir = ../../tests/prune-old-stashes;
       subjects = [
