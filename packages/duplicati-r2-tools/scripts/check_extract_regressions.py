@@ -18,6 +18,7 @@ import stat
 import struct
 import subprocess
 import sys
+import time
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -351,8 +352,22 @@ def check_interrupt_ends_the_process_by_signal(work: Path) -> None:
         stderr=subprocess.PIPE,
         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler),
     )
-    # The open returns once the tool reads its manifest, after it set its handlers.
-    with config.open("wb"):
+    # The open succeeds once the tool reads its manifest, after it set its handlers.
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            writer = os.open(config, os.O_WRONLY | os.O_NONBLOCK)
+            break
+        except OSError as exc:
+            if (
+                exc.errno != errno.ENXIO
+                or time.monotonic() > deadline
+                or process.poll() is not None
+            ):
+                process.kill()
+                raise AssertionError(process.communicate()[1].decode()) from exc
+        time.sleep(0.01)
+    with open(writer, "wb"):
         process.send_signal(signal.SIGINT)
         _, stderr = process.communicate(timeout=30)
     assert process.returncode == -signal.SIGINT, process.returncode
