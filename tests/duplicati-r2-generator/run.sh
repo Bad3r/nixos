@@ -162,3 +162,26 @@ DUPLICATI_R2_CONFIG_SOURCE="$disabled_collision_dir/manifest.json" \
 [[ -e $disabled_collision_dir/units/duplicati-r2-backup-active-old.timer ]]
 grep -Fxq 'enable --runtime duplicati-r2-backup-active-old.timer' "$disabled_collision_dir/systemctl.log"
 printf 'PASS disabled target does not block enabled target on same slug\n'
+
+# Multibyte target keys normalize character-wise to match db_slug and catch collisions.
+run_case multibyte-slug-collision \
+	'{"targets":{"aéb":{"onCalendar":"daily"},"a-b":{"onCalendar":"weekly"}}}' \
+	1 0 'collide on unit slug'
+grep -Fq 'aéb' "$test_root/multibyte-slug-collision/stderr"
+grep -Fq 'a-b' "$test_root/multibyte-slug-collision/stderr"
+
+multibyte_dir="$test_root/multibyte-single"
+mkdir -p "$multibyte_dir/units"
+: >"$multibyte_dir/systemctl.log"
+printf '%s' '{"targets":{"aéb":{"onCalendar":"daily"}}}' >"$multibyte_dir/manifest.json"
+DUPLICATI_R2_CONFIG_SOURCE="$multibyte_dir/manifest.json" \
+	DUPLICATI_R2_CONFIG_DEST="$multibyte_dir/manifest.json" \
+	DUPLICATI_R2_BACKUP_EXEC=/bin/false \
+	DUPLICATI_R2_VERIFY_EXEC=/bin/false \
+	DUPLICATI_R2_DEFAULT_STATE_DIR="$multibyte_dir/state" \
+	DUPLICATI_R2_TEST_UNIT_DIR="$multibyte_dir/units" \
+	DUPLICATI_R2_TEST_SYSTEMCTL_LOG="$multibyte_dir/systemctl.log" \
+	bash "$test_root/generator.sh" >"$multibyte_dir/stdout" 2>"$multibyte_dir/stderr"
+[[ -e $multibyte_dir/units/duplicati-r2-backup-a-b.timer ]]
+[[ ! -e $multibyte_dir/units/duplicati-r2-backup-a--b.timer ]]
+printf 'PASS multibyte target normalizes character-wise to match db_slug\n'

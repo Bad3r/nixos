@@ -590,7 +590,10 @@ let
               continue
             }
 
-            slug_safe=$(printf '%s' "$slug" | tr -c 'A-Za-z0-9_-' '-')
+            # Match targetSetup/repair/restore/duplicati-r2-tools character-wise gsub so
+            # multibyte characters collapse identically and db_slug collisions cannot
+            # slip past the unit-slug collision check.
+            slug_safe=$(jq -nr --arg s "$slug" '$s | gsub("[^A-Za-z0-9_\\-]"; "-")')
             while [ "''${slug_safe#-}" != "$slug_safe" ]; do slug_safe="''${slug_safe#-}"; done
             while [ "''${slug_safe%-}" != "$slug_safe" ]; do slug_safe="''${slug_safe%-}"; done
             if [ -z "$slug_safe" ]; then
