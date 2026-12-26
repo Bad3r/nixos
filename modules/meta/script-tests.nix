@@ -676,7 +676,7 @@ let
         }
       ];
       extraInputs = pkgs: [
-        pkgs.nix
+        pkgs.nixVersions.latest
         pkgs.python3
         pkgs.jq
         pkgs.gnused

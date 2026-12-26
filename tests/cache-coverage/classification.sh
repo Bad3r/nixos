@@ -8,6 +8,7 @@ set -euo pipefail
 export LC_ALL=C
 export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_SYSTEM=/dev/null
+unset ALLOW_DIRTY ALLOW_SECRET_COPY
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUT="${SCRIPT_DIR}/../../scripts/cache-coverage.sh"
@@ -57,7 +58,7 @@ derivation)
 		--args '{derivations: ($all[0] | with_entries(select(.key as $k | $ARGS.positional | index($k)))
 			| with_entries(.key |= split("/")[-1]
 			  | .value.inputs.drvs |= with_entries(.key |= split("/")[-1]
-			    | .value = {outputs: ., dynamicOutputs: {}})))}' \
+			    | .value |= {outputs: ., dynamicOutputs: {}})))}' \
 		"$@"
 	;;
 eval)
@@ -556,6 +557,18 @@ EOF_PROBES
 	run_sut "${out}" "${err}" --flake-dir "${repo}" --host testhost --max-count 1 --max-size 1K
 	assert_rc "over --max-size" 1 "${err}"
 	assert_contains "over size result line" "${out}" "result: FAIL (1 unexpected-local"
+
+	printf '["alpha","beta"]\n' >"${CACHE_COV_FIXTURE}/hosts.json"
+	run_sut "${out}" "${err}" --flake-dir "${repo}" --max-count 1 --max-size 8K
+	assert_rc "both hosts over --max-count" 1 "${err}"
+	assert_contains "first host" "${out}" "alpha"
+	assert_contains "second host" "${out}" "beta"
+	assert_contains "total of both hosts" "${out}" "result: FAIL (2 unexpected-local, stock nar 4.0K;"
+
+	rm "${CACHE_COV_FIXTURE}/toplevel.drv"
+	run_sut "${out}" "${err}" --flake-dir "${repo}"
+	assert_rc "failed evaluation" 2 "${err}"
+	assert_contains "failed evaluation" "${err}" "evaluation failed for alpha"
 
 	pass
 }

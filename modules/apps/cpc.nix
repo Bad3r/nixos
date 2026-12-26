@@ -48,7 +48,7 @@ let
           # creation and assignment.
           (
             tmp_dir=""
-            trap '[ -n "$tmp_dir" ] && rm -rf -- "$tmp_dir"' EXIT
+            trap '[ -n "$tmp_dir" ] && command rm -rf -- "$tmp_dir"' EXIT
             trap 'exit' INT TERM HUP
 
             tmp_dir=$(mktemp -d --tmpdir cpc.XXXXXX) || exit 1
