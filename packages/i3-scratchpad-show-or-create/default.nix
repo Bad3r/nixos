@@ -89,11 +89,14 @@ writeShellApplication {
 
     BEFORE="$(list_windows)"
     eval "''${LAUNCH_CMD}" 9>&- &
+    LAUNCH_PID=$!
 
     WINDOW_ID=""
     for ((i = 0; i < 300; i++)); do
       WINDOW_ID="$(comm -13 <(echo "''${BEFORE}") <(list_windows) | head -n1)"
       [ -z "''${WINDOW_ID}" ] || break
+      # A launcher that hands over to another process exits with 0.
+      kill -0 "''${LAUNCH_PID}" 2>/dev/null || wait "''${LAUNCH_PID}" || break
       sleep 0.1
     done
 
