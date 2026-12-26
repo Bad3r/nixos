@@ -452,6 +452,100 @@
               touch $out
             '';
 
+        "claude-code/repl-wall-clock" =
+          let
+            inherit
+              (import ./_activation.nix {
+                inherit lib pkgs;
+                osConfig = { };
+                config.xdg.dataHome = "/var/empty";
+                claudeSettingsFile = null;
+                claudeJsonConfigFile = null;
+                stateFile = null;
+              })
+              replWallClockPatch
+              ;
+            # A program that carries the initializers as 2.1.358 compiles them.
+            source = pkgs.writeText "claude.c" ''
+              #ifndef WALL_CLOCK
+              #define WALL_CLOCK 30000
+              #endif
+              #ifndef MAX_TIMEOUT
+              #define MAX_TIMEOUT 600000
+              #endif
+              #ifndef COPIES
+              #define COPIES 1
+              #endif
+              #ifndef STATUS
+              #define STATUS 0
+              #endif
+              #define TEXT_(x) #x
+              #define TEXT(x) TEXT_(x)
+
+              __asm__(".section .rodata\n"
+                      ".balign 8\n"
+                      "maxTimeout: .quad 0xfffe000000000000 + " TEXT(MAX_TIMEOUT) "\n"
+                      "next: .quad 0\n"
+                      ".text\n"
+                      ".rept " TEXT(COPIES) "\n"
+                      "mov maxTimeout(%rip), %rax\n"
+                      "mov %rax, -0x2c4328(%r13)\n"
+                      "movq $" TEXT(WALL_CLOCK) ", -0x285fc0(%r13)\n"
+                      "mov next(%rip), %rax\n"
+                      "mov %rax, -0x2c4358(%r13)\n"
+                      ".endr\n");
+
+              int main(void) { return STATUS; }
+            '';
+          in
+          pkgs.runCommandCC "claude-code-repl-wall-clock-check" { passthru.runtimeCheck = true; } ''
+            patch() { ${lib.getExe replWallClockPatch} "$1"; }
+
+            # binary NAME DEFINE...
+            binary() {
+              local name=$1
+              shift
+              $CC -Wl,--build-id=none "$@" ${source} -o "$name"
+            }
+
+            binary claude
+            binary expected -DWALL_CLOCK=60000
+            patch claude
+            cmp claude expected
+            [ -x claude ]
+
+            # A second switch finds the patch in place and rewrites nothing.
+            inode=$(stat -c %i claude)
+            patch claude
+            [ "$(stat -c %i claude)" = "$inode" ]
+
+            # refused NAME: the patch fails and leaves the binary alone.
+            refused() {
+              cp "$1" before
+              if patch "$1"; then
+                echo "FAIL: $1 was accepted" >&2
+                exit 1
+              fi
+              cmp "$1" before
+            }
+
+            # Another limit, a changed stock value, an ambiguous match, and a copy
+            # that does not start.
+            binary other-limit -DMAX_TIMEOUT=500000
+            refused other-limit
+            binary other-value -DWALL_CLOCK=45000
+            refused other-value
+            binary double -DCOPIES=2
+            refused double
+            binary broken -DSTATUS=1
+            refused broken
+            printf '#!%s\n' ${pkgs.runtimeShell} >script
+            chmod 755 script
+            refused script
+            [ -z "$(find . -name '*.repl-wall-clock-*')" ]
+            touch $out
+          '';
+
         "claude-code/telemetry-gates" =
           let
             inherit
