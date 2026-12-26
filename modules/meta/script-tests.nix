@@ -472,6 +472,16 @@ let
         pkgs.gnused
       ];
     };
+    post-checkout = {
+      dir = ../../tests/post-checkout;
+      subjects = [
+        {
+          src = ../../scripts/hooks/git/post-checkout;
+          dest = "scripts/hooks/git/post-checkout";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.gnugrep ];
+    };
     pr-comments-mgmt = {
       dir = ../../tests/pr-comments-mgmt;
       subjects = [

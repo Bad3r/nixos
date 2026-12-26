@@ -383,6 +383,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/hosts/common/nh-thin-generations.sh",
         "modules/hosts/songbird/",
     ),
+    "script-tests-post-checkout": (
+        "modules/meta/script-tests.nix",
+        "tests/post-checkout/",
+        "scripts/hooks/git/post-checkout",
+    ),
     "script-tests-pr-comments-mgmt": (
         "modules/meta/script-tests.nix",
         "tests/pr-comments-mgmt/",
