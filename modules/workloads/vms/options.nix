@@ -75,10 +75,10 @@ let
               Whether each guest port may send from a single MAC that no
               other port holds, and IPv4 and ARP only from an address the
               network's DHCP server leased to that MAC. DHCP to the gateway
-              and ARP probes pass, other frame types are dropped, and the
-              bridge learns no address from link-local frames. DHCP messages
-              may still name any client MAC, which costs pool space, not an
-              address.
+              passes only when it names that MAC as the client, and the
+              server ignores client identifiers, so a port holds one lease
+              at a time. ARP probes pass, other frame types are dropped, and
+              the bridge learns no address from link-local frames.
             '';
           };
         };
