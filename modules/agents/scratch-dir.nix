@@ -1,5 +1,6 @@
-# The agent scratch root: harness temp, sessions/<root session id> (each agent
-# shell's TMPDIR), and named topic dirs. Only sessions/ expires.
+# The agent scratch root: sessions/<root session id> (each agent shell's TMPDIR),
+# sessions/.harness (the agent processes' TMPDIR), and named topic dirs. Only
+# sessions/ expires.
 {
   config,
   lib,
@@ -11,13 +12,14 @@ let
     config.flake.lib.nixos._localMirrorsMountGate
       or (throw "modules/git/mirror-root.nix no longer exports flake.lib.nixos._localMirrorsMountGate");
   inherit (config.flake.lib.agents) scratchDir;
+  harnessTmp = import ./_harness-tmp.nix scratchDir;
 in
 {
   options.flake.lib.agents.scratchDir = lib.mkOption {
     type = lib.types.str;
     readOnly = true;
     default = "/data/agents";
-    description = "Agent scratch root: the launchers' TMPDIR, parent of the per-session shell TMPDIRs, and home of topic dirs.";
+    description = "Agent scratch root: parent of the per-session shell TMPDIRs and the launchers' TMPDIR, and home of topic dirs.";
   };
 
   config.flake.nixosModules.hosts-common =
@@ -37,11 +39,13 @@ in
           pkgs.findutils
           pkgs.jq
           pkgs.gnugrep
+          pkgs.procps
           pkgs.trash-cli
         ];
         text = ''
           scratch=${lib.escapeShellArg scratchDir}
           sessions="$scratch/sessions"
+          harness=${lib.escapeShellArg harnessTmp}
 
           failed=0
           live=" "
@@ -94,9 +98,36 @@ in
             done
           fi
 
+          # Harness temp names carry no session ID, so nothing written since the
+          # oldest running agent started counts as idle.
+          harnessDays=7
+          while read -r age; do
+            if [ $((age / 86400 + 1)) -gt "$harnessDays" ]; then
+              harnessDays=$((age / 86400 + 1))
+            fi
+          done < <(ps -C claude,codex,agy,.agy-wrapped,antigravity -o etimes= || true)
+
+          # claude-<uid> holds state shared by running sessions, so only its
+          # per-session dirs and loose files expire. A socket may still be in use.
+          if [ -d "$harness" ]; then
+            while IFS= read -r -d "" entry; do
+              [ -z "$(find "$entry" -type s -print -quit)" ] || continue
+              if idleFor "$entry" "$harnessDays"; then
+                echo "trashing idle harness temp $entry"
+                trash-put -- "$entry" || {
+                  echo "failed to trash $entry" >&2
+                  failed=1
+                }
+              fi
+            done < <(
+              find "$harness" -mindepth 1 -maxdepth 1 ! -name 'claude-[0-9]*' -print0
+              find "$harness" -mindepth 2 -maxdepth 2 -path "$harness/claude-[0-9]*" -type f -print0
+              find "$harness" -mindepth 3 -maxdepth 3 -path "$harness/claude-[0-9]*" ! -path '*/bundled-skills/*' -print0
+            )
+          fi
+
           for dir in "$scratch"/*/; do
-            name="$(basename "$dir")"
-            case "$name" in sessions | claude-* | codex-* | agy-plugin-cli-* | node-compile-cache | nix-shell.* | nix-develop-* | pyright-*) continue ;; esac
+            case "$dir" in */sessions/) continue ;; esac
             if idleFor "$dir" 60; then
               echo "topic dir idle for 60+ days: $dir"
             fi
@@ -127,11 +158,13 @@ in
               "-g"
               "users"
               scratchDir
+              "${scratchDir}/sessions"
+              harnessTmp
             ];
           };
         };
 
-        # Session dirs idle 7 days go to the trash. Nothing else in the scratch root expires; idle topic dirs only get logged.
+        # Session dirs and harness temp idle 7 days go to the trash. Nothing else in the scratch root expires; idle topic dirs only get logged.
         services.agents-scratch-sweep = {
           description = "Sweep idle agent session scratch";
           inherit (mountGate) after unitConfig;

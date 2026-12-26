@@ -4,6 +4,7 @@
   configDir,
   cacheHome,
   profileDirectory,
+  scratchDir,
   homeDir,
   lib,
   osConfig,
@@ -150,6 +151,9 @@ let
           # run leaves it behind. Claude's Remote Control refuses such a folder.
           "/data/projects/.git" = "write";
           "/data/projects/igit/.git" = "write";
+          # Session and topic dirs; :tmpdir covers only the harness temp dir.
+          "${scratchDir}" = "write";
+          "${scratchDir}/.git" = "write";
           "${homeDir}/.cache/nix" = "write";
           "${homeDir}/trees" = "write";
           "${homeDir}/.cache/uv" = "write";

@@ -83,8 +83,9 @@ let
           export PATH="${shell.antigravityBashWrapper}/bin:${shell.rmShim}/bin''${PATH:+:$PATH}"
           ${exportEnv}
           ${googleDeveloperKnowledge.envSnippet}
-          if [ -z "''${TMPDIR:-}" ] && [ -d ${lib.escapeShellArg scratchDir} ] && [ -w ${lib.escapeShellArg scratchDir} ]; then
-            export TMPDIR=${lib.escapeShellArg scratchDir}
+          if [ -z "''${TMPDIR:-}" ] && [ -d ${lib.escapeShellArg scratchDir} ] && [ -w ${lib.escapeShellArg scratchDir} ] &&
+            mkdir -p ${lib.escapeShellArg (import ../_harness-tmp.nix scratchDir)}; then
+            export TMPDIR=${lib.escapeShellArg (import ../_harness-tmp.nix scratchDir)}
           fi
           ${proxyAndTemplatesEnv}
           if [ "''${1:-}" = "acp" ]; then
