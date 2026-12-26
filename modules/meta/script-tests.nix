@@ -453,6 +453,30 @@ let
         ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
     };
+    cache-coverage = {
+      dir = ../../tests/cache-coverage;
+      subjects = [
+        {
+          src = ../../scripts/cache-coverage.sh;
+          dest = "scripts/cache-coverage.sh";
+        }
+        {
+          src = ../../scripts/lib/secrets-guard.sh;
+          dest = "scripts/lib/secrets-guard.sh";
+        }
+        {
+          src = ../../scripts/lib/flake-ref.sh;
+          dest = "scripts/lib/flake-ref.sh";
+        }
+      ];
+      extraInputs = pkgs: [
+        pkgs.python3
+        pkgs.jq
+        pkgs.gnused
+        pkgs.gawk
+        pkgs.gnugrep
+      ];
+    };
     url-catalog-add = {
       dir = ../../tests/url-catalog-add;
       subjects = [

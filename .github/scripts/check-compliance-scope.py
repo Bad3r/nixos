@@ -240,6 +240,13 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/backup-guard/",
         "modules/agents/hooks/backup-guard.py",
     ),
+    "script-tests-cache-coverage": (
+        "modules/meta/script-tests.nix",
+        "tests/cache-coverage/",
+        "scripts/cache-coverage.sh",
+        "scripts/lib/secrets-guard.sh",
+        "scripts/lib/flake-ref.sh",
+    ),
     "script-tests-cache-coverage-wrapper-inputs": (
         "modules/meta/script-tests.nix",
         "scripts/cache-coverage.sh",

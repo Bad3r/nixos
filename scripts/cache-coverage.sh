@@ -425,11 +425,15 @@ for host in "${HOSTS[@]}"; do
 	# app modules such as doom-emacs append their caches through
 	# extra-substituters, so probe the union or their served outputs are
 	# walked and misreported as local builds.
-	mapfile -t substituters < <(nix_cmd eval --json \
+	if ! nix_cmd eval --json \
 		"${FLAKE_REF}#nixosConfigurations.${host}.config.nix.settings" \
 		--accept-flake-config \
 		--apply 's: (s.substituters or [ ]) ++ (s."extra-substituters" or [ ])' |
-		jq -r '.[]')
+		jq -r '.[]' >"${tmp}/substituters"; then
+		err "cannot read substituters for ${host}"
+		exit 2
+	fi
+	mapfile -t substituters <"${tmp}/substituters"
 	printf 'substituters (%s): %s\n' "${#substituters[@]}" "${substituters[*]}"
 
 	# Probe bases: host substituters plus cache.nixos.org (dedup by base).
