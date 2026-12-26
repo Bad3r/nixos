@@ -130,6 +130,21 @@ class RestoreTests(unittest.TestCase):
                 self.assertIn(f"&s3-server-name={host}&", call["argv"][1])
                 self.calls.unlink()
 
+    def test_multiline_argument(self) -> None:
+        """Embedded and trailing newlines belong to the same CLI argument."""
+        label = "--label=one\ntwo\n"
+        self._write_target({"extraArgs": ["--first", "", label, "--last"]})
+        self._restore()
+        self.assertEqual(self._last_call()["argv"][-3:], ["--first", label, "--last"])
+
+    def test_invalid_argument(self) -> None:
+        """An unrepresentable argument must not run a restore with a partial argv."""
+        for invalid in (["--valid", "a\0b"], ["--valid", 1], {"name": "value"}):
+            with self.subTest(invalid=invalid):
+                self._write_target({"extraArgs": invalid})
+                self.assertIn("invalid extraArgs", self._restore(expected=78))
+                self.assertFalse(self.calls.exists())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

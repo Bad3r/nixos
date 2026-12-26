@@ -90,7 +90,7 @@ Exit codes:
        the restore lock could not be created
   75   restore completed but the ownership/permission pass was incomplete
   77   not running as root
-  78   missing credentials in env file
+  78   missing credentials in env file or invalid manifest extraArgs
   127  required command not found
   *    duplicati-cli exit code on failure
 
@@ -345,12 +345,18 @@ if [[ -z ${hostname_value:-} ]]; then
 	fi
 fi
 
-declare -a extra_args_raw=()
-mapfile -t extra_args_raw < <(jq -r '.extraArgs // [] | .[]' <<<"$target_json") || extra_args_raw=()
 declare -a extra_args=()
-for arg in "${extra_args_raw[@]}"; do
-	[[ -n $arg ]] && extra_args+=("$arg")
-done
+mapfile -d '' -t extra_args < <(jq --raw-output0 '
+  .extraArgs
+  | if . == null then empty
+    elif type == "array" and all(.[]; type == "string") then .[] | select(length > 0)
+    else error("expected an array of strings") end
+' <<<"$target_json")
+# mapfile can reach EOF after jq emits a partial list.
+if ! wait "$!"; then
+	echo "invalid extraArgs for target '$slug': expected an array of strings without NUL" >&2
+	exit 78
+fi
 
 # shellcheck source=/dev/null disable=SC1091
 . "$env_file"
