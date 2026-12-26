@@ -324,12 +324,18 @@
               nativeBuildInputs = [ pkgs.jq ];
             }
             ''
-              got=$(jq -r -f ${filter} <<<'{"notification_type":"idle_prompt","cwd":"/w/r"}')
-              expected="summary='Claude Code · r' body='idle_prompt'"
-              if [ "$got" != "$expected" ]; then
-                printf 'FAIL: expected %s, got %s\n' "$expected" "$got" >&2
-                exit 1
-              fi
+              check() {
+                got=$(jq -r -f ${filter} <<<"$1")
+                if [ "$got" != "$2" ]; then
+                  printf 'FAIL: expected %s, got %s\n' "$2" "$got" >&2
+                  exit 1
+                fi
+              }
+              check '{"notification_type":"idle_prompt","cwd":"/w/r"}' \
+                "summary='Claude Code · r' body='idle_prompt'"
+              # notify-send decodes backslash escapes in the body.
+              check '{"message":"C:\\new \\074b\\076 <i>"}' \
+                "summary='Claude Code' body='C:\\\\new \\\\074b\\\\076 &lt;i&gt;'"
               touch "$out"
             '';
 
