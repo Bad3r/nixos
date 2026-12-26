@@ -171,7 +171,7 @@ cat >"$test_root/bin/nix-store" <<EOF
 #!$(command -v bash)
 case "\$*" in
 "--verify-path $cached")
-	echo "error: \$READ_ERROR: Input/output error" >&2
+	echo "error: \$READ_ERROR" >&2
 	exit 1
 	;;
 "-q --roots "*)
@@ -181,7 +181,11 @@ case "\$*" in
 esac
 exec $(PATH=${PATH#*:} command -v nix-store) "\$@"
 EOF
-for read_error in "opening file \"$cached\"" 'pread of 6 bytes at offset 0' "reading directory '$cached'"; do
+for read_error in "opening file \"$cached\": Input/output error" \
+	'pread of 6 bytes at offset 0: Input/output error' \
+	"reading directory '$cached': Input/output error" \
+	"getting status of \"$cached\": Structure needs cleaning" \
+	"reading directory '$cached': Bad message"; do
 	READ_ERROR=$read_error repair 1
 	grep -Fq 'Skipping current user generation 4' "$test_root/output" || fail "an unreadable generation was not listed: $read_error"
 done
