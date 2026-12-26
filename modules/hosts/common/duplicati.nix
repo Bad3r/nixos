@@ -43,7 +43,7 @@ let
           };
           warnings =
             lib.optional (!config.security.repoSecrets.enable)
-              "services.duplicati-r2 is disabled on ${hostName}: security.repoSecrets.enable is false, so no backups run.";
+              "services.duplicati-r2 is disabled on ${hostName}: security.repoSecrets.enable is false, so no backups run (timers from before a switch stay until a reboot).";
         })
         // (lib.optionalAttrs duplicatiSecretsMissing {
           warnings = [
