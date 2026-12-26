@@ -17,8 +17,9 @@ Remove a linked git worktree after checking that it holds no local state.
 Runs from any directory against the repository that owns the worktree. Refuses
 the primary worktree, the worktree containing the current directory, and dirty,
 untracked, or non-disposable ignored files, in the worktree or any submodule.
-Also refuses a submodule commit or stash that is on no remote: a linked
-worktree has its own submodule repositories, which go with it.
+Also refuses a detached HEAD with commits that no branch, tag or remote holds,
+and a submodule commit or stash that is on no remote: a linked worktree has its
+own HEAD and submodule repositories, which go with it.
 Git itself refuses a locked worktree.
 
 Options:
@@ -57,7 +58,8 @@ primary_worktree_root() {
 }
 
 # Porcelain status of the worktree and its submodules, submodule paths prefixed,
-# then the submodule commits and stashes that are on no remote.
+# then the commits of a detached HEAD that no ref holds, and the submodule commits
+# and stashes that are on no remote.
 # Lines matching sed script $2 are dropped; an empty script keeps everything.
 worktree_state() {
 	local sed_script
@@ -77,6 +79,11 @@ worktree_state() {
       sed -E "${sed_script}" |
       sed "s#^\(...\)#\1${displaypath}/#"
   ' || printf 'unreadable submodule status\n'
+	# The branch stays in the repository; a detached HEAD goes with the worktree.
+	if ! git -C "$1" symbolic-ref -q HEAD >/dev/null; then
+		git -C "$1" log --format='commit on no branch: %h %s' HEAD --not --branches --tags --remotes -- ||
+			printf 'unreadable history\n'
+	fi
 	submodule_history "$1"
 }
 
@@ -99,8 +106,10 @@ submodule_history() {
 			# The reflog has the commits that a detached HEAD has moved away from.
 			# Git cannot read it while HEAD names a branch without commits, and
 			# then git log fails too.
+			# It ignores a reflog that it cannot open.
+			[[ ! -e ${git_dir}/logs/HEAD || (-f ${git_dir}/logs/HEAD && -r ${git_dir}/logs/HEAD) ]] || exit 1
 			mapfile -t commits < <(git reflog show --format=%H HEAD --)
-			git log --format="unpushed commit in ${name}: %h %s" --branches HEAD "${commits[@]}" --not --remotes -- &&
+			git log --format="unpushed commit in ${name}: %h %s" --branches --tags HEAD "${commits[@]}" --not --remotes -- &&
 				git stash list --format="stash in ${name}: %gs"
 		) || printf 'unreadable history in %s\n' "${name}"
 	done

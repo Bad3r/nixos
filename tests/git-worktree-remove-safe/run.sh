@@ -201,7 +201,7 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 	submodule_source="$(make_submodule_source unpushed)"
 	add_submodule "${repo}" "${submodule_source}"
 
-	for kind in commit left-commit deinit-commit orphan-commit unreadable-commit stash unreadable-tree; do
+	for kind in commit left-commit tag-commit unreadable-reflog-commit deinit-commit orphan-commit unreadable-commit stash unreadable-tree; do
 		git -C "${repo}" worktree add -q -b "unpushed-${kind}" "${worktree}"
 		git -C "${worktree}" -c protocol.file.allow=always submodule update -q --init --recursive
 		git -C "${sub}" config user.email tests@example.invalid
@@ -219,9 +219,18 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 			commit="$(git -C "${sub}" rev-parse HEAD)"
 			commit_all "${worktree}" "bump submodule"
 			# A branch switch moves the submodule's detached HEAD to another pin.
-			if [[ ${kind} == left-commit ]]; then
+			if [[ ${kind} == left-commit || ${kind} == tag-commit || ${kind} == unreadable-reflog-commit ]]; then
 				git -C "${worktree}" checkout -q HEAD~
 				git -C "${worktree}" submodule update -q
+				if [[ ${kind} == tag-commit ]]; then
+					git -C "${sub}" tag keep "${commit}"
+					git -C "${sub}" reflog expire --expire=all --all
+				elif [[ ${kind} == unreadable-reflog-commit ]]; then
+					# The build user could be root, who reads any file.
+					rm "${sub_git}/logs/HEAD"
+					mkdir "${sub_git}/logs/HEAD"
+					message="unreadable history in deps/sub"
+				fi
 			elif [[ ${kind} == deinit-commit ]]; then
 				git -C "${worktree}" submodule deinit -q deps/sub
 			elif [[ ${kind} == orphan-commit ]]; then
@@ -250,7 +259,7 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 			exit 1
 		}
 
-		if [[ ${kind} == *commit && ${kind} != orphan-commit && ${kind} != unreadable-commit ]]; then
+		if [[ ${kind} == *commit && ${kind} != orphan-commit && ${kind} != unreadable-* ]]; then
 			git --git-dir="${sub_git}" --work-tree="${tmpdir}" push -q origin "${commit}:refs/heads/pushed-${kind}"
 			# A file named HEAD in the current directory is not taken for a path.
 			(cd "${repo}/.git" && "${SUT}" "${worktree}")
@@ -259,6 +268,35 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 		fi
 		assert_worktree_removed "${repo}" "${worktree}"
 	done
+}
+
+test_refuses_commits_only_on_a_detached_head() {
+	local repo worktree stderr_file
+	repo="${tmpdir}/detached"
+	worktree="${tmpdir}/detached-worktree"
+	stderr_file="${tmpdir}/detached.stderr"
+
+	mkdir -p "${repo}"
+	init_repo "${repo}"
+	printf '%s\n' root >"${repo}/README.md"
+	commit_all "${repo}" "initial root"
+	git -C "${repo}" worktree add -q --detach "${worktree}"
+	printf '%s\n' more >>"${worktree}/README.md"
+	commit_all "${worktree}" "only copy"
+
+	if (cd "${repo}" && "${SUT}" "${worktree}") 2>"${stderr_file}"; then
+		printf 'FAIL: removed a detached HEAD with a commit on no branch\n' >&2
+		exit 1
+	fi
+	assert_worktree_kept "${repo}" "${worktree}"
+	grep -q 'commit on no branch: .*only copy' "${stderr_file}" || {
+		printf 'FAIL: the commit on no branch was not named\n' >&2
+		exit 1
+	}
+
+	git -C "${repo}" branch keep "$(git -C "${worktree}" rev-parse HEAD)"
+	(cd "${repo}" && "${SUT}" "${worktree}")
+	assert_worktree_removed "${repo}" "${worktree}"
 }
 
 test_force_still_refuses_the_primary_worktree() {
@@ -319,8 +357,9 @@ test_tracked_root_precommit_config_refuses_removal_with_submodules
 test_ignored_submodule_precommit_config_allows_removal
 test_force_removes_dirty_worktree_with_submodules
 test_refuses_unpushed_submodule_commits_and_stashes
+test_refuses_commits_only_on_a_detached_head
 test_force_still_refuses_the_primary_worktree
 test_removes_from_outside_the_owning_repository
 test_refuses_the_worktree_containing_the_current_directory
 
-printf '8 passed\n'
+printf '9 passed\n'
