@@ -4,13 +4,15 @@
 
 Subcommands, each reading its hook payload on stdin:
   log-failure  PostToolUseFailure: append the failed call to the session log.
+  log-edit     PostToolUse of an edit tool: record the state it left each file in.
   round-start  UserPromptSubmit: snapshot the git working tree.
   round-end    Stop: show the files changed and calls failed this round, and
                send the agent back once to account for them.
 
-Antigravity runs log-failure on every PostToolUse, round-start on each
-PreInvocation, and round-end on Stop; from_antigravity maps its payloads onto
-the Claude Code fields the handlers read, and to_antigravity maps the reply.
+Antigravity runs log-failure on every PostToolUse, log-edit after its edit
+tools, round-start on each PreInvocation, and round-end on Stop;
+from_antigravity maps its payloads onto the Claude Code fields the handlers
+read, and to_antigravity maps the reply.
 """
 
 from __future__ import annotations
@@ -68,6 +70,10 @@ ERROR_LINE = re.compile(
 )
 TRACEBACK = "Traceback (most recent call last):"
 INPUT_KEYS = ("command", "cmd", "file_path", "path", "url", "pattern", "code")
+EDIT_PATH_KEYS = ("file_path", "notebook_path", "path")
+PATCH_PATH = re.compile(
+    r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE
+)
 SHELL_TOOLS = frozenset({"Bash", "run_command"})
 # Antigravity reports a command's exit status only in the result text.
 AGY_EXIT = re.compile(r"^Command exited with code (\d+)\.$", re.MULTILINE)
@@ -506,6 +512,77 @@ def log_failure(payload: Json) -> Json | None:
     return None
 
 
+def edited_paths(payload: Json) -> list[Path]:
+    """Absolute paths an edit tool call names, with symlinked directories resolved."""
+    tool_input = payload.get("tool_input")
+    if payload.get("tool_name") == "apply_patch":
+        names = [name.strip() for name in PATCH_PATH.findall(tool_command(tool_input))]
+    elif isinstance(tool_input, dict):
+        fields = cast("Json", tool_input)
+        names = [str(fields[key]) for key in EDIT_PATH_KEYS if fields.get(key)][:1]
+    else:
+        names = []
+    paths = [Path(str(payload.get("cwd") or Path.cwd())) / name for name in names]
+    return [path.parent.resolve() / path.name for path in paths]
+
+
+def log_edit(payload: Json) -> Json | None:
+    """Record the state an edit tool call left each of its files in."""
+    now = time.time()
+    lines = [
+        json.dumps({"time": now, "path": str(path), "state": path_state(path)}) + "\n"
+        for path in edited_paths(payload)
+    ]
+    if lines:
+        with (state_dir(payload) / "edits.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write("".join(lines))
+    return None
+
+
+def logged_edits(log_path: Path, since: float) -> dict[str, str]:
+    """The last recorded state of each path a session's edit tools touched since a time."""
+    try:
+        if log_path.stat().st_mtime < since:
+            return {}
+        lines = log_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    edits: dict[str, str] = {}
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("time", 0) >= since:
+            edits[str(entry.get("path"))] = str(entry.get("state"))
+    return edits
+
+
+def edited_elsewhere(directory: Path, files: list[str], start: Json | None) -> set[str]:
+    """Changed files that are as another session's edit tool left them during this round.
+
+    A file this session's own edit tools touched is never one of them.
+    """
+    since = start.get("time") if start else None
+    if start is None or not files or not isinstance(since, float):
+        return set()
+    top = Path(str(start["top"]))
+    own_log = directory / "edits.jsonl"
+    own = logged_edits(own_log, since)
+    others = [
+        logged_edits(log, since)
+        for log in (SCRATCH / "sessions").glob("*/hooks/round-report/edits.jsonl")
+        if log != own_log
+    ]
+    elsewhere: set[str] = set()
+    for name in files:
+        path = str(top / name)
+        states = {edits[path] for edits in others if path in edits}
+        if states and path not in own and path_state(Path(path)) in states:
+            elsewhere.add(name)
+    return elsewhere
+
+
 def log_line_count(log_path: Path) -> int:
     """Number of recorded lines in the failure log, or 0 if absent."""
     try:
@@ -523,7 +600,9 @@ def round_start(payload: Json) -> Json | None:
     state_path = directory / "state.json"
     state = read_state(state_path)
     state["cursor"] = log_line_count(directory / "failures.jsonl")
-    state["starts"] = {round_key(payload): snapshot(cwd)}
+    started = time.time()
+    start = snapshot(cwd)
+    state["starts"] = {round_key(payload): start and start | {"time": started}}
     write_state(state_path, state)
     return None
 
@@ -607,9 +686,11 @@ def round_end(payload: Json) -> Json | None:
         if start
         else None
     )
+    changed = changed_files(start, end)
+    elsewhere = edited_elsewhere(directory, changed, start)
     output = round_output(
         payload,
-        changed_files(start, end),
+        ([f for f in changed if f not in elsewhere], sorted(elsewhere)),
         failures,
         log_path,
         top=str(start["top"]) if start else None,
@@ -650,17 +731,22 @@ def display_path(path: str) -> str:
 
 def round_output(
     payload: Json,
-    files: list[str],
+    changed: tuple[list[str], list[str]],
     failures: list[Json],
     log_path: Path,
     *,
     top: str | None = None,
 ) -> Json | None:
-    """The round report, with a block when files or failures are unaccounted for."""
-    if not files and not failures:
+    """The round report, with a block when files or failures are unaccounted for.
+
+    changed holds the files to account for, then those another session edited.
+    """
+    files, elsewhere = changed
+    if not files and not elsewhere and not failures:
         return None
 
     display_files = [display_path(f) for f in files]
+    elsewhere_files = [display_path(f) for f in elsewhere]
     display_top = display_path(top) if top else None
     failure_lines = [
         f"{e.get('agent')} {e.get('tool')}: {e.get('input')} -> {e.get('error') or 'failed'}"
@@ -670,6 +756,9 @@ def round_output(
     if display_files:
         shown.append(f"Files changed this round ({len(display_files)}):")
         shown += [f"  {f}" for f in capped(display_files)]
+    if elsewhere_files:
+        shown.append(f"Files another session edited this round ({len(elsewhere_files)}):")
+        shown += [f"  {f}" for f in capped(elsewhere_files)]
     if failures:
         shown.append(
             f"Failed tool calls this round ({len(failures)}), log {display_path(str(log_path))}:",
@@ -764,7 +853,8 @@ def from_antigravity(command: str, payload: Json) -> Json | None:
         return None
     call_fields = cast("Json", call)
     error = agy_failure(call_fields, payload)
-    if error is None:
+    # log-failure records failed calls, log-edit completed ones.
+    if (error is None) == (command == "log-failure"):
         return None
     args = call_fields.get("args")
     tool_input = (
@@ -782,7 +872,12 @@ def to_antigravity(output: Json | None) -> Json | None:
     return {"decision": "continue", "reason": f"{output['systemMessage']}\n\n{output['reason']}"}
 
 
-HANDLERS = {"log-failure": log_failure, "round-start": round_start, "round-end": round_end}
+HANDLERS = {
+    "log-failure": log_failure,
+    "log-edit": log_edit,
+    "round-start": round_start,
+    "round-end": round_end,
+}
 
 
 def main() -> None:
