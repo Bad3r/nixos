@@ -9,6 +9,7 @@ everything is opened relative to an open directory and no link is followed.
 import contextlib
 import os
 import re
+import secrets
 import shutil
 import stat
 import sys
@@ -17,6 +18,8 @@ from pathlib import Path
 
 MAX_AGE = timedelta(days=10)
 SUFFIX = ".trashinfo"
+# Marks a directory in the files directory that is being deleted.
+EXPIRING = ".expiring-"
 
 
 def _report(message: str) -> None:
@@ -73,32 +76,44 @@ def _names(directory: int | None) -> list[str]:
     return [] if directory is None else sorted(os.listdir(directory))  # noqa: PTH208
 
 
-def _remove(files: int, expiring: int, name: str) -> None:
-    """Delete a file, or take a directory out of the reach of `rip -u`.
+def _remove(files: int, name: str) -> None:
+    """Delete a file, or rename a directory so that `rip -u` cannot restore it.
 
     Deleting would go on in a directory that is restored meanwhile.
     """
     # Restored or emptied during the run.
     with contextlib.suppress(FileNotFoundError):
         if stat.S_ISDIR(os.stat(name, dir_fd=files, follow_symlinks=False).st_mode):
-            os.rename(name, name, src_dir_fd=files, dst_dir_fd=expiring)
+            # Unique, because an earlier one of the same name can be left.
+            expiring = os.fsencode(f"{EXPIRING}{secrets.token_hex(4)}-{name}")[:255]
+            os.rename(name, expiring, src_dir_fd=files, dst_dir_fd=files)
         else:
             os.unlink(name, dir_fd=files)
 
 
-def _clear(path: str, expiring: int) -> int:
-    """Delete the directories taken out by this run, or left by an earlier one."""
+def _clear(path: str, files: int, info: int | None) -> int:
+    """Delete what `_remove` renamed, and report what else has no record."""
     status = 0
-    for name in _names(expiring):
+    # trash-put writes the record first, so what is listed here has one below.
+    names = _names(files)
+    records = set(_names(info))
+    for name in names:
+        if f"{name}{SUFFIX}" in records:
+            continue
+        if not name.startswith(EXPIRING):
+            _report(f"kept, it has no record of when it was trashed: {path}/files/{name}")
+            continue
         try:
-            shutil.rmtree(name, dir_fd=expiring)
+            # Taken by this run, or left by an earlier one.
+            with contextlib.suppress(FileNotFoundError):
+                shutil.rmtree(name, dir_fd=files)
         except OSError as error:
-            _report(f"left in the trash: {path}/expiring/{name}: {error}")
+            _report(f"left in the trash: {path}/files/{name}: {error}")
             status = 1
     return status
 
 
-def _expire(path: str, files: int, info: int | None, expiring: int) -> int:
+def _expire(path: str, files: int, info: int | None) -> int:
     status = 0
     limit = datetime.now() - MAX_AGE  # noqa: DTZ005
     for record in _names(info):
@@ -117,22 +132,13 @@ def _expire(path: str, files: int, info: int | None, expiring: int) -> int:
             _report(f"kept, its record is unreadable: {path}/files/{name}: {error}")
             continue
         try:
-            _remove(files, expiring, name)
+            _remove(files, name)
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(record, dir_fd=info)
         except OSError as error:
             _report(f"left in the trash: {path}/files/{name}: {error}")
             status = 1
-
-    status |= _clear(path, expiring)
-
-    # trash-put writes the record first, so what is listed here has one below.
-    names = _names(files)
-    records = set(_names(info))
-    for name in names:
-        if f"{name}{SUFFIX}" not in records:
-            _report(f"kept, it has no record of when it was trashed: {path}/files/{name}")
-    return status
+    return status | _clear(path, files, info)
 
 
 def _open(path: str, parent: int | None = None) -> int | None:
@@ -156,19 +162,12 @@ def _run(path: str, writable: str | None) -> int:
             return 1
         files = _open("files", trash)
         info = _open("info", trash)
-        if files is None:
-            return 0
-        with contextlib.suppress(FileExistsError):
-            os.mkdir("expiring", 0o700, dir_fd=trash)
-        expiring = os.open("expiring", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=trash)
     except OSError as error:
         _report(f"not emptying {path}: {error}")
         return 1
-    status = _expire(path, files, info, expiring)
-    # Not empty when something could not be deleted.
-    with contextlib.suppress(OSError):
-        os.rmdir("expiring", dir_fd=trash)
-    return status
+    if files is None:
+        return 0
+    return _expire(path, files, info)
 
 
 def main() -> int:
