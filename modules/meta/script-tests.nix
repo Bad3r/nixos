@@ -40,6 +40,7 @@ let
         pkgs.trash-cli
         pkgs.gnugrep
         pkgs.gnused
+        pkgs.util-linux
       ];
     };
     backup-guard = {
