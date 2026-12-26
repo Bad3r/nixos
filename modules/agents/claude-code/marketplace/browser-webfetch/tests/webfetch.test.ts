@@ -60,9 +60,22 @@ function engine(
 	on: Parameters<TestBody>[1],
 	ran: Ran,
 	answer: Answer = { text: "The answer." },
+	local: string[] = [],
 ): Seen {
 	const seen: Seen = { argvs: [], asks: [] };
 	on("process.run", (_, e) => {
+		if (e.argv[1] === "local-addresses") {
+			const stdout = local.map((address) => `${address}\n`).join("");
+			return {
+				value: {
+					exitCode: 0,
+					stdout,
+					stderr: "",
+					isStdoutTruncated: false,
+					isStderrTruncated: false,
+				},
+			};
+		}
 		seen.argvs.push(e.argv);
 		return {
 			value: {
@@ -130,6 +143,7 @@ test(
 				"100001",
 				"--deadline",
 				"240",
+				"--public-only",
 				"--",
 				"https://example.org/a",
 			],
@@ -366,7 +380,7 @@ test(
 		);
 		const answer = await $.tool.call(fetch("https://example.org/", "q"));
 		expect(seen.asks).toEqual([]);
-		expect(answer.deny).toBeUndefined();
+		expect(answer.isError).toBeUndefined();
 		expect(answer.result).toEqual({
 			bytes: 0,
 			code: 403,
@@ -419,8 +433,8 @@ for (const [exitCode, stderr] of [
 		async ($, on) => {
 			engine(on, { exitCode, stderr: `browser-fetch: ${stderr}\n` });
 			const answer = await $.tool.call(fetch("https://example.org/", "q"));
-			expect(answer.deny).toBe(FETCH_FAILED);
-			expect(answer.deny).not.toMatch(BACKEND);
+			expect(answer.text).toBe(FETCH_FAILED);
+			expect(answer.text).not.toMatch(BACKEND);
 		},
 	);
 }
@@ -436,7 +450,7 @@ test(
 			stderr: `browser-fetch: warning: no cookies were read: busy\nbrowser-fetch: warning: ${BUSY_WARNING}\nbrowser-fetch: Too many redirects (exceeded 10)\n`,
 		});
 		const answer = await $.tool.call(fetch("https://example.org/", "q"));
-		expect(answer.deny).toBe(
+		expect(answer.text).toBe(
 			`Too many redirects (exceeded 10)\n\n[WebFetch warning: no cookies were read: busy]\n\n[WebFetch warning: ${BUSY_WARNING}]`,
 		);
 	},
@@ -451,7 +465,7 @@ test(
 			stderr: `browser-fetch: warning: ${BUSY_WARNING}\nbrowser-fetch: the browser failed: Camoucat crashed\n`,
 		});
 		const answer = await $.tool.call(fetch("https://example.org/", "q"));
-		expect(answer.deny).toBe(
+		expect(answer.text).toBe(
 			`${FETCH_FAILED}\n\n[WebFetch warning: ${BUSY_WARNING}]`,
 		);
 	},
@@ -471,7 +485,7 @@ test(
 			stderr: `browser-fetch: warning: ${BUSY_WARNING}\n`,
 		});
 		const answer = await $.tool.call(fetch("https://example.org/", "q"));
-		expect(answer.deny).toBe(
+		expect(answer.text).toBe(
 			`${FETCH_FAILED}\n\n[WebFetch warning: ${BUSY_WARNING}]`,
 		);
 		expect(statuses.at(-1)).toBe(`WebFetch failed: ${COMMAND} exited 143`);
@@ -514,23 +528,120 @@ test("an HTTP error's warnings follow its report", OPTIONS, async ($, on) => {
 	);
 });
 
-for (const url of [
-	"http://localhost:8080/status",
-	"http://router/",
-	"http://192.168.1.10/",
-	"http://[::1]:3000/",
+const LOCAL = "http://localhost:8080/status";
+const ANSWER = { text: "The answer." };
+const allowArgs = (argv: unknown) =>
+	(argv as string[]).flatMap((arg, at, all) =>
+		arg === "--allow-address" ? [all[at + 1]] : [],
+	);
+
+test("a refused call fetches nothing", OPTIONS, async ($, on) => {
+	const seen = engine(on, ok(page({})));
+	on("tool.check", () => ({ decision: "deny", reason: "a rule" }));
+	const answer = await $.tool.call(fetch("https://example.org/", "q"));
+	expect(answer.text).toContain("a rule");
+	expect(seen.argvs).toEqual([]);
+});
+
+const NAS = "https://nas.example.org/";
+const decide = async (
+	$: Parameters<TestBody>[0],
+	url: string,
+): Promise<{ decision: string; reason?: string }> =>
+	$.tool.check({ tool: "WebFetch", input: { url, prompt: "q" } });
+
+test("this machine's page is fetched unasked", OPTIONS, async ($, on) => {
+	const seen = engine(on, ok(page({})), ANSWER, ["127.0.0.1", "::1"]);
+	on("tool.check", () => ({ decision: "ask" }));
+	await $.tool.call(fetch(LOCAL, "q"));
+	expect(seen.argvs).toHaveLength(1);
+	expect(seen.argvs[0]).toContain("--public-only");
+	expect(allowArgs(seen.argvs[0])).toEqual(["127.0.0.1", "::1"]);
+	expect((seen.argvs[0] as string[]).at(-1)).toBe(LOCAL);
+});
+
+for (const [host, address, decision] of [
+	["127.0.0.1:3000", "127.0.0.1", "allow"],
+	["127.1", "127.0.0.1", "allow"],
+	["[::1]", "::1", "allow"],
+	["app.localhost", "127.0.0.1", "allow"],
+	// Not this machine's loopback, whatever the name says.
+	["app.localhost", "192.168.1.10", "ask"],
+	["127.0.0.1.example.org", "127.0.0.1", "ask"],
+	["192.168.1.10", "192.168.1.10", "ask"],
+	["router", "192.168.1.1", "ask"],
+] as const) {
+	test(`${host} at ${address}: ${decision}`, OPTIONS, async ($, on) => {
+		engine(on, ok(page({})), ANSWER, [address]);
+		on("tool.check", () => ({ decision: "ask" }));
+		expect((await decide($, `http://${host}/`)).decision).toBe(decision);
+	});
+}
+
+test("a rule that asks about this machine holds", OPTIONS, async ($, on) => {
+	engine(on, ok(page({})), ANSWER, ["127.0.0.1"]);
+	const rule = "WebFetch(domain:localhost)";
+	on("tool.check", () => ({ decision: "ask", rule }));
+	expect((await decide($, LOCAL)).decision).toBe("ask");
+});
+
+for (const host of ["192.168.1.10", "router", "nas.local", "app.internal"]) {
+	for (const decision of ["allow", "ask"] as const) {
+		test(`${host} keeps the verdict ${decision}`, OPTIONS, async ($, on) => {
+			engine(on, ok(page({})), ANSWER, ["192.168.1.10"]);
+			on("tool.check", () => ({ decision, reason: "core" }));
+			// Auto mode or the user settles core's own ask, not one of a hook.
+			expect(await decide($, `http://${host}/`)).toEqual(
+				expect.objectContaining({ decision, reason: "core" }),
+			);
+		});
+	}
+}
+
+for (const rule of [
+	undefined,
+	"WebFetch",
+	"WebFetch(domain:nas.example.org)",
 ]) {
 	test(
-		`a local or dotless URL such as ${url} goes to browser-fetch like any other`,
+		`a public name at a local address allowed by ${rule ?? "the mode"} asks`,
 		OPTIONS,
 		async ($, on) => {
-			const seen = engine(on, ok(page({})));
-			await $.tool.call(fetch(url, "q"));
-			expect(seen.argvs).toHaveLength(1);
-			expect((seen.argvs[0] as string[]).at(-1)).toBe(url);
+			const seen = engine(on, ok(page({})), ANSWER, ["192.168.1.10"]);
+			on("tool.check", () => ({ decision: "allow", rule }));
+			const verdict = await decide($, NAS);
+			expect(verdict.decision).toBe("ask");
+			expect(verdict.reason).toContain("nas.example.org");
+			expect(verdict.reason).toContain("192.168.1.10");
+			// Nobody answers here, so the call is refused.
+			const answer = await $.tool.call(fetch(NAS, "q"));
+			expect(answer.isError).toBe(true);
+			expect(seen.argvs).toEqual([]);
+			expect((await decide($, NAS)).decision).toBe("ask");
 		},
 	);
 }
+
+test("a public host keeps the verdict it had", OPTIONS, async ($, on) => {
+	engine(on, ok(page({})));
+	on("tool.check", () => ({ decision: "ask", reason: "core" }));
+	const input = { url: "https://example.org/", prompt: "q" };
+	const verdict = await $.tool.check({ tool: "WebFetch", input });
+	expect(verdict).toEqual(
+		expect.objectContaining({ decision: "ask", reason: "core" }),
+	);
+});
+
+test("a lookup that cannot run refuses the call", OPTIONS, async ($, on) => {
+	const ran: unknown[] = [];
+	on("process.run", (_, e) => {
+		ran.push(e.argv[1]);
+		throw new Error("gone");
+	});
+	const answer = await $.tool.call(fetch(LOCAL, "q"));
+	expect(answer.text).toContain("could not be checked");
+	expect(ran).toEqual(["local-addresses"]);
+});
 
 for (const reason of ["Invalid URL", "Too many redirects (exceeded 10)"]) {
 	test(
@@ -539,7 +650,7 @@ for (const reason of ["Invalid URL", "Too many redirects (exceeded 10)"]) {
 		async ($, on) => {
 			engine(on, { exitCode: 2, stderr: `browser-fetch: ${reason}\n` });
 			const answer = await $.tool.call(fetch("https://example.org/", "q"));
-			expect(answer.deny).toBe(reason);
+			expect(answer.text).toBe(reason);
 		},
 	);
 }
@@ -550,7 +661,7 @@ test(
 	async ($, on) => {
 		engine(on, { exitCode: 0, stdout: "<html>" });
 		const answer = await $.tool.call(fetch("https://example.org/", "q"));
-		expect(answer.deny).toBe(FETCH_FAILED);
+		expect(answer.text).toBe(FETCH_FAILED);
 	},
 );
 
@@ -560,7 +671,7 @@ test(
 	async ($, on) => {
 		engine(on, ok(page({})), { reason: "api-error" });
 		const answer = await $.tool.call(fetch("https://example.org/", "q"));
-		expect(answer.deny).toBe(FETCH_FAILED);
+		expect(answer.text).toBe(FETCH_FAILED);
 	},
 );
 
@@ -570,8 +681,8 @@ test(
 	async ($, on) => {
 		engine(on, ok(page({})), { reason: "aborted" });
 		const answer = await $.tool.call(fetch("https://example.org/", "q"));
-		expect(answer.deny).toBe(FETCH_FAILED);
-		expect(answer.deny).not.toMatch(/secondary|model call/);
+		expect(answer.text).toBe(FETCH_FAILED);
+		expect(answer.text).not.toMatch(/secondary|model call/);
 	},
 );
 
@@ -589,7 +700,7 @@ test(
 	async ($, on) => {
 		const seen = engine(on, { exitCode: 0 });
 		const answer = await $.tool.call(fetch("https://example.org/", "q"));
-		expect(answer.deny).toBe(FETCH_FAILED);
+		expect(answer.text).toBe(FETCH_FAILED);
 		expect(seen.argvs).toEqual([]);
 	},
 );
