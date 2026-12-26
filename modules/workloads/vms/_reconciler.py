@@ -739,7 +739,7 @@ def stage_media(manifest_path: Path, directory: Path, owner: str) -> None:
         try:
             stage_declared(name, spec, directory, owner)
         except (ReconcileError, OSError) as error:
-            errors.append(str(error))
+            errors.append(f"{name}: {error}")
 
     for entry in sorted(directory.iterdir()):
         if entry.name in manifest:

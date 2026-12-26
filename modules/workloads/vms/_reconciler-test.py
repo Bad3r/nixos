@@ -87,7 +87,8 @@ def check_failure_isolation(root: Path, media_dir: Path, manifest_path: Path) ->
             run_stage(manifest, media_dir, manifest_path)
         except reconciler.ReconcileError as error:
             message = str(error)
-    expect(message.count("disk full") == len(manifest), f"failures not all reported: {message!r}")
+    expected = "; ".join(f"{name}: disk full" for name in manifest)
+    expect(message == expected, f"failures not all reported: {message!r}")
     left = [entry.name for entry in media_dir.iterdir()]
     expect(left == ["c-unpinned"], f"unexpected staged files: {left}")
     (media_dir / "c-unpinned").unlink()
