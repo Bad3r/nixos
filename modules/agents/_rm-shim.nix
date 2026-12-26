@@ -1,7 +1,12 @@
 # Shared rm shim: the codex, claude-code, and antigravity-cli wrappers route bare
 # `rm` through rip so deletions stay recoverable. Only rm's own flags pass;
 # rip's other modes (--empty-trash, --unbury, --graveyard, ...) stay out of reach.
-{ lib, pkgs }:
+# It refuses the folders in `keep` and every folder above them.
+{
+  lib,
+  pkgs,
+  keep ? [ ],
+}:
 let
   rip = pkgs.callPackage ../../packages/rip { };
 in
@@ -55,6 +60,20 @@ pkgs.writeShellScriptBin "rm" ''
     exit 1
   fi
 
+  ${lib.optionalString (keep != [ ]) ''
+    for operand in "''${operands[@]}"; do
+      if [ -L "$operand" ]; then continue; fi
+      for folder in ${lib.escapeShellArgs keep}; do
+        while [ "$folder" != "" ]; do
+          if [ "$operand" -ef "$folder" ]; then
+            echo "rm shim: refusing to move '$operand': the sandbox has a write rule for it or for a folder in it" >&2
+            exit 1
+          fi
+          folder="''${folder%/*}"
+        done
+      done
+    done
+  ''}
   flags=()
   if [ "$force" -eq 1 ]; then
     flags+=(-f)

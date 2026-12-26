@@ -2,6 +2,8 @@
   lib,
   pkgs,
   scratchDir,
+  # The folders with a write rule of their own.
+  writableDirs,
   sbx ? null,
 }:
 let
@@ -26,7 +28,32 @@ let
     }:
     "host_executable(name=${builtins.toJSON name}, paths=${builtins.toJSON paths})";
 
-  rmShim = import ../_rm-shim.nix { inherit lib pkgs; };
+  # A write rule grants the target of a symlink at its path. These run outside the
+  # sandbox, so they must not move such a folder away: a sandboxed command could
+  # then put a symlink there.
+  rmShim = import ../_rm-shim.nix {
+    inherit lib pkgs;
+    keep = writableDirs;
+  };
+
+  # `rip` with rm's flags only. Its --unbury restores to any path that a record in
+  # the trash names, and a sandboxed command can write such a record.
+  ripShim = pkgs.writeShellScriptBin "rip" ''
+    status=0
+    ${rmShim}/bin/rm "$@" || status=$?
+    if [ "$status" -eq 2 ]; then
+      echo "rip: for its other options, run /run/current-system/sw/bin/rip and ask for approval" >&2
+    fi
+    exit "$status"
+  '';
+
+  shims = pkgs.symlinkJoin {
+    name = "codex-trash-shims";
+    paths = [
+      rmShim
+      ripShim
+    ];
+  };
 
   # Route bare `rm` through the trash-cli-backed shim (PATH prepend plus a top-level
   # rm() function) so `find -exec rm`, `xargs rm`, and nested shells inside a
@@ -44,9 +71,9 @@ let
     realBash=${lib.getExe pkgs.bashInteractive}
     rmShimPath=${rmShim}/bin/rm
 
-    # Only `rm` lives in this dir, so prepending shadows nothing else; on PATH so
-    # bare `rm` is shimmed for every shell invocation form, not just -c below.
-    export PATH=${rmShim}/bin''${PATH:+:$PATH}
+    # Only `rm` and `rip` live in this dir, so prepending shadows nothing else; on
+    # PATH so both are shimmed for every shell invocation form, not just -c below.
+    export PATH=${shims}/bin''${PATH:+:$PATH}
 
     ${sessionTmpdir "CODEX_SESSION_ID"}
 
@@ -74,7 +101,7 @@ let
         # direnv (e.g. nix-direnv use-flake) can prepend dev-shell bins and
         # push the shim down PATH; re-prepend it so command rm, find -exec rm,
         # xargs rm, and nested shells resolve the shim, not coreutils rm.
-        export PATH=${rmShim}/bin''${PATH:+:$PATH}
+        export PATH=${shims}/bin''${PATH:+:$PATH}
         rm() {
           "'"$rmShimPath"'" "$@"
         }
@@ -386,7 +413,14 @@ let
           decision = "allow";
           justification = "Bare `rm` is rewritten to the local trash-cli-backed shim.";
         })
-        (execPolicyRule { pattern = [ "rip" ]; })
+        (execPolicyHostExecutable {
+          name = "rip";
+          paths = [ "${ripShim}/bin/rip" ];
+        })
+        (execPolicyRule {
+          pattern = [ "rip" ];
+          justification = "Bare `rip` is rewritten to a local shim that takes rm's flags only.";
+        })
         ""
         "# Read-only commands"
       ]
@@ -424,5 +458,6 @@ in
     codexBashWrapper
     execPolicyManagedRulesFile
     rmShim
+    shims
     ;
 }
