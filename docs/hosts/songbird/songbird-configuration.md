@@ -44,7 +44,8 @@ Songbird takes the hosts-common baseline through its registry entry in [registry
 - ACLs on every tree in `saveRoots` let the service write any folder under it while the owner keeps full access: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
 - Every path but the store is noexec inside the service, so nothing it downloads or writes can run: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
 - A renewal unit inside that namespace keeps Proton's NAT-PMP mapping alive and pushes the mapped port into the running session, since Proton assigns the port per tunnel session: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
-- The Web UI answers LAN and Mesh clients without a password through a socket proxy into the namespace: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
+- LAN and Mesh clients reach the Web UI through a socket proxy into the namespace and must sign in: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
+- Songbird's own loopback and the port renewal unit connect from an address that needs no login, so magnet links open without one: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
 - The Web UI port opens to LAN sources and on the Mesh interface through rules of its own, apart from the dev range: [qbittorrent.nix](../../../modules/hosts/songbird/qbittorrent.nix).
 - The `qbittorrent-webui` handler takes magnet links and `.torrent` files in place of the Qt client: [qbittorrent-webui.nix](../../../modules/hosts/songbird/qbittorrent-webui.nix).
 - The service serves a patched copy of its stock Web UI, so a link opens straight in the add dialog: [qbittorrent-webui.nix](../../../modules/hosts/songbird/qbittorrent-webui.nix).

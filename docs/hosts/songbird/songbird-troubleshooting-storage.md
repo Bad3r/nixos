@@ -49,7 +49,7 @@ Stop the holders, then unmount with `umount`.
 
 ```sh
 sudo systemctl stop r2-bisync-{docs,fonts,workspace}.{timer,service} r2-mount-{docs,fonts,workspace}.service
-sudo systemctl stop qbittorrent-port-forward.service qbittorrent.service qbittorrent-webui.socket
+sudo systemctl stop qbittorrent-port-forward.service qbittorrent.service qbittorrent-webui-{remote,local}.socket
 sudo umount /data
 ```
 
@@ -58,7 +58,7 @@ Mount it back by mount point, because `mount /dev/mapper/data /data` skips the `
 ```sh
 sudo mount /data
 sudo systemctl start r2-mount-{docs,fonts,workspace}.service r2-bisync-{docs,fonts,workspace}.timer
-sudo systemctl start qbittorrent.service qbittorrent-port-forward.service qbittorrent-webui.socket
+sudo systemctl start qbittorrent.service qbittorrent-port-forward.service qbittorrent-webui-{remote,local}.socket
 ```
 
 `findmnt -no OPTIONS /data` lists `noatime` once the mount is back.

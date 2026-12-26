@@ -109,7 +109,7 @@ in
       workloads = {
         host.services = {
           dev = {
-            # 8989 is the qBittorrent Web UI (qbittorrent.nix), which trusts every caller.
+            # 8989 is the qBittorrent Web UI (qbittorrent.nix), which no workload may reach.
             ports = [
               {
                 from = 8000;
