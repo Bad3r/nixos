@@ -78,9 +78,10 @@ journalctl -b -u workloads-vm-wake.service
 virsh -r -c qemu:///system list --all --managed-save
 ```
 
-Fix: resume a paused guest, or start a saved one, which restores its managed save:
+Fix: start a saved guest, which restores its managed save, then resume it if it is paused.
+A guest that was paused when it was saved comes back paused:
 
 ```sh
-virsh -c qemu:///system resume <name>
 virsh -c qemu:///system start <name>
+virsh -c qemu:///system resume <name>
 ```
