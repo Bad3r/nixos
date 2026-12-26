@@ -155,6 +155,7 @@ in
             fail 'rg a \\\n  continued-line' 1
             fail "rg a commented # it's a | b" 1
             fail "cat <<EOF\ndon't | x\nEOF\nrg 'a|b' after-heredoc" 1
+            fail "cat <<'END-A' <<B\ndon't\n\tEND-A\nEND-A\nisn't, won't\nB\nrg 'a|b' after-heredocs" 1
             fail "git commit -m \\\"\$(cat <<'EOF'\nfix(x): say \\\"don't | a\\\"\nEOF\n)\\\" || true\nrg 'a|b' after-message" 1
             [ -z "$(stop done)" ]
             fail "git commit -m \\\"\$(cat <<'EOF'\nfix(x): reject \\\"a; rg b\\\" input\nEOF\n)\\\"" 1
@@ -162,9 +163,10 @@ in
             fail "rg 'a|b' piped | head" 1
             fail "rg 'a|b' listed; make listed" 1
             fail "make commented # ; rg foo" 1
+            fail "make commented;# ; rg foo" 1
             fail "python3 - <<EOF\nimport heredoc\ngrep foo\nEOF" 1
             fail "rg 'a|b' bad-path" 2
-            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (7)"))' > /dev/null
+            stop done | jq -e '.decision == "block" and (.systemMessage | contains("Failed tool calls this round (8)"))' > /dev/null
 
             # A status that is a command's documented answer is no failure; any other
             # status of the same command, and that status from another command, is.
@@ -372,6 +374,20 @@ in
             echo clean-start > "$repo/sub/lib/one.nix"
             inSub commit -q -a -m clean-start
             stop "Pushed $(inSub rev-parse --short HEAD)." | jq -e 'has("decision") | not' > /dev/null
+
+            # A file in a new directory counts, one that was dirty before and did not change does not.
+            for reply in "Added new/deep.txt." "Checked old.txt."; do
+              echo old > "$repo/sub/old.txt"
+              payload '{}' | hook round-start
+              mkdir -p "$repo/sub/new"
+              echo "$reply" > "$repo/sub/new/deep.txt"
+              case $reply in
+                *deep*) stop "$reply" | jq -e 'has("decision") | not' > /dev/null ;;
+                *) stop "$reply" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null ;;
+              esac
+              rm -r "$repo/sub/new"
+            done
+            stop done true > /dev/null
 
             # Codex rounds are keyed by turn; a stop from another turn sees no snapshot.
             payload '{turn_id: "t1"}' | hook round-start

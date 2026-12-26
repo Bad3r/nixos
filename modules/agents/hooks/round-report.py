@@ -59,7 +59,7 @@ ANSWERS = {
 # One piece of shell code. An unclosed quote runs to the end, as in bash.
 SHELL_TOKEN = re.compile(
     r"""
-    (?P<dropped>\\\n | (?<!\S)\#[^\n]*)
+    (?P<dropped>\\\n | (?<![^\s;&|()])\#[^\n]*)
     | (?P<masked>\\. | \$'(?:\\.|[^'\\])*+(?:'|\Z) | '[^']*(?:'|\Z))
     | (?P<heredoc>(?<!<)<<(?P<tabs>-?)[ \t]*\\?(?P<quote>['"]?)(?P<tag>[A-Za-z_][\w.-]*)(?P=quote))
     | (?P<quoted>")
@@ -83,7 +83,8 @@ ERROR_LINE = re.compile(
     re.IGNORECASE,
 )
 TRACEBACK = "Traceback (most recent call last):"
-NESTED_HEAD = re.compile(r"dir:([0-9a-f]+):")
+# Dirty submodules and nested repositories whose own state is recorded at round start.
+NESTED_CAP = 20
 NESTED_COMMIT_CAP = 200
 COMMIT_HASH = re.compile(r"\b[0-9a-f]{7,64}\b")
 INPUT_KEYS = ("command", "cmd", "file_path", "path", "url", "pattern", "code")
@@ -275,9 +276,9 @@ def path_state(path: Path, *, hash_content: bool = True) -> str:
             return "link:" + str(path.readlink())
         if path.is_dir():
             nested = git(path, "status", "--porcelain=v1", "-z") or ""
-            head = (git(path, "rev-parse", "-q", "--verify", "HEAD") or "").strip()
-            digest = hashlib.sha256(nested.encode("utf-8", "surrogateescape")).hexdigest()
-            return f"dir:{head}:{digest}"
+            head = git(path, "rev-parse", "HEAD") or ""
+            digest = hashlib.sha256((head + nested).encode("utf-8", "surrogateescape")).hexdigest()
+            return "dir:" + digest
         if path.is_file():
             info = path.stat()
             if not hash_content or info.st_size > HASH_MAX_BYTES:
@@ -508,7 +509,8 @@ def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, i
     """The shell code from pos, and where it ends: at its closing parenthesis when nested.
 
     Quoted text and command substitutions become "_"; comments and heredoc
-    bodies are dropped, so any operator left belongs to the code itself.
+    bodies are dropped, so any operator left belongs to the code itself. Code
+    quoted for another program, such as an ssh host's shell, is not read.
     """
     code: list[str] = []
     heredocs: list[re.Match[str]] = []
@@ -647,6 +649,17 @@ def log_line_count(log_path: Path) -> int:
         return 0
 
 
+def nested_snapshots(start: Json) -> dict[str, Json | None]:
+    """Snapshot the dirty submodules and nested repositories a snapshot lists."""
+    top = Path(str(start["top"]))
+    names = [
+        name
+        for name in cast("dict[str, str]", start["files"])
+        if (repo_path(top, name) / ".git").exists()
+    ]
+    return {name: snapshot(repo_path(top, name)) for name in names[:NESTED_CAP]}
+
+
 def round_start(payload: Json) -> Json | None:
     """Snapshot the working tree and failure-log cursor at the start of a main-agent round."""
     cwd = Path(str(payload.get("cwd") or Path.cwd()))
@@ -658,7 +671,9 @@ def round_start(payload: Json) -> Json | None:
     state["cursor"] = log_line_count(directory / "failures.jsonl")
     started = time.time()
     start = snapshot(cwd)
-    state["starts"] = {round_key(payload): start and start | {"time": started}}
+    if start:
+        start |= {"time": started, "nested": nested_snapshots(start)}
+    state["starts"] = {round_key(payload): start}
     write_state(state_path, state)
     return None
 
@@ -713,6 +728,19 @@ def block_reason(unmentioned: list[str], failure_lines: list[str]) -> str:
     return "\n".join(reason)
 
 
+def end_snapshot(start: Json) -> Json | None:
+    """Snapshot start's repository again, re-checking every path start recorded."""
+    files = cast("dict[str, str]", start["files"])
+    trees = {name for name, state in files.items() if state.startswith("tree:")}
+    return snapshot(
+        Path(str(start["top"])),
+        hash_content=bool(start.get("hashed", True)),
+        known=files.keys() - trees,
+        known_trees=trees,
+        untracked_end=cast("str | None", start.get("untracked_end")),
+    )
+
+
 def round_end(payload: Json) -> Json | None:
     """Report the round's changed files and failures; block once if unaccounted."""
     if in_codex_home(Path(str(payload.get("cwd") or Path.cwd()))):
@@ -724,24 +752,7 @@ def round_end(payload: Json) -> Json | None:
     failures, cursor = new_failures(log_path, int(cast("int", state.get("cursor", 0))))
     starts = cast("dict[str, Json | None]", state.get("starts") or {})
     start = starts.get(round_key(payload))
-    start_files = cast("dict[str, str]", start["files"]) if start else {}
-    end = (
-        snapshot(
-            Path(str(start["top"])),
-            hash_content=bool(start.get("hashed", True)),
-            known={
-                name
-                for name, entry_state in start_files.items()
-                if not entry_state.startswith("tree:")
-            },
-            known_trees={
-                name for name, entry_state in start_files.items() if entry_state.startswith("tree:")
-            },
-            untracked_end=cast("str | None", start.get("untracked_end")),
-        )
-        if start
-        else None
-    )
+    end = end_snapshot(start) if start else None
     changed = changed_files(start, end)
     elsewhere = edited_elsewhere(directory, changed, start)
     output = round_output(
@@ -781,24 +792,29 @@ def path_mentioned(path: str, message: str, top: str | None = None) -> bool:
     return bool(re.search(rf"(?<![A-Za-z0-9_./~-]){prefix}{target}{end}", message))
 
 
+def nested_start(start: Json, name: str) -> Json | None:
+    """A nested repository's state at round start; None when it was not recorded."""
+    if name in cast("dict[str, str]", start["files"]):
+        return cast("dict[str, Json | None]", start.get("nested") or {}).get(name)
+    # A submodule clean at round start had its pinned commit checked out.
+    top = Path(str(start["top"]))
+    pinned = git(top, "rev-parse", "-q", "--verify", f"{start['head']}:{name.rstrip('/')}")
+    head = (pinned or "").strip()
+    return {"top": str(repo_path(top, name)), "head": head, "files": {}}
+
+
 def nested_changes(start: Json, name: str) -> tuple[list[str], list[str]]:
     """Files and commits that changed inside a submodule or nested repository this round."""
-    top = Path(str(start["top"]))
-    repo = repo_path(top, name)
-    if not (repo / ".git").exists():
+    repo = repo_path(Path(str(start["top"])), name)
+    before = nested_start(start, name) if (repo / ".git").exists() else None
+    if before is None:
         return [], []
-    tracked, untracked = porcelain_entries(git(repo, "status", "--porcelain=v1", "-z") or "")
-    files = [*tracked, *untracked]
-    # A submodule clean at round start is not in the snapshot; its commit is the pinned one.
-    recorded = NESTED_HEAD.search(cast("dict[str, str]", start["files"]).get(name, ""))
-    pinned = f"{start['head']}:{name.rstrip('/')}"
-    base = recorded[1] if recorded else git(top, "rev-parse", "-q", "--verify", pinned)
-    if not base:
-        return files, []
-    base = base.strip()
-    diff = git(repo, "diff", "--name-only", "-z", "--no-renames", base, "HEAD") or ""
-    commits = git(repo, "rev-list", f"--max-count={NESTED_COMMIT_CAP}", f"{base}..HEAD") or ""
-    return files + [path for path in diff.split("\0") if path], commits.split()
+    commits = (
+        git(repo, "rev-list", f"--max-count={NESTED_COMMIT_CAP}", f"{before['head']}..HEAD")
+        if before["head"]
+        else None
+    )
+    return changed_files(before, end_snapshot(before)), (commits or "").split()
 
 
 def nested_mentioned(start: Json, name: str, message: str) -> bool:
