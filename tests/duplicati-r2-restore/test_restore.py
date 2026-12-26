@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import threading
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -255,13 +256,22 @@ class RestoreTests(unittest.TestCase):
                 command, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
             ) as process:
                 assert process.stderr is not None  # noqa: S101
-                self.assertIn("Waiting for another operation", process.stderr.readline())
-                with closing(sqlite3.connect(self._db_path)) as db:
-                    db.execute("UPDATE Fileset SET Timestamp = 200")
-                    db.execute("INSERT INTO Fileset VALUES (2, 100)")
-                    db.commit()
-                fcntl.flock(lock, fcntl.LOCK_UN)
-                output, _ = process.communicate(timeout=30)
+                # Without this, a failure below would leave the child waiting for the lock.
+                watchdog = threading.Timer(30, process.kill)
+                watchdog.start()
+                try:
+                    self.assertIn("Waiting for another operation", process.stderr.readline())
+                    with closing(sqlite3.connect(self._db_path)) as db:
+                        db.execute("UPDATE Fileset SET Timestamp = 200")
+                        db.execute("INSERT INTO Fileset VALUES (2, 100)")
+                        db.commit()
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+                    output, _ = process.communicate()
+                except BaseException:
+                    process.kill()
+                    raise
+                finally:
+                    watchdog.cancel()
         self.assertEqual(process.returncode, 0)
         self.assertIn("Fileset        : ID=1 (1970-01-01 00:03:20 UTC)", output)
 

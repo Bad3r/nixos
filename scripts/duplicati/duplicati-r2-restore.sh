@@ -20,7 +20,7 @@ Options:
   --dry-run                Compute matching files, dblocks, plaintext bytes,
                            and encrypted-fetch ceiling. Read-only against the
                            per-target SQLite. No restore, no network I/O.
-                           Waits for a running backup of the target.
+                           Waits for any other operation on the target.
   --restore-path <dir>     Output directory.
                            Default: /tmp/duplicati-restore/<slug>-<utc-ts>
                            A pre-existing non-empty directory is refused
@@ -487,6 +487,13 @@ lock_target() {
 
 # === Dry-run path ===
 if "$dry_run"; then
+	if [[ -z $version_arg && -n $time_arg ]]; then
+		epoch=$(date -d "$time_arg" +%s 2>/dev/null) || {
+			echo "could not parse --time '$time_arg'" >&2
+			exit 64
+		}
+	fi
+
 	# The queries below each see their own state of the database.
 	lock_target
 	if [[ ! -r $db_path ]]; then
@@ -500,10 +507,6 @@ if "$dry_run"; then
 		fileset_id=$(sqlite3 -readonly "$db_path" "SELECT ID FROM Fileset ORDER BY Timestamp DESC LIMIT 1 OFFSET ${version_arg};") ||
 			fileset_query_status=$?
 	elif [[ -n $time_arg ]]; then
-		epoch=$(date -d "$time_arg" +%s 2>/dev/null) || {
-			echo "could not parse --time '$time_arg'" >&2
-			exit 64
-		}
 		fileset_id=$(sqlite3 -readonly "$db_path" "SELECT ID FROM Fileset WHERE Timestamp <= ${epoch} ORDER BY Timestamp DESC LIMIT 1;") ||
 			fileset_query_status=$?
 	else
