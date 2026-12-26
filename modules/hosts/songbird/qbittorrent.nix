@@ -82,6 +82,12 @@ let
         "/games"
         "/media"
       ];
+      # /data mounts nofail, so the boot-time tmpfiles run can come before it.
+      onData = lib.partition (lib.hasPrefix "/data/") saveRoots;
+      saveRootAcl = lib.concatMapStringsSep "," (user: "u:${user}:rwX,d:u:${user}:rwx") [
+        config.services.qbittorrent.user
+        metaOwner.username
+      ];
       inherit (config.services.qbittorrent) profileDir;
       # The generated qBittorrent.conf is in the store, so the password hash
       # goes into the installed copy. Without a password, a random one keeps
@@ -269,6 +275,24 @@ let
                 # restart cannot leave wg-torrent up with no route.
                 "${tunnelPeerUnitName}" = {
                   partOf = [ tunnelUnit ];
+                };
+
+                # The same ACLs for the roots on /data, once it is mounted. The
+                # condition leaves the unit inactive while the volume is absent.
+                qbittorrent-data-acl = {
+                  description = "ACLs on the qBittorrent save roots under /data";
+                  wantedBy = [ "multi-user.target" ];
+                  after = [ "data.mount" ];
+                  before = [ qbittorrentUnit ];
+                  unitConfig.ConditionPathIsMountPoint = "/data";
+                  serviceConfig = {
+                    Type = "oneshot";
+                    ExecStart = "${config.systemd.package}/bin/systemd-tmpfiles --create ${
+                      pkgs.writeText "qbittorrent-data-acl.conf" (
+                        lib.concatMapStrings (root: "A+ ${root} - - - - ${saveRootAcl}\n") onData.right
+                      )
+                    }";
+                  };
                 };
 
                 qbittorrent = {
@@ -473,11 +497,8 @@ let
               # The /data roots need no bind (ProtectSystem=full) and get no `d`
               # rule: /data mounts nofail, so one would create them on the root
               # filesystem on a boot without the volume.
-              tmpfiles.settings."20-qbittorrent-save-path-acl" = lib.genAttrs saveRoots (_: {
-                "A+".argument = lib.concatMapStringsSep "," (user: "u:${user}:rwX,d:u:${user}:rwx") [
-                  config.services.qbittorrent.user
-                  metaOwner.username
-                ];
+              tmpfiles.settings."20-qbittorrent-save-path-acl" = lib.genAttrs onData.wrong (_: {
+                "A+".argument = saveRootAcl;
               });
 
               sockets = {
