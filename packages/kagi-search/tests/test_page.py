@@ -72,6 +72,22 @@ class ParsePageTest(unittest.TestCase):
         """Kagi's no-results page yields no hits."""
         self.assertEqual(parse_page(NO_RESULTS), [])
 
+    def test_containers_with_only_filtered_hits_are_unrecognized(self) -> None:
+        """Pages whose only hits have non-plain URLs or blank titles raise instead of []."""
+        cases = (
+            (
+                '<title>nixos - Kagi Search</title><div class="search-result">'
+                '<h3><a class="__sri_title_link" href="/proxy?u=1">Internal</a></h3></div>'
+            ),
+            (
+                '<title>nixos - Kagi Search</title><div class="search-result">'
+                '<h3><a class="__sri_title_link" href="https://nixos.org/">   </a></h3></div>'
+            ),
+        )
+        for page in cases:
+            with self.subTest(page=page), self.assertRaises(UnrecognizedPageError):
+                parse_page(page)
+
     def test_containers_without_title_links_are_unrecognized(self) -> None:
         """Result containers whose title links changed raise instead of reading as no results."""
         page = (

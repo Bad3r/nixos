@@ -189,14 +189,14 @@ def parse_page(html: str) -> list[Hit]:
     parser = _Parser()
     parser.feed(html)
     parser.close()
-    if not parser.hits and not parser.no_results:
-        raise UnrecognizedPageError(_text(parser.page_title))
     hits: list[Hit] = []
     seen: set[str] = set()
     for hit in parser.hits:
         if hit.title and is_plain_url(hit.url) and hit.url not in seen:
             seen.add(hit.url)
             hits.append(hit)
+    if not hits and not parser.no_results:
+        raise UnrecognizedPageError(_text(parser.page_title))
     return hits
 
 
