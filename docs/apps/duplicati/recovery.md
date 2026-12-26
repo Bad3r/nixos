@@ -116,19 +116,23 @@ A database that is damaged, lost or out of step after a crash can be rebuilt fro
 Run these from the repository root:
 
 ```bash
-# Keep the timers from starting a unit without a database
-sudo systemctl stop duplicati-r2-{backup,verify}-<slug>.timer
+slug=<slug>
+dir=$(sudo jq -r --arg slug "$slug" \
+  '.targets[$slug].stateDir // .stateDir // "/var/lib/duplicati-r2"' /run/duplicati-r2/config.json)
+
+# Keep the units from running without a database
+sudo systemctl stop duplicati-r2-{backup,verify}-"$slug".{timer,service}
 
 # Keep a damaged database for a later look; skip this if the file is gone
-sudo flock /run/duplicati-r2/locks/<slug>.lock \
-  mv /var/lib/duplicati-r2/duplicati-r2-<slug>.sqlite{,.damaged}
+sudo flock "/run/duplicati-r2/locks/$slug.lock" \
+  mv "$dir/duplicati-r2-$slug.sqlite"{,".damaged-$(date -u +%Y%m%d-%H%M%S)"}
 
-sudo scripts/duplicati-r2-repair.sh <slug>
-sudo systemctl start duplicati-r2-{backup,verify}-<slug>.timer
+sudo scripts/duplicati-r2-repair.sh "$slug"
+sudo systemctl start duplicati-r2-{backup,verify}-"$slug".timer
 ```
 
-The script prints the database path that it uses, which differs when the manifest sets `stateDir`.
-Without verification in the manifest, `systemctl` reports that the verify timer does not exist.
+Without verification in the manifest, `systemctl` reports that the verify units do not exist.
+Users in `stateDirReadableBy` can read the new database after the next backup.
 
 A repair without a database downloads every dlist and dindex file of the archive, which makes it the slowest way to recover.
 

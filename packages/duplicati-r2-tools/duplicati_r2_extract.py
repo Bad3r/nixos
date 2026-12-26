@@ -1542,7 +1542,7 @@ def main(argv: list[str] | None = None) -> int:
     # Credentials and source.
     env: dict[str, str] = {}
     if _need_credentials(args):
-        env = load_env_file(args.env_file or default_env_file())
+        env = load_env_file(default_env_file() if args.env_file is None else args.env_file)
     passphrase = _resolve_passphrase(args, env)
     manifest = _load_manifest_for_layout(args)
     layout = resolve_bucket_layout(args, env, manifest)

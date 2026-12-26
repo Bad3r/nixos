@@ -47,7 +47,7 @@ The tool reads the object prefix that the backup units write to.
 
 A user who can't read the manifest gets the fallbacks.
 Set `DUPLICATI_R2_HOST` when the manifest names another host than the machine's own.
-A target with its own `destSubpath` or `bucket` needs `sudo`, or `--config` with a readable copy of the manifest.
+A target with its own `destSubpath`, or a manifest `bucket` that differs from `R2_BUCKET`, needs `sudo`, or `--config` with a readable copy of the manifest.
 
 `--source file://` skips all of this and reads the volumes directly from that directory.
 

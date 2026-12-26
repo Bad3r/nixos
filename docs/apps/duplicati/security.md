@@ -4,13 +4,14 @@ Threat model, secret layout, state-directory access, credential rotation and the
 
 ## Threat model
 
-| Concern                                               | Mitigation                                                                                                                                                                                                                                                                                |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Plaintext credentials at rest in Git                  | All credentials are encrypted under SOPS with the host age key (`secrets/duplicati-r2.yaml`). Plaintext only materializes at runtime under `/etc/duplicati/r2.env` (mode 0400).                                                                                                           |
-| Manifest exposes paths and schedules                  | Encrypted with SOPS in binary mode (`secrets/duplicati-config.json`). Plaintext only at runtime under `/run/duplicati-r2/config.json` (mode 0400, on tmpfs).                                                                                                                              |
-| Backup contents readable to anyone with R2 keys       | Duplicati encrypts every volume client-side with AES-256-CBC + HMAC-SHA256 (Encrypt-then-MAC, AES Crypt File Format v2; v3 with PBKDF2-HMAC-SHA512 KDF is opt-in via `DUPLICATI__AES_VERSION=3` on Duplicati 2.3.0.101+) keyed off `DUPLICATI_PASSPHRASE`. R2 only ever holds ciphertext. |
-| Local DB metadata exposes file layout                 | `services.duplicati-r2.stateDir` defaults to `/var/lib/duplicati-r2`, mode 0700 root:root. Reader access is opt-in via `stateDirReadableBy` (POSIX ACLs, not mode broadening); the same users get their own copy of the env file.                                                         |
-| In-flight uploads orphaned by a crash get auto-pruned | The bucket-default lifecycle rule (abort-incomplete-multipart) is removed. See [Bucket lifecycle caveat](#bucket-lifecycle-caveat).                                                                                                                                                       |
+- **Credentials in Git.** `secrets/duplicati-r2.yaml` is encrypted with SOPS for the host's age key.
+  The plaintext exists only at runtime, in `/etc/duplicati/r2.env` and the [per-user copies](#state-directory-and-env-file-access).
+- **Paths and schedules in the manifest.** `secrets/duplicati-config.json` is encrypted the same way.
+  The plaintext exists only in `/run/duplicati-r2/config.json`, on tmpfs and readable by root.
+- **Backup contents in the bucket.** Duplicati encrypts every volume with AES-256 and an HMAC before the upload, keyed by `DUPLICATI_PASSPHRASE`.
+  R2 holds only ciphertext, so its keys alone don't open a backup.
+- **File names in the local database.** The state directory is closed to all but root and the users in `stateDirReadableBy`.
+- **Uploads that a crash cut off.** R2's default rule would delete their parts, so the bucket has no such rule: [Bucket lifecycle caveat](#bucket-lifecycle-caveat).
 
 ## SOPS layout
 
