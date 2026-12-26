@@ -522,7 +522,10 @@ def _expiry(attributes: _Attributes, created_ms: int, date: str | None) -> int |
     if max_age.startswith("-"):
         return EXPIRED_MS
     if max_age and max_age.isascii() and max_age.isdigit():
-        return created_ms + min(int(max_age), MAXAGE_CAP_SECONDS) * 1000
+        seconds = int(max_age)
+        if seconds == 0:
+            return EXPIRED_MS
+        return created_ms + min(seconds, MAXAGE_CAP_SECONDS) * 1000
     if not attributes.expires:
         return None
     expires = _time_ms(attributes.expires)
