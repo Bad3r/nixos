@@ -26,7 +26,8 @@ let
         }) (lib.filterAttrs (_: share: share.enable && share.runtime or false) guest.shares);
       }) (lib.filterAttrs (_: guest: (guest.ensure or "present") == "present") config.workloads.guests);
       # Any present guest may hold a live share after its declaration goes, so it keeps detach.
-      helper = cfg.allow != [ ] || runtimeShares != { };
+      hasGrants = cfg.allow != [ ];
+      helper = hasGrants || runtimeShares != { };
 
       # The bit the grant chains set on connections they admit; no other table uses ct mark.
       mark = "0x00100000/0x00f00000";
@@ -96,6 +97,49 @@ let
         '';
       };
       loadTable = "${lib.getExe pkgs.nftables} -f ${tableFile}";
+
+      # Emptying the sets first keeps every marked connection cut until its entry is gone.
+      clearLiveGrants =
+        destroyTable:
+        pkgs.writeShellScript "workload-grants-clear" ''
+          set -euo pipefail
+          export PATH=${
+            lib.makeBinPath [
+              pkgs.conntrack-tools
+              pkgs.coreutils
+              pkgs.jq
+              pkgs.util-linux
+              pkgs.iproute2
+              pkgs.nftables
+            ]
+          }
+          mkdir -p /run/workloads
+          umask 077
+          exec 9>>/run/workloads/grantd.lock
+          chmod 0600 /run/workloads/grantd.lock
+          flock 9
+          rm -f /run/workloads/vsock-grants.json
+          tables=$(nft -j list tables inet)
+          if jq -e 'any(.nftables[]; .table.name == "workload_grants")' <<< "$tables" >/dev/null; then
+            nft flush set inet workload_grants grants
+            nft flush set inet workload_grants sources
+          fi
+          ${lib.optionalString destroyTable ''
+            if ! deleted=$(conntrack -D -f ipv4 -m ${mark} 2>&1); then
+              case $deleted in
+                *"0 flow entries have been deleted"*) ;;
+                *) echo "$deleted" >&2; exit 1 ;;
+              esac
+            fi
+            nft destroy table inet workload_grants
+          ''}
+          ip -j -4 rule show pref ${toString routePreference} | jq -r '
+            .[] | del(.iif_detached) | select(keys == ["dst","iif","priority","src","table"])
+            | select(.table == "main" and (.iif | test("^vn-[a-z0-9-]{1,12}$")))
+            | select([.src,.dst] | all(test("^[0-9]+([.][0-9]+){3}$")))
+            | "rule del pref \(.priority) iif \(.iif) from \(.src) to \(.dst) lookup main"
+          ' | ip -4 -batch -
+        '';
 
       units = {
         s = 1;
@@ -410,34 +454,11 @@ let
             description = "Remove the workload grant table, routes, and vsock grant list";
             wantedBy = [ "multi-user.target" ];
             after = [ "nftables.service" ];
-            path = [
-              pkgs.conntrack-tools
-              pkgs.iproute2
-              pkgs.nftables
-            ];
             serviceConfig = {
               Type = "oneshot";
               RemainAfterExit = true;
+              ExecStart = clearLiveGrants true;
             };
-            # Emptying the set first keeps every marked connection cut until its entry is gone.
-            script = ''
-              rm -f /run/workloads/vsock-grants.json
-            ''
-            + lib.optionalString (networks != { }) ''
-              if nft list table inet workload_grants > /dev/null 2>&1; then
-                nft flush set inet workload_grants grants
-              fi
-              if ! deleted=$(conntrack -D -f ipv4 -m ${mark} 2>&1); then
-                case $deleted in
-                  *"0 flow entries have been deleted"*) ;;
-                  *) echo "$deleted" >&2; exit 1 ;;
-                esac
-              fi
-              nft destroy table inet workload_grants
-              while ip rule show pref ${toString routePreference} | grep -q .; do
-                ip rule del pref ${toString routePreference}
-              done
-            '';
           };
         })
 
@@ -455,12 +476,12 @@ let
 
           workloads.sharing.gatewayProxies = grantProxies;
           workloads.nftables = {
-            inputRules = markAccept;
-            forwardRules = markAccept;
+            inputRules = lib.mkIf hasGrants markAccept;
+            forwardRules = lib.mkIf hasGrants markAccept;
             serviceTables = [ "inet workload_grants" ];
           };
           # A drop in any base chain is final, so nixos-fw accepts granted ports too.
-          networking.firewall.extraInputRules = markAccept;
+          networking.firewall.extraInputRules = lib.mkIf hasGrants markAccept;
 
           systemd = {
             services.workload-grants = {
@@ -478,9 +499,9 @@ let
                 ExecStart = loadTable;
                 ExecReload = loadTable;
               }
-              # The helper may run for runtime shares alone; no rule leaves no vsock grant.
-              // lib.optionalAttrs (cfg.allow == [ ]) {
-                ExecStartPre = "${pkgs.coreutils}/bin/rm -f /run/workloads/vsock-grants.json";
+              # The helper may run for runtime shares alone; clearing drops live grants from before the switch.
+              // lib.optionalAttrs (!hasGrants) {
+                ExecStartPre = clearLiveGrants false;
               };
             };
 

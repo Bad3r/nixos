@@ -9,6 +9,7 @@ import os
 import stat
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path as FilePath
 from typing import TYPE_CHECKING, cast
 
@@ -203,6 +204,21 @@ class GrantTest(unittest.TestCase):
             (entry["caller_pid"], entry["caller_uid"], entry["verb"], entry["address"]),
             (4242, 1000, "grant", SANDBOX),
         )
+
+    def test_admission_loads_policy_after_taking_the_lock(self) -> None:
+        """A waiting request sees a completed policy change."""
+        for grant in (Harness.grant, vsock_grant):
+            harness = Harness()
+
+            @contextlib.contextmanager
+            def switch(target: Harness = harness) -> Generator[None]:
+                target.service.load_policy = lambda: replace(policy(), rules=())
+                yield
+
+            harness.service.lock = switch
+            self.assertEqual(code(grant(harness, "host:dev:8080")), "not-allowed")
+            self.assertFalse(harness.kernel.live)
+            self.assertFalse(harness.store.grants())
 
     def test_sweeps_ended_flows(self) -> None:
         """Marked entries an ended grant left on the new paths go before the element lands."""
