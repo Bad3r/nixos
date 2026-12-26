@@ -66,8 +66,8 @@ sed -i 's/^DeletionDate=.*/DeletionDate=2020-01-01T00:00:00/' "$trash/info/big.t
 touch -d '1 day ago' "$trash/files/big"
 touch "$test_root/start"
 rip-expire-trash "$trash" >"$test_root/output" 2>&1 &
-while [[ -e $trash/files/big && ! $trash/files/big -nt $test_root/start ]]; do :; done
-kill -STOP "$!"
+while [[ -e $trash/files/big && ! $trash/files/big -nt $test_root/start ]] && kill -0 "$!" 2>/dev/null; do :; done
+kill -STOP "$!" || fail "it ended before the restore: $(<"$test_root/output")"
 trash-restore "$PWD/big" <<<0 >/dev/null 2>&1 || true
 kill -CONT "$!"
 wait "$!" || fail "exit $?: $(<"$test_root/output")"
