@@ -273,14 +273,19 @@ in
             failed 'npm install' 'Exit code 1\nnpm error code E404\nnpm error 404 Not Found\nnpm error A complete log of this run can be found in: /x.log'
             failed 'cargo run' 'Exit code 101\nthread main panicked at src/main.rs:2:5:\nindex out of bounds\nnote: run with a backtrace'
             failed 'cargo build' 'Exit code 101\nerror[E0308]: mismatched types\nerror: could not compile `x` (bin \"x\") due to 1 previous error'
-            failed 'cargo test' 'Exit code 101\nthread main panicked at src/lib.rs:2:5:\nleft != right\nerror: test failed, to rerun pass `--lib`'
+            failed 'cargo test' 'Exit code 101\nthread main panicked at src/lib.rs:2:5:\nleft != right\nthread b panicked at src/lib.rs:9:2:\npoisoned\nerror: test failed, to rerun pass `--lib`'
             failed 'nix build top' 'Exit code 1\nerror: Cannot build foo.drv.\n       Reason: builder failed with exit code 3.\nerror: Cannot build top.drv.\n       Reason: 1 dependency failed.'
             failed 'grep --nope' 'Exit code 2\ngrep: unrecognized option --nope\nUsage: grep [OPTION]...\nTry grep --help for more information.'
             failed 'bad syntax' 'Exit code 2\nbash: -c: line 1: syntax error near unexpected token `)`\nbash: -c: line 1: `echo )`'
+            failed 'unit start' 'Exit code 1\nFailed to connect to bus, retrying\nFailed to start foo.service: not found.'
+            failed 'pytest log' 'Exit code 1\nTraceback (most recent call last):\n  File \"b.py\", line 1, in f\nValueError: handled\nFAILED t.py::test_a[a b] - AssertionError: 1 == 2'
+            failed 'nix build retry' 'Exit code 1\nwarning: error: unable to download x; retrying\nerror: Cannot build bar.drv.\nerror: Recipe `t` failed on line 2 with exit code 1\nfailed fixtures: a'
+            failed 'pip wheel' 'Exit code 1\nTraceback (most recent call last):\n  File \"s.py\", line 1, in f\nModuleNotFoundError: No module named x\nERROR: Failed to build p when getting requirements to build wheel'
+            failed 'unittest diff' 'Exit code 1\nTraceback (most recent call last):\n  File \"t.py\", line 5, in test_a\nAssertionError: a != b\n- error: a\n+ error: b\nFAILED (failures=1)'
             failed 'pytest slow' 'Exit code 143\nCommand timed out after 2m 0s\ntest_a PASSED'
             payload '{tool_name: "Edit", tool_input: {file_path: "/e"}, error: "String not found.\nerror: file text"}' | hook log-failure
             got=$(stop done)
-            echo "$got" | jq -e '.decision == "block" and (.reason | contains("python3 a.py -> queue.Empty: no items\n") and contains("pip install p -> mod.Missing: no x\n") and contains("nix build -> error: builder failed\n") and contains("tool.sh -> disk quota exceeded\n") and contains("silent -> Exit code 4\n") and contains("unittest -> AssertionError: 1 != 2\n") and contains("npm install -> npm error code E404\n") and contains("cargo run -> index out of bounds\n") and contains("cargo build -> error[E0308]: mismatched types\n") and contains("cargo test -> left != right\n") and contains("nix build top -> error: Cannot build foo.drv.\n") and contains("grep --nope -> grep: unrecognized option --nope\n") and contains("bad syntax -> bash: -c: line 1: syntax error near") and contains("pytest slow -> Command timed out after 2m 0s\n") and contains("/e -> String not found.\n"))' > /dev/null
+            echo "$got" | jq -e '.decision == "block" and (.reason | contains("python3 a.py -> queue.Empty: no items\n") and contains("pip install p -> mod.Missing: no x\n") and contains("nix build -> error: builder failed\n") and contains("tool.sh -> disk quota exceeded\n") and contains("silent -> Exit code 4\n") and contains("unittest -> AssertionError: 1 != 2\n") and contains("npm install -> npm error code E404\n") and contains("cargo run -> index out of bounds\n") and contains("cargo build -> error[E0308]: mismatched types\n") and contains("cargo test -> left != right\n") and contains("nix build top -> error: Cannot build foo.drv.\n") and contains("grep --nope -> grep: unrecognized option --nope\n") and contains("bad syntax -> bash: -c: line 1: syntax error near") and contains("unit start -> Failed to start foo.service: not found.\n") and contains("pytest log -> FAILED t.py::test_a[a b] - AssertionError: 1 == 2\n") and contains("nix build retry -> error: Cannot build bar.drv.\n") and contains("pip wheel -> ModuleNotFoundError: No module named x\n") and contains("unittest diff -> AssertionError: a != b\n") and contains("pytest slow -> Command timed out after 2m 0s\n") and contains("/e -> String not found.\n"))' > /dev/null
 
             # Edits to a file already dirty, renames and commits are all listed.
             payload '{}' | hook round-start
@@ -518,6 +523,22 @@ in
             done
             stop done true > /dev/null
 
+            # Staging that repository lists it twice, and its files still count.
+            git init -q "$repo/fresh"
+            git -C "$repo/fresh" -c user.name=t -c user.email=t@t commit -q --allow-empty -m first
+            payload '{}' | hook round-start
+            echo x > "$repo/fresh/created.txt"
+            git -C "$repo" add fresh 2> /dev/null
+            stop 'Added created.txt.' | jq -e 'has("decision") | not' > /dev/null
+            git -C "$repo" rm -q -f --cached fresh
+            # A file it already had does not account for the staging.
+            payload '{}' | hook round-start
+            git -C "$repo" add fresh 2> /dev/null
+            stop 'Checked created.txt.' | jq -e '.decision == "block" and (.reason | contains("    fresh"))' > /dev/null
+            stop done true > /dev/null
+            git -C "$repo" rm -q -f --cached fresh
+            rm -rf "$repo/fresh"
+
             # Codex rounds are keyed by turn; a stop from another turn sees no snapshot.
             payload '{turn_id: "t1"}' | hook round-start
             echo turn > "$repo/turn.txt"
@@ -571,6 +592,40 @@ in
               fi
             done
 
+            # New files past the cap on untracked ones are not listed, so nobody is credited.
+            # The cap can be reached before or during the round, or by one directory.
+            for case in "501 t-" "497 t-" "201 t-dir/"; do
+              mkdir -p "$repo/sub/t-dir"
+              for i in $(seq "''${case% *}"); do : > "$repo/sub/''${case#* }$i"; done
+              payload '{}' | hook round-start
+              echo capped >> "$repo/sub/shared.txt"
+              edited other '{tool_name: "Edit", tool_input: {file_path: "sub/shared.txt"}}'
+              if [ "''${case#* }" = t-dir/ ]; then echo own > "$repo/sub/t-dir/zzz"; else echo own > "$repo/sub/zzz.txt"; fi
+              stop done | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null
+              stop done true > /dev/null
+              rm -r "$repo"/sub/t-*
+              rm -f "$repo/sub/zzz.txt"
+            done
+
+            # Before its first commit, a repository records submodules only in its index.
+            for made in nothing commit; do
+              git init -q "$PWD/unborn"
+              git init -q "$PWD/unborn/sub"
+              git -C unborn/sub -c user.name=t -c user.email=t@t commit -q --allow-empty -m first
+              git -C unborn add sub 2> /dev/null
+              jq -nc --arg cwd "$PWD/unborn" '{session_id: "s", cwd: $cwd}' | hook round-start
+              echo x > unborn/sub/shared.txt
+              jq -nc --arg cwd "$PWD/unborn" '{session_id: "other", cwd: $cwd, tool_name: "Edit", tool_input: {file_path: "sub/shared.txt"}}' | hook log-edit
+              [ "$made" = nothing ] || git -C unborn -c user.name=t -c user.email=t@t commit -q -m first
+              got=$(jq -nc --arg cwd "$PWD/unborn" '{session_id: "s", cwd: $cwd, last_assistant_message: "done"}' | hook round-end)
+              if [ "$made" = nothing ]; then
+                echo "$got" | jq -e '(has("decision") | not) and (.systemMessage | contains("  sub"))' > /dev/null
+              else
+                echo "$got" | jq -e '.decision == "block" and (.reason | contains("    sub"))' > /dev/null
+              fi
+              rm -rf unborn
+            done
+
             # A mode change after that edit is this session's to account for.
             payload '{}' | hook round-start
             echo script >> "$repo/theirs.txt"
@@ -595,6 +650,14 @@ in
             echo linked >> "$repo/target.txt"
             edited other '{tool_name: "Edit", tool_input: {file_path: "link.txt"}}'
             stop done | jq -e '(has("decision") | not) and (.systemMessage | contains("target.txt"))' > /dev/null
+
+            # The link itself is not, so one this session made stays its own to account for.
+            payload '{}' | hook round-start
+            ln -sfn theirs.txt "$repo/link.txt"
+            echo relinked >> "$repo/theirs.txt"
+            edited other '{tool_name: "Edit", tool_input: {file_path: "link.txt"}}'
+            stop done | jq -e '.decision == "block" and (.reason | contains("    link.txt")) and (.reason | contains("    theirs.txt") | not)' > /dev/null
+            stop done true > /dev/null
 
             # A log whose file time lags its entries by a few milliseconds still counts.
             payload '{}' | hook round-start
