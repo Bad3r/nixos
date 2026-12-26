@@ -108,6 +108,7 @@ submodule_history() {
 			# Git cannot read it while HEAD names a branch without commits, and
 			# then git log fails too.
 			# It ignores a reflog that it cannot open.
+			[[ ! -e ${git_dir}/logs || (-d ${git_dir}/logs && -x ${git_dir}/logs) ]] || exit 1
 			[[ ! -e ${git_dir}/logs/HEAD || (-f ${git_dir}/logs/HEAD && -r ${git_dir}/logs/HEAD) ]] || exit 1
 			mapfile -t commits < <(git reflog show --format=%H HEAD --)
 			# Tags of the remote can be on none of its branches. Without an answer
@@ -118,8 +119,13 @@ submodule_history() {
 					cut -f1 | git cat-file --batch-check='%(objectname)' | sed '/ missing$/d')
 			fi
 			git log --format="unpushed commit in ${name}: %h %s" \
-				--branches --tags HEAD "${commits[@]}" --not --remotes "${pushed_tags[@]}" -- &&
-				git stash list --format="stash in ${name}: %gs"
+				--exclude=refs/stash --all HEAD "${commits[@]}" --not --remotes "${pushed_tags[@]}" -- || exit 1
+			stashes="$(git stash list --format="stash in ${name}: %gs")" || exit 1
+			# The list comes from the reflog, which can be gone while the stash is not.
+			if [[ -z ${stashes} ]] && git show-ref --verify --quiet refs/stash; then
+				stashes="$(git log -1 --format="stash in ${name}: %s" refs/stash --)" || exit 1
+			fi
+			[[ -z ${stashes} ]] || printf '%s\n' "${stashes}"
 		) || printf 'unreadable history in %s\n' "${name}"
 	done
 }

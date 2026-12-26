@@ -206,7 +206,7 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 	git -C "${submodule_source}" checkout -q -
 	add_submodule "${repo}" "${submodule_source}"
 
-	for kind in commit left-commit tag-commit unreadable-reflog-commit deinit-commit orphan-commit unreadable-commit stash unreadable-tree; do
+	for kind in commit left-commit tag-commit unreadable-reflog-commit unreadable-logs-commit deinit-commit orphan-commit unreadable-commit stash expired-stash archived-stash unreadable-tree; do
 		git -C "${repo}" worktree add -q -b "unpushed-${kind}" "${worktree}"
 		git -C "${worktree}" -c protocol.file.allow=always submodule update -q --init --recursive
 		git -C "${sub}" config user.email tests@example.invalid
@@ -218,13 +218,13 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 			parent="$(git -C "${sub}" rev-parse HEAD:)"
 			rm "${sub_git}/objects/${parent:0:2}/${parent:2}"
 			message="unreadable submodule status"
-		elif [[ ${kind} != stash ]]; then
+		elif [[ ${kind} != *stash ]]; then
 			# A message of its own keeps the hash different from the pushed ones.
 			commit_all "${sub}" "only copy, ${kind}"
 			commit="$(git -C "${sub}" rev-parse HEAD)"
 			commit_all "${worktree}" "bump submodule"
 			# A branch switch moves the submodule's detached HEAD to another pin.
-			if [[ ${kind} == left-commit || ${kind} == tag-commit || ${kind} == unreadable-reflog-commit ]]; then
+			if [[ ${kind} == left-commit || ${kind} == tag-commit || ${kind} == unreadable-reflog-commit || ${kind} == unreadable-logs-commit ]]; then
 				git -C "${worktree}" checkout -q HEAD~
 				git -C "${worktree}" submodule update -q
 				if [[ ${kind} == tag-commit ]]; then
@@ -234,6 +234,10 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 					# The build user could be root, who reads any file.
 					rm "${sub_git}/logs/HEAD"
 					mkdir "${sub_git}/logs/HEAD"
+					message="unreadable history in deps/sub"
+				elif [[ ${kind} == unreadable-logs-commit ]]; then
+					rm -r "${sub_git}/logs"
+					: >"${sub_git}/logs"
 					message="unreadable history in deps/sub"
 				fi
 			elif [[ ${kind} == deinit-commit ]]; then
@@ -252,6 +256,14 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 		else
 			git -C "${sub}" stash push -q -m "only copy"
 			message="stash in deps/sub: .*only copy"
+			if [[ ${kind} == expired-stash ]]; then
+				git -C "${sub}" reflog expire --expire=now refs/stash
+			elif [[ ${kind} == archived-stash ]]; then
+				# The ref that prune-old-stashes keeps.
+				git -C "${sub}" update-ref refs/stash-archive/2026-01-01/only-copy 'stash@{0}'
+				git -C "${sub}" stash drop -q
+				message="unpushed commit in deps/sub: .*only copy"
+			fi
 		fi
 
 		if (cd "${repo}" && "${SUT}" "${worktree}") 2>"${stderr_file}"; then
