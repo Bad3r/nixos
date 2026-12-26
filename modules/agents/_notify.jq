@@ -1,6 +1,7 @@
 # Toast helpers shared by the Codex notify program and the Claude Code notify hook.
-# The body takes markup; the summary is plain text.
-def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+# The body takes markup, and notify-send decodes backslash escapes in it; the
+# summary is plain text.
+def esc: gsub("\\\\"; "\\\\") | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
 def clip($n): if length > $n then .[:$n - 1] + "…" else . end;
 def text: if type == "string" then . else "" end;
 # $app plus the payload's working directory name.
