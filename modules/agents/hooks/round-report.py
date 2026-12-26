@@ -42,19 +42,25 @@ UNTRACKED_DIR_CAP = 200
 UNTRACKED_CAP = 500
 PORCELAIN_PREFIX = 3
 GIT = r"git(?:\s+(?:-[Cc]\s+\S+|-(?![Cc]\s)\S+))*\s+"
-# Exit statuses that are these commands' documented answer, not an error, when
-# they run last: no match, differs, not found, not enabled, checks pending.
-# An inactive unit (systemctl exit 3) is left out, since it may have failed.
+# Exit statuses that are these commands' documented answer, not an error: no
+# match, differs, not found, checks pending. systemctl's are left out, since a
+# failed unit or an unreachable manager can exit with the same status.
 ANSWERS = {
-    status: re.compile(rf"(?:^|[|;&]\s*)(?:{'|'.join(commands)})(?:\s|$)[^|;&]*$")
-    for status, commands in {
-        1: (
-            r"grep|rg|egrep|fgrep|diff|cmp|test|\[|pgrep|which|command\s+-v",
-            rf"{GIT}(?:diff|grep|check-ignore|merge-base\s+--is-ancestor)",
-            r"systemctl(?:\s+-\S+)*\s+is-(?:enabled|failed)",
-        ),
-        8: (r"gh\s+pr\s+checks",),
-    }.items()
+    1: (
+        r"grep|rg|egrep|fgrep|diff|cmp|test|\[|pgrep|which|command\s+-v"
+        rf"|{GIT}(?:diff|grep|check-ignore|merge-base\s+--is-ancestor)"
+    ),
+    8: r"gh\s+pr\s+checks",
+}
+# The answer has to come from the last command. After "&&" the status may be an
+# earlier command's, so everything joined that way must be setup or an answer too.
+SETUP = r"cd|pushd|echo|printf|export|set|true"
+ANSWERED = {
+    status: re.compile(
+        rf"(?:^|[|;]|(?<!&)&(?!&))\s*(?:(?:{SETUP}|{commands})(?:\s[^|;&]*)?&&\s*)*"
+        rf"(?:{commands})(?:\s|$)[^|;&]*$",
+    )
+    for status, commands in ANSWERS.items()
 }
 # One piece of shell code. An unclosed quote runs to the end, as in bash.
 SHELL_TOKEN = re.compile(
@@ -549,7 +555,7 @@ def log_failure(payload: Json) -> Json | None:
     last_command = REDIRECT.sub("", (shell_code(command)[0].strip().splitlines() or [""])[-1])
     exit_match = re.match(r"Exit code (\d+)", error)
     status = int(exit_match.group(1)) if exit_match else None
-    answer = ANSWERS.get(status) if status is not None else None
+    answer = ANSWERED.get(status) if status is not None else None
     # A command's error follows its other output; any other tool leads with it.
     detail = error_line(error.partition("\n")[2]) if exit_match else first_line(error)
     entry = {
