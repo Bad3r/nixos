@@ -256,6 +256,7 @@ test_removes_branch_behind_its_upstream() {
 	make_fixture behind
 	wt="${root}/proj/feat-gamma"
 	add_worktree_branch feat/gamma "${wt}"
+	git -C "${wt}" commit -q --allow-empty -m "commit on the branch"
 	git -C "${wt}" commit -q --allow-empty -m "commit added on the remote"
 	git -C "${wt}" push -q origin feat/gamma
 	git -C "${wt}" reset -q --hard HEAD^
