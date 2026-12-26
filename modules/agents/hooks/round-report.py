@@ -43,20 +43,23 @@ PORCELAIN_PREFIX = 3
 NO_MATCH = re.compile(
     r"(?:^|[|;&]\s*)(?:grep|rg|egrep|fgrep|diff|test|\[|git\s+(?:diff|grep))(?:\s|$)[^|;&]*$",
 )
-# Shell text whose characters are not operators, in the order bash reads them.
-# Possessive groups keep an unclosed quote from backtracking.
-SHELL_TEXT = re.compile(
+# One piece of shell code. An unclosed quote runs to the end, as in bash.
+SHELL_TOKEN = re.compile(
     r"""
-    (?P<continuation>\\\n)
-    | \\.
-    | \$'(?:\\.|[^'\\])*+'
-    | '[^']*+'
-    | "(?:\\.|\$\([^()]*+\)|[^"\\])*+"
-    | (?P<comment>(?<!\S)\#[^\n]*+)
-    | (?<!<)<<(?P<tabs>-?)[ \t]*(?P<quote>['"]?)(?P<tag>\w+)(?P=quote)
-      (?P<rest>[^\n]*+)\n(?:[^\n]*+\n)*?(?(tabs)\t*)(?P=tag)(?=\n|\Z)
+    (?P<dropped>\\\n | (?<!\S)\#[^\n]*)
+    | (?P<masked>\\. | \$'(?:\\.|[^'\\])*+(?:'|\Z) | '[^']*(?:'|\Z))
+    | (?P<heredoc>(?<!<)<<(?P<tabs>-?)[ \t]*\\?(?P<quote>['"]?)(?P<tag>[A-Za-z_][\w.-]*)(?P=quote))
+    | (?P<quoted>")
+    | (?P<substitution>\$\()
+    | (?P<newline>\n)
+    | (?P<code>.)
     """,
     re.VERBOSE | re.DOTALL,
+)
+# The rest of a double-quoted string, up to its end or its next command substitution.
+QUOTED_TEXT = re.compile(
+    r'(?:\\.|\$(?!\()|[^"\\$])*+(?:(?P<substitution>\$\()|"|\\?\Z)',
+    re.DOTALL,
 )
 REDIRECT = re.compile(r"(?<!\d)\d{0,4}>&\d+|&>")
 ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
@@ -464,15 +467,53 @@ def tool_command(tool_input: object) -> str:
     return ""
 
 
-def shell_syntax(command: str) -> str:
-    """The command with its quoted text masked and its comments and heredoc bodies dropped."""
+def quoted_end(text: str, pos: int) -> int:
+    """The position after the double-quoted string whose text starts at pos."""
+    while match := QUOTED_TEXT.match(text, pos):
+        pos = match.end()
+        if not match["substitution"]:
+            break
+        _, pos = shell_code(text, pos, nested=True)
+    return pos
 
-    def mask(match: re.Match[str]) -> str:
-        if match["continuation"] or match["comment"]:
-            return ""
-        return f"_{shell_syntax(match['rest'])}" if match["tag"] else "_"
 
-    return SHELL_TEXT.sub(mask, command)
+def heredoc_end(text: str, pos: int, heredoc: re.Match[str]) -> int:
+    """The position after a heredoc body that starts at pos, or pos when nothing ends it."""
+    indent = r"\t*" if heredoc["tabs"] else ""
+    end = re.compile(rf"^{indent}{re.escape(heredoc['tag'])}$", re.MULTILINE).search(text, pos)
+    return end.end() if end else pos
+
+
+def shell_code(text: str, pos: int = 0, *, nested: bool = False) -> tuple[str, int]:
+    """The shell code from pos, and where it ends: at its closing parenthesis when nested.
+
+    Quoted text and command substitutions become "_"; comments and heredoc
+    bodies are dropped, so any operator left belongs to the code itself.
+    """
+    code: list[str] = []
+    heredocs: list[re.Match[str]] = []
+    depth = 0
+    while match := SHELL_TOKEN.match(text, pos):
+        pos = match.end()
+        piece = match[0]
+        if match["code"]:
+            depth += (piece == "(") - (piece == ")")
+            if nested and depth < 0:
+                break
+        elif match["newline"]:
+            for heredoc in heredocs:
+                pos = heredoc_end(text, pos, heredoc)
+            heredocs.clear()
+        else:
+            piece = "" if match["dropped"] else "_"
+            if match["heredoc"]:
+                heredocs.append(match)
+            elif match["quoted"]:
+                pos = quoted_end(text, pos)
+            elif match["substitution"]:
+                _, pos = shell_code(text, pos, nested=True)
+        code.append(piece)
+    return "".join(code), pos
 
 
 def log_failure(payload: Json) -> Json | None:
@@ -483,7 +524,7 @@ def log_failure(payload: Json) -> Json | None:
     error = str(payload.get("error") or "")
     tool_input: object = payload.get("tool_input")
     command = tool_command(tool_input)
-    last_command = REDIRECT.sub("", (shell_syntax(command).strip().splitlines() or [""])[-1])
+    last_command = REDIRECT.sub("", (shell_code(command)[0].strip().splitlines() or [""])[-1])
     exit_match = re.match(r"Exit code (\d+)", error)
     # A command's error follows its other output; any other tool leads with it.
     detail = error_line(error.partition("\n")[2]) if exit_match else first_line(error)
