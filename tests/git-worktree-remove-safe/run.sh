@@ -206,7 +206,7 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 	git -C "${submodule_source}" checkout -q -
 	add_submodule "${repo}" "${submodule_source}"
 
-	for kind in commit left-commit tag-commit unreadable-reflog-commit unreadable-logs-commit deinit-commit orphan-commit unreadable-commit stash expired-stash archived-stash unreadable-tree; do
+	for kind in commit left-commit tag-commit unreadable-reflog-commit unreadable-logs-commit deinit-commit orphan-commit unreadable-commit stash expired-stash archived-stash broken-stash unreadable-tree; do
 		git -C "${repo}" worktree add -q -b "unpushed-${kind}" "${worktree}"
 		git -C "${worktree}" -c protocol.file.allow=always submodule update -q --init --recursive
 		git -C "${sub}" config user.email tests@example.invalid
@@ -263,6 +263,10 @@ test_refuses_unpushed_submodule_commits_and_stashes() {
 				git -C "${sub}" update-ref refs/stash-archive/2026-01-01/only-copy 'stash@{0}'
 				git -C "${sub}" stash drop -q
 				message="unpushed commit in deps/sub: .*only copy"
+			elif [[ ${kind} == broken-stash ]]; then
+				# A crash can leave an empty file.
+				: >"${sub_git}/refs/stash"
+				message="unreadable history in deps/sub"
 			fi
 		fi
 

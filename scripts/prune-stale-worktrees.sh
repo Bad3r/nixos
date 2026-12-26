@@ -484,8 +484,11 @@ submodule_history() (
 		--exclude=refs/stash --exclude='refs/remotes/*' --all "${commits[@]}" --not --remotes -- || return 1
 	stashes="$(git stash list --format="stash in $2: %gs")" || return 1
 	# The list comes from the reflog, which can be gone while the stash is not.
+	# A broken ref reads like a missing one.
 	if [[ -z ${stashes} ]] && git show-ref --verify --quiet refs/stash; then
 		stashes="$(git log -1 --format="stash in $2: %s" refs/stash --)" || return 1
+	elif [[ -z ${stashes} && (-e $1/refs/stash || -e $1/logs/refs/stash) ]]; then
+		return 1
 	fi
 	[[ -z ${stashes} ]] || printf '%s\n' "${stashes}"
 )

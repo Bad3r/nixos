@@ -135,8 +135,11 @@ submodule_history() {
 				--exclude=refs/stash --all HEAD "${commits[@]}" --not --remotes "${pushed_tags[@]}" -- || exit 1
 			stashes="$(git stash list --format="stash in ${name}: %gs")" || exit 1
 			# The list comes from the reflog, which can be gone while the stash is not.
+			# A broken ref reads like a missing one.
 			if [[ -z ${stashes} ]] && git show-ref --verify --quiet refs/stash; then
 				stashes="$(git log -1 --format="stash in ${name}: %s" refs/stash --)" || exit 1
+			elif [[ -z ${stashes} && (-e ${git_dir}/refs/stash || -e ${git_dir}/logs/refs/stash) ]]; then
+				exit 1
 			fi
 			[[ -z ${stashes} ]] || printf '%s\n' "${stashes}"
 		) || printf 'unreadable history in %s\n' "${name}"

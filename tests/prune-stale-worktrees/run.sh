@@ -564,7 +564,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 	git -C "${repo}" commit -q -m "add submodule"
 	git -C "${repo}" push -q origin main
 
-	for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable no-reflog merge-autostash pushed; do
+	for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash pushed; do
 		wt="${root}/proj/feat-sub-${kind}"
 		add_worktree_branch "feat/sub-${kind}" "${wt}"
 		git -C "${wt}" -c protocol.file.allow=always submodule update -q --init
@@ -590,10 +590,12 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			rm "${sub_git}/logs/HEAD"
 			mkdir "${sub_git}/logs/HEAD"
 			;;
-		stash | expired-stash | archived)
+		stash | expired-stash | broken-stash | archived)
 			printf '%s\n' secret >"${sub}/file"
 			git -C "${sub}" stash push -q --include-untracked -m "only copy"
 			[[ ${kind} != expired-stash ]] || git -C "${sub}" reflog expire --expire=now refs/stash
+			# A crash can leave an empty file.
+			[[ ${kind} != broken-stash ]] || : >"${sub_git}/refs/stash"
 			if [[ ${kind} == archived ]]; then
 				# The ref that prune-old-stashes keeps.
 				git -C "${sub}" update-ref refs/stash-archive/20260101/only-copy 'stash@{0}'
@@ -621,7 +623,7 @@ test_missing_worktree_with_unpushed_submodule_history_is_kept() {
 			run_sut "${out}" --root "${root}" --repo "${repo}" "${mode}"
 			[[ ${sut_status} -eq 2 ]] || fail "missing-sub: expected exit 2, got ${sut_status}" "${out}"
 		fi
-		for kind in commit left-commit tagged named-objects unborn stash expired-stash archived unreadable no-reflog merge-autostash; do
+		for kind in commit left-commit tagged named-objects unborn stash expired-stash broken-stash archived unreadable no-reflog merge-autostash; do
 			assert_contains "${out}" "branch=feat/sub-${kind} .*state=skipped reason=unpushed-submodule" "missing-sub ${mode}"
 			assert_branch_exists "feat/sub-${kind}" "missing-sub ${mode}"
 		done
