@@ -63,7 +63,8 @@ def package_lock(path: Path) -> Generator[None]:
             msg = (
                 f"An earlier update of {path} was killed or could not restore the file. "
                 f"The old contents are in {backup}. Move that file back over {path.name}, "
-                "or delete it to keep the current contents, then run this again."
+                "then run this again. Delete it only if you fixed the current contents "
+                "yourself, which can have an unbuilt version or a placeholder hash."
             )
             raise UnfinishedUpdateError(msg)
         _locked.add(directory)
