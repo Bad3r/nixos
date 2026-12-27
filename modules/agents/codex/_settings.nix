@@ -127,7 +127,7 @@ let
     };
 
     memories = {
-      version = "v1";
+      version = "v2";
       dual_write = true;
       use_memories = true;
       generate_memories = true;
