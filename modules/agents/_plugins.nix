@@ -19,24 +19,19 @@ in
   };
   "clangd-lsp@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
     program = "clangd";
   };
   "claude-code-setup@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
   };
   "cloudflare@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
   };
   "code-review@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
   };
   "csharp-lsp@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
     program = "csharp-ls";
   };
   "frontend-design@claude-plugins-official" = {
@@ -44,36 +39,29 @@ in
   };
   "gopls-lsp@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
     program = "gopls";
   };
   "jdtls-lsp@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
     program = "jdt-language-server";
   };
   "lua-lsp@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
     program = "lua-language-server";
   };
   "php-lsp@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
     program = "intelephense";
   };
   "pr-review-toolkit@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
   };
   "pyright-lsp@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
     program = "pyright";
   };
   "rust-analyzer-lsp@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
     program = "rust-analyzer";
   };
   "superpowers@claude-plugins-official" = {
@@ -85,7 +73,6 @@ in
   };
   "typescript-lsp@claude-plugins-official" = {
     claude-code = true;
-    codex = true;
     program = "typescript-language-server";
   };
   # Both local plugins use the Claude Code TypeScript hook API, so Codex has no

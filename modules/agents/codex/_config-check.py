@@ -73,6 +73,11 @@ def check_desktop_switch() -> None:
     desktop = read_config(desktop_base)
     markets = {"openai-bundled", "openai-primary-runtime"}
     require(
+        condition="claude-plugins-official" not in config.get("marketplaces", {})
+        and not any(key.endswith("@claude-plugins-official") for key in config["plugins"]),
+        message="The Codex config must omit the Claude Code marketplace and its plugins",
+    )
+    require(
         condition=desktop["plugins"]["unified-computer-use@openai-bundled"]["enabled"]
         and desktop["plugins"]["documents@openai-primary-runtime"]["enabled"],
         message="Both desktop marketplaces must supply enabled plugins",
