@@ -126,6 +126,13 @@ let
       runtime_metrics = telemetry.enabled;
     };
 
+    skills.config = [
+      {
+        name = "create-statusline";
+        enabled = false;
+      }
+    ];
+
     memories = {
       version = "v1";
       dual_write = true;
