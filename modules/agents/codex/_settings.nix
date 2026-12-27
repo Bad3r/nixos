@@ -133,6 +133,22 @@ let
       }
     ];
 
+    # Disable unused cloud connectors and first-party apps in Codex and ChatGPT Desktop.
+    apps = {
+      # Disconnected third-party synthetic links still advertised by codex_apps
+      "asdk_app_69a089a326dc8191b32a3f2553f5be2c".enabled = false; # Linear
+      "asdk_app_6a83901dde988191b3f3cefdcc19acfa".enabled = false; # Atlassian
+      # Removed or disabled third-party connectors
+      "asdk_app_6a64a3fb52e08191bc12c9bd0ecb3978".enabled = false; # DNS Inspector
+      "asdk_app_69d66f1e2abc8191b041e1dd10105a3e".enabled = false; # Tally
+      "connector_6a99cb684648819088fe4d6a0e373614".enabled = false; # iCloud Calendar
+      "asdk_app_6982856578088191a6cf4a963662adf0".enabled = false; # Indeed Job Search
+      # Disabled first-party implicit apps
+      "connector_openai_chatgpt_pets".enabled = false; # Pets
+      "connector_openai_safety_settings".enabled = false; # Safety Settings
+      "connector_openai_hotline".enabled = false; # Hotline
+    };
+
     memories = {
       version = "v2";
       # dual_write = true;
