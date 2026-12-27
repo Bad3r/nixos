@@ -22,7 +22,7 @@ Keep credentials in runtime secrets or Codex's login store because Nix configura
 ## Plugin selection
 
 The [shared plugin catalog](../../../modules/agents/_plugins.nix) lists the defaults for Codex and Claude Code and the host program each plugin needs.
-Set either client's flag in a host module to override its default.
+Set client flag in a host module to override its default.
 Disable a bundled Codex plugin in a host module.
 
 ```nix
@@ -32,7 +32,6 @@ programs.codex.extended.plugins."chrome@openai-bundled" = false;
 An enabled client requests the plugin's `program` dependency when its plugin flag is `true`.
 A `false` flag disables a plugin explicitly, and `null` omits the entry.
 Disabling a plugin's `app` dependency omits the entry regardless of the client flag.
-Manage plugins from `claude-plugins-official` and `nixos-local` through [Claude Code](../claude-code/skill-providers.md).
 
 ## Terminal appearance
 
