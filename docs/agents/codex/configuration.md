@@ -22,18 +22,16 @@ Keep credentials in runtime secrets or Codex's login store because Nix configura
 ## Plugin selection
 
 The [shared plugin catalog](../../../modules/agents/_plugins.nix) lists the defaults for Codex and Claude Code and the host program each plugin needs.
-Set either client's flag in a host module to override its default.
-For example, these settings enable the TypeScript plugin only in Codex.
+Set client flag in a host module to override its default.
+Disable a bundled Codex plugin in a host module.
 
 ```nix
-programs.codex.extended.plugins."typescript-lsp@claude-plugins-official" = true;
-programs.claude-code.extended.plugins."typescript-lsp@claude-plugins-official" = false;
+programs.codex.extended.plugins."chrome@openai-bundled" = false;
 ```
 
 An enabled client requests the plugin's `program` dependency when its plugin flag is `true`.
 A `false` flag disables a plugin explicitly, and `null` omits the entry.
 Disabling a plugin's `app` dependency omits the entry regardless of the client flag.
-Codex does not register the `nixos-local` marketplace, because the hooks of its browser and Kagi plugins require Claude Code.
 
 ## Terminal appearance
 
