@@ -90,6 +90,7 @@ in
   "browser@openai-bundled" = chatgptPlugin;
   "chrome@openai-bundled" = chatgptPlugin;
   "codex-app-tools@openai-bundled" = chatgptPlugin;
+  "plan@openai-bundled" = chatgptPlugin;
   "unified-computer-use@openai-bundled" = chatgptPlugin;
   "visualize@openai-bundled" = chatgptPlugin;
   "documents@openai-primary-runtime" = chatgptPlugin;

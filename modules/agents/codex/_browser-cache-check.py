@@ -60,8 +60,8 @@ for path in (service, modules / "@oai/browser-desktop/scripts/browser-service.mj
     path.touch()
 
 plugins = []
-for name in ("browser", "chrome", "unified-computer-use", "codex-app-tools", "visualize"):
-    release = "2.3.4" if name == "visualize" else version
+for name in ("browser", "chrome", "unified-computer-use", "codex-app-tools", "plan", "visualize"):
+    release = "2.3.4" if name in {"plan", "visualize"} else version
     metadata = {"name": name, "version": release}
     plugins.append(metadata)
     for directory in (resources / "plugins/openai-bundled/plugins" / name, cache / name / release):
