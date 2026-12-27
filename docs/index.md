@@ -346,17 +346,6 @@
 - [agents/antigravity-cli/configuration.md](agents/antigravity-cli/configuration.md)
   - Declarative settings, permissions, plugins, MCP merging, controlled shell, and activation cleanup for Antigravity CLI and Hub.
 
-### Claude Code
-
-- [agents/claude-code/skill-providers.md](agents/claude-code/skill-providers.md)
-  - Declarative ownership and default availability for Claude Code skill providers.
-- [agents/claude-code/skills.md](agents/claude-code/skills.md)
-  - Technical manual for SKILL.md files covering frontmatter fields, invocation methods, execution lifecycle, and best practices.
-- [agents/claude-code/writing-CLAUDE.md](agents/claude-code/writing-CLAUDE.md)
-  - How to write CLAUDE.md files: persistent, always-active agent instructions loaded at session start.
-- [agents/claude-code/scratchpad.md](agents/claude-code/scratchpad.md)
-  - scratchpad
-
 ### Codex
 
 - [agents/codex/configuration.md](agents/codex/configuration.md)
