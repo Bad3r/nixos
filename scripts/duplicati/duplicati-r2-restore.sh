@@ -415,11 +415,6 @@ export AUTH_USERNAME="$AWS_ACCESS_KEY_ID" AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
 # Use the env var: cmdline args are world-readable via /proc/<pid>/cmdline.
 export DUPLICATI_PASSPHRASE PASSPHRASE="$DUPLICATI_PASSPHRASE"
 
-endpoint_host="${R2_S3_ENDPOINT:-}"
-if [[ -z $endpoint_host && -n ${R2_ACCOUNT_ID:-} ]]; then
-	endpoint_host="${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-fi
-
 _duplicati_trim_ws() {
 	local LC_ALL=C
 	local raw=$1
@@ -427,6 +422,12 @@ _duplicati_trim_ws() {
 	raw="${raw%"${raw##*[^ $'\t']}"}"
 	printf '%s' "$raw"
 }
+
+endpoint_host=$(_duplicati_trim_ws "${R2_S3_ENDPOINT:-}")
+r2_account_id=$(_duplicati_trim_ws "${R2_ACCOUNT_ID:-}")
+if [[ -z $endpoint_host && -n $r2_account_id ]]; then
+	endpoint_host="$r2_account_id.r2.cloudflarestorage.com"
+fi
 
 trimmed_endpoint_url=$(_duplicati_trim_ws "${R2_S3_ENDPOINT_URL:-}")
 if [[ -n $trimmed_endpoint_url ]]; then

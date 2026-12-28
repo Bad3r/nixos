@@ -263,15 +263,8 @@ def load_env_file(path: str) -> dict[str, str]:
                 m = _DOTENV_RE.match(line)
                 if not m:
                     continue
-                key, raw_value = m.group(1), m.group(2)
-                stripped_value = raw_value.strip()
-                if (stripped_value.startswith('"') and stripped_value.endswith('"')) or (
-                    stripped_value.startswith("'") and stripped_value.endswith("'")
-                ):
-                    value = stripped_value[1:-1]
-                else:
-                    value = stripped_value
-                env[key] = value
+                # The backup units take values literally, so a passphrase keeps quotes and blanks.
+                env[m.group(1)] = m.group(2)
     finally:
         if fd != -1:
             os.close(fd)
@@ -418,18 +411,20 @@ def _resolve_endpoint_url(env: dict[str, str]) -> str | None:
     """Return the endpoint that the backup units write to.
 
     Priority: ``R2_S3_ENDPOINT`` hostname -> the host derived from
-    ``R2_ACCOUNT_ID`` -> ``R2_S3_ENDPOINT_URL``. Returns None only when none of
-    the three are set, in which case the caller surfaces a missing-credential
-    error.
+    ``R2_ACCOUNT_ID`` -> ``R2_S3_ENDPOINT_URL`` -> ``AWS_ENDPOINT_URL``. Returns
+    None only when all four are unset or blank, in which case the caller
+    surfaces a missing-credential error.
     """
-    host = env.get("R2_S3_ENDPOINT")
+    host = env.get("R2_S3_ENDPOINT", "").strip()
     if host:
-        host = re.sub(r"^https?://", "", host.strip(), flags=re.IGNORECASE).rstrip("/")
+        host = re.sub(r"^https?://", "", host, flags=re.IGNORECASE).rstrip("/")
         return f"https://{host}"
-    account = env.get("R2_ACCOUNT_ID")
+    account = env.get("R2_ACCOUNT_ID", "").strip()
     if account:
         return f"https://{account}.r2.cloudflarestorage.com"
-    return env.get("R2_S3_ENDPOINT_URL") or None
+    return (
+        env.get("R2_S3_ENDPOINT_URL", "").strip() or env.get("AWS_ENDPOINT_URL", "").strip() or None
+    )
 
 
 def resolve_bucket_layout(

@@ -311,7 +311,7 @@ def check_env_acl_group_grant_rejected(work: Path) -> None:
         extract_mod.os.getxattr = real_getxattr
 
 
-def check_env_unquoted_values_strip_padding(work: Path) -> None:
+def check_env_values_are_literal(work: Path) -> None:
     env_file = work / "whitespace.env"
     env_file.write_text(
         (
@@ -326,10 +326,10 @@ def check_env_unquoted_values_strip_padding(work: Path) -> None:
 
     env = load_env_file(str(env_file))
 
-    assert env["DUPLICATI_PASSPHRASE"] == "secret"
-    assert env["R2_S3_ENDPOINT_URL"] == "https://abc.r2.example.com"
-    assert env["DOUBLE_QUOTED"] == " spaced "
-    assert env["SINGLE_QUOTED"] == " padded "
+    assert env["DUPLICATI_PASSPHRASE"] == "secret   "
+    assert env["DOUBLE_QUOTED"] == '" spaced "'
+    assert env["SINGLE_QUOTED"] == "' padded '"
+    assert _resolve_endpoint_url(env) == "https://abc.r2.example.com"
 
 
 def check_endpoint_host_strips_pasted_scheme() -> None:
@@ -396,10 +396,14 @@ def check_interrupt_ends_the_process_by_signal(work: Path) -> None:
 
 
 def check_endpoint_order_matches_backups() -> None:
-    env = {"R2_S3_ENDPOINT_URL": "https://url.example.com"}
     assert _resolve_endpoint_url({}) is None
+    env = {"R2_S3_ENDPOINT": " ", "R2_ACCOUNT_ID": " ", "R2_S3_ENDPOINT_URL": " "}
+    assert _resolve_endpoint_url(env) is None
+    env["AWS_ENDPOINT_URL"] = "https://aws.example.com "
+    assert _resolve_endpoint_url(env) == "https://aws.example.com"
+    env["R2_S3_ENDPOINT_URL"] = "https://url.example.com"
     assert _resolve_endpoint_url(env) == "https://url.example.com"
-    env["R2_ACCOUNT_ID"] = "account"
+    env["R2_ACCOUNT_ID"] = "account "
     assert _resolve_endpoint_url(env) == "https://account.r2.cloudflarestorage.com"
     env["R2_S3_ENDPOINT"] = "host.example.com"
     assert _resolve_endpoint_url(env) == "https://host.example.com"
@@ -943,7 +947,7 @@ def main(argv: list[str] | None = None) -> int:
     check_env_mode_group_grant_rejected(args.work)
     check_env_acl_mask_allows_named_user_read(args.work)
     check_env_acl_group_grant_rejected(args.work)
-    check_env_unquoted_values_strip_padding(args.work)
+    check_env_values_are_literal(args.work)
     check_endpoint_host_strips_pasted_scheme()
     check_endpoint_order_matches_backups()
     check_interrupt_exits_and_ignores_later_signals()

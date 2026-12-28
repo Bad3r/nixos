@@ -419,13 +419,19 @@ class RestoreTests(unittest.TestCase):
                 "https://test-account.r2.cloudflarestorage.com",
             ),
             ("R2_S3_ENDPOINT=host.example", "host.example", "https://host.example"),
+            ("R2_S3_ENDPOINT=  host.example  ", "host.example", "https://host.example"),
+            (
+                "R2_ACCOUNT_ID=test-account  ",
+                "test-account.r2.cloudflarestorage.com",
+                "https://test-account.r2.cloudflarestorage.com",
+            ),
             (
                 "export AWS_ENDPOINT_URL=   https://aws.example   ",
                 "aws.example",
                 "https://aws.example",
             ),
         ):
-            self._write_settings("R2_S3_ENDPOINT_URL=   ", fallback_line)
+            self._write_settings("R2_S3_ENDPOINT=   ", "R2_S3_ENDPOINT_URL=   ", fallback_line)
             self._restore()
             call = self._last_call()
             self.assertIn(f"&s3-server-name={expected_host}&", call["argv"][1])
