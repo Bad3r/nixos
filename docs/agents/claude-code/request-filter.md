@@ -2,25 +2,18 @@
 
 [The Claude Code modules](../../../modules/agents/claude-code/home.nix) send Claude Code's traffic through a local mitmproxy, `claude-code-filter`.
 The filter refuses the device check path and passes every other request through.
-That path was not found in Claude Code 2.1.358, so the filter is a precaution.
+The filter is a precaution: Claude Code may not use that path.
 
 `programs.claude-code.extended.requestFilter.enable = false` turns it off without affecting [the desktop app's filter](../../apps/claude-desktop/README.md).
 
 ## What goes through it
 
 The proxy settings reach every session through `settings.json`: the terminal launcher, background agents, and the copy that the desktop app runs.
-The filter decrypts five hosts, model requests and sign-in tokens included, and writes no request log:
-
-- `api.anthropic.com`
-- `mcp-proxy.anthropic.com`
-- `claude.ai`
-- `claude.com`
-- `platform.claude.com`
-
+The filter decrypts traffic to the hosts in `filterService`, model requests and sign-in tokens included, and writes no request log.
 Traffic to any other host passes through still encrypted.
 
 Shell commands, MCP servers from the shared registry, and the two web plugins do not trust the filter's certificate, so they start without the proxy settings.
-Other plugins and hooks inherit them, and fail to verify the five hosts.
+Other plugins and hooks inherit them, and fail to verify those hosts.
 
 Claude Code's own requests ignore a proxy set in the shell.
 Shell commands, registry MCP servers and the web plugins get it back in sessions that the `claude` launcher starts.
@@ -42,8 +35,12 @@ journalctl --user -u claude-code-filter
 
 ## Requests fail with a certificate error
 
-The filter replaces its certificate when it starts with less than 30 days left on it.
-Restart sessions that were already running, because they may still trust the old one.
+The filter checks its certificate only when it starts, and replaces one with less than 30 days left.
+Restart the filter in case the certificate expired while it ran, then restart the sessions, which may still trust the old one.
+
+```bash
+systemctl --user restart claude-code-filter
+```
 
 ## Requests fail after turning the filter off
 
