@@ -2,19 +2,25 @@
 
 [The app module](../../../modules/apps/claude-desktop.nix) starts the unmodified app with two privacy controls.
 
-## Device check filter
+## Request filter
 
-The web page and the app each post device details to one claude.ai path.
-A local mitmproxy answers that path with a refusal and passes every other request through.
-The page asks before it collects, so a refusal also stops the collection.
-A host block cannot do this, because the path shares its host with chat.
+A local mitmproxy refuses two sets of claude.ai paths and passes every other request through:
+
+- `device_check_token`, where the web page and the app each post device details.
+  The page asks before it collects, so a refusal also stops the collection.
+- Everything under `/api/landfill/`, where the app posts crash reports, error reports, and session records.
+  The app drops a refused report instead of queueing it.
+
+A host block cannot do this, because the paths share their host with chat.
 
 The filter reads claude.ai traffic in clear text, session cookie included, and writes no request log.
 Its root certificate is limited to `claude.ai`, its signing key is discarded, and only the app sees it.
 Anyone who can read the state folder can impersonate `claude.ai` to the app.
 
 The path match is the weak point: a renamed path passes unnoticed.
+Reports sent to other hosts pass too.
 Remote sessions may depend on a device check.
+Claude Code has [its own filter](../../agents/claude-code/request-filter.md).
 
 ### The app cannot load claude.ai
 

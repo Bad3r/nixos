@@ -346,6 +346,11 @@
 - [agents/antigravity-cli/configuration.md](agents/antigravity-cli/configuration.md)
   - Declarative settings, permissions, plugins, MCP merging, controlled shell, and activation cleanup for Antigravity CLI and Hub.
 
+### Claude Code
+
+- [agents/claude-code/request-filter.md](agents/claude-code/request-filter.md)
+  - The device check filter for Claude Code, the traffic it decrypts, what it does not stop, and recovery when requests fail.
+
 ### Codex
 
 - [agents/codex/configuration.md](agents/codex/configuration.md)
@@ -399,7 +404,7 @@
 ### Claude Desktop
 
 - [apps/claude-desktop/README.md](apps/claude-desktop/README.md)
-  - The device check filter, what its certificate exposes, recovery when claude.ai does not load, and the Global Privacy Control signal.
+  - The request filter for the device check and report paths, what its certificate exposes, recovery when claude.ai does not load, and the Global Privacy Control signal.
 
 ### Cloudflare
 

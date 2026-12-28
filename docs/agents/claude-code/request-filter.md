@@ -1,0 +1,43 @@
+# Claude Code Request Filter
+
+[The Claude Code modules](../../../modules/agents/claude-code/home.nix) send Claude Code's traffic through a local mitmproxy, `claude-code-filter`.
+The filter refuses the device check path and passes every other request through.
+That path was not found in Claude Code 2.1.358, so the filter is a precaution.
+
+`programs.claude-code.extended.requestFilter.enable = false` turns it off without affecting [the desktop app's filter](../../apps/claude-desktop/README.md).
+
+## What goes through it
+
+The proxy settings reach every session through `settings.json`: the terminal launcher, background agents, and the copy that the desktop app runs.
+The filter decrypts five hosts, model requests and sign-in tokens included, and writes no request log:
+
+- `api.anthropic.com`
+- `mcp-proxy.anthropic.com`
+- `claude.ai`
+- `claude.com`
+- `platform.claude.com`
+
+Traffic to any other host passes through still encrypted.
+
+Shell commands, MCP servers from the shared registry, and the two web plugins do not trust the filter's certificate, so they start without the proxy settings.
+Other plugins and hooks inherit them, and fail to verify the five hosts.
+
+A proxy set in the shell is replaced.
+
+## What it does not stop
+
+- The opaque `cch` field and the random device ID in model requests.
+- Trusted-device enrollment for Remote Control.
+- A device check under another path or host.
+
+## Requests fail with a refused connection
+
+Claude Code never falls back to a direct connection, Remote Control included.
+
+```bash
+systemctl --user status claude-code-filter
+journalctl --user -u claude-code-filter
+```
+
+A switch that turns the filter off also disconnects running sessions.
+Restart them to reconnect.

@@ -19,6 +19,7 @@
   claudeSettingsFile,
   claudeJsonConfigFile,
   stateFile,
+  filterUnit ? null,
 }:
 let
   applyConfig = pkgs.writeShellApplication {
@@ -167,7 +168,15 @@ in
 {
   inherit applyConfig replWallClockPatch telemetryGatesPatch;
   activation = {
-    claudeCodeSetup = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    # Running sessions pick up settings.json at once, so the filter it names must already answer.
+    # Without a user manager, as at boot, the unit starts with the login session.
+    claudeCodeSetup = lib.hm.dag.entryAfter [ "writeBoundary" "reloadSystemd" ] ''
+      ${lib.optionalString (filterUnit != null) ''
+        export XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+        if ${pkgs.systemd}/bin/systemctl --user show-environment >/dev/null 2>&1; then
+          run ${pkgs.systemd}/bin/systemctl --user start ${filterUnit}.service
+        fi
+      ''}
       run ${lib.getExe applyConfig} ${claudeSettingsFile} ${claudeJsonConfigFile} ${stateFile}
     '';
   }

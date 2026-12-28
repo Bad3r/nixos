@@ -14,6 +14,9 @@
   installMethods,
   scratchDir,
   launcherDir,
+  # Variables that route Claude Code through its local filter; empty when the filter is off.
+  filterEnv ? { },
+  filterUnit ? null,
 }:
 let
   rmShim = import ../_rm-shim.nix { inherit lib pkgs; };
@@ -34,6 +37,17 @@ let
     ) claudeEnv.vars
   );
 
+  # Programs Claude Code starts do not trust the filter's certificate, so they connect directly.
+  unsetFilterEnv = lib.concatLines (
+    lib.mapAttrsToList (
+      name: value: ''if [ "''${${name}-}" = ${lib.escapeShellArg value} ]; then unset ${name}; fi''
+    ) filterEnv
+  );
+  unfiltered = pkgs.writeShellScript "claude-code-unfiltered" ''
+    ${unsetFilterEnv}
+    exec "$@"
+  '';
+
   # Claude runs its shell tool through this via CLAUDE_CODE_SHELL, which requires
   # the path to contain "bash" or "zsh", hence the `bash` name.
   claudeBashWrapper = pkgs.writeShellScriptBin "bash" ''
@@ -47,6 +61,7 @@ let
     # bare `rm` is shimmed for every shell invocation form, not just -c below.
     export PATH=${rmShim}/bin''${PATH:+:$PATH}
 
+    ${unsetFilterEnv}
     ${sessionTmpdir "CLAUDE_CODE_SESSION_ID"}
     # settings.json names the harness temp dir even while its volume is not mounted.
     if [ ! -d "''${TMPDIR:-/tmp}" ] || [ ! -w "''${TMPDIR:-/tmp}" ]; then
@@ -121,7 +136,8 @@ let
     # Claude's own temp; its shell tool narrows TMPDIR per session.
     TMPDIR = import ../_harness-tmp.nix scratchDir;
     CLAUDE_CODE_SHELL = "${claudeBashWrapper}/bin/bash";
-  };
+  }
+  // filterEnv;
 
   target =
     if installMethods.bun.enable then
@@ -170,6 +186,16 @@ let
 
     export CLAUDE_CODE_SHELL=${lib.escapeShellArg sessionEnv.CLAUDE_CODE_SHELL}
 
+    ${lib.concatStringsSep "\n" (
+      lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}") filterEnv
+    )}
+    ${lib.optionalString (filterUnit != null) ''
+      # No direct fallback: requests fail while the filter is down.
+      if ! ${pkgs.systemd}/bin/systemctl --user start ${filterUnit}.service; then
+        echo "claude-wrapper: WARNING: the local filter did not start (systemctl --user status ${filterUnit})" >&2
+      fi
+    ''}
+
     # tmux and iTerm2 teammates start through this launcher instead of the bare
     # binary, which would skip everything above. A manual override is kept.
     if [ -z "''${CLAUDE_CODE_TEAMMATE_COMMAND-}" ]; then
@@ -192,6 +218,7 @@ in
   inherit
     claudeWrapped
     sessionEnv
+    unfiltered
     wrapperBody
     target
     ;
