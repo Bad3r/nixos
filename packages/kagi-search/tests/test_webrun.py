@@ -358,7 +358,7 @@ class SearchTest(WebRunTestCase):
         self.assertEqual(
             emulator.search.calls,
             [
-                ("a", None, None, webrun.HITS_PER_LENGTH["short"]),
+                ("a", None, None, webrun.HITS_PER_LENGTH["medium"]),
                 ("b", ["x.org"], None, webrun.HITS_PER_LENGTH["long"]),
                 ("c", ["y.org"], ["z.org"], webrun.HITS_PER_LENGTH["medium"]),
             ],
@@ -1019,6 +1019,12 @@ class ScreenshotTest(WebRunTestCase):
         follow_content = cast("list[dict[str, str]]", follow_up["content"])
         self.assertEqual(follow_content[1], shot(PDF_BYTES, 1))
         self.assertIn("L2: Abstract", output(follow_up))
+
+        failed_emulator = self.pdf_emulator()
+        failed = failed_emulator.call({"screenshot": [{"ref_id": PDF_URL, "pageno": 999}]})
+        self.assertIn("Failed to fetch", output(failed))
+        reopened = failed_emulator.call({"open": [{"ref_id": "turn0view0"}]})
+        self.assertIn("L2: Abstract", output(reopened))
 
 
 class WindowTest(WebRunTestCase):

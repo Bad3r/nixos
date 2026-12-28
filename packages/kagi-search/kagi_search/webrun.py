@@ -61,7 +61,7 @@ WORD_LIMIT = 200
 # carrying page text; Kagi's one results page holds about 30 hits and no page
 # text, so the length scales the hit count and long rarely exceeds medium.
 HITS_PER_LENGTH = {"short": 20, "medium": 30, "long": 40}
-DEFAULT_LENGTH = "short"
+DEFAULT_LENGTH = "medium"
 DEFAULT_MAX_OUTPUT_TOKENS = 10_000
 CHARS_PER_TOKEN = 4
 MIN_VIEW_CHARS = 2_000
@@ -1051,6 +1051,7 @@ def _screenshot(
     call: _Call, operation: Operation, page: Page, ref_id: str, ref: Ref | None
 ) -> None:
     source = operation.source()
+    call.new_refs[ref_id] = Ref(page.url, ref.title if ref else "")
     if page.content_type != PDF_TYPE:
         call.blocks.append(invalid_call_block(ref_id, SCREENSHOT_NOT_PDF))
         call.results.append(error_result(ref_id, SCREENSHOT_NOT_PDF))
@@ -1064,7 +1065,6 @@ def _screenshot(
         return
     call.shots[len(call.blocks)] = image.data_url()
     call.blocks.append(f" ({page.url})\n{cite(ref_id)} ")
-    call.new_refs[ref_id] = Ref(page.url, ref.title if ref else "")
 
 
 def _time(call: _Call, group: Group, now: dt.datetime) -> None:
