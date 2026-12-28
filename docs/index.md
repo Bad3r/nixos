@@ -396,6 +396,11 @@
 - [apps/browser-fetch/webfetch.md](apps/browser-fetch/webfetch.md)
   - How the Claude Code WebFetch plugin answers and when it asks for permission, and how `--public-only` refuses local addresses.
 
+### Claude Desktop
+
+- [apps/claude-desktop/README.md](apps/claude-desktop/README.md)
+  - The device check filter, what its certificate exposes, recovery when claude.ai does not load, and the Global Privacy Control signal.
+
 ### Cloudflare
 
 - [apps/cloudflare/README.md](apps/cloudflare/README.md)
