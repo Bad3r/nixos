@@ -4,15 +4,14 @@
 
 ## Request filter
 
-A local mitmproxy answers four sets of claude.ai paths itself and passes every other request through:
+A local mitmproxy answers the claude.ai paths in `filterService` itself and passes every other request through.
 
-- `device_check_token`, refused, where the web page and the app each post device details.
+- Device checks are refused.
   The page asks before it collects, so a refusal also stops the collection.
-- Everything under `/api/landfill/`, refused, where the app posts crash reports, error reports, and session records.
+- Crash reports, error reports, and session records are refused.
   The app drops a refused report instead of queueing it.
-- `/api/*/rum`, accepted and discarded, where the page sends performance monitoring.
-  After a refusal the page would send the same data straight to Datadog for 15 minutes.
-- Everything under `/api/event_logging/`, accepted and discarded, where the page sends usage events.
+- Performance monitoring and usage events are accepted and discarded.
+  After a refusal, the page would send the monitoring straight to Datadog for 15 minutes.
 
 A host block cannot do this, because the paths share their host with chat.
 
