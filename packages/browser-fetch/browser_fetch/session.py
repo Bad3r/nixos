@@ -159,7 +159,8 @@ class Policy:
             if self.upgraded is not None and not urls.canonical(to).startswith("https://"):
                 allow = False
             elif attributed:
-                allow = self.follows(origin, to)
+                # A frame may send the page back to a URL the fetch already took.
+                allow = self.follows(origin, to) or (kind == "navigate" and self.may_start(to))
             else:
                 allow = self.may_start(to)
             if allow:
@@ -881,13 +882,19 @@ def _verify(page: Page, policy: Policy, document: list[Response]) -> None:
     seen: set[int] = set()
     landed = policy.target
     landed_status = 0
+    left: str | None = None
     for response in document:
+        if response.request.redirected_from is None:
+            left = landed if seen else None
         step = _verify_response(policy, response, seen, landed, landed_status)
         if step is None:
             return
         landed, landed_status = step
     final = page.url
     if final.startswith(("about:", "data:")) or policy.blocked is not None:
+        return
+    if left is not None and urls.canonical(final) == urls.canonical(left):
+        # The last response never replaced the page: a 204, a download, or not committed yet.
         return
     if not seen and policy.upgraded is not None:
         landed = policy.upgraded

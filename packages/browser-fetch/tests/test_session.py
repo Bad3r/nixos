@@ -446,6 +446,26 @@ class DriveTest(unittest.TestCase):
         result = self.drive(page)
         self.assertEqual(result["blocked"], {"origin": secure, "target": plain, "status": 200})
 
+    def test_verify_allows_a_page_whose_https_navigation_never_commits(self) -> None:
+        """An http page stays valid when its https navigation answers without replacing it."""
+        plain = "http://a.example/start"
+        secure = "https://a.example/download"
+        self.policy = session.Policy(target=plain, token="t")  # noqa: S106
+        self.policy.ready.set()
+        self.policy.check("navigate", "", plain, 0)
+        self.policy.check("navigate", plain, secure, 0)
+        page = FakePage([FakeRequest(plain), FakeRequest(secure, status=204)])
+        page.then = lambda: setattr(page, "url", plain)
+        result = self.drive(page)
+        self.assertNotIn("blocked", result)
+
+    def test_a_frame_may_send_the_page_back_to_the_target(self) -> None:
+        """A cross-host frame may navigate the page to an approved URL, not to another one."""
+        policy = session.Policy(target=TARGET, token="t")  # noqa: S106
+        self.assertTrue(policy.check("navigate", "", TARGET, 0))
+        self.assertTrue(policy.check("navigate", "https://widget.example/frame", TARGET, 0))
+        self.assertFalse(policy.check("redirect", "https://widget.example/frame", TARGET, 302))
+
     def test_verify_allows_legitimate_http_to_https_redirect_after_upgrade(self) -> None:
         """An http target upgraded to https passes verification of its initial redirect chain."""
         plain = "http://a.example/start"
