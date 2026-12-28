@@ -48,6 +48,8 @@ NVRAM = "nvram.fd"
 TPM = "tpm"
 VARS = "VARS.fd"
 FILE_CHUNK = 1 << 20
+# Deeper trees could exhaust file descriptors when the host deletes them.
+MAX_DEPTH = 128
 AGENT_TIMEOUT = 60
 OPERATION_TIMEOUT = 600
 HYPERV = (
@@ -421,6 +423,11 @@ def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) ->
         try:
             with tarfile.open(fileobj=local, mode="r:") as tar:
                 members = tar.getmembers()
+                # tarfile takes a damaged header after the first member for the archive's end.
+                local.seek(tar.offset)
+                if local.read(tarfile.BLOCKSIZE) != bytes(tarfile.BLOCKSIZE):
+                    msg = "it is damaged or cut short"
+                    raise tarfile.ReadError(msg)
                 # The archive stays on disk while it is extracted, so its size counts too.
                 _check_members(members, source.name, budget - size, stage.stat().st_blksize)
                 tar.extractall(stage, members=members, filter="data")
@@ -430,6 +437,7 @@ def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) ->
             OverflowError,
             IndexError,
             RecursionError,
+            MemoryError,
         ) as error:
             msg = f"the guest archive is invalid: {error}"
             raise SbxError(msg, code="agent-reply") from error
@@ -453,11 +461,15 @@ def _check_members(members: list[tarfile.TarInfo], leaf: str, room: int, block: 
         msg = f"the guest archive holds no {leaf!r}"
         raise SbxError(msg, code="agent-reply")
     total = 0
+    charged: set[tuple[str, ...]] = set()
     for member in members:
         parts = PurePosixPath(member.name).parts
         if member.name.startswith("/") or not parts or parts[0] != leaf or ".." in parts:
             msg = f"the guest archive holds {member.name!r} outside {leaf!r}"
             raise SbxError(msg, code="path-denied")
+        if len(parts) > MAX_DEPTH:
+            msg = f"the guest archive nests deeper than {MAX_DEPTH} levels"
+            raise SbxError(msg, code="agent-reply")
         if not (member.isreg() or member.isdir()) or member.issparse():
             msg = f"{member.name!r} is not a plain file or directory"
             raise SbxError(msg, code="path-denied")
@@ -466,5 +478,11 @@ def _check_members(members: list[tarfile.TarInfo], leaf: str, room: int, block: 
             raise SbxError(msg, code="agent-reply")
         # Allocation rounds up to whole blocks, and every entry costs at least one more.
         total += -(-member.size // block) * block + block
+        charged.add(parts)
+        # Extraction also creates parent directories the archive does not list.
+        for depth in range(1, len(parts)):
+            if parts[:depth] not in charged:
+                charged.add(parts[:depth])
+                total += block
     if total > room:
         _over_budget(room)
