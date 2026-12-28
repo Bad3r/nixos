@@ -325,10 +325,15 @@ class WaitQueueTest(Fixture):
 
         stale.domains.side_effect = domains
         sandboxes = Sandboxes(self.settings, self.paths, connect, "claude:one", lambda: NOW)
-        threading.Timer(0.1, restarted.set).start()
+
+        def restart() -> None:
+            wait_until(lambda: self.queued() == ["a", "b"])
+            restarted.set()
+
+        threading.Thread(target=restart, daemon=True).start()
         try:
             with self.assertRaises(SbxError) as refused:
-                sandboxes.create(self.wait_request("b", wait=0.3))
+                sandboxes.create(self.wait_request("b", wait=1.5))
             self.assertEqual(refused.exception.code, "wait-timeout")
             self.assertEqual(self.queued(), ["a"])
         finally:
