@@ -96,6 +96,23 @@
           '';
         };
 
+        requestFilter = {
+          enable = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = ''
+              Whether to send Claude Code's traffic through a local mitmproxy that refuses the
+              device check endpoint. The filter sees its Anthropic traffic decrypted.
+            '';
+          };
+
+          port = lib.mkOption {
+            type = lib.types.port;
+            default = 18094;
+            description = "Loopback port of the local filter.";
+          };
+        };
+
         installMethods = {
           nix.enable = lib.mkOption {
             type = lib.types.bool;

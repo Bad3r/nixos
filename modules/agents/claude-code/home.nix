@@ -74,6 +74,32 @@ in
         bun.enable = false;
       } osConfig;
 
+      filter = osConfig.programs.claude-code.extended.requestFilter;
+      filterUnit = if filter.enable then "claude-code-filter" else null;
+      filterService = import ../_request-filter.nix {
+        inherit lib pkgs;
+        name = filterUnit;
+        inherit (filter) port;
+        hosts = [
+          "api.anthropic.com"
+          "mcp-proxy.anthropic.com"
+          "claude.ai"
+          "claude.com"
+          "platform.claude.com"
+        ];
+        refusedPaths = [ "/device_check_token$" ];
+      };
+      filterProxy = "http://127.0.0.1:${toString filter.port}";
+      filterBypass = "localhost,127.0.0.1,::1,.local";
+      # Both cases, because Claude Code reads the lowercase name first.
+      filterEnv = lib.optionalAttrs filter.enable {
+        HTTPS_PROXY = filterProxy;
+        https_proxy = filterProxy;
+        NO_PROXY = filterBypass;
+        no_proxy = filterBypass;
+        NODE_EXTRA_CA_CERTS = "${config.xdg.stateHome}/${filterUnit}/root.pem";
+      };
+
       claudeEnv = import ./_env.nix;
       themeSlug = lib.removePrefix "custom:" (import ./_settings.nix).theme;
       claudeTheme = import ./_theme.nix {
@@ -86,7 +112,17 @@ in
       ) agents.skills.list;
 
       # MCP servers via compiled agents.mcp client profile
-      mcpServers = agents.mcp.clients.claude.servers { inherit pkgs osConfig; };
+      mcpServers = lib.mapAttrs (
+        _: server:
+        if filter.enable && server ? command then
+          server
+          // {
+            command = "${claudeRuntime.unfiltered}";
+            args = [ server.command ] ++ server.args or [ ];
+          }
+        else
+          server
+      ) (agents.mcp.clients.claude.servers { inherit pkgs osConfig; });
 
       # Merges parts that must not declare the same top-level key.
       mergeParts =
@@ -108,7 +144,20 @@ in
       localMarketplace = import ./_marketplace.nix {
         inherit lib pkgs;
         inherit osConfig;
+        commandDir = "${config.home.homeDirectory}/${pluginCommandDir}";
       };
+      pluginCommandDir = ".local/libexec/claude-code";
+      pluginCommands = lib.mapAttrs' (
+        _: app:
+        let
+          name = app.package.meta.mainProgram;
+        in
+        lib.nameValuePair "${pluginCommandDir}/${name}" {
+          source = pkgs.writeShellScript name ''
+            exec ${claudeRuntime.unfiltered} /run/current-system/sw/bin/${name} "$@"
+          '';
+        }
+      ) localMarketplace.apps;
       websearchCheck = import ./_websearch-check.nix {
         inherit lib pkgs;
         plugin = builtins.path {
@@ -129,7 +178,7 @@ in
               // lib.optionalAttrs (lib.any (key: enabledPlugins.${key}) localPluginKeys) {
                 nixos-local.source = {
                   source = "directory";
-                  path = "${localMarketplace}";
+                  path = "${localMarketplace.marketplace}";
                 };
               };
           }
@@ -209,6 +258,7 @@ in
           stateFile
           claudeSettingsFile
           claudeJsonConfigFile
+          filterUnit
           ;
       };
       flagCache = import ./_flag-cache.nix { inherit lib pkgs; };
@@ -249,6 +299,8 @@ in
           externalBinary
           installMethods
           launcherDir
+          filterEnv
+          filterUnit
           ;
         inherit (agents) scratchDir;
       };
@@ -278,7 +330,19 @@ in
             assertion = !(claudeEnv.vars ? CLAUDE_CODE_SHELL);
             message = "modules/agents/claude-code/_env.nix sets CLAUDE_CODE_SHELL, which _launcher.nix points at the controlled bash for the launcher and settings.json; another value would bypass the rm shim.";
           }
+          {
+            assertion = builtins.intersectAttrs filterEnv claudeEnv.vars == { };
+            message = "modules/agents/claude-code/_env.nix sets ${lib.concatStringsSep ", " (lib.attrNames (builtins.intersectAttrs filterEnv claudeEnv.vars))}, which the local filter replaces while programs.claude-code.extended.requestFilter is enabled.";
+          }
         ];
+
+        systemd.user.services = lib.mkIf filter.enable {
+          ${filterUnit} = {
+            Unit.Description = "Local request filter for Claude Code";
+            Service = filterService.serviceConfig;
+            Install.WantedBy = [ "default.target" ];
+          };
+        };
 
         home = {
           file = {
@@ -293,6 +357,7 @@ in
               executable = true;
             };
           }
+          // pluginCommands
           // claudeSkillFiles
           // claudeAgentFiles;
 
