@@ -44,30 +44,35 @@ in
         pkgs.writeText "page.html" ''
           <script>
             const get = (host) => fetch("https://" + host + "/", { mode: "no-cors" });
-            Promise.allSettled(${builtins.toJSON (manyNames domain)}.map(get)).then(() => get("done.other.test"));
+            // Its source port can match one that was just refused.
+            const done = () => get("done.other.test").catch(() => setTimeout(done, 500));
+            Promise.allSettled(${builtins.toJSON (manyNames domain)}.map(get)).then(done);
           </script>
         '';
 
+      certNames = {
+        allowed = allowed ++ [
+          "*.other.test"
+          "*.many.other.test"
+        ];
+        blocked = blocked ++ [ "*.many.vendor.test" ];
+      };
       cert = pkgs.runCommandLocal "blocked-domains-cert" { nativeBuildInputs = [ pkgs.openssl ]; } ''
         mkdir "$out"
         key=(-newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650)
         openssl req -x509 "''${key[@]}" -subj "/CN=test CA" -keyout ca.key -out "$out/ca.pem"
-        openssl req -x509 "''${key[@]}" -subj /CN=test -CA "$out/ca.pem" -CAkey ca.key \
-          -addext basicConstraints=critical,CA:FALSE \
-          -addext "subjectAltName=${
-            lib.concatMapStringsSep "," (name: "DNS:${name}") (
-              blocked
-              ++ allowed
-              ++ [
-                "*.other.test"
-                "*.many.other.test"
-                "*.many.vendor.test"
-              ]
-            )
-          }" \
-          -keyout "$out/key.pem" -out "$out/cert.pem"
-        openssl x509 -in "$out/cert.pem" -pubkey -noout | openssl pkey -pubin -outform der \
-          | openssl dgst -sha256 -binary | openssl base64 -A > "$out/spki"
+        # One certificate for both groups would let a browser send a blocked name
+        # over a connection it opened for an allowed one.
+        ${lib.concatStrings (
+          lib.mapAttrsToList (group: names: ''
+            openssl req -x509 "''${key[@]}" -subj /CN=test -CA "$out/ca.pem" -CAkey ca.key \
+              -addext basicConstraints=critical,CA:FALSE \
+              -addext "subjectAltName=${lib.concatMapStringsSep "," (name: "DNS:${name}") names}" \
+              -keyout "$out/${group}-key.pem" -out "$out/${group}.pem"
+            openssl x509 -in "$out/${group}.pem" -pubkey -noout | openssl pkey -pubin -outform der \
+              | openssl dgst -sha256 -binary | openssl base64 -A > "$out/${group}.spki"
+          '') certNames
+        )}
       '';
 
       address = ip: {
@@ -86,37 +91,50 @@ in
         boot.kernelModules = [ "ip_gre" ];
         services.nginx = {
           enable = true;
+          # A refused connection stays open on this side until it times out.
+          eventsConfig = "worker_connections 16384;";
+          appendConfig = "worker_rlimit_nofile 32768;";
           commonHttpConfig = ''
-            log_format names '$server_protocol $host';
+            log_format names '$server_protocol $host sni=$ssl_server_name';
             access_log /var/log/nginx/names.log names;
           '';
-          virtualHosts.default = {
-            default = true;
-            addSSL = true;
-            quic = true;
-            reuseport = true;
-            http3 = true;
-            sslCertificate = "${cert}/cert.pem";
-            sslCertificateKey = "${cert}/key.pem";
-            locations = {
-              "/" = {
-                return = "200 'reached\n'";
-                extraConfig = "default_type text/html;";
+          virtualHosts =
+            let
+              host = group: {
+                addSSL = true;
+                quic = true;
+                http3 = true;
+                sslCertificate = "${cert}/${group}.pem";
+                sslCertificateKey = "${cert}/${group}-key.pem";
+                locations = {
+                  "/" = {
+                    return = "200 'reached\n'";
+                    extraConfig = "default_type text/html;";
+                  };
+                  "= /allowed" = {
+                    alias = page "other.test";
+                    extraConfig = "default_type text/html;";
+                  };
+                  "= /blocked" = {
+                    alias = page "vendor.test";
+                    extraConfig = "default_type text/html;";
+                  };
+                  "/bulk".root = pkgs.runCommandLocal "blocked-domains-bulk" { } ''
+                    mkdir "$out"
+                    head -c 200M /dev/zero > "$out/bulk"
+                  '';
+                };
               };
-              "= /allowed" = {
-                alias = page "other.test";
-                extraConfig = "default_type text/html;";
+            in
+            {
+              allowed = host "allowed" // {
+                default = true;
+                reuseport = true;
               };
-              "= /blocked" = {
-                alias = page "vendor.test";
-                extraConfig = "default_type text/html;";
+              blocked = host "blocked" // {
+                serverName = "~^(.*[.-])?vendor[.]test$";
               };
-              "/bulk".root = pkgs.runCommandLocal "blocked-domains-bulk" { } ''
-                mkdir "$out"
-                head -c 200M /dev/zero > "$out/bulk"
-              '';
             };
-          };
         };
         # Answers each line, on a public and a private address.
         systemd.services.echo = {
@@ -213,6 +231,59 @@ in
               status, output = client.execute(curl("vendor.test") + " 2>&1")
               assert status not in (0, 28), f"{status} {output}"
               client.succeed("ip link set eth1 mtu 1500")
+
+          with subtest("a reused source port is read again"):
+              ports = iter(range(20000, 21000))
+              for kind, flags in {
+                  "TCP": "--http1.1 -H 'Connection: close'",
+                  "QUIC": "--http3-only",
+              }.items():
+                  fixed = f"{flags} --max-time 20 --local-port {next(ports)}"
+                  for _ in range(2):
+                      start = time.monotonic()
+                      assert "reached" in client.succeed(curl("other.test", flags=fixed))
+                      print(f"{kind} allowed name on one port: {time.monotonic() - start:.1f} s")
+                  for first in ("other.test", "vendor.test"):
+                      for _ in range(5):
+                          fixed = f"{flags} --local-port {next(ports)}"
+                          client.execute(curl(first, flags=fixed))
+                          if kind == "QUIC":
+                              time.sleep(1.5)
+                          server.succeed("truncate -s 0 /var/log/nginx/names.log")
+                          status, output = client.execute(curl("vendor.test", flags=fixed) + " 2>&1")
+                          print(f"{kind} port reused after {first}: exit {status}: {output}")
+                          assert status not in (0, 45), f"{status} {output}"
+                          assert names() == "", names()
+
+          with subtest("a QUIC handshake that waits in the queue as a whole"):
+              # The client ignores the refusal and keeps sending.
+              client.succeed(
+                  "nft add table inet deaf",
+                  "nft add chain inet deaf input '{ type filter hook input priority 0; }'",
+                  "nft add rule inet deaf input icmp type destination-unreachable drop",
+              )
+              for domain, expected in (("other.test", True), ("vendor.test", False)):
+                  server.succeed("truncate -s 0 /var/log/nginx/names.log")
+                  client.succeed("systemctl kill --signal=STOP blocked-domains.service")
+                  for n in range(20):
+                      command = curl(f"n{n}.many.{domain}", flags="--http3-only")
+                      client.succeed(f"systemd-run --setenv=PATH=$PATH sh -c \"{command}\"")
+                  time.sleep(2)
+                  client.succeed("systemctl kill --signal=CONT blocked-domains.service")
+                  time.sleep(7)
+                  arrived = len(names().splitlines())
+                  print(f"queued QUIC handshakes, {domain}: {arrived} of 20 arrived")
+                  # curl can give up on a handshake that starts two seconds late.
+                  assert arrived >= 15 if expected else arrived == 0, names()
+              client.succeed("nft delete table inet deaf")
+
+          with subtest("a connection that was idle before it named its server is still read"):
+              server.succeed("truncate -s 0 /var/log/nginx/names.log")
+              for name, reached in (("other.test", True), ("vendor.test", False)):
+                  request = f"(sleep 13; printf 'GET / HTTP/1.1\\r\\nHost: {name}\\r\\n\\r\\n'; sleep 1)"
+                  output = client.execute(f"{request} | socat -t 2 - TCP:{public}:80 2>&1")[1]
+                  assert ("reached" in output) == reached, f"{name}: {output}"
+              assert "vendor.test" not in names(), names()
 
           with subtest("the block is logged with its name"):
               client.succeed("journalctl -t blocked-domains | grep -F 'blocked domain vendor.test'")
@@ -319,7 +390,8 @@ in
               assert names() == "", names()
               say("private", "stopped")
               heard("private", "stopped")
-              assert "reached" in client.succeed(curl("other.test", ip=private))
+              for flags in ("--http2", "--http3-only"):
+                  assert "reached" in client.succeed(curl("other.test", ip=private, flags=flags))
               # SOL_SOCKET, SO_MARK, and the mark warp-svc sets on the tunnel's own packets.
               echoed = "echo tunnel | timeout 5 socat -t 2 - TCP:${serverIp}:7000"
               assert "tunnel" in client.succeed(f"{echoed},setsockopt-socket=1:36:i65743")
@@ -353,6 +425,8 @@ in
                   "network.captive-portal-service.enabled" = false;
                   "network.connectivity-service.enabled" = false;
                   "network.http.http3.disable_when_third_party_roots_found" = false;
+                  # Firefox otherwise moves to TCP when QUIC takes 100 ms, as in a busy VM.
+                  "network.http.http3.backup_timer_delay" = 10000;
                   "network.http.http3.alt-svc-mapping-for-testing" = lib.concatMapStringsSep "," (
                     name: "${name};h3=:443"
                   ) pageHosts;
@@ -363,9 +437,10 @@ in
         };
 
         testScript = ''
+          import time
           from datetime import timedelta
 
-          spki = open("${cert}/spki").read()
+          spki = ",".join(open(f"${cert}/{group}.spki").read() for group in ("allowed", "blocked"))
           flags = f"--ignore-certificate-errors-spki-list={spki} --host-resolver-rules='MAP * ${serverIp}'"
           chromium = f"chromium --headless --no-sandbox --disable-gpu --user-data-dir=/tmp/profile {flags}"
           browsers = {
@@ -394,7 +469,7 @@ in
 
           def refused(protocol):
               return int(client.succeed(
-                  f"journalctl -t blocked-domains -o cat | grep 'blocked domain vendor.test' | grep '\"proto\":\"{protocol}\"'"
+                  f"journalctl -t blocked-domains -o cat | grep 'blocked domain vendor.test' | grep -E '\"proto\":\"({protocol})\"'"
                   " | grep -oE 'n[0-9]+[.]many[.]vendor[.]test' | sort -u | wc -l"
               ))
 
@@ -412,12 +487,19 @@ in
                   print(f"{browser}: {len(seen)} allowed names arrived, {over} over {version}")
                   assert over >= ${toString (pageSize * 9 / 10)}, f"{over} over {version}"
               with subtest(f"{browser} opens no blocked name"):
-                  client.succeed("journalctl --rotate && journalctl --vacuum-time=1s")
-                  seen = visit(browser, "blocked")
-                  count = refused(protocol)
-                  print(f"{browser}: {len(seen)} blocked names arrived, {count} refused over {protocol}")
-                  assert seen == [], seen
-                  assert count >= ${toString (pageSize * 9 / 10)}, f"only {count} refused over {protocol}"
+                  for load in range(3):
+                      client.succeed("journalctl --rotate && journalctl --vacuum-time=1s")
+                      seen = visit(browser, "blocked")
+                      # The log can trail the connections. Firefox tries fewer names
+                      # over QUIC after the first load, and the rest over TCP.
+                      for _ in range(20):
+                          count = refused(protocol if load == 0 else "TCP|UDP")
+                          if count >= ${toString (pageSize * 9 / 10)}:
+                              break
+                          time.sleep(1)
+                      print(f"{browser}: {len(seen)} blocked names arrived, {count} refused ")
+                      assert seen == [], seen
+                      assert count >= ${toString (pageSize * 9 / 10)}, f"only {count} refused"
         '';
       };
     };

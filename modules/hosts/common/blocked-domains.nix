@@ -21,6 +21,24 @@ let
       blockMark = "0x02000000";
       # warp-svc marks its own sockets with this value.
       warpMark = "0x100cf";
+      # Seconds after its last packet that Suricata forgets a connection.
+      forgetAfter = 10;
+      # nftables expressions for a connection's addresses and ports, by family.
+      recentKeys = lib.genAttrs [ "ip" "ip6" ] (
+        family:
+        "ct original ${family} saddr . ct original proto-src . ct original ${family} daddr . ct original proto-dst"
+      );
+      # Remembers a TCP connection for as long as Suricata does.
+      remember =
+        seconds:
+        lib.concatLines (
+          lib.mapAttrsToList (
+            family: key:
+            "meta nfproto ${
+              if family == "ip" then "ipv4" else "ipv6"
+            } meta l4proto tcp update @recent-${family} { ${key} timeout ${toString seconds}s }"
+          ) recentKeys
+        );
       # Vendor servers are never on these, and skipping them keeps SSH over the
       # LAN and Mesh working while Suricata is down.
       localCidrs = [
@@ -32,6 +50,12 @@ let
         "172.16.0.0/12"
         "192.168.0.0/16"
         "224.0.0.0/3"
+      ];
+      localCidrs6 = [
+        "::1/128"
+        "fc00::/7"
+        "fe80::/10"
+        "ff00::/8"
       ];
 
       # `*-example.com` matches any name with that ending; a plain name matches
@@ -57,12 +81,13 @@ let
           match = domain: "http.host; ${matchFor domain}; endswith;";
         }
       ];
+      markBlocked = "nfq_set_mark:${blockMark}/${blockMark};";
       blockRules =
         lib.imap1
           (
             sid:
             { buffer, domain }:
-            ''alert ${buffer.protocol} any any -> any any (msg:"blocked domain ${domain}"; ${buffer.match domain} nfq_set_mark:${blockMark}/${blockMark}; sid:${toString sid}; rev:1;)''
+            ''alert ${buffer.protocol} any any -> any any (msg:"blocked domain ${domain}"; ${buffer.match domain} flowbits:set,blocked; ${markBlocked} sid:${toString sid}; rev:1;)''
           )
           (
             lib.cartesianProduct {
@@ -70,9 +95,15 @@ let
               domain = domains;
             }
           );
-      # Suricata has no bypass setting for QUIC.
-      quicDoneRule = ''alert quic any any -> any any (msg:"QUIC name read"; quic.sni; content:"."; noalert; bypass; sid:1000000; rev:1;)'';
-      rules = pkgs.writeText "blocked-domains.rules" (lib.concatLines (blockRules ++ [ quicDoneRule ]));
+      # The first packets of a QUIC connection can sit in the queue together, each
+      # with its own conntrack entry. The kernel keeps one of those entries, so a
+      # mark can be lost, and every later packet is marked again.
+      quicRules = [
+        ''alert quic any any -> any any (msg:"QUIC name read"; quic.sni; content:"."; flowbits:set,named; noalert; sid:1000000; rev:1;)''
+        ''alert udp any any -> any any (msg:"blocked QUIC connection"; flowbits:isset,blocked; noalert; ${markBlocked} sid:1000001; rev:1;)''
+        ''alert udp any any -> any any (msg:"allowed QUIC connection"; flowbits:isset,named; flowbits:isnotset,blocked; noalert; nfq_set_mark:${doneMark}/${doneMark}; sid:1000002; rev:1;)''
+      ];
+      rules = pkgs.writeText "blocked-domains.rules" (lib.concatLines (blockRules ++ quicRules));
 
       settings = (pkgs.formats.yaml { }).generate "blocked-domains.yaml" {
         default-log-dir = "/run/blocked-domains";
@@ -102,8 +133,32 @@ let
           bypass-mask = doneMark;
         };
         # The default drops every flow Suricata did not see from its first
-        # packet, which cuts live connections on each restart.
+        # packet, which cuts live connections on each restart, and every flow it
+        # cannot parse. The memory limits below drop instead, so a full one
+        # delays a connection rather than letting it through unread.
         exception-policy = "ignore";
+        flow.memcap-policy = "drop-packet";
+        defrag.memcap-policy = "drop-packet";
+        # Suricata does not see a connection end, and takes a new one from the same
+        # source port for the rest of the old one. It has to forget quickly.
+        flow-timeouts =
+          let
+            timeouts = seconds: {
+              new = seconds;
+              established = seconds;
+              closed = seconds;
+              bypassed = 1;
+              emergency-new = seconds;
+              emergency-established = seconds;
+              emergency-closed = seconds;
+              emergency-bypassed = 1;
+            };
+          in
+          {
+            default = timeouts forgetAfter;
+            tcp = timeouts forgetAfter;
+            udp = timeouts 1;
+          };
         stream = {
           # Locally sent packets reach the queue before their checksum is filled in.
           checksum-validation = false;
@@ -111,7 +166,11 @@ let
           midstream = true;
           bypass = true;
           inline = "auto";
-          reassembly.depth = "1 MiB";
+          memcap-policy = "drop-packet";
+          reassembly = {
+            depth = "1 MiB";
+            memcap-policy = "drop-packet";
+          };
         };
         app-layer.protocols = {
           tls = {
@@ -161,13 +220,49 @@ let
         networking.nftables.tables.blocked-domains = {
           family = "inet";
           content = ''
+            ${lib.concatLines (
+              lib.mapAttrsToList
+                (family: type: ''
+                  set recent-${family} {
+                    type ${type} . inet_service . ${type} . inet_service
+                    flags dynamic,timeout
+                    timeout ${toString (forgetAfter + 1)}s
+                    size 65536
+                  }
+                '')
+                {
+                  ip = "ipv4_addr";
+                  ip6 = "ipv6_addr";
+                }
+            )}
             chain inspect {
               ct mark & ${blockMark} != 0 goto refuse
-              ct mark & ${doneMark} != 0 return
               meta nfproto ipv4 ct original ip daddr { ${lib.concatStringsSep ", " localCidrs} } return
+              meta nfproto ipv6 ct original ip6 daddr { ${lib.concatStringsSep ", " localCidrs6} } return
+              # The first packets of a QUIC version 1 or 2 connection are read even
+              # on an address and port pair that is done.
+              ct direction original udp dport 443 @th,64,4 0xc @th,72,32 0x1 queue to ${queue}
+              ct direction original udp dport 443 @th,64,4 0xd @th,72,32 0x6b3343cf queue to ${queue}
+              ct mark & ${doneMark} != 0 return
+              # No QUIC handshake completes before Suricata has read an allowed name.
+              ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,4 0xc @th,72,32 0x1 drop
+              ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,4 0xd @th,72,32 0x6b3343cf drop
+              # A source port reused while Suricata still knows its last connection
+              # waits: the program's kernel sends the packet again.
+              tcp flags & (syn | ack) == syn ct state new jump reused
+              tcp flags & (syn | ack) != syn jump remember
               # No bypass flag: with no reader the packets are dropped, not let through.
               meta l4proto tcp queue to ${queue}
               meta l4proto udp ct original proto-dst 443 queue to ${queue}
+            }
+
+            chain reused {
+              meta nfproto ipv4 ${recentKeys.ip} @recent-ip drop
+              meta nfproto ipv6 ${recentKeys.ip6} @recent-ip6 drop
+            }
+
+            chain remember {
+              ${remember (forgetAfter + 1)}
             }
 
             # The kernel answers for the vendor, so programs fail at once.
@@ -179,7 +274,11 @@ let
             # Suricata marks a packet; this carries the mark to its connection.
             chain verdict {
               meta mark & ${blockMark} != 0 ct mark set ct mark | ${blockMark} goto refuse
-              meta mark & ${doneMark} != 0 ct mark set ct mark | ${doneMark}
+              meta mark & ${doneMark} != 0 ct mark set ct mark | ${doneMark} jump finished
+            }
+
+            chain finished {
+              ${remember 2}
             }
 
             chain output {
@@ -226,6 +325,8 @@ let
           before = [ "network.target" ];
           # Public connections wait on this unit, so it never stops retrying.
           startLimitIntervalSec = 0;
+          # A switch restarts it in place instead of stopping it for the whole activation.
+          stopIfChanged = false;
           serviceConfig = {
             Type = "notify";
             ExecStart = "${lib.getExe' pkgs.suricata "suricata"} -c ${checkedSettings} --runmode workers -q ${queue}";
