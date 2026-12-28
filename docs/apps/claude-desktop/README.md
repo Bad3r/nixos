@@ -25,6 +25,12 @@ Reports sent to other hosts pass too.
 Remote sessions may depend on a device check.
 Claude Code has [its own filter](../../agents/claude-code/request-filter.md).
 
+### Sign-in fails
+
+The app's proxy rules also keep it from loading the Sift fraud check from `s-cdn.anthropic.com`.
+Anthropic may notice the missing data and ask for extra checks.
+Set `programs.claude-desktop.extended.requestFilter.blockSift = false`, switch, and restart the app to load it again.
+
 ### The app cannot load claude.ai
 
 The app never falls back to a direct connection, so a stopped filter shows as a page that does not load.

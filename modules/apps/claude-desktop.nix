@@ -83,6 +83,10 @@
       # No DIRECT fallback: claude.ai fails to load while the filter is down.
       proxyAutoConfig = pkgs.writeText "claude-desktop-filter.pac" ''
         function FindProxyForURL(url, host) {
+          ${lib.optionalString filter.blockSift ''
+            // Nothing listens on this port.
+            if (host === "s-cdn.anthropic.com") return "PROXY 127.0.0.1:9";
+          ''}
           return host === "claude.ai" ? "PROXY 127.0.0.1:${toString filter.port}" : "DIRECT";
         }
       '';
@@ -152,6 +156,15 @@
             type = lib.types.port;
             default = 18093;
             description = "Loopback port of the local filter.";
+          };
+
+          blockSift = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = ''
+              Whether to keep the app from loading the Sift fraud check that runs before sign-in.
+              Applies only while the filter is enabled.
+            '';
           };
         };
       };
