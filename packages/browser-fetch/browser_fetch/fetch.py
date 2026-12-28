@@ -479,6 +479,7 @@ def _follow(run: _Fetch, url: str, target: str) -> Page:
                 return Page("http_error", url, response.status, final_url=current)
             following = _parse_redirect(current, location)
             if following is None:
+                run.warnings.append("the redirect's Location is not a valid URL")
                 return Page("http_error", url, response.status, final_url=current)
             if urls.redirect_allowed(current, following):
                 # The next request and its cookies need the host in A-labels.

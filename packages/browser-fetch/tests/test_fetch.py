@@ -217,6 +217,7 @@ class FetchTest(unittest.TestCase):
                     (page.outcome, page.status, page.final_url),
                     ("http_error", 302, "https://a.example/"),
                 )
+                self.assertIn("the redirect's Location is not a valid URL", page.warnings)
         for location in (
             "https://b.example:8443/z",
             "https://user:pw@b.example/z",
