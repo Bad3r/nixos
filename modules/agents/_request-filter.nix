@@ -1,4 +1,4 @@
-# Local mitmproxy that refuses the given paths on the given hosts and passes everything else.
+# Local mitmproxy that answers the given paths on the given hosts itself and passes everything else.
 # claude-desktop.nix and claude-code/home.nix each run their own.
 {
   lib,
@@ -9,6 +9,8 @@
   hosts,
   # Python regular expressions, matched without case against the decoded and normalized path.
   refusedPaths,
+  # The same, answered as accepted for senders that switch to another host after a refusal.
+  discardedPaths ? [ ],
 }:
 let
   # 403 rather than a dropped connection, which the apps queue and retry.
@@ -20,26 +22,43 @@ let
 
     from mitmproxy import http
 
-    PATHS = json.loads(r"""${builtins.toJSON refusedPaths}""")
-    REFUSED = re.compile("|".join(PATHS), re.IGNORECASE)
+    ANSWERS = [
+        (re.compile(pattern, re.IGNORECASE), status)
+        for status, patterns in json.loads(
+            r"""${
+              builtins.toJSON [
+                [
+                  403
+                  refusedPaths
+                ]
+                [
+                  202
+                  discardedPaths
+                ]
+              ]
+            }"""
+        )
+        for pattern in patterns
+    ]
 
 
-    def refused(flow: http.HTTPFlow) -> bool:
+    def answer(flow: http.HTTPFlow) -> int | None:
         path = flow.request.path.split("?", 1)[0]
         while (decoded := unquote(path)) != path:
             path = decoded
         path = posixpath.normpath("/" + path.replace("\\", "/").lstrip("/"))
-        return REFUSED.search(path) is not None
+        return next((status for pattern, status in ANSWERS if pattern.search(path)), None)
 
 
     def requestheaders(flow: http.HTTPFlow) -> None:
-        if not refused(flow):
+        if answer(flow) is None:
             flow.request.stream = True
 
 
     def request(flow: http.HTTPFlow) -> None:
-        if refused(flow):
-            flow.response = http.Response.make(403, b"{}", {"content-type": "application/json"})
+        status = answer(flow)
+        if status is not None:
+            flow.response = http.Response.make(status, b"{}", {"content-type": "application/json"})
 
 
     def responseheaders(flow: http.HTTPFlow) -> None:
