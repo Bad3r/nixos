@@ -103,6 +103,8 @@
   - NetworkManager MAC-address policies and temporary macchanger commands.
 - [networking/blocked-domains.md](networking/blocked-domains.md)
   - `networking.blockedDomains`: refusing connections by server name for every program, what passes, and the log.
+- [networking/blocked-domains-dns.md](networking/blocked-domains-dns.md)
+  - `networking.blockedDomainsDns`: answering DNS lookups of the blocked domains with "no such name", its off switch, and what skips it.
 - [networking/interface-names.md](networking/interface-names.md)
   - Pinning interface names under `net.ifnames=0` and narrowing alternative names without a pin.
 - [networking/link-policy.md](networking/link-policy.md)
