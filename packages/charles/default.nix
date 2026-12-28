@@ -69,6 +69,30 @@ let
   # Match upstream's --enable-native-access list and add zstd_jni for JDK 25 (JEP 472).
   nativeAccessModules = "com.charlesproxy,com.formdev.flatlaf,com.sun.jna,com.github.luben.zstd_jni";
 
+  jvmFlags = lib.concatStringsSep " " [
+    "-Xms${heapSize}"
+    "-Xmx${heapSize}"
+    "-XX:SoftMaxHeapSize=6144M"
+    "-XX:MaxDirectMemorySize=${directMemorySize}"
+    "-XX:MetaspaceSize=${metaspaceSize}"
+    "-XX:MaxMetaspaceSize=${maxMetaspaceSize}"
+    "-XX:ReservedCodeCacheSize=${codeCacheSize}"
+    "-XX:SoftRefLRUPolicyMSPerMB=50"
+    "-Xss4m"
+    "-XX:+AlwaysPreTouch"
+    "-XX:+DisableExplicitGC"
+    "-Djdk.nio.maxCachedBufferSize=1048576"
+    "-Djava.awt.headless=false"
+    "-Dawt.useSystemAAFontSettings=on"
+    "-XX:+PrintCommandLineFlags"
+    "-Xlog:gc*:file=/tmp/charles-gc.log:time,level,tags"
+    "-XX:+UseZGC"
+    "-XX:+UseNUMA"
+    "-XX:ZAllocationSpikeTolerance=2"
+    "-XX:ZCollectionInterval=5"
+    "-XX:ZFragmentationLimit=25"
+  ];
+
   libPath = lib.makeLibraryPath [
     alsa-lib
     cups
@@ -142,7 +166,7 @@ stdenv.mkDerivation {
 
     makeWrapper ${jdk}/bin/java $out/bin/charles \
       --prefix LD_LIBRARY_PATH : ${lib.escapeShellArg libPath} \
-      --add-flags "-Xms${heapSize} -Xmx${heapSize} -XX:SoftMaxHeapSize=6144M -XX:MaxDirectMemorySize=${directMemorySize} -XX:MetaspaceSize=${metaspaceSize} -XX:MaxMetaspaceSize=${maxMetaspaceSize} -XX:ReservedCodeCacheSize=${codeCacheSize} -XX:SoftRefLRUPolicyMSPerMB=50 -Xss4m -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -Djdk.nio.maxCachedBufferSize=1048576 -Djava.awt.headless=false -Dawt.useSystemAAFontSettings=on -XX:+PrintCommandLineFlags -Xlog:gc*:file=/tmp/charles-gc.log:time,level,tags -XX:+UseZGC -XX:+UseNUMA -XX:ZAllocationSpikeTolerance=2 -XX:ZCollectionInterval=5 -XX:ZFragmentationLimit=25 -Dcharles.config='~/.charles.config' -Djava.library.path='$out/share/java' --add-opens java.base/sun.security.ssl=com.charlesproxy --add-opens java.desktop/java.awt.event=com.charlesproxy --add-opens java.base/java.io=com.charlesproxy --add-modules com.jthemedetector,com.formdev.flatlaf --enable-native-access=${nativeAccessModules} --module-path '$out/share/java' -m com.charlesproxy"
+      --add-flags "${jvmFlags} -Dcharles.config='~/.charles.config' -Djava.library.path='$out/share/java' --add-opens java.base/sun.security.ssl=com.charlesproxy --add-opens java.desktop/java.awt.event=com.charlesproxy --add-opens java.base/java.io=com.charlesproxy --add-modules com.jthemedetector,com.formdev.flatlaf --enable-native-access=${nativeAccessModules} --module-path '$out/share/java' -m com.charlesproxy"
 
     for fn in lib/*.jar; do
       install -D -m644 $fn $out/share/java/$(basename $fn)
@@ -191,7 +215,11 @@ stdenv.mkDerivation {
         --enable-native-access=${nativeAccessModules} \
         --module-path "$out/share/java" \
         -m com.charlesproxy --version 2>"$version_err"
-    )
+    ) || {
+      echo "charles --version failed:" >&2
+      cat "$version_err" >&2
+      exit 1
+    }
     if [[ "$version_out" != "Charles Proxy ${version}" ]]; then
       echo "unexpected charles --version output: $version_out" >&2
       exit 1
@@ -201,6 +229,10 @@ stdenv.mkDerivation {
       cat "$version_err" >&2
       exit 1
     fi
+    # A JDK refuses to start on a flag it dropped, so pass the wrapper's flags with a small heap.
+    ${jdk}/bin/java ${jvmFlags} \
+      -Xms64M -Xmx256M -XX:SoftMaxHeapSize=256M -XX:-AlwaysPreTouch \
+      -Xlog:disable -version
     # Exercise native-access callers directly to catch JEP 472 warnings on JDK 25.
     cat > "$check_home/NativeAccessCheck.java" <<'EOF'
     import com.formdev.flatlaf.ui.FlatNativeLinuxLibrary;
@@ -231,7 +263,11 @@ stdenv.mkDerivation {
       --add-modules com.formdev.flatlaf,com.sun.jna,com.github.luben.zstd_jni \
       --enable-native-access=${nativeAccessModules} \
       --module-path "$out/share/java" \
-      "$check_home/NativeAccessCheck.java" >/dev/null 2>"$native_err"
+      "$check_home/NativeAccessCheck.java" >/dev/null 2>"$native_err" || {
+      echo "NativeAccessCheck.java failed:" >&2
+      cat "$native_err" >&2
+      exit 1
+    }
     if grep -Fq 'restricted method' "$native_err" || grep -Fq 'Unknown module' "$native_err"; then
       echo "unexpected native access warning:" >&2
       cat "$native_err" >&2
