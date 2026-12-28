@@ -1,6 +1,6 @@
 # NixOS VM tests for networking.blockedDomains. CI only forces their drvPaths;
 # run them with
-#   nix build ".#checks.x86_64-linux.blocked-domains" ".#checks.x86_64-linux.blocked-domains-chromium"
+#   nix build ".#checks.x86_64-linux.blocked-domains" ".#checks.x86_64-linux.blocked-domains-browsers"
 { config, ... }:
 let
   inherit (config.flake) nixosModules;
@@ -30,11 +30,40 @@ in
       serverIp = "203.0.113.1";
       clientIp = "203.0.113.2";
 
+      # A page at /allowed or /blocked that opens this many names in that group.
+      pageSize = 100;
+      manyNames = domain: lib.genList (n: "n${toString n}.many.${domain}") pageSize;
+      pageHosts = [
+        "page.other.test"
+        "done.other.test"
+      ]
+      ++ manyNames "other.test"
+      ++ manyNames "vendor.test";
+      page =
+        domain:
+        pkgs.writeText "page.html" ''
+          <script>
+            const get = (host) => fetch("https://" + host + "/", { mode: "no-cors" });
+            Promise.allSettled(${builtins.toJSON (manyNames domain)}.map(get)).then(() => get("done.other.test"));
+          </script>
+        '';
+
       cert = pkgs.runCommandLocal "blocked-domains-cert" { nativeBuildInputs = [ pkgs.openssl ]; } ''
         mkdir "$out"
-        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500 \
-          -subj /CN=test -addext "subjectAltName=${
-            lib.concatMapStringsSep "," (name: "DNS:${name}") (blocked ++ allowed)
+        key=(-newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650)
+        openssl req -x509 "''${key[@]}" -subj "/CN=test CA" -keyout ca.key -out "$out/ca.pem"
+        openssl req -x509 "''${key[@]}" -subj /CN=test -CA "$out/ca.pem" -CAkey ca.key \
+          -addext basicConstraints=critical,CA:FALSE \
+          -addext "subjectAltName=${
+            lib.concatMapStringsSep "," (name: "DNS:${name}") (
+              blocked
+              ++ allowed
+              ++ [
+                "*.other.test"
+                "*.many.other.test"
+                "*.many.vendor.test"
+              ]
+            )
           }" \
           -keyout "$out/key.pem" -out "$out/cert.pem"
         openssl x509 -in "$out/cert.pem" -pubkey -noout | openssl pkey -pubin -outform der \
@@ -69,14 +98,24 @@ in
             http3 = true;
             sslCertificate = "${cert}/cert.pem";
             sslCertificateKey = "${cert}/key.pem";
-            locations."/" = {
-              return = "200 'reached\n'";
-              extraConfig = "default_type text/html;";
+            locations = {
+              "/" = {
+                return = "200 'reached\n'";
+                extraConfig = "default_type text/html;";
+              };
+              "= /allowed" = {
+                alias = page "other.test";
+                extraConfig = "default_type text/html;";
+              };
+              "= /blocked" = {
+                alias = page "vendor.test";
+                extraConfig = "default_type text/html;";
+              };
+              "/bulk".root = pkgs.runCommandLocal "blocked-domains-bulk" { } ''
+                mkdir "$out"
+                head -c 200M /dev/zero > "$out/bulk"
+              '';
             };
-            locations."/bulk".root = pkgs.runCommandLocal "blocked-domains-bulk" { } ''
-              mkdir "$out"
-              head -c 200M /dev/zero > "$out/bulk"
-            '';
           };
         };
         # Answers each line, on a public and a private address.
@@ -226,6 +265,17 @@ in
               assert out.startswith("209715200 "), out
               assert queued() - before < 2000, f"{queued() - before} packets queued"
 
+          with subtest("UDP on port 443 that is not QUIC still flows"):
+              server.succeed("systemctl stop nginx.service")
+              server.succeed("systemd-run --unit iperf ${lib.getExe pkgs.iperf3} -s -p 443")
+              server.wait_for_open_port(443)
+              before = queued()
+              report = json.loads(client.succeed(f"${lib.getExe pkgs.iperf3} -c {public} -p 443 -u -b 300M -l 1200 -t 5 -J"))
+              end = report["end"]["sum"]
+              print(f"UDP/443: {end['bits_per_second'] / 1e6:.0f} Mbit/s, {end['lost_percent']:.2f}% lost, {queued() - before} packets queued")
+              assert end["lost_percent"] < 5, end
+              server.succeed("systemctl stop iperf.service && systemctl start nginx.service")
+
           def hold(name, ip):
               client.succeed(
                   f"mkfifo /tmp/{name}.in",
@@ -281,51 +331,93 @@ in
         '';
       };
 
-      # Chromium splits and shuffles its QUIC handshake, which curl does not.
-      checks.blocked-domains-chromium = pkgs.testers.runNixOSTest {
-        name = "blocked-domains-chromium";
+      # Browsers split their QUIC handshake, which curl does not, and differently
+      # on each connection, so one page opens many names.
+      checks.blocked-domains-browsers = pkgs.testers.runNixOSTest {
+        name = "blocked-domains-browsers";
         nodes = {
           inherit server;
           client = {
             imports = [ client ];
-            virtualisation.memorySize = 2048;
-            virtualisation.cores = 2;
+            virtualisation.memorySize = 3072;
+            virtualisation.cores = 4;
+            networking.hosts.${serverIp} = pageHosts;
             environment.systemPackages = [ pkgs.chromium ];
+            programs.firefox = {
+              enable = true;
+              policies.Certificates.Install = [ "${cert}/ca.pem" ];
+              autoConfig = lib.concatLines (
+                lib.mapAttrsToList (name: value: "lockPref(${builtins.toJSON name}, ${builtins.toJSON value});") {
+                  "browser.shell.checkDefaultBrowser" = false;
+                  "datareporting.policy.dataSubmissionEnabled" = false;
+                  "network.captive-portal-service.enabled" = false;
+                  "network.connectivity-service.enabled" = false;
+                  "network.http.http3.disable_when_third_party_roots_found" = false;
+                  "network.http.http3.alt-svc-mapping-for-testing" = lib.concatMapStringsSep "," (
+                    name: "${name};h3=:443"
+                  ) pageHosts;
+                }
+              );
+            };
           };
         };
 
         testScript = ''
-          import json
+          from datetime import timedelta
 
-          blocked = json.loads('${builtins.toJSON blocked}')
           spki = open("${cert}/spki").read()
+          flags = f"--ignore-certificate-errors-spki-list={spki} --host-resolver-rules='MAP * ${serverIp}'"
+          chromium = f"chromium --headless --no-sandbox --disable-gpu --user-data-dir=/tmp/profile {flags}"
+          browsers = {
+              "chromium-quic": f"{chromium} --origin-to-force-quic-on='*'",
+              "chromium-tcp": f"{chromium} --disable-quic",
+              "firefox-quic": "firefox --headless --no-remote --profile /tmp/profile",
+          }
 
-          def browse(name, quic):
-              name = name.lower()
-              flags = f"--origin-to-force-quic-on={name}:443" if quic else "--disable-quic"
-              return (
-                  "rm -rf /tmp/profile; timeout 40 chromium --headless --no-sandbox --disable-gpu"
-                  f" --user-data-dir=/tmp/profile --ignore-certificate-errors-spki-list={spki}"
-                  f" --host-resolver-rules='MAP * ${serverIp}' {flags} --dump-dom https://{name}/ 2>&1"
+          def visit(browser, group):
+              """Opens the page and returns the lines the server logged for the group's names."""
+              server.succeed("truncate -s 0 /var/log/nginx/names.log")
+              client.succeed(
+                  "rm -rf /tmp/profile; mkdir /tmp/profile",
+                  f"systemd-run --unit browser --setenv=HOME=/tmp/profile --setenv=PATH=$PATH sh -c \"exec {browsers[browser]} https://page.other.test/{group}\"",
               )
+              try:
+                  server.wait_until_succeeds("grep -q ' done.other.test' /var/log/nginx/names.log", timeout=timedelta(seconds=90))
+              finally:
+                  print(client.succeed("journalctl -u browser --no-pager | tail -5"))
+                  client.succeed("systemctl stop browser || true")
+              return [
+                  line
+                  for line in server.succeed("cat /var/log/nginx/names.log").splitlines()
+                  if ".many." in line
+              ]
+
+          def refused(protocol):
+              return int(client.succeed(
+                  f"journalctl -t blocked-domains -o cat | grep 'blocked domain vendor.test' | grep '\"proto\":\"{protocol}\"'"
+                  " | grep -oE 'n[0-9]+[.]many[.]vendor[.]test' | sort -u | wc -l"
+              ))
 
           start_all()
           server.wait_for_unit("nginx.service")
           client.wait_for_unit("blocked-domains.service")
           client.succeed("ping -c 1 ${serverIp}")
 
-          for quic, protocol in ((True, "HTTP/3.0"), (False, "HTTP/2.0")):
-              with subtest(f"Chromium over {protocol}"):
-                  server.succeed("truncate -s 0 /var/log/nginx/names.log")
-                  assert "reached" in client.succeed(browse("other.test", quic))
-                  server.succeed(f"grep -F '{protocol} other.test' /var/log/nginx/names.log")
-                  server.succeed("truncate -s 0 /var/log/nginx/names.log")
-                  # Its handshake differs on every run.
-                  for name in blocked * 3:
-                      status, output = client.execute(browse(name, quic))
-                      assert "reached" not in output, f"{name} over {protocol}: {output}"
-                  seen = server.succeed("cat /var/log/nginx/names.log")
-                  assert "vendor.test" not in seen, seen
+          for browser in browsers:
+              protocol = "TCP" if browser == "chromium-tcp" else "UDP"
+              version = "HTTP/2.0" if protocol == "TCP" else "HTTP/3.0"
+              with subtest(f"{browser} opens every allowed name"):
+                  seen = visit(browser, "allowed")
+                  over = sum(line.startswith(version) for line in seen)
+                  print(f"{browser}: {len(seen)} allowed names arrived, {over} over {version}")
+                  assert over >= ${toString (pageSize * 9 / 10)}, f"{over} over {version}"
+              with subtest(f"{browser} opens no blocked name"):
+                  client.succeed("journalctl --rotate && journalctl --vacuum-time=1s")
+                  seen = visit(browser, "blocked")
+                  count = refused(protocol)
+                  print(f"{browser}: {len(seen)} blocked names arrived, {count} refused over {protocol}")
+                  assert seen == [], seen
+                  assert count >= ${toString (pageSize * 9 / 10)}, f"only {count} refused over {protocol}"
         '';
       };
     };

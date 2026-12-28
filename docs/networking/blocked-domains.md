@@ -57,5 +57,5 @@ Its `action` reads `allowed` because nftables, not Suricata, refuses the connect
 ## Test
 
 ```bash
-nix build ".#checks.x86_64-linux.blocked-domains" ".#checks.x86_64-linux.blocked-domains-chromium"
+nix build ".#checks.x86_64-linux.blocked-domains" ".#checks.x86_64-linux.blocked-domains-browsers"
 ```
