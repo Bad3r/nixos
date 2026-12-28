@@ -172,9 +172,9 @@ in
     # Without a user manager, as at boot, the unit starts with the login session.
     claudeCodeSetup = lib.hm.dag.entryAfter [ "writeBoundary" "reloadSystemd" ] ''
       ${lib.optionalString (filterUnit != null) ''
-        export XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-        if ${pkgs.systemd}/bin/systemctl --user show-environment >/dev/null 2>&1; then
-          run ${pkgs.systemd}/bin/systemctl --user start ${filterUnit}.service
+        userRuntimeDir="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+        if env XDG_RUNTIME_DIR="$userRuntimeDir" ${pkgs.systemd}/bin/systemctl --user show-environment >/dev/null 2>&1; then
+          run env XDG_RUNTIME_DIR="$userRuntimeDir" ${pkgs.systemd}/bin/systemctl --user start ${filterUnit}.service
         fi
       ''}
       run ${lib.getExe applyConfig} ${claudeSettingsFile} ${claudeJsonConfigFile} ${stateFile}

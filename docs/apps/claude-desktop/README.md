@@ -1,6 +1,6 @@
 # Claude Desktop
 
-[The app module](../../../modules/apps/claude-desktop.nix) starts the unmodified app with two privacy controls.
+[The app module](../../../modules/apps/claude-desktop.nix) starts the app with two privacy controls that leave its code unchanged.
 
 ## Request filter
 

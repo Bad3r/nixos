@@ -330,6 +330,10 @@ in
             assertion = !(claudeEnv.vars ? CLAUDE_CODE_SHELL);
             message = "modules/agents/claude-code/_env.nix sets CLAUDE_CODE_SHELL, which _launcher.nix points at the controlled bash for the launcher and settings.json; another value would bypass the rm shim.";
           }
+          {
+            assertion = builtins.intersectAttrs filterEnv claudeEnv.vars == { };
+            message = "modules/agents/claude-code/_env.nix sets ${lib.concatStringsSep ", " (lib.attrNames (builtins.intersectAttrs filterEnv claudeEnv.vars))}, which the local filter replaces while programs.claude-code.extended.requestFilter is enabled.";
+          }
         ];
 
         systemd.user.services = lib.mkIf filter.enable {

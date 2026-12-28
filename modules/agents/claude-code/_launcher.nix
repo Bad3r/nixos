@@ -37,14 +37,32 @@ let
     ) claudeEnv.vars
   );
 
-  # Programs Claude Code starts do not trust the filter's certificate, so they connect directly.
-  unsetFilterEnv = lib.concatLines (
-    lib.mapAttrsToList (
-      name: value: ''if [ "''${${name}-}" = ${lib.escapeShellArg value} ]; then unset ${name}; fi''
-    ) filterEnv
+  # Programs Claude Code starts do not trust the filter's certificate, so they get the caller's own
+  # values back.
+  callerName = name: "CLAUDE_WRAPPER_CALLER_${name}";
+  # A value that is already the filter's comes from an outer session, which saved the caller's.
+  saveCallerEnv = lib.concatLines (
+    lib.mapAttrsToList (name: value: ''
+      if [ -z "''${${name}+x}" ]; then
+        unset ${callerName name}
+      elif [ "''${${name}}" != ${lib.escapeShellArg value} ]; then
+        export ${callerName name}="''${${name}}"
+      fi
+    '') filterEnv
+  );
+  restoreCallerEnv = lib.concatLines (
+    lib.mapAttrsToList (name: value: ''
+      if [ "''${${name}-}" = ${lib.escapeShellArg value} ]; then
+        if [ -n "''${${callerName name}+x}" ]; then
+          export ${name}="''${${callerName name}}"
+        else
+          unset ${name}
+        fi
+      fi
+    '') filterEnv
   );
   unfiltered = pkgs.writeShellScript "claude-code-unfiltered" ''
-    ${unsetFilterEnv}
+    ${restoreCallerEnv}
     exec "$@"
   '';
 
@@ -61,7 +79,7 @@ let
     # bare `rm` is shimmed for every shell invocation form, not just -c below.
     export PATH=${rmShim}/bin''${PATH:+:$PATH}
 
-    ${unsetFilterEnv}
+    ${restoreCallerEnv}
     ${sessionTmpdir "CLAUDE_CODE_SESSION_ID"}
     # settings.json names the harness temp dir even while its volume is not mounted.
     if [ ! -d "''${TMPDIR:-/tmp}" ] || [ ! -w "''${TMPDIR:-/tmp}" ]; then
@@ -186,6 +204,7 @@ let
 
     export CLAUDE_CODE_SHELL=${lib.escapeShellArg sessionEnv.CLAUDE_CODE_SHELL}
 
+    ${saveCallerEnv}
     ${lib.concatStringsSep "\n" (
       lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}") filterEnv
     )}

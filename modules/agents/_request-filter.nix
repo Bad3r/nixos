@@ -16,8 +16,10 @@ let
   # 403 rather than a dropped connection, which the apps queue and retry.
   addon = pkgs.writeText "request-filter.py" ''
     import json
+    import os
     import posixpath
     import re
+    import socket
     from urllib.parse import unquote
 
     from mitmproxy import http
@@ -48,6 +50,15 @@ let
             path = decoded
         path = posixpath.normpath("/" + path.replace("\\", "/").lstrip("/"))
         return next((status for pattern, status in ANSWERS if pattern.search(path)), None)
+
+
+    def running() -> None:
+        # Called only once the port is bound, so `systemctl start` fails when another program holds it.
+        address = os.environ["NOTIFY_SOCKET"]
+        if address.startswith("@"):
+            address = "\0" + address[1:]
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
+            notify.sendto(b"READY=1", address)
 
 
     def requestheaders(flow: http.HTTPFlow) -> None:
@@ -110,22 +121,13 @@ let
     '';
   };
 
-  # `systemctl start` returns only once the filter accepts connections.
-  ready = pkgs.writeShellScript "${name}-ready" ''
-    for _ in {1..100}; do
-      (: </dev/tcp/127.0.0.1/${toString port}) 2>/dev/null && exit 0
-      ${pkgs.coreutils}/bin/sleep 0.1
-    done
-    echo "filter did not open port ${toString port}" >&2
-    exit 1
-  '';
-
   allowHosts = "^(${
     lib.concatMapStringsSep "|" (lib.replaceStrings [ "." ] [ "\\\\." ]) hosts
   })(:443)?$$";
 in
 {
   serviceConfig = {
+    Type = "notify";
     StateDirectory = name;
     StateDirectoryMode = "0700";
     PrivateTmp = true;
@@ -143,7 +145,6 @@ in
       "--certs *=%S/${name}/server.pem"
       "--scripts ${addon}"
     ];
-    ExecStartPost = "${ready}";
     Restart = "on-failure";
     RestartSec = 1;
   };

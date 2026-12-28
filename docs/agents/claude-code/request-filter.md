@@ -22,7 +22,8 @@ Traffic to any other host passes through still encrypted.
 Shell commands, MCP servers from the shared registry, and the two web plugins do not trust the filter's certificate, so they start without the proxy settings.
 Other plugins and hooks inherit them, and fail to verify the five hosts.
 
-A proxy set in the shell is replaced.
+Claude Code's own requests ignore a proxy set in the shell.
+Shell commands, registry MCP servers and the web plugins get it back in sessions that the `claude` launcher starts.
 
 ## What it does not stop
 
@@ -38,6 +39,13 @@ Claude Code never falls back to a direct connection, Remote Control included.
 systemctl --user status claude-code-filter
 journalctl --user -u claude-code-filter
 ```
+
+## Requests fail with a certificate error
+
+The filter replaces its certificate when it starts with less than 30 days left on it.
+Restart sessions that were already running, because they may still trust the old one.
+
+## Requests fail after turning the filter off
 
 A switch that turns the filter off also disconnects running sessions.
 Restart them to reconnect.
