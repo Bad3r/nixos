@@ -72,8 +72,12 @@
           # Crash reports, error reports and session records.
           "^/api/landfill(/|$)"
         ];
-        # Performance monitoring. After a refusal the page sends it straight to Datadog.
-        discardedPaths = [ "^/api/[^/]+/rum(/|$)" ];
+        discardedPaths = [
+          # Performance monitoring. After a refusal the page sends it straight to Datadog.
+          "^/api/[^/]+/rum(/|$)"
+          # Usage events.
+          "^/api/event_logging(/|$)"
+        ];
       };
 
       # No DIRECT fallback: claude.ai fails to load while the filter is down.
