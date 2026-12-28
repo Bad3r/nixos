@@ -29,7 +29,8 @@ let
       hasGrants = cfg.allow != [ ];
       helper = hasGrants || runtimeShares != { };
 
-      # The bit the grant chains set on connections they admit; no other table uses ct mark.
+      # The bit the grant chains set on connections they admit. 0x03000000 belongs to
+      # modules/hosts/common/blocked-domains.nix.
       mark = "0x00100000/0x00f00000";
       marked = "ct mark & 0x00f00000 == 0x00100000";
       markAccept = "${marked} accept";
