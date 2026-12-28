@@ -575,12 +575,12 @@ let
             entry=$(echo "$encoded" | base64 --decode)
             slug=$(jq_raw_field '.key' <<<"$entry")
             slug="''${slug%x}"
-            reject_newlines "target key" "$slug"
             enable=$(echo "$entry" | jq -r '.value.enable')
             if [ "$enable" = "false" ]; then
               echo "duplicati-r2 generator: target $slug disabled, skipping" >&2
               continue
             fi
+            reject_newlines "target key" "$slug"
             schedule=$(jq_raw_field '.value.onCalendar // .value.schedule' <<<"$entry")
             schedule="''${schedule%x}"
             reject_newlines "target $slug onCalendar" "$schedule"

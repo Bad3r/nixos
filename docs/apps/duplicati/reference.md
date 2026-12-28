@@ -115,7 +115,7 @@ A target `photos.old.` has the units `duplicati-r2-backup-photos-old.*` and the 
 
 Use only ASCII letters, digits, `.`, `_` and `-` in a target name, and don't start it with `-`.
 
-Two enabled targets whose names normalize to the same slug, such as `bank/data` and `bank-data`, stop the unit generator. Pick attribute names that already match the normalized form to keep manifest, units, and SQLite filenames identical.
+Two enabled targets whose names give the same unit name, such as `bank/data` and `bank-data`, or `photos.` and `photos`, stop the unit generator. Pick attribute names that already match the normalized form to keep manifest, units, and SQLite filenames identical.
 
 ## Bucket layout
 

@@ -108,6 +108,8 @@ grep -Fxq 'Environment="DUPLICATI_R2_TARGET=my photos 100%%data \"q\" \\b\\"' "$
 grep -Fxq "Environment=\"DUPLICATI_R2_DEFAULT_STATE_DIR=$special_dir/state dir\"" "${special_unit[0]}"
 printf 'PASS generated units quote and escape special characters\n'
 
+run_case disabled-newline-key '{"targets":{"bad\nkey":{"enable":false}}}' 0 0 'all targets explicitly disabled'
+
 # Interior and trailing newlines fail closed without creating stateDir or partial units.
 for newline_case in \
 	'target-key|{"targets":{"bad\nkey":{"onCalendar":"daily"}}}|target key contains a newline' \
