@@ -47,7 +47,9 @@ sudo nft delete table inet blocked-domains
 
 ## What passes
 
-- A connection that hides or omits its server name: Encrypted Client Hello, or a bare IP address.
+- A connection that uses Encrypted Client Hello with an allowed outer server name.
+- A TCP connection that omits its server name, such as HTTPS to a bare IP address.
+  An inspected QUIC connection without a server name cannot complete its handshake, so the client needs a working TCP fallback.
 - QUIC on a port other than 443.
 - A QUIC connection that starts within a second of another from the same socket to the same address, because Suricata still reads it with the first one's keys.
   curl, Chromium, and Firefox open a socket per connection, but some HTTP/3 libraries share one.
