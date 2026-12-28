@@ -155,13 +155,16 @@ def build_parser() -> Parser:
     return parser
 
 
-def _takes_value(arg: str) -> bool:
-    """Tell whether a flag unambiguously consumes the next argument, abbreviations included."""
-    return (
-        len(arg) > len("--")
-        and any(flag.startswith(arg) for flag in VALUE_FLAGS)
-        and not any(flag.startswith(arg) for flag in VALUELESS_FLAGS)
-    )
+def _takes_value(arg: str, following: str) -> bool:
+    """Tell whether a flag consumes the next argument, abbreviations included.
+
+    A prefix shared with a valueless flag consumes it unless it is a command or a flag.
+    """
+    if len(arg) <= len("--") or not any(flag.startswith(arg) for flag in VALUE_FLAGS):
+        return False
+    if any(flag.startswith(arg) for flag in VALUELESS_FLAGS):
+        return following not in COMMANDS and not following.startswith("-")
+    return True
 
 
 def with_default_command(argv: Sequence[str]) -> list[str]:
@@ -181,7 +184,7 @@ def with_default_command(argv: Sequence[str]) -> list[str]:
             if arg in COMMANDS:
                 return [arg, *args[:index], *args[index + 1 :]]
             break
-        index += 2 if _takes_value(arg) else 1
+        index += 2 if _takes_value(arg, "".join(args[index + 1 : index + 2])) else 1
     return ["list", *args]
 
 
