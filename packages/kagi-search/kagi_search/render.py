@@ -242,7 +242,9 @@ class _Renderer(HTMLParser):
 
     def _close_list(self) -> None:
         self._block()
-        self._clear_marker()
+        # An empty list leaves the marker of the item around it.
+        if self.lists and self.lists[-1].items:
+            self._clear_marker()
         if self.lists:
             self.lists.pop()
         if not self.lists:

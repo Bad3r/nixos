@@ -107,6 +107,10 @@ class RenderTest(unittest.TestCase):
             ("<a href='https://b.org/'><ul><li></li></ul></a><p>After</p>", ["After"]),
             ("<ul><li><a href='https://b.org/'></a>Text</li></ul>", ["  * Text"]),
             (
+                "<ul><li><ul></ul>First</li></ul><ol><li><ul></ul>Second</li></ol>",
+                ["  * First", "", "  1. Second"],
+            ),
+            (
                 "<ul><li>First<a href='https://b.org/'></li></a><p>After</p></ul>",
                 ["  * First", "    After"],
             ),

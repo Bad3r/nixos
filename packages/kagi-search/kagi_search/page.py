@@ -41,11 +41,16 @@ class Hit:
 class UnrecognizedPageError(Exception):
     """A page that is neither results nor Kagi's no-results answer."""
 
-    def __init__(self, title: str) -> None:
-        """Name the page's title and the likely markup change."""
+    def __init__(self, title: str, *, refused: bool = False) -> None:
+        """Name the page's title and the likely cause: refused hits, or changed markup."""
+        cause = (
+            "every hit had an unsupported URL or no title"
+            if refused
+            else "its markup may have changed"
+        )
         super().__init__(
             f"Kagi's page held no search results kagi-search recognizes "
-            f"(title: {title or 'none'}); its markup may have changed"
+            f"(title: {title or 'none'}); {cause}"
         )
 
 
@@ -196,7 +201,7 @@ def parse_page(html: str) -> list[Hit]:
             seen.add(hit.url)
             hits.append(hit)
     if not hits and not parser.no_results:
-        raise UnrecognizedPageError(_text(parser.page_title))
+        raise UnrecognizedPageError(_text(parser.page_title), refused=bool(parser.hits))
     return hits
 
 

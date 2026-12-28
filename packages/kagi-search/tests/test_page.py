@@ -85,7 +85,10 @@ class ParsePageTest(unittest.TestCase):
             ),
         )
         for page in cases:
-            with self.subTest(page=page), self.assertRaises(UnrecognizedPageError):
+            with (
+                self.subTest(page=page),
+                self.assertRaisesRegex(UnrecognizedPageError, "every hit had an unsupported URL"),
+            ):
                 parse_page(page)
 
     def test_containers_without_title_links_are_unrecognized(self) -> None:
