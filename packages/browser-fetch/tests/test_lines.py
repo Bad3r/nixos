@@ -44,7 +44,8 @@ class LinesTest(unittest.TestCase):
         tex = '<annotation encoding="application/x-tex">x^2</annotation>'
         cases = {
             f"<math><semantics>{symbols}{tex}</semantics></math>": "x^2",
-            f'<math alttext="x^{{2}}"><semantics>{symbols}{tex}</semantics></math>': "x^{2}",
+            f'<math alttext="x^{{2}}"><semantics>{symbols}{tex}</semantics></math>': "x^2",
+            f'<math alttext="x^{{2}}">{symbols}</math>': "x^{2}",
             f'<math>{symbols}<annotation encoding="text/plain">sq</annotation></math>': "x2",
             f"<math>{symbols}<annotation-xml><ci>x</ci></annotation-xml></math>": "x2",
             f"<math>{symbols}{tex.replace(' ', ' hidden ', 1)}</math>": "x2",
@@ -68,11 +69,17 @@ class LinesTest(unittest.TestCase):
         page = rendered("<p>\u30103\u2020source\u3011 \u3010note\u3011 a\u2020</p>")
         self.assertEqual(page.lines, ["\u30163\u2020source\u3011 \u3010note\u3011 a\u2020"])
 
-    def test_a_marker_longer_than_a_line_stays_whole(self) -> None:
-        """A link around a whole article keeps its number and end together."""
+    def test_long_lines_keep_markers_whole(self) -> None:
+        """A link around an article, and links without spaces between them, keep whole markers."""
         text = " ".join(["word"] * 400)
-        page = rendered(f'<p>See <a href="/x">{text}</a> after</p>')
-        self.assertEqual(page.lines, ["See", f"\u30100\u2020{text}\u3011", "after"])
+        long = rendered(f'<p>See <a href="https://b.org/">{text}</a> after</p>').lines
+        self.assertEqual(" ".join(long).count("word"), 400)
+        tags = rendered("".join(f'<a href="/{n}">Tag</a>' for n in range(500))).lines
+        self.assertEqual("".join(tags).count("Tag"), 500)
+        for line in long + tags:
+            self.assertLessEqual(len(line), lines.SEGMENT_CHARS)
+            self.assertEqual(line.count("\u3010"), line.count("\u3011"))
+            self.assertRegex(line, "^[^\u3011]*(\u3010|$)")
 
     def test_endless_nesting_stays_small(self) -> None:
         """Unclosed lists and quotes stop indenting, so the text grows with the page."""

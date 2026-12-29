@@ -21,6 +21,8 @@ LINK_SEPARATOR = "\u2020"
 QUOTED_MARKER = re.compile(f"{LINK_START}(?=\\d+{LINK_SEPARATOR})")
 QUOTED_START = "\u3016"
 SEGMENT_CHARS = 1000
+# The longest link text in a marker, so that with a host it still fits a segment.
+LINK_CHARS = 700
 # Unclosed lists and quotes nest without end, and each line repeats its indent.
 MAX_INDENT = 20
 LAST_CONTROL_CODE_POINT = 0x20
@@ -234,7 +236,9 @@ class _Renderer(HTMLParser):
                     self.links.append(link.url)
                 host = urllib.parse.urlsplit(link.url).hostname or ""
                 domain = "" if host == self.host else f"{LINK_SEPARATOR}{_clean(host)}"
+                text, *rest = split_line(text, LINK_CHARS)
                 self.parts.append(f"{LINK_START}{number}{LINK_SEPARATOR}{text}{domain}{LINK_END}")
+                self.parts += [f" {part}" for part in rest]
             if raw[-1:].isspace():
                 self._text(" ")
         if link.drop_marker:
@@ -260,6 +264,12 @@ class _Renderer(HTMLParser):
         """Remove the formula's symbols, which its TeX replaces."""
         if self.math is not None:
             del self.math.parts[self.math.start :]
+
+    def _open_tex(self) -> None:
+        """Let the TeX about to be read stand for the formula, before any alttext."""
+        self._drop_formula()
+        if self.math is not None:
+            self.math.tex = ""
 
     def _close_math(self) -> None:
         if self.math is not None and self.math.tex:
@@ -336,7 +346,7 @@ class _Renderer(HTMLParser):
             "title": lambda: setattr(self, "in_title", True),
             "a": lambda: self._open_link(values),
             "math": lambda: self._open_math(values),
-            "annotation": self._drop_formula,
+            "annotation": self._open_tex,
             "li": self._open_list_item,
             "ul": lambda: self._open_list(ordered=False),
             "ol": lambda: self._open_list(ordered=True),
@@ -459,20 +469,21 @@ class _Renderer(HTMLParser):
 def _break_at(line: str, limit: int) -> int:
     """Return where to cut the line: the last space within limit outside a link marker.
 
-    A marker that alone exceeds the limit stays whole.
+    Without one, cut before the last marker that starts within limit.
     """
     depth = 0
     cut = 0
+    edge = 0
     for index, char in enumerate(line[: limit + 1]):
         if char == LINK_START:
+            if depth == 0:
+                edge = index
             depth += 1
         elif char == LINK_END:
             depth = max(depth - 1, 0)
         elif char.isspace() and depth == 0 and index:
             cut = index
-    if not cut and line.startswith(LINK_START):
-        return max(limit, line.find(LINK_END) + 1)
-    return cut or limit
+    return cut or edge or limit
 
 
 def split_line(line: str, limit: int = SEGMENT_CHARS) -> list[str]:
