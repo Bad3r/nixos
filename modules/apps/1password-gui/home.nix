@@ -57,7 +57,8 @@ _: {
             PartOf = [ "graphical-session.target" ];
           };
           Service = {
-            ExecStart = "${lib.getExe' osConfig.programs._1password-gui.package "1password"} --silent";
+            # Explicit platform keeps X11 global key grabs even if NIXOS_OZONE_WL is set.
+            ExecStart = "${lib.getExe' osConfig.programs._1password-gui.package "1password"} --silent --ozone-platform=x11";
             Restart = "on-failure";
           };
           Install.WantedBy = [ "graphical-session.target" ];
