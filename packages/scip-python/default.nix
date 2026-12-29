@@ -4,6 +4,7 @@
   fetchurl,
   makeWrapper,
   nodejs_24,
+  python3Packages,
   versionCheckHook,
 }:
 
@@ -28,7 +29,8 @@ stdenvNoCC.mkDerivation {
     cp -r index.js dist package.json README.md "$out/lib/scip-python/"
     if [ -f LICENSE.txt ]; then cp LICENSE.txt "$out/lib/scip-python/"; fi
     makeWrapper "${lib.getExe nodejs_24}" "$out/bin/scip-python" \
-      --add-flags "$out/lib/scip-python/index.js"
+      --add-flags "$out/lib/scip-python/index.js" \
+      --suffix PATH : "${lib.makeBinPath [ python3Packages.pip ]}"
     runHook postInstall
   '';
 
@@ -50,6 +52,14 @@ stdenvNoCC.mkDerivation {
 
     result = add(1, 2)
     EOF
+    "$out/bin/scip-python" index \
+      --cwd "$TMPDIR/scip-check" \
+      --project-name check \
+      --project-version 0.0.1 \
+      --output "$TMPDIR/check-default.scip"
+    test -s "$TMPDIR/check-default.scip"
+    grep -qa 'b\.py' "$TMPDIR/check-default.scip"
+    grep -qa 'add' "$TMPDIR/check-default.scip"
     printf '[]\n' > "$TMPDIR/scip-check-env.json"
     "$out/bin/scip-python" index \
       --cwd "$TMPDIR/scip-check" \
@@ -58,6 +68,8 @@ stdenvNoCC.mkDerivation {
       --environment "$TMPDIR/scip-check-env.json" \
       --output "$TMPDIR/check.scip"
     test -s "$TMPDIR/check.scip"
+    grep -qa 'b\.py' "$TMPDIR/check.scip"
+    grep -qa 'add' "$TMPDIR/check.scip"
   '';
 
   passthru.updateScript = ./update.py;
