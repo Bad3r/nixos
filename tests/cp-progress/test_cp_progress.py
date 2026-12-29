@@ -110,6 +110,15 @@ def snapshot(root: Path) -> dict[str, tuple[object, ...]]:
     return result
 
 
+def comparable_output(arguments: list[str], output: str) -> list[str]:
+    """Split the output into lines, sorted if cp walks a folder.
+
+    The order of a folder's entries can differ between two identical folders.
+    """
+    lines = output.splitlines(keepends=True)
+    return lines if {"tree", "tree/", "loop"}.isdisjoint(arguments) else sorted(lines)
+
+
 class CpProgressTest(unittest.TestCase):
     """The packaged command against the real cp."""
 
@@ -192,7 +201,8 @@ class CpProgressTest(unittest.TestCase):
                     root = self.fixture("work")
                     terminal = Terminal([command, *arguments], root)
                     status = terminal.finish()
-                    results.append((status, terminal.output, snapshot(root)))
+                    output = comparable_output(arguments, terminal.output)
+                    results.append((status, output, snapshot(root)))
                     shutil.rmtree(root)
                 self.assertEqual(results[0], results[1])
 
