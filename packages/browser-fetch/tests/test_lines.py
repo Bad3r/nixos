@@ -23,6 +23,8 @@ class LinesTest(unittest.TestCase):
             '<a href="/x" aria-label="Menu"><svg><path/></svg></a>': "Menu",
             '<a href="/x" title="Feed" aria-label=" "><img alt=""></a>': "Feed",
             '<a href="/x"><img alt="Logo"> Home</a>': "Home",
+            '<a href="/x" aria-label="Copy">\u200b \ue001</a>': "Copy",
+            '<a href="/x"><img hidden alt="Secret"><img alt="Shown"></a>': "Shown",
             '<a href="/x"><img alt="A\u2020\u3010B\u3011"></a>': "A B",
         }
         for markup, text in cases.items():
@@ -69,6 +71,15 @@ class LinesTest(unittest.TestCase):
             with self.subTest(markup=markup):
                 self.assertEqual(rendered(markup).lines, expected)
 
+    def test_empty_cells_keep_their_column(self) -> None:
+        """A row's empty cells still count, and a row of only empty cells is left out."""
+        rows = (
+            "<table><tr><th></th><th>A</th><th>B</th></tr><tr><td></td><td></td></tr>"
+            "<tr><td>Speed</td><td></td><td>2</td></tr>"
+            "<tr><td><p>x</p></td><td>y</td></tr></table>"
+        )
+        self.assertEqual(rendered(rows).lines, ["| A | B", "Speed |  | 2", "x", "", "y"])
+
     def test_a_host_cannot_break_its_marker(self) -> None:
         """Marker characters in a link's host are blanked, and its URL keeps them."""
         page = rendered('<a href="https://x\u30109\u2020b.org/">B</a>')
@@ -113,6 +124,10 @@ class LinesTest(unittest.TestCase):
         ):
             with self.subTest(markup=markup):
                 self.assertEqual(rendered(markup).lines, ["\u30163\u2020source\u3011"])
+        self.assertEqual(
+            rendered("<p>\u3010<b>key</b>\u3011 \ufdd03\u2020x\u3011</p>").lines,
+            ["\u3010key\u3011 3\u2020x\u3011"],
+        )
         self.assertEqual(
             lines.render(URL, "text/plain", quoted).lines, ["\u30163\u2020source\u3011"]
         )

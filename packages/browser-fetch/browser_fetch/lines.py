@@ -18,9 +18,10 @@ LINK_START = "\u3010"
 LINK_END = "\u3011"
 LINK_SEPARATOR = "\u2020"
 # Page text that looks like a link marker, whose bracket is swapped for a similar one.
-# Markup may cut the text inside the marker, so one that ends early counts too.
-QUOTED_MARKER = re.compile(rf"{LINK_START}(?=\d*(?:{LINK_SEPARATOR}|\Z))")
+QUOTED_MARKER = re.compile(rf"{LINK_START}(?=\d+{LINK_SEPARATOR})")
 QUOTED_START = "\u3016"
+# Stands for LINK_START in a real marker until its line is complete; no text may hold it.
+OWN_START = "\ufdd0"
 SEGMENT_CHARS = 1000
 # The longest link text in a marker, so that with a host it still fits a segment.
 LINK_CHARS = 700
@@ -113,6 +114,12 @@ def _clean(text: str) -> str:
     return " ".join(text.split())
 
 
+def _visible(text: str) -> str:
+    """Return the cleaned text, or nothing when it is only zero-width or icon-font characters."""
+    text = _clean(text)
+    return text if any(char.isprintable() and char != " " for char in text) else ""
+
+
 @dataclass
 class _Link:
     url: str | None
@@ -151,6 +158,9 @@ class _Renderer(HTMLParser):
         self.marker: str | None = None
         self.heading: str | None = None
         self.lists: list[_List] = []
+        # Where the open table row began in lines, and how many cells it has.
+        self.row_start = 0
+        self.cells = 0
         self.quote = 0
         self.pre = 0
         self.skip_tag: str | None = None
@@ -175,6 +185,9 @@ class _Renderer(HTMLParser):
         line = "".join(self.parts)
         self.parts = []
         line = line.rstrip() if self.pre else line.strip()
+        if self.cells and not line.strip(" |"):
+            line = ""
+        line = QUOTED_MARKER.sub(QUOTED_START, line).replace(OWN_START, LINK_START)
         if line or self.pre:
             self.lines.append(self._prefix() + line if line else "")
 
@@ -226,7 +239,7 @@ class _Renderer(HTMLParser):
             return
         self.link = None
         raw = "".join(link.parts)
-        text = _clean(raw) or link.label
+        text = _visible(raw) or link.label
         outer = self.heading
         if text and link.heading:
             self.heading = None
@@ -245,7 +258,7 @@ class _Renderer(HTMLParser):
                 host = urllib.parse.urlsplit(link.url).hostname or ""
                 domain = "" if host == self.host else f"{LINK_SEPARATOR}{_clean(host)}"
                 text, *rest = split_line(text, LINK_CHARS)
-                self.parts.append(f"{LINK_START}{number}{LINK_SEPARATOR}{text}{domain}{LINK_END}")
+                self.parts.append(f"{OWN_START}{number}{LINK_SEPARATOR}{text}{domain}{LINK_END}")
                 self.parts += [f" {part}" for part in rest]
             if raw[-1:].isspace():
                 self._text(" ")
@@ -269,8 +282,7 @@ class _Renderer(HTMLParser):
 
     def _open_math(self, values: dict[str, str | None]) -> None:
         parts = self.parts if self.link is None else self.link.parts
-        tex = QUOTED_MARKER.sub(QUOTED_START, " ".join((values.get("alttext") or "").split()))
-        self.math = _Math(parts, len(parts), tex)
+        self.math = _Math(parts, len(parts), " ".join((values.get("alttext") or "").split()))
 
     def _drop_formula(self) -> None:
         """Remove the formula's symbols, which its TeX replaces."""
@@ -352,9 +364,19 @@ class _Renderer(HTMLParser):
         if not self.pre:
             self._inline("`")
 
+    def _open_row(self) -> None:
+        self._block()
+        self.row_start, self.cells = len(self.lines), 0
+
+    def _close_table(self) -> None:
+        self._block(blank=True)
+        self.cells = 0
+
     def _cell(self) -> None:
-        if self.parts:
+        # Empty cells count until a cell's own blocks have put the row on several lines.
+        if self.parts or (self.cells and len(self.lines) == self.row_start):
             self._inline(" | ")
+        self.cells += 1
 
     def _starts(self, tag: str, values: dict[str, str | None]) -> None:
         actions: dict[str, Callable[[], None]] = {
@@ -368,6 +390,7 @@ class _Renderer(HTMLParser):
             "blockquote": self._open_quote,
             "pre": self._open_pre,
             "code": self._code,
+            "tr": self._open_row,
             "td": self._cell,
             "th": self._cell,
         }
@@ -389,7 +412,7 @@ class _Renderer(HTMLParser):
             "math": self._close_math,
             "li": self._close_list_item,
             "p": lambda: self._block(blank=True),
-            "table": lambda: self._block(blank=True),
+            "table": self._close_table,
             "ul": self._close_list,
             "ol": self._close_list,
             "blockquote": self._close_quote,
@@ -424,7 +447,7 @@ class _Renderer(HTMLParser):
             self._block()
         elif tag == "hr":
             self._block(blank=True)
-        elif tag == "img" and self.link is not None:
+        elif tag == "img" and self.link is not None and not self._skips(tag, values):
             self.link.label = self.link.label or _clean(values.get("alt") or "")
         elif tag == "base":
             url = self._link_url(values.get("href"))
@@ -456,7 +479,6 @@ class _Renderer(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self.skip_tag is not None:
             return
-        data = QUOTED_MARKER.sub(QUOTED_START, data)
         if self.in_title:
             self.title.append(data)
         elif self.link is not None:
@@ -520,7 +542,7 @@ def render(url: str, content_type: str, body: str) -> Rendered:
     """Return the body as numbered-line text, long lines split into numbered segments."""
     if convert.is_html(content_type) or convert.media_type(content_type) in HTML_TYPES:
         renderer = _Renderer(url)
-        renderer.feed(body)
+        renderer.feed(body.replace(OWN_START, ""))
         renderer.close()
         rendered = renderer.result()
     else:
