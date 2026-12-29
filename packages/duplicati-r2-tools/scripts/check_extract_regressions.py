@@ -406,9 +406,11 @@ def check_interrupt_ends_the_process_by_signal(work: Path) -> None:
                 process.kill()
                 raise AssertionError(process.communicate()[1].decode()) from exc
         time.sleep(0.01)
+    # A signal just before the read blocks leaves Python's handler waiting for the read to return.
+    # Closing the writer ends that read, and the handler runs before the tool sees the empty manifest.
     with open(writer, "wb"):
         process.send_signal(signal.SIGINT)
-        _, stderr = process.communicate(timeout=30)
+    _, stderr = process.communicate(timeout=30)
     assert process.returncode == -signal.SIGINT, process.returncode
     assert b"Traceback" not in stderr
 
