@@ -1,5 +1,5 @@
 diff --git a/src/config.cpp b/src/config.cpp
-index e0e8647..b5145f1 100644
+index e0e86473..b5145f1a 100644
 --- a/src/config.cpp
 +++ b/src/config.cpp
 @@ -4,6 +4,7 @@
@@ -42,7 +42,7 @@ index e0e8647..b5145f1 100644
      // Must be run after "file_state"
      config::sunshine.credentials_file = config::nvhttp.file_state;
 diff --git a/src/config.h b/src/config.h
-index 7861538..6d4623c 100644
+index 78615387..6d4623c5 100644
 --- a/src/config.h
 +++ b/src/config.h
 @@ -278,6 +278,10 @@ namespace config {
@@ -57,7 +57,7 @@ index 7861538..6d4623c 100644
  
    /**
 diff --git a/src/confighttp.cpp b/src/confighttp.cpp
-index 1b47397..c2e1620 100644
+index 1b473973..c2e16207 100644
 --- a/src/confighttp.cpp
 +++ b/src/confighttp.cpp
 @@ -1713,8 +1713,13 @@ namespace confighttp {
@@ -77,7 +77,7 @@ index 1b47397..c2e1620 100644
            }
          } else {
 diff --git a/src/entry_handler.cpp b/src/entry_handler.cpp
-index c2249af..2ad39af 100644
+index c2249af0..2ad39afb 100644
 --- a/src/entry_handler.cpp
 +++ b/src/entry_handler.cpp
 @@ -44,9 +44,7 @@ namespace args {
@@ -92,7 +92,7 @@ index c2249af..2ad39af 100644
  
    int help(const char *name) {
 diff --git a/src/httpcommon.cpp b/src/httpcommon.cpp
-index d12d010..ed4d92d 100644
+index d12d0103..ed4d92d9 100644
 --- a/src/httpcommon.cpp
 +++ b/src/httpcommon.cpp
 @@ -6,11 +6,19 @@
@@ -256,7 +256,7 @@ index d12d010..ed4d92d 100644
      return 0;
    }
 diff --git a/src/httpcommon.h b/src/httpcommon.h
-index 9e73753..8608d7e 100644
+index 9e737530..8608d7e8 100644
 --- a/src/httpcommon.h
 +++ b/src/httpcommon.h
 @@ -5,7 +5,9 @@
@@ -281,7 +281,7 @@ index 9e73753..8608d7e 100644
      const std::string &file,
      const std::string &username,
 diff --git a/src/main.cpp b/src/main.cpp
-index f349a23..bd9696b 100644
+index f349a233..bd9696bf 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
 @@ -473,6 +473,15 @@ int main(int argc, char *argv[]) {
@@ -309,7 +309,7 @@ index f349a23..bd9696b 100644
  #ifdef _WIN32
    // Restore global NVIDIA control panel settings
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index 8e33cad..027919b 100644
+index 8e33cad8..40a50f82 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -7,11 +7,16 @@
@@ -1044,7 +1044,89 @@ index 8e33cad..027919b 100644
      // Generate the unique identifiers for this connection that we will send later during RTSP handshake
      unsigned char raw_payload[8];
      RAND_bytes(raw_payload, sizeof(raw_payload));
-@@ -1276,14 +1783,23 @@ namespace nvhttp {
+@@ -527,17 +1034,16 @@ namespace nvhttp {
+   }
+ 
+   /**
+-   * @brief Write a completed response to the client waiting for PIN approval.
++   * @brief Write a completed response to a waiting pairing request.
+    *
+-   * @param sess Pairing session that owns the waiting response.
++   * @param response Response to write and release.
+    * @param tree XML response body to write.
+    * @return `true` when a live response was available.
+    */
+-  bool write_pairing_response(pair_session_t &sess, const pt::ptree &tree) {
++  bool write_pairing_response(pairing_response_t &response, const pt::ptree &tree) {
+     std::ostringstream data;
+     pt::write_xml(data, tree);
+ 
+-    auto &response = sess.async_insert_pin.response;
+     if (response.has_left() && response.left()) {
+       response.left()->close_connection_after_response = true;
+       response.left()->write(data.str());
+@@ -553,7 +1059,18 @@ namespace nvhttp {
+   }
+ 
+   /**
+-   * @brief Publish the final result of a pairing handshake.
++   * @brief Write a completed response to the client waiting for PIN approval.
++   *
++   * @param sess Pairing session that owns the waiting response.
++   * @param tree XML response body to write.
++   * @return `true` when a live response was available.
++   */
++  bool write_pairing_response(pair_session_t &sess, const pt::ptree &tree) {
++    return write_pairing_response(sess.async_insert_pin.response, tree);
++  }
++
++  /**
++   * @brief Publish the final result of a pairing handshake and answer the requests it replaced.
+    *
+    * @param sess Pairing session whose waiter should be notified.
+    * @param success Whether the client completed the authenticated handshake.
+@@ -567,6 +1084,15 @@ namespace nvhttp {
+       sess.completion->result = success;
+     }
+     sess.completion->condition.notify_all();
++
++    pt::ptree tree;
++    tree.put("root.paired", 0);
++    tree.put("root.<xmlattr>.status_code", 410);
++    tree.put("root.<xmlattr>.status_message", "An earlier pairing attempt was replaced by a newer one");
++    for (auto &response : sess.replaced_responses) {
++      write_pairing_response(response, tree);
++    }
++    sess.replaced_responses.clear();
+   }
+ 
+   /**
+@@ -597,6 +1123,24 @@ namespace nvhttp {
+     expire_pair_sessions_unlocked(now);
+     pairing_id.clear();
+ 
++    if (const auto sess_it = map_id_sess.find(sess.client.uniqueID);
++        sess_it != map_id_sess.end() && !sess.client.cert.empty() && sess_it->second.client.cert == sess.client.cert) {
++      auto &existing = sess_it->second;
++      if (existing.replaced_responses.size() >= MAX_PENDING_PAIRING_SESSIONS) {
++        return pair_session_insert_e::FULL;
++      }
++
++      sess.replaced_responses = std::exchange(existing.replaced_responses, {});
++      if (auto &response = existing.async_insert_pin.response; response.has_left() || response.has_right()) {
++        sess.replaced_responses.push_back(std::move(response));
++      }
++      for (auto &response : sess.replaced_responses) {
++        response.has_left() ? response.left()->restart_timeout() : response.right()->restart_timeout();
++      }
++      complete_pairing(existing, false);
++      map_id_sess.erase(sess_it);
++    }
++
+     if (map_id_sess.contains(sess.client.uniqueID)) {
+       return pair_session_insert_e::ALREADY_EXISTS;
+     }
+@@ -1276,14 +1820,23 @@ namespace nvhttp {
    nlohmann::json get_all_clients() {
      nlohmann::json named_cert_nodes = nlohmann::json::array();
      std::lock_guard lock {client_auth_mutex()};
@@ -1069,7 +1151,7 @@ index 8e33cad..027919b 100644
      return named_cert_nodes;
    }
  
-@@ -1374,8 +1890,11 @@ namespace nvhttp {
+@@ -1374,8 +1927,11 @@ namespace nvhttp {
        return;
      }
  
@@ -1083,7 +1165,7 @@ index 8e33cad..027919b 100644
  
      if (rtsp_stream::session_count() == 0) {
        // The display should be restored in case something fails as there are no other sessions.
-@@ -1421,6 +1940,12 @@ namespace nvhttp {
+@@ -1421,6 +1977,12 @@ namespace nvhttp {
        }
      }
  
@@ -1096,7 +1178,7 @@ index 8e33cad..027919b 100644
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
-@@ -1433,7 +1958,7 @@ namespace nvhttp {
+@@ -1433,7 +1995,7 @@ namespace nvhttp {
      );
      tree.put("root.gamesession", 1);
  
@@ -1105,7 +1187,7 @@ index 8e33cad..027919b 100644
  
      // Stream was started successfully, we will revert the config when the app or session terminates
      revert_display_configuration = false;
-@@ -1487,10 +2012,15 @@ namespace nvhttp {
+@@ -1487,10 +2049,15 @@ namespace nvhttp {
      // so we should use it if it's present in the args and there are
      // no active sessions we could be interfering with.
      const bool no_active_sessions {rtsp_stream::session_count() == 0};
@@ -1123,7 +1205,7 @@ index 8e33cad..027919b 100644
  
      if (no_active_sessions) {
        // We want to prepare display only if there are no active sessions at
-@@ -1522,6 +2052,9 @@ namespace nvhttp {
+@@ -1522,6 +2089,9 @@ namespace nvhttp {
        return;
      }
  
@@ -1133,7 +1215,7 @@ index 8e33cad..027919b 100644
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
-@@ -1534,7 +2067,7 @@ namespace nvhttp {
+@@ -1534,7 +2104,7 @@ namespace nvhttp {
      );
      tree.put("root.resume", 1);
  
@@ -1142,7 +1224,7 @@ index 8e33cad..027919b 100644
    }
  
    /**
-@@ -1555,11 +2088,17 @@ namespace nvhttp {
+@@ -1555,11 +2125,17 @@ namespace nvhttp {
        response->close_connection_after_response = true;
      });
  
@@ -1162,7 +1244,7 @@ index 8e33cad..027919b 100644
      if (proc::proc.running() > 0) {
        proc::proc.terminate();
      }
-@@ -1609,11 +2148,6 @@ namespace nvhttp {
+@@ -1609,11 +2185,6 @@ namespace nvhttp {
      auto port_https = net::map_port(PORT_HTTPS);
      auto address_family = net::af_from_enum_string(config::sunshine.address_family);
  
@@ -1174,7 +1256,7 @@ index 8e33cad..027919b 100644
  
      auto pkey = file_handler::read_file(config::nvhttp.pkey.c_str());
      auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
-@@ -1628,13 +2162,7 @@ namespace nvhttp {
+@@ -1628,13 +2199,7 @@ namespace nvhttp {
  
      // Verify certificates after establishing connection
      https_server.verify = [](SSL *ssl) {
@@ -1189,7 +1271,7 @@ index 8e33cad..027919b 100644
        if (!x509) {
          BOOST_LOG(info) << "unknown -- denied"sv;
          return 0;
-@@ -1650,7 +2178,7 @@ namespace nvhttp {
+@@ -1650,7 +2215,7 @@ namespace nvhttp {
          BOOST_LOG(debug) << subject_name << " -- "sv << (verified ? "verified"sv : "denied"sv);
        });
  
@@ -1198,7 +1280,7 @@ index 8e33cad..027919b 100644
        auto err_str = verify_client_certificate(x509.get());
        if (err_str) {
          BOOST_LOG(warning) << "SSL Verification error :: "sv << err_str;
-@@ -1666,8 +2194,15 @@ namespace nvhttp {
+@@ -1666,8 +2231,15 @@ namespace nvhttp {
          return verified;
        }
  
@@ -1216,7 +1298,7 @@ index 8e33cad..027919b 100644
        verified = 1;
  
        return verified;
-@@ -1736,6 +2271,26 @@ namespace nvhttp {
+@@ -1736,6 +2308,26 @@ namespace nvhttp {
      std::jthread ssl {accept_and_run, &https_server};
      std::jthread tcp {accept_and_run, &http_server};
  
@@ -1243,7 +1325,7 @@ index 8e33cad..027919b 100644
      // Wait for any event
      shutdown_event->view();
  
-@@ -1746,15 +2301,22 @@ namespace nvhttp {
+@@ -1746,15 +2338,22 @@ namespace nvhttp {
      tcp.join();
    }
  
@@ -1269,7 +1351,7 @@ index 8e33cad..027919b 100644
      bool removed = false;
      for (auto it = client_root.named_devices.begin(); it != client_root.named_devices.end();) {
        if ((*it).uuid == uuid) {
-@@ -1766,17 +2328,17 @@ namespace nvhttp {
+@@ -1766,17 +2365,17 @@ namespace nvhttp {
      }
  
      rebuild_client_cert_chain();
@@ -1290,7 +1372,7 @@ index 8e33cad..027919b 100644
          return true;
        }
      }
-@@ -1806,7 +2368,7 @@ namespace nvhttp {
+@@ -1806,7 +2405,7 @@ namespace nvhttp {
          return {named_cert.enabled, named_cert.name};
        }
      }
@@ -1299,7 +1381,7 @@ index 8e33cad..027919b 100644
    }
  
  #ifdef SUNSHINE_TESTS
-@@ -1818,9 +2380,38 @@ namespace nvhttp {
+@@ -1818,9 +2417,38 @@ namespace nvhttp {
        pair<SimpleWeb::HTTP>(std::move(response), std::move(request));
      }
  
@@ -1338,7 +1420,7 @@ index 8e33cad..027919b 100644
        cert_chain.clear();
      }
  
-@@ -1832,6 +2423,22 @@ namespace nvhttp {
+@@ -1832,6 +2460,22 @@ namespace nvhttp {
        return uuid;
      }
  
@@ -1361,7 +1443,7 @@ index 8e33cad..027919b 100644
      bool authorize_client_certificate(const std::string_view cert) {
        auto certificate = crypto::x509(cert);
        if (!certificate) {
-@@ -1842,6 +2449,11 @@ namespace nvhttp {
+@@ -1842,6 +2486,11 @@ namespace nvhttp {
        return verify_client_certificate(certificate.get()) == nullptr;
      }
  
@@ -1374,7 +1456,7 @@ index 8e33cad..027919b 100644
        std::scoped_lock lock {map_id_sess_mutex()};
        const auto sess_it = std::ranges::find_if(map_id_sess, [&](const auto &entry) {
 diff --git a/src/nvhttp.h b/src/nvhttp.h
-index fe7e2c6..1de5faa 100644
+index fe7e2c67..d1f72a2c 100644
 --- a/src/nvhttp.h
 +++ b/src/nvhttp.h
 @@ -9,6 +9,7 @@
@@ -1404,7 +1486,56 @@ index fe7e2c6..1de5faa 100644
      virtual ~SunshineHTTPS() {
        // Gracefully shutdown the TLS connection
        SimpleWeb::error_code ec;
-@@ -345,8 +358,39 @@ namespace nvhttp {
+@@ -128,6 +141,13 @@ namespace nvhttp {
+     std::optional<bool> result;  ///< Final pairing result, or no value while the handshake is pending.
+   };
+ 
++  /**
++   * @brief HTTP or HTTPS response held open until a pairing request is answered.
++   */
++  using pairing_response_t = util::Either<
++    std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Response>,
++    std::shared_ptr<typename SimpleWeb::ServerBase<SunshineHTTPS>::Response>>;
++
+   /**
+    * @brief Pairing handshake state exchanged with a Moonlight client.
+    */
+@@ -146,10 +166,7 @@ namespace nvhttp {
+     std::shared_ptr<pairing_completion_t> completion = std::make_shared<pairing_completion_t>();  ///< Result shared with the REST request waiting for the handshake.
+ 
+     struct {
+-      util::Either<
+-        std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Response>,
+-        std::shared_ptr<typename SimpleWeb::ServerBase<SunshineHTTPS>::Response>>
+-        response;  ///< Pending HTTP or HTTPS response completed after PIN approval.
++      pairing_response_t response;  ///< Pending HTTP or HTTPS response completed after PIN approval.
+       std::string salt = {};  ///< Client-provided salt used to derive the pairing key.
+       std::string id = {};  ///< Unguessable identifier used by the Web UI to approve this session.
+       std::string device_name = {};  ///< Untrusted device name reported by the pairing client.
+@@ -157,6 +174,8 @@ namespace nvhttp {
+       std::chrono::steady_clock::time_point expires_at = std::chrono::steady_clock::time_point::max();  ///< Deadline for completing this pairing session.
+     } async_insert_pin;  ///< Async insert pin.
+ 
++    std::vector<pairing_response_t> replaced_responses = {};  ///< Unanswered requests this session replaced.
++
+     /**
+      * @brief used as a security measure to prevent out of order calls
+      */
+@@ -209,6 +228,13 @@ namespace nvhttp {
+   /**
+    * @brief Insert a newly created pairing session into bounded pending storage.
+    *
++   * A client that starts over cannot resume its earlier handshake, so a session with the same
++   * unique ID and certificate is failed and replaced. A different certificate is rejected,
++   * which keeps another client from displacing a request the operator is approving.
++   *
++   * Moonlight keeps a cancelled request open and closes its current PIN dialog when any request
++   * ends, so a replaced request is answered only when the session that replaced it ends.
++   *
+    * @param sess Pairing session to insert.
+    * @param pairing_id Receives the unguessable approval identifier on success.
+    * @return Status describing whether the session was inserted.
+@@ -345,8 +371,39 @@ namespace nvhttp {
     */
    std::string get_cert_by_uuid(std::string_view uuid);
  
@@ -1444,7 +1575,7 @@ index fe7e2c6..1de5faa 100644
     * @return The list of all paired clients.
     * @examples
     * nlohmann::json clients = nvhttp::get_all_clients();
-@@ -393,6 +437,14 @@ namespace nvhttp {
+@@ -393,6 +450,14 @@ namespace nvhttp {
       */
      std::string add_client(const std::string &name, std::string cert, bool enabled);
  
@@ -1459,7 +1590,7 @@ index fe7e2c6..1de5faa 100644
      /**
       * @brief Run the production certificate authorization checks against PEM input.
       *
-@@ -401,6 +453,18 @@ namespace nvhttp {
+@@ -401,6 +466,18 @@ namespace nvhttp {
       */
      bool authorize_client_certificate(std::string_view cert);
  
@@ -1479,7 +1610,7 @@ index fe7e2c6..1de5faa 100644
       * @brief Complete and remove a pairing session without running the protocol phases.
       *
 diff --git a/src/rtsp.cpp b/src/rtsp.cpp
-index c7135dd..dfd3c9e 100644
+index c7135ddf..dfd3c9e9 100644
 --- a/src/rtsp.cpp
 +++ b/src/rtsp.cpp
 @@ -27,6 +27,7 @@ extern "C" {
@@ -1618,7 +1749,7 @@ index c7135dd..dfd3c9e 100644
      }
  
 diff --git a/src/rtsp.h b/src/rtsp.h
-index 8fa8dd6..e56d00c 100644
+index 8fa8dd6f..e56d00c4 100644
 --- a/src/rtsp.h
 +++ b/src/rtsp.h
 @@ -11,6 +11,8 @@
@@ -1647,7 +1778,7 @@ index 8fa8dd6..e56d00c 100644
  
    /**
 diff --git a/src/stream.cpp b/src/stream.cpp
-index 1291c9c..83a2931 100644
+index 1291c9c6..83a29312 100644
 --- a/src/stream.cpp
 +++ b/src/stream.cpp
 @@ -29,6 +29,7 @@ extern "C" {
@@ -1693,7 +1824,7 @@ index 1291c9c..83a2931 100644
  
        session.broadcast_ref = broadcast.ref();
 diff --git a/src/stream.h b/src/stream.h
-index c0b0f96..d4a7560 100644
+index c0b0f962..d4a75600 100644
 --- a/src/stream.h
 +++ b/src/stream.h
 @@ -15,6 +15,8 @@
@@ -1714,8 +1845,168 @@ index c0b0f96..d4a7560 100644
      /**
       * @brief Stop a streaming session and prevent more packets from being queued.
       *
+diff --git a/tests/unit/test_http_pairing.cpp b/tests/unit/test_http_pairing.cpp
+index 353180d6..4d4fd743 100644
+--- a/tests/unit/test_http_pairing.cpp
++++ b/tests/unit/test_http_pairing.cpp
+@@ -460,6 +460,15 @@ namespace {
+       BaseTest::TearDown();
+     }
+ 
++    /**
++     * @brief Change how long the server keeps an unanswered request open.
++     *
++     * @param seconds Timeout for requests that arrive after this call.
++     */
++    void set_content_timeout(const long seconds) {
++      server_->config.timeout_content = seconds;
++    }
++
+     /**
+      * @brief Build the query for the initial certificate phase.
+      *
+@@ -489,11 +498,12 @@ namespace {
+     /**
+      * @brief Wait for a request to enter the pending pairing registry.
+      *
++     * @param previous_id Identifier of a request that is being replaced.
+      * @return The operator-facing pairing identifier, or an empty string on timeout.
+      */
+-    static std::string wait_for_pending_pairing() {
++    static std::string wait_for_pending_pairing(const std::string_view previous_id = {}) {
+       for (int attempt = 0; attempt < 100; ++attempt) {
+-        if (const auto pending = get_pending_pairings(); !pending.empty()) {
++        if (const auto pending = get_pending_pairings(); !pending.empty() && pending.front().id != previous_id) {
+           return pending.front().id;
+         }
+         std::this_thread::sleep_for(std::chrono::milliseconds {10});
+@@ -588,6 +598,101 @@ TEST_F(PairingHttpHandlerTest, DuplicateAndCapacityErrorsReturnImmediately) {
+   EXPECT_NE(request(server_certificate_target("overflow")).find("status_code=\"503\""), std::string::npos);
+ }
+ 
++TEST_F(PairingHttpHandlerTest, RetryReplacesRequestAwaitingPin) {
++  setup(PRIVATE_KEY, PUBLIC_CERT);
++  std::packaged_task<std::string()> first_task {[this]() {
++    return request(server_certificate_target("retry"));
++  }};
++  auto first_response = first_task.get_future();
++  std::jthread first_thread {std::move(first_task)};
++  const auto first_pairing_id = wait_for_pending_pairing();
++  ASSERT_FALSE(first_pairing_id.empty());
++
++  std::packaged_task<std::string()> retry_task {[this]() {
++    return request(server_certificate_target("retry"));
++  }};
++  auto retry_response = retry_task.get_future();
++  std::jthread retry_thread {std::move(retry_task)};
++  const auto retry_pairing_id = wait_for_pending_pairing(first_pairing_id);
++  ASSERT_FALSE(retry_pairing_id.empty());
++  EXPECT_EQ(get_pending_pairings().size(), 1);
++
++  // The replaced request can no longer be approved, while the retry accepts its PIN.
++  config::stream.ping_timeout = std::chrono::seconds {10};
++  EXPECT_FALSE(pin(first_pairing_id, "5338", "Test client"));
++  std::packaged_task<bool()> pin_task {[&retry_pairing_id]() {
++    return pin(retry_pairing_id, "5338", "Test client");
++  }};
++  auto pin_result = pin_task.get_future();
++  std::jthread pin_thread {std::move(pin_task)};
++  EXPECT_NE(retry_response.get().find("plaincert"), std::string::npos);
++
++  // Moonlight closes the new PIN dialog when the replaced request ends, so it stays open until the retry ends.
++  EXPECT_EQ(first_response.wait_for(std::chrono::milliseconds {200}), std::future_status::timeout);
++  EXPECT_TRUE(nvhttp::test_support::complete_pairing(retry_pairing_id, true));
++  EXPECT_TRUE(pin_result.get());
++  const auto replaced = first_response.get();
++  EXPECT_NE(replaced.find("status_code=\"410\""), std::string::npos);
++  EXPECT_EQ(replaced.find("plaincert"), std::string::npos);
++}
++
++TEST_F(PairingHttpHandlerTest, ReplacedRequestStaysOpenAsLongAsTheRetry) {
++  set_content_timeout(1);
++  std::packaged_task<std::string()> first_task {[this]() {
++    return request(server_certificate_target("retry"));
++  }};
++  auto first_response = first_task.get_future();
++  std::jthread first_thread {std::move(first_task)};
++  const auto first_pairing_id = wait_for_pending_pairing();
++  ASSERT_FALSE(first_pairing_id.empty());
++  std::this_thread::sleep_for(std::chrono::milliseconds {600});
++
++  std::packaged_task<std::string()> retry_task {[this]() {
++    return request(server_certificate_target("retry"));
++  }};
++  auto retry_response = retry_task.get_future();
++  std::jthread retry_thread {std::move(retry_task)};
++  const auto retry_pairing_id = wait_for_pending_pairing(first_pairing_id);
++  ASSERT_FALSE(retry_pairing_id.empty());
++
++  EXPECT_EQ(first_response.wait_for(std::chrono::milliseconds {700}), std::future_status::timeout);
++  EXPECT_TRUE(cancel_pairing(retry_pairing_id));
++  EXPECT_NE(retry_response.get().find("cancelled by operator"), std::string::npos);
++  EXPECT_NE(first_response.get().find("status_code=\"410\""), std::string::npos);
++}
++
++TEST_F(PairingHttpHandlerTest, RetryReplacesHandshakeAbandonedAfterPin) {
++  setup(PRIVATE_KEY, PUBLIC_CERT);
++  std::packaged_task<std::string()> first_task {[this]() {
++    return request(server_certificate_target("retry"));
++  }};
++  auto first_response = first_task.get_future();
++  std::jthread first_thread {std::move(first_task)};
++  const auto first_pairing_id = wait_for_pending_pairing();
++  ASSERT_FALSE(first_pairing_id.empty());
++
++  config::stream.ping_timeout = std::chrono::seconds {10};
++  std::packaged_task<bool()> pin_task {[&first_pairing_id]() {
++    return pin(first_pairing_id, "5338", "Test client");
++  }};
++  auto pin_result = pin_task.get_future();
++  std::jthread pin_thread {std::move(pin_task)};
++  EXPECT_NE(first_response.get().find("plaincert"), std::string::npos);
++
++  std::packaged_task<std::string()> retry_task {[this]() {
++    return request(server_certificate_target("retry"));
++  }};
++  auto retry_response = retry_task.get_future();
++  std::jthread retry_thread {std::move(retry_task)};
++  ASSERT_EQ(pin_result.wait_for(std::chrono::seconds {5}), std::future_status::ready);
++  EXPECT_FALSE(pin_result.get());
++
++  const auto retry_pairing_id = wait_for_pending_pairing();
++  ASSERT_FALSE(retry_pairing_id.empty());
++  EXPECT_TRUE(cancel_pairing(retry_pairing_id));
++  EXPECT_NE(retry_response.get().find("cancelled by operator"), std::string::npos);
++}
++
+ TEST_F(PairingHttpHandlerTest, ConsolePinCompletesOrRejectsTheCertificatePhase) {
+   setup(PRIVATE_KEY, PUBLIC_CERT);
+   config::sunshine.flags[config::flag::PIN_STDIN] = true;
+@@ -673,6 +778,22 @@ TEST_F(PairingSessionRegistryTest, RestApiPairingFieldsAreValidatedServerSide) {
+   EXPECT_FALSE(is_valid_pairing_name(std::string(MAX_PAIRING_CLIENT_NAME_SIZE + 1, 'a')));
+ }
+ 
++TEST_F(PairingSessionRegistryTest, DifferentCertificateCannotReplacePendingSession) {
++  auto original = pending_session("shared", "Original", "192.0.2.10");
++  original.client.cert = "original certificate";
++  std::string original_pairing_id;
++  ASSERT_EQ(insert_pair_session(std::move(original), original_pairing_id), pair_session_insert_e::ADDED);
++
++  auto other = pending_session("shared", "Other", "192.0.2.10");
++  other.client.cert = "other certificate";
++  std::string other_pairing_id;
++  EXPECT_EQ(insert_pair_session(std::move(other), other_pairing_id), pair_session_insert_e::ALREADY_EXISTS);
++
++  const auto pending = get_pending_pairings();
++  ASSERT_EQ(pending.size(), 1);
++  EXPECT_EQ(pending.front().id, original_pairing_id);
++}
++
+ TEST_F(PairingSessionRegistryTest, DuplicateUniqueIdIsRejectedWithoutReplacingOriginal) {
+   std::string original_pairing_id;
+   ASSERT_EQ(
 diff --git a/tests/unit/test_nvhttp_client_auth.cpp b/tests/unit/test_nvhttp_client_auth.cpp
-index eddaf20..e98ef3e 100644
+index eddaf206..e98ef3e8 100644
 --- a/tests/unit/test_nvhttp_client_auth.cpp
 +++ b/tests/unit/test_nvhttp_client_auth.cpp
 @@ -8,12 +8,20 @@
@@ -2394,10 +2685,22 @@ index eddaf20..e98ef3e 100644
 +  EXPECT_EQ(nvhttp::test_support::unpair_idle_clients(stamp + 60), 1);
 +}
 diff --git a/third-party/Simple-Web-Server/server_http.hpp b/third-party/Simple-Web-Server/server_http.hpp
-index baace86..8cb02b8 100644
+index baace86b..e3ea06ce 100644
 --- a/third-party/Simple-Web-Server/server_http.hpp
 +++ b/third-party/Simple-Web-Server/server_http.hpp
-@@ -251,6 +251,14 @@ namespace SimpleWeb {
+@@ -139,6 +139,11 @@ namespace SimpleWeb {
+         return streambuf->size();
+       }
+ 
++      /// Give a response that is held open the full content timeout again.
++      void restart_timeout() noexcept {
++        session->connection->set_timeout(timeout_content);
++      }
++
+       /// Send the content of the response stream to client. The callback is called when the send has completed.
+       ///
+       /// Use this function if you need to recursively send parts of a longer message, or when using server-sent events.
+@@ -251,6 +256,14 @@ namespace SimpleWeb {
        /// The time point when the request header was fully read.
        std::chrono::system_clock::time_point header_read_time;
  
