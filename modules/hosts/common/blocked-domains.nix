@@ -18,6 +18,7 @@ let
       # the kernel. modules/workloads/sharing/grants.nix owns 0x00f00000.
       doneMark = "0x01000000";
       # Set by Suricata on a connection whose name is blocked.
+      notDone = "0xfeffffff";
       blockMark = "0x02000000";
       # warp-svc marks its own sockets with this value.
       warpMark = "0x100cf";
@@ -277,6 +278,8 @@ let
               ct direction original udp dport 443 @th,64,4 0xc @th,72,32 0x1 goto quic-start
               ct direction original udp dport 443 @th,64,4 0xd @th,72,32 0x6b3343cf goto quic-start
               ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,2 3 jump quic-server
+              # The kernel can still list a lost connection as open when its port is reused.
+              ct direction original tcp flags & (fin | syn | rst | ack) == syn ct mark & ${doneMark} != 0 jump restart
               ct mark & ${doneMark} != 0 return
               # No QUIC handshake completes before Suricata has read an allowed name.
               ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,4 0xc @th,72,32 0x1 drop
@@ -304,6 +307,9 @@ let
               ${perFamily (family: key: "${key} . @th,112,32 @quic-id-${family} goto quic-read")}
               ${perFamily (family: key: "${key} @quic-known-${family} drop")}
               ${perFamily (family: key: "update @quic-id-${family} { ${key} . @th,112,32 timeout 30s }")}
+              # An earlier connection's decision does not carry over.
+              ct mark set ct mark & ${notDone}
+              ${perFamily (family: key: "delete @quic-allowed-${family} { ${key} }")}
               goto quic-read
             }
 
@@ -323,6 +329,11 @@ let
                   "@th,104,8 ${toString length} update @quic-id-${family} { ${key} . @th,${toString (120 + 8 * length)},32 timeout 30s }"
                 )
               ) (lib.range 0 20)}
+            }
+
+            chain restart {
+              jump reused
+              ct mark set ct mark & ${notDone}
             }
 
             chain reused {

@@ -172,6 +172,7 @@ in
             environment.systemPackages = [
               pkgs.socat
               pkgs.openssl
+              pkgs.conntrack-tools
             ];
           };
         };
@@ -262,6 +263,41 @@ in
                           print(f"{kind} port reused after {first}: exit {status}: {output}")
                           assert status not in (0, 45), f"{status} {output}"
                           assert names() == "", names()
+
+          with subtest("a connection the kernel still lists as open does not cover a new one"):
+              port = next(ports)
+              hello = f"openssl s_client -connect {public}:443 -servername other.test -bind 0.0.0.0:{port}"
+              client.succeed(f"systemd-run --unit stale --setenv=PATH=$PATH sh -c 'sleep 60 | {hello}'")
+              time.sleep(2)
+              # Both ends lose the connection without a packet that conntrack could see.
+              client.succeed(
+                  "nft add table inet silent",
+                  "nft add chain inet silent input '{ type filter hook prerouting priority -300; }'",
+                  "nft add chain inet silent output '{ type filter hook output priority -300; }'",
+                  f"nft add rule inet silent input tcp dport {port} drop",
+                  f"nft add rule inet silent output tcp sport {port} drop",
+                  f"ss -K sport = :{port}",
+              )
+              server.succeed(f"ss -K dport = :{port}")
+              client.succeed("nft delete table inet silent")
+              time.sleep(3)
+              assert "ESTABLISHED" in client.succeed(f"conntrack -L -p tcp --orig-port-src {port}")
+              server.succeed("truncate -s 0 /var/log/nginx/names.log")
+              fixed = f"--http1.1 --local-port {port}"
+              status, output = client.execute(curl("vendor.test", flags=fixed) + " 2>&1")
+              print(f"TCP over a stale entry: exit {status}: {output}")
+              assert status not in (0, 45), f"{status} {output}"
+              assert names() == "", names()
+
+          with subtest("a QUIC connection that names no server fails"):
+              for before in (None, "other.test"):
+                  fixed = f"--http3-only --local-port {next(ports)}"
+                  if before:
+                      assert "reached" in client.succeed(curl(before, flags=fixed))
+                      time.sleep(4)
+                  status, output = client.execute(f"curl -sSk --max-time 5 {fixed} https://{public}/ 2>&1")
+                  print(f"QUIC without a name after {before}: exit {status}: {output}")
+                  assert status not in (0, 45), f"{status} {output}"
 
           with subtest("a QUIC handshake that waits in the queue as a whole"):
               # The client ignores the refusal and keeps sending.

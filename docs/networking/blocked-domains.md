@@ -22,7 +22,7 @@ So does one on a port that was refused in the last 30 seconds.
 Browsers then use TCP, and a program that only speaks QUIC has to try again.
 
 The lookup that produced the address plays no part, so a program with its own encrypted DNS is covered.
-Packets are read before they enter the WARP tunnel, and the block holds with the tunnel down.
+Packets are read before they enter the WARP tunnel or a VPN on the host, such as Proton VPN, and the block holds with the tunnel down.
 Forwarded traffic from workload networks passes the same rules.
 
 ## Add a domain
@@ -55,7 +55,8 @@ sudo nft delete table inet blocked-domains
   An inspected QUIC connection without a server name cannot complete its handshake, so the client needs a working TCP fallback.
 - QUIC on a port other than 443.
 - A TCP connection whose handshake Suricata cannot parse.
-- Traffic inside another tunnel or proxy, such as Tor, Proton VPN, and the qBittorrent network namespace.
+- Traffic through a proxy such as Tor, and from the qBittorrent network namespace.
+- A request for a blocked name over a connection already open to an allowed one, when one certificate covers both.
 - Data that a site collects on its own domain and forwards to a vendor.
 - DNS lookups of the blocked names, which still answer.
 
