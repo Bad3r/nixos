@@ -245,11 +245,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798544843,
-        "narHash": "sha256-TeRgFbbuSiugFiWWdUaBYsy9N7hrGZi/6vP/l0/2ffY=",
+        "lastModified": 1798549186,
+        "narHash": "sha256-+dHLUta4IjqO/vbMlGQeDfJ7sd2HAa8io7lGpq0JDjk=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "ae191a980185d713cd47d1164af50df69a5a32a0",
+        "rev": "8fd6ed4bc2459c4a127515a9b4b6603339ac5a17",
         "type": "github"
       },
       "original": {
@@ -794,11 +794,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798542884,
-        "narHash": "sha256-45s0UI9M/WDxWbzxiOhEpi37d+Rp/nsHGOGz9bRnk1w=",
+        "lastModified": 1798549770,
+        "narHash": "sha256-9kTYnDqVmLltXL+1hOEGaHmFz0aEw3w6ZO0JP1Wha30=",
         "ref": "refs/heads/master",
-        "rev": "4855beff56b2e741b77ff71b808f42189af8df03",
-        "revCount": 13799,
+        "rev": "2342220a621866a309498e003a894d5083ec8909",
+        "revCount": 13801,
         "type": "git",
         "url": "https://github.com/ggml-org/llama.cpp"
       },
