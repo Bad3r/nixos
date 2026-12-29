@@ -13,6 +13,7 @@
     * Cowork needs read-write /dev/kvm and /dev/vhost-vsock.
     * Stores secrets in GNOME Keyring.
     * Draws the tray icon as the Claude spark in the bar's status text color.
+    * Sends claude.ai traffic through a local filter that refuses the device check and report endpoints.
 */
 { inputs, ... }:
 {
@@ -57,14 +58,66 @@
             '';
           });
       };
+
+      filter = cfg.requestFilter;
+      filterUnit = "claude-desktop-filter";
+
+      filterService = import ../agents/_request-filter.nix {
+        inherit lib pkgs;
+        name = filterUnit;
+        inherit (filter) port;
+        hosts = [ "claude.ai" ];
+        refusedPaths = [
+          "/device_check_token$"
+          # Crash reports, error reports and session records.
+          "^/api/landfill(/|$)"
+        ];
+        discardedPaths = [
+          # Performance monitoring. After a refusal the page sends it straight to Datadog.
+          "^/api/[^/]+/rum(/|$)"
+          # Usage events.
+          "^/api/event_logging(/|$)"
+        ];
+      };
+
+      # No DIRECT fallback: claude.ai fails to load while the filter is down.
+      proxyAutoConfig = pkgs.writeText "claude-desktop-filter.pac" ''
+        function FindProxyForURL(url, host) {
+          ${lib.optionalString filter.blockSift ''
+            // Nothing listens on this port.
+            if (host === "s-cdn.anthropic.com") return "PROXY 127.0.0.1:9";
+          ''}
+          return host === "claude.ai" ? "PROXY 127.0.0.1:${toString filter.port}" : "DIRECT";
+        }
+      '';
+
+      # Only this app sees the filter's certificate: its store covers the user's own inside the
+      # app's mount namespace.
+      filterLauncher = pkgs.writeShellScript "claude-desktop-filtered" ''
+        set -euo pipefail
+        store="''${XDG_STATE_HOME:-$HOME/.local/state}/${filterUnit}/nssdb"
+        if ! ${pkgs.systemd}/bin/systemctl --user start ${filterUnit}.service; then
+          echo "claude-desktop: the local filter did not start (systemctl --user status ${filterUnit})" >&2
+          exit 1
+        fi
+        ${pkgs.coreutils}/bin/mkdir -p "$HOME/.pki/nssdb"
+        pac="$(${pkgs.coreutils}/bin/base64 -w0 ${proxyAutoConfig})"
+        exec ${lib.getExe pkgs.bubblewrap} --dev-bind / / --bind "$store" "$HOME/.pki/nssdb" -- \
+          ${lib.getExe' themedPackage "claude-desktop"} \
+          "--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,$pac" "$@"
+      '';
+
       package = pkgs.symlinkJoin {
         inherit (themedPackage) name;
         paths = [ themedPackage ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
+          ${lib.optionalString filter.enable ''
+            ln -sf ${filterLauncher} $out/bin/claude-desktop
+          ''}
           wrapProgram $out/bin/claude-desktop \
             --prefix PATH : ${lib.makeBinPath [ pkgs.qemu_kvm ]} \
-            --add-flags --password-store=gnome-libsecret
+            --add-flags --password-store=gnome-libsecret ${lib.optionalString cfg.globalPrivacyControl "--add-flags --enable-features=GlobalPrivacyControlForce"}
         '';
       };
     in
@@ -82,6 +135,38 @@
           defaultText = lib.literalExpression "inputs.llm-agents.packages.\${system}.claude-desktop";
           description = "The Claude Desktop package to use.";
         };
+
+        globalPrivacyControl = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Whether pages in the app see the Global Privacy Control opt-out signal.";
+        };
+
+        requestFilter = {
+          enable = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = ''
+              Whether to send the app's claude.ai traffic through a local mitmproxy that refuses
+              the device check endpoint and the crash and session reports. The filter sees that traffic decrypted.
+            '';
+          };
+
+          port = lib.mkOption {
+            type = lib.types.port;
+            default = 18093;
+            description = "Loopback port of the local filter.";
+          };
+
+          blockSift = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = ''
+              Whether to keep the app from loading the Sift fraud check that runs before sign-in.
+              Applies only while the filter is enabled.
+            '';
+          };
+        };
       };
 
       config = lib.mkIf cfg.enable {
@@ -90,6 +175,12 @@
         boot.kernelModules = [ "vhost_vsock" ];
 
         users.users.${owner}.extraGroups = lib.mkAfter [ "kvm" ];
+
+        # Started by the launcher.
+        systemd.user.services.${filterUnit} = lib.mkIf filter.enable {
+          description = "Local request filter for Claude Desktop";
+          inherit (filterService) serviceConfig;
+        };
       };
     };
 }

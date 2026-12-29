@@ -1,6 +1,6 @@
 {
 	"name": "browser-webfetch",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Answers the WebFetch tool through the browser-fetch command line: curl-impersonate and Camoucat sharing one cookie jar, Camoucat when a page needs a browser.",
 	"userConfig": {
 		"fetchCommand": {
