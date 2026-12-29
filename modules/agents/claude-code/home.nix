@@ -312,7 +312,8 @@ in
         };
         sectionAdditions.toolsAndEnvironment = lib.optionalString osConfig.programs.browser-fetch.extended.enable ''
           - `WebFetch` returns a model's reading of a page. For the page's HTML, or for
-            JSON and other text unconverted, run `browser-fetch --raw <url>`.
+            JSON and other text unconverted, run `browser-fetch --raw <url>`. To cite
+            lines or follow links by number, run `browser-fetch --lines --json <url>`.
         '';
       };
 

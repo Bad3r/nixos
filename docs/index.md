@@ -400,6 +400,8 @@
 
 - [apps/browser-fetch/README.md](apps/browser-fetch/README.md)
   - Fetching pages with curl-impersonate and the cookie jar it shares with Camoucat and kagi-search, signing in to a site with `browser-fetch login`, and the Camoucat fallback and its state.
+- [apps/browser-fetch/lines.md](apps/browser-fetch/lines.md)
+  - Numbered lines and link markers with `browser-fetch --lines`, and the table that maps a link's number to its URL.
 - [apps/browser-fetch/screenshots.md](apps/browser-fetch/screenshots.md)
   - Saving a page as a PNG with `browser-fetch --screenshot`, the image's size, and where it is saved.
 - [apps/browser-fetch/webfetch.md](apps/browser-fetch/webfetch.md)

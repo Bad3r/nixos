@@ -21,7 +21,6 @@ MAX_PAGE_BYTES = 5 * 1024 * 1024
 # The largest body fetched. A PDF is used whole or not at all.
 MAX_PDF_BYTES = 32 * 1024 * 1024
 PDF_TYPE = "application/pdf"
-HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 LAST_CONTROL_CODE_POINT = 0x20
 DELETE_CODE_POINT = 0x7F
 _FAILURES = (
