@@ -12,7 +12,7 @@ Activation merges declared keys into `~/.gemini/config/` and `~/.gemini/antigrav
 - [Telemetry policy](../../../modules/agents/antigravity-cli/_telemetry.nix): disables Hub Language Server and `agy acp` telemetry, CLI auto-updates, `chrome-devtools-mcp` checks, and Hub update polling.
 - [Controlled shell](../../../modules/agents/antigravity-cli/_shell.nix): restores pre-proxy environment variables for agent commands, runs `direnv`, exports per-conversation `TMPDIR`, shims `rm` to trash, and records each command in atuin history when the atuin app is enabled.
 - [Home Manager module](../../../modules/agents/antigravity-cli/home.nix): defines the `antigravity-proxy` user systemd service and compiles instructions, skills, permissions, hooks, MCP servers, and plugin state.
-- [Shared system prompt](../../../modules/agents/system-prompt.nix): renders `~/.gemini/config/AGENTS.md` with `ask_question` and `sbx` settings.
+- [Shared system prompt](../../../modules/agents/system-prompt.nix): renders `~/.gemini/config/AGENTS.md` with `ask_question`, `sbx`, and `spannercg` settings.
 - [CLI settings](../../../modules/agents/antigravity-cli/_settings.nix): declares non-permission `agy` settings for `settings.json`.
 - [Permissions policy](../../../modules/agents/antigravity-cli/_permissions.nix): defines `allow`, `ask`, and `deny` rules for CLI settings and Hub grants.
 - [Activation merger](../../../modules/agents/antigravity-cli/_activation.nix): installs missing marketplace plugins, merges declared JSON keys atomically, and repoints the `agentapi` shims.

@@ -39,8 +39,8 @@ let
     - Fall back to built-in file tools and report the outage if Spanner Omni is
       unreachable.
     - On `songbird`, Spanner Omni runs under `podman-svc-spanner-omni.service`
-      at `127.0.0.1:15000` and reads `~/.config/spannercg/config.json`. Do not
-      run `npx` setup.
+      at `127.0.0.1:15000`. The `spannercg` client reads its connection from
+      `~/.config/spannercg/config.json`. Do not run `npx` setup.
   '';
 in
 {

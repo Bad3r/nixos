@@ -76,6 +76,10 @@ in
         printf 'spannercg %s\n' "$*" >>"$STUB_LOG"
         case "''${1:-}" in
           repos)
+            if [ -n "''${STUB_REPOS_ERROR:-}" ]; then
+              echo "repos failed: $STUB_REPOS_ERROR" >&2
+              exit 1
+            fi
             cat "$STUB_REPOS_JSON"
             ;;
           status)
@@ -218,6 +222,7 @@ in
               export STUB_POST_STATUS_JSON="$PWD/cases/$case_name/post-status.json"
               export STUB_SCIP_FAIL=0
               export STUB_EDIT_DURING_INDEX=""
+              export STUB_REPOS_ERROR=""
               mkdir -p "$STUB_STATE_DIR"
               : >"$STUB_LOG"
             }
@@ -324,7 +329,20 @@ in
             "$reindex" || fail "edit_during_index third run exited non-zero"
             [ "$(grep -c '^spannercg index ' "$STUB_LOG")" -eq 2 ] || fail "edit_during_index expected exactly two rebuilds"
 
-            # 10. A submodule checkout that differs from the recorded commit is not a dirty tree
+            # 10. A wiped backend is indexed from scratch; an unreachable one is an error
+            reset_case wiped_backend
+            write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 120 15
+            export STUB_REPOS_ERROR="5 NOT_FOUND: Database not found: instances/default/databases/codegraph-registry"
+            "$reindex" || fail "wiped_backend exited non-zero"
+            grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "wiped_backend did not run index"
+            reset_case unreachable_backend
+            export STUB_REPOS_ERROR="Could not connect to local Spanner Omni (ECONNREFUSED)"
+            if "$reindex"; then
+              fail "unreachable_backend unexpectedly succeeded"
+            fi
+            grep -qE '^(scip-python|spannercg (drop-repo|index))' "$STUB_LOG" && fail "unreachable_backend ran mutation"
+
+            # 11. A submodule checkout that differs from the recorded commit is not a dirty tree
             reset_case submodule_mismatch
             git -C "$repo" init -b main sub >/dev/null
             git -C "$repo/sub" config user.email "test@example.invalid"

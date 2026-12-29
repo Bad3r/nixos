@@ -14,6 +14,7 @@ pkgs.writeShellApplication {
   runtimeInputs = [
     pkgs.coreutils
     pkgs.git
+    pkgs.gnugrep
     pkgs.jq
     pkgs.util-linux
     spannercgPackage
@@ -113,7 +114,7 @@ pkgs.writeShellApplication {
     process_repo() {
       local name="$1"
       local repo_path scip_python require_exclude_secrets
-      local spanner_cfg repo_id head_sha repos_json
+      local spanner_cfg repo_id head_sha repos_json repos_err
       local remote_exists remote_head status_json remote_status remote_nodes remote_scip
       local up_to_date scip_file env_file unverified
       local post_json post_status post_head post_nodes post_scip
@@ -155,9 +156,15 @@ pkgs.writeShellApplication {
         fi
       fi
 
-      if ! repos_json="$(spannercg repos --json)"; then
-        echo "spannercg-reindex: [$name] failed to query Spanner backend via 'spannercg repos --json'" >&2
-        return 1
+      repos_err="$state_dir/repos.err"
+      if ! repos_json="$(spannercg repos --json 2>"$repos_err")"; then
+        cat -- "$repos_err" >&2
+        # A wiped Spanner Omni has no registry database until `index` creates it.
+        if ! grep -q 'NOT_FOUND: Database not found' "$repos_err"; then
+          echo "spannercg-reindex: [$name] failed to query Spanner backend via 'spannercg repos --json'" >&2
+          return 1
+        fi
+        repos_json='[]'
       fi
 
       remote_exists="$(jq -r --arg id "$repo_id" 'any(.[]?; .repoId == $id)' <<<"$repos_json")"
