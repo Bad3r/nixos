@@ -1,0 +1,24 @@
+name: Install gh-read
+description: >-
+  Install gh-read, a read-only GitHub API command for a review agent.
+outputs:
+  instructions:
+    description: Prompt rule that tells the agent how to call gh-read.
+    # yamllint disable rule:line-length
+    value: >-
+      Read GitHub with `gh-read repos/<owner>/<repo>/<path> [--raw] [--paginate] [--jq '<filter>']`, one GET request to the REST API. It reads this repository and any public one. When a finding or a patch depends on upstream code, read that code at the pinned tag or commit instead of leaving it unchecked: `gh-read 'repos/<owner>/<repo>/git/trees/<ref>?recursive=1' --jq '.tree[].path'` lists the files and `gh-read 'repos/<owner>/<repo>/contents/<file>?ref=<ref>' --raw` prints one. Pipe a long file into `grep -n` or `sed -n`. `repos/<owner>/<repo>/issues/<number>` is an issue or pull request, and `repos/<owner>/<repo>/commits/<sha>/check-runs` is the CI status. `gh api`, `gh issue` and `gh pr checks` are refused.
+    # yamllint enable rule:line-length
+runs:
+  using: composite
+  steps:
+    - name: Install gh-read
+      shell: bash
+      # Root-owned and outside the workspace, because the agent runs as the
+      # runner user.
+      run: |-
+        sudo install -D -m 0755 "$GITHUB_ACTION_PATH/gh-read.sh" \
+          /usr/local/libexec/gh-read
+        printf '#!/bin/bash\nexec /usr/local/libexec/gh-read %q %q "$@"\n' \
+          "$(command -v gh)" "$(command -v jq)" |
+          sudo tee /usr/local/bin/gh-read >/dev/null
+        sudo chmod 0755 /usr/local/bin/gh-read
