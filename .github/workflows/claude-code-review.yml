@@ -50,19 +50,28 @@ jobs:
       - name: Install flake-eval
         id: flake-eval
         uses: ./.github/actions/flake-eval
+      # The agent's only way to call the GitHub API. Its token can write, so
+      # `gh api` stays off the tool list below.
+      - name: Install gh-read
+        id: gh-read
+        uses: ./.github/actions/gh-read
       # /code-review takes no instructions of its own and runs in a subagent, so
       # what this workflow adds goes into the subagent system prompt.
       - name: Write review instructions
         env:
           FLAKE_EVAL: ${{ steps.flake-eval.outputs.instructions }}
+          GH_READ: ${{ steps.gh-read.outputs.instructions }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           cat >"$RUNNER_TEMP/review-instructions.md" <<EOF
           Rules for a /code-review run in this repository's CI:
 
-          - Before posting, read the pull request's existing comments with these two commands, each run alone and exactly as written: \`gh api repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/comments --paginate\` and \`gh pr view $PR_NUMBER --comments\`. Do not post an inline comment for a finding that one of them already raises, whether or not it was later resolved. The \`### Claude Code Review\` summary does not count for this.
+          - Before posting, read the pull request's existing comments with these two commands, each run alone and exactly as written: \`gh-read repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/comments --paginate --jq '.[] | "=== \(.id) reply_to=\(.in_reply_to_id) \(.user.login) \(.path):\(.line)\n\(.body)"'\` and \`gh pr view $PR_NUMBER --comments\`. Do not post an inline comment for a finding that one of them already raises, whether or not it was later resolved. The \`### Claude Code Review\` summary does not count for this.
           - $FLAKE_EVAL
-          - The workflow posts your final reply on the pull request as the review summary, so keep it short: the line about REVIEW.md, one line per finding with its file and line, and what you could not check. It replaces the summary of the previous push, so also list each finding from that summary and from your own earlier inline comments (they open with "Important:", "Pre-existing" or "Nit (optional):") that the code at this head still has, except one that a reply declines. When neither kind is left, say "No issues found."
+          - $GH_READ
+          - Run git from the current directory, which is the checkout: \`git -C\` is refused, while \`git ls-files\`, \`git grep\`, \`git log\`, \`git show\`, \`git diff\` and \`git blame\` work without it.
+          - This review only reads. Running code or tests, writing files, \`curl\`, WebFetch, WebSearch and deleting comments are refused on purpose, so do not try them.
+          - The workflow posts your final reply on the pull request as the review summary, so keep it short: the line about REVIEW.md, one line per finding with its file and line, and each specific claim the change depends on that you looked for and could not confirm. Do not list that you did not build, run or test something, or that a test plan item is unticked: no review here does that. It replaces the summary of the previous push, so also list each finding from that summary and from your own earlier inline comments (they open with "Important:", "Pre-existing" or "Nit (optional):") that the code at this head still has, except one that a reply declines. When neither kind is left, say "No issues found."
           EOF
       - name: Review
         id: claude
@@ -79,7 +88,7 @@ jobs:
             --model opus
             --effort high
             --append-subagent-system-prompt-file ${{ runner.temp }}/review-instructions.md
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments --paginate),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git diff:*),Bash(flake-eval:*),Read,Grep,Glob"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh-read:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git diff:*),Bash(flake-eval:*),Read,Grep,Glob"
       # The action refuses to run when this file differs from the default branch,
       # and still succeeds. It writes no execution file then.
       - name: Fail without a review

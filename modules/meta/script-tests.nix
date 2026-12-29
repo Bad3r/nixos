@@ -572,6 +572,23 @@ let
       ];
       extraInputs = pkgs: [ pkgs.python3 ];
     };
+    ci-gh-read = {
+      dir = ../../tests/ci-gh-read;
+      subjects =
+        map
+          (name: {
+            src = ../../.github/actions/gh-read + "/${name}";
+            dest = ".github/actions/gh-read/${name}";
+          })
+          [
+            "gh-guard.sh"
+            "gh-read.sh"
+          ];
+      extraInputs = pkgs: [
+        pkgs.gnugrep
+        pkgs.jq
+      ];
+    };
     ci-upstream-tracker = {
       dir = ../../tests/ci-upstream-tracker;
       subjects = [
