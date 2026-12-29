@@ -1,6 +1,6 @@
 --- a/desktop/qml/Main.qml
 +++ b/desktop/qml/Main.qml
-@@ -36,14 +36,6 @@
+@@ -42,14 +42,6 @@ ApplicationWindow {
                 && !chatMediaViewer.previewActive && !videoOverlay.active
      }
      property string transientNotice: ""
@@ -15,28 +15,44 @@
      property bool recordingVoice: Boolean(voiceRecorderLoader.item && voiceRecorderLoader.item.recording)
      // Set while an account file is being saved: true hands the account to
      // another machine and retires this copy, false keeps a copy that must
-@@ -1492,20 +1484,6 @@
-                             iconSize: 20
-                             Accessible.name: qsTr("WhatsAppGo settings")
-                             onClicked: appSettings.open()
--                            background: Rectangle { radius: 20; color: parent.hovered ? Theme.hoverRow : "transparent" }
--                            ToolTip.visible: hovered
--                            ToolTip.text: Accessible.name
--                        }
--
+@@ -1518,21 +1510,6 @@ ApplicationWindow {
+                             ToolTip.text: Accessible.name
+                         }
+ 
 -                        ThemedToolButton {
 -                            id: bugReportButton
 -                            objectName: "bugReportButton"
+-                            visible: !window.narrow
 -                            Layout.preferredWidth: 40
 -                            Layout.preferredHeight: 40
 -                            iconSource: Qt.resolvedUrl("icons/bug.svg")
 -                            iconSize: 20
 -                            Accessible.name: qsTr("Report a problem")
 -                            onClicked: window.reportBug()
-                             background: Rectangle { radius: 20; color: parent.hovered ? Theme.hoverRow : "transparent" }
-                             ToolTip.visible: hovered
-                             ToolTip.text: Accessible.name
-@@ -3510,7 +3488,6 @@
+-                            background: Rectangle { radius: 20; color: parent.hovered ? Theme.hoverRow : "transparent" }
+-                            ToolTip.visible: hovered
+-                            ToolTip.text: Accessible.name
+-                        }
+-
+                         AccountSwitcherButton {
+                             id: accountSwitcherButton
+                             objectName: "accountSwitcherButton"
+@@ -1586,14 +1563,6 @@ ApplicationWindow {
+                                     iconSource: Qt.resolvedUrl("icons/settings.svg")
+                                     onClicked: { sidebarMenu.close(); appSettings.open() }
+                                 }
+-                                WhatsAppMenuItem {
+-                                    objectName: "bugReportMenuItem"
+-                                    visible: window.narrow
+-                                    height: visible ? implicitHeight : 0
+-                                    text: qsTr("Report a problem")
+-                                    iconSource: Qt.resolvedUrl("icons/bug.svg")
+-                                    onClicked: { sidebarMenu.close(); window.reportBug() }
+-                                }
+                                 WhatsAppMenuItem {
+                                     objectName: "newGroupMenuItem"
+                                     text: qsTr("New group")
+@@ -3573,7 +3542,6 @@ ApplicationWindow {
                  onSaveAccountFileRequested: saveAccountDialog.open()
                  onShortcutsRequested: shortcutsDialog.open()
                  onAppearanceRequested: Theme.preferredMode = Theme.dark ? "light" : "dark"
@@ -46,7 +62,7 @@
              Rectangle {
 --- a/desktop/qml/SettingsPane.qml
 +++ b/desktop/qml/SettingsPane.qml
-@@ -56,7 +56,6 @@
+@@ -56,7 +56,6 @@ ColumnLayout {
      signal saveAccountFileRequested()
      signal shortcutsRequested()
      signal appearanceRequested()
@@ -54,7 +70,7 @@
      signal backRequested()
  
      function goBack() {
-@@ -662,10 +661,9 @@
+@@ -662,10 +661,9 @@ ColumnLayout {
                      objectName: "settingsDisableLinkPreviews"
                      Layout.fillWidth: true
                      text: qsTr("Disable link previews")
@@ -68,12 +84,13 @@
                  }
                  Repeater {
                      model: [
-@@ -1054,72 +1052,8 @@
+@@ -1054,72 +1052,8 @@ ColumnLayout {
                  Label {
                      objectName: "settingsUpdateStatusLabel"
                      Layout.fillWidth: true
 -                    text: root.updateText
--                    color: Theme.textMuted
++                    text: qsTr("Updates are managed by Nix.")
+                     color: Theme.textMuted
 -                    font.pixelSize: 14
 -                    wrapMode: Text.WordWrap
 -                }
@@ -138,14 +155,12 @@
 -                    text: qsTr("Report a problem")
 -                    iconSource: Qt.resolvedUrl("icons/bug.svg")
 -                    onClicked: root.bugReportRequested()
-+                    text: qsTr("Updates are managed by Nix.")
-+                    color: Theme.textMuted
                  }
              }
          }
 --- a/desktop/CMakeLists.txt
 +++ b/desktop/CMakeLists.txt
-@@ -221,7 +221,6 @@
+@@ -221,7 +221,6 @@ qt_add_qml_module(whatsappgo
          qml/DialogRadioButton.qml
          qml/DialogTextField.qml
          qml/WhatsAppDialog.qml
@@ -155,7 +170,7 @@
          qml/VoiceRecorder.qml
 --- a/desktop/src/rpcclient.cpp
 +++ b/desktop/src/rpcclient.cpp
-@@ -4158,9 +4158,7 @@
+@@ -4180,9 +4180,7 @@ void RpcClient::refreshBugReportEnvironment()
  
  bool RpcClient::openPublicBugReport()
  {
@@ -166,7 +181,7 @@
  }
  
  void RpcClient::submitBugReport(const QString &subject, const QString &body)
-@@ -4345,6 +4343,10 @@
+@@ -4367,6 +4365,10 @@ bool RpcClient::openExternally(const QString &url)
          QStringLiteral("tel"), QStringLiteral("geo"),
      };
      const QUrl target(url.trimmed(), QUrl::StrictMode);
