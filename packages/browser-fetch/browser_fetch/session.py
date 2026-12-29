@@ -34,7 +34,7 @@ from browser_fetch import browser, challenge, curl, tools, urls
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from playwright.sync_api import BrowserContext, Page, Playwright, Request, Response
+    from playwright.sync_api import BrowserContext, Frame, Page, Playwright, Request, Response
 
 # The identity drawn once per browser release, by Camoucat's own launcher.
 # Linux is the host's OS: on Xvfb's software rendering Camoucat then needs no
@@ -669,6 +669,33 @@ def await_windows_closed(context: BrowserContext, until: float) -> bool:
     return True
 
 
+@dataclass
+class Trail:
+    """The page's main-document responses, and which of them replaced the page."""
+
+    page: Page
+    responses: list[Response]
+    # By id. A 204 or a download is a response whose document never does.
+    committed: set[int] = field(default_factory=set[int])
+
+    def keep(self, response: Response) -> None:
+        """Add a response to a navigation of the page itself."""
+        if response.request.is_navigation_request() and response.frame == self.page.main_frame:
+            self.responses.append(response)
+
+    def commit(self, frame: Frame) -> None:
+        """Note that the last response's document replaced the page.
+
+        Playwright reports a same-document navigation, such as
+        history.pushState, here as well; its URL is not the response's.
+        """
+        if frame != self.page.main_frame or not self.responses:
+            return
+        last = self.responses[-1]
+        if urls.canonical(frame.url) == urls.canonical(last.request.url):
+            self.committed.add(id(last))
+
+
 def drive(
     context: BrowserContext,
     request: dict[str, Any],
@@ -687,11 +714,9 @@ def drive(
     added = len(cookies)
     page = context.pages[0] if context.pages else context.new_page()
 
-    def keep(response: Response) -> None:
-        if response.request.is_navigation_request() and response.frame == page.main_frame:
-            document.append(response)
-
-    page.on("response", keep)
+    trail = Trail(page, document)
+    page.on("response", trail.keep)
+    page.on("framenavigated", trail.commit)
     failure: str | None = None
     try:
         page.goto(policy.target, wait_until="commit", timeout=_ms(until, LOAD_SECONDS))
@@ -700,28 +725,28 @@ def drive(
     if policy.blocked is not None:
         return {"blocked": _blocked(policy.blocked, document), "cookies": added}
     state = _settle(page, policy, min(until, time.monotonic() + SETTLE_SECONDS))
-    shown = _verify(page, policy, document)
+    shown = _verify(page, policy, trail)
     if policy.blocked is not None:
         return {"blocked": _blocked(policy.blocked, document), "cookies": added}
     result = _document(page, Path(str(request["workdir"])), state, shown, failure)
     result["cookies"] = added
     good = 200 <= result["status"] < 300  # noqa: PLR2004 - no page to show otherwise
     if good and request.get("screenshot"):
-        result |= _shoot(page, request, policy, document, until)
+        result |= _shoot(page, request, policy, trail, until)
     if policy.blocked is not None:
         return {"blocked": _blocked(policy.blocked, document), "cookies": added}
     return result
 
 
 def _shoot(
-    page: Page, request: dict[str, Any], policy: Policy, document: list[Response], until: float
+    page: Page, request: dict[str, Any], policy: Policy, trail: Trail, until: float
 ) -> dict[str, Any]:
     """Take the screenshot asked for, and drop one of a page that moved on meanwhile."""
-    shown = len(document)
+    shown = len(trail.responses)
     image = Path(str(request["workdir"])) / browser.SCREENSHOT
     taken = _capture(page, image, until, full=request["screenshot"] == "full")
-    _verify(page, policy, document)
-    if policy.blocked is not None or len(document) != shown:
+    _verify(page, policy, trail)
+    if policy.blocked is not None or len(trail.responses) != shown:
         _discard(image)
         moved = "no screenshot was kept: the page navigated while it was taken"
         return {"screenshot": False, "warnings": [moved]}
@@ -872,12 +897,13 @@ def _verify_response(
     return hops[-1].url, response.status
 
 
-def _verify(page: Page, policy: Policy, document: list[Response]) -> list[Response]:
+def _verify(page: Page, policy: Policy, trail: Trail) -> list[Response]:
     """Hold every main-document response chain and the final URL to the policy as well.
 
     The guard stops a hop before it is sent; this catches one it never saw.
     Returns the responses up to that of the document the page shows.
     """
+    document = trail.responses
     if policy.blocked is not None:
         return document
     seen: set[int] = set()
@@ -895,7 +921,11 @@ def _verify(page: Page, policy: Policy, document: list[Response]) -> list[Respon
     final = page.url
     if final.startswith(("about:", "data:")) or policy.blocked is not None:
         return document
-    if left is not None and urls.canonical(final) == urls.canonical(left):
+    if (
+        left is not None
+        and id(document[-1]) not in trail.committed
+        and urls.canonical(final) == urls.canonical(left)
+    ):
         # The last response never replaced the page: a 204, a download, or not committed yet.
         return document[:start]
     if not seen and policy.upgraded is not None:

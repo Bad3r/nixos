@@ -222,8 +222,18 @@ class FakeResponse:
         self.headers = {"content-type": request.kind}
         self.frame = MAIN
 
+    def body(self) -> bytes:
+        """The body, which names its type."""
+        return self.request.kind.encode()
 
-MAIN = object()
+
+class FakeFrame:
+    """The page's main frame, at the URL it navigated to."""
+
+    url = "about:blank"
+
+
+MAIN = FakeFrame()
 
 
 class FakePage:
@@ -258,10 +268,19 @@ class FakePage:
         self.during_shot: Callable[[], object] | None = None
         self.size: list[int] | None = [2000, 3000]
         self.listener: Any = None
+        self.navigated: Any = None
 
-    def on(self, _event: str, listener: Any) -> None:  # noqa: ANN401
-        """Keep the response listener."""
-        self.listener = listener
+    def on(self, event: str, listener: Any) -> None:  # noqa: ANN401
+        """Keep the listener of event."""
+        if event == "response":
+            self.listener = listener
+        else:
+            self.navigated = listener
+
+    def commit(self, url: str) -> None:
+        """Report a navigation of the main frame to url, as Playwright does after its response."""
+        self.url = MAIN.url = url
+        self.navigated(MAIN)
 
     def goto(self, url: str, **_options: Any) -> None:  # noqa: ANN401
         """Run the scripted navigation."""
@@ -271,7 +290,7 @@ class FakePage:
         for hop in self.hops:
             self.listener(FakeResponse(hop))
         if self.hops:
-            self.url = self.hops[-1].url
+            self.commit(self.hops[-1].url)
         if self.then is not None:
             self.then()
 
@@ -301,10 +320,14 @@ class FakePage:
         if self.during_shot is not None:
             self.during_shot()
 
+    def answer(self, request: FakeRequest) -> None:
+        """Answer a navigation that leaves the page as it is, such as a download."""
+        self.listener(FakeResponse(request))
+
     def load(self, request: FakeRequest, status: int) -> None:
         """Commit a document the page navigated to itself, with its timing status."""
         self.listener(FakeResponse(request))
-        self.url = request.url
+        self.commit(request.url)
         self.status = status
 
 
@@ -461,8 +484,8 @@ class DriveTest(unittest.TestCase):
         self.policy.ready.set()
         self.policy.check("navigate", "", plain, 0)
         self.policy.check("navigate", plain, secure, 0)
-        page = FakePage([FakeRequest(plain), FakeRequest(secure, status=204)])
-        page.then = lambda: setattr(page, "url", plain)
+        page = FakePage([FakeRequest(plain)])
+        page.then = lambda: page.answer(FakeRequest(secure, status=204))
         result = self.drive(page)
         self.assertNotIn("blocked", result)
 
@@ -470,11 +493,57 @@ class DriveTest(unittest.TestCase):
         """The page's type and source are reported, not those of the download it started."""
         self.policy.ready.set()
         file = FakeRequest("https://a.example/file.zip", kind="application/zip")
-        page = FakePage([FakeRequest(TARGET), file])
-        page.then = lambda: setattr(page, "url", TARGET)
+        for pushes in (False, True):
+            with self.subTest(pushes=pushes):
+                page = FakePage([FakeRequest(TARGET)])
+
+                def then(page: FakePage = page, *, pushes: bool = pushes) -> None:
+                    page.answer(file)
+                    if pushes:
+                        page.commit(TARGET)
+
+                page.then = then
+                result = self.drive(page)
+                self.assertEqual((result["url"], result["contentType"]), (TARGET, "text/html"))
+                self.assertTrue(result["html"])
+
+    def test_a_reload_that_changes_the_type_reports_the_new_document(self) -> None:
+        """A same-URL navigation that replaced the page is reported with its own response."""
+        self.policy.ready.set()
+        kind = "application/json"
+        hop = FakeRequest("https://a.example/hop", status=302)
+        for name, again in (
+            ("reload", FakeRequest(TARGET, kind=kind)),
+            ("redirect", FakeRequest(TARGET, hop, kind=kind)),
+        ):
+            with self.subTest(case=name):
+                page = FakePage([FakeRequest(TARGET)])
+                page.then = lambda page=page, again=again: page.load(again, 200)
+                result = self.drive(page)
+                self.assertEqual((result["url"], result["contentType"]), (TARGET, kind))
+                self.assertNotIn("html", result)
+                self.assertEqual((self.work / "page.body").read_bytes(), kind.encode())
+
+    def test_a_reload_that_never_commits_keeps_the_page(self) -> None:
+        """A same-URL navigation answered 204 leaves the page and its response."""
+        self.policy.ready.set()
+        page = FakePage([FakeRequest(TARGET)])
+        page.then = lambda: page.answer(FakeRequest(TARGET, status=204, kind=""))
         result = self.drive(page)
-        self.assertEqual((result["url"], result["contentType"]), (TARGET, "text/html"))
-        self.assertTrue(result["html"])
+        self.assertEqual((result["status"], result["contentType"]), (200, "text/html"))
+
+    def test_verify_blocks_a_return_to_http_from_a_committed_https_page(self) -> None:
+        """An https page that replaced the http one may not give way to it again."""
+        plain = "http://a.example/start"
+        secure = "https://a.example/next"
+        self.policy = session.Policy(target=plain, token="t")  # noqa: S106
+        self.policy.ready.set()
+        self.policy.check("navigate", "", plain, 0)
+        self.policy.check("navigate", plain, secure, 0)
+        page = FakePage([FakeRequest(plain), FakeRequest(secure)])
+        page.then = lambda: page.commit(plain)
+        result = self.drive(page)
+        self.assertEqual(result["blocked"], {"origin": secure, "target": plain, "status": 200})
 
     def test_a_frame_may_send_the_page_back_to_the_target(self) -> None:
         """A cross-host frame may navigate the page to an approved URL, not to another one."""
