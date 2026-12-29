@@ -52,14 +52,29 @@ done
 if [[ ! "$path" =~ ^repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+([/?].*)?$ ]]; then
 	usage
 fi
+# GitHub resolves dot segments, so repos/../user would leave repos/.
+route=/${path%%\?*}/
+route=${route//%2[eE]/.}
+if [[ "$route" == */./* || "$route" == */../* ]]; then
+	usage
+fi
 
-# An absent configuration directory keeps gh from reading a file the agent or
-# the pull request could have placed.
-request=(env -i PATH="$PATH" HOME=/nonexistent GH_CONFIG_DIR=/nonexistent
-	GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}" "$gh" "${args[@]}" "$path")
+# Neither program inherits the job's environment, and gh gets its token without
+# it showing in a command line. An absent configuration directory keeps gh from
+# reading a file the agent or the pull request could have placed.
+token=${GH_TOKEN:-${GITHUB_TOKEN:-}}
+while IFS= read -r name; do
+	unset "$name"
+done < <(compgen -e)
+export HOME=/nonexistent
+
+request() (
+	export GH_CONFIG_DIR=/nonexistent GH_TOKEN=$token
+	exec "$gh" "${args[@]}" "$path"
+)
 
 if [ -n "$filter" ]; then
-	"${request[@]}" | env -i HOME=/nonexistent "$jq" -r -- "$filter"
+	request | "$jq" -r -- "$filter"
 else
-	exec "${request[@]}"
+	request
 fi

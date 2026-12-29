@@ -1,12 +1,13 @@
 name: Install gh-read
 description: >-
-  Install gh-read, a read-only GitHub API command for a review agent.
+  Install gh-read, a read-only GitHub API command for a review agent, and a gh
+  that refuses --jq.
 outputs:
   instructions:
     description: Prompt rule that tells the agent how to call gh-read.
     # yamllint disable rule:line-length
     value: >-
-      Read GitHub with `gh-read repos/<owner>/<repo>/<path> [--raw] [--paginate] [--jq '<filter>']`, one GET request to the REST API. It reads this repository and any public one. When a finding or a patch depends on upstream code, read that code at the pinned tag or commit instead of leaving it unchecked: `gh-read 'repos/<owner>/<repo>/git/trees/<ref>?recursive=1' --jq '.tree[].path'` lists the files and `gh-read 'repos/<owner>/<repo>/contents/<file>?ref=<ref>' --raw` prints one. Pipe a long file into `grep -n` or `sed -n`. `repos/<owner>/<repo>/issues/<number>` is an issue or pull request, and `repos/<owner>/<repo>/commits/<sha>/check-runs` is the CI status. `gh api`, `gh issue` and `gh pr checks` are refused.
+      Read GitHub with `gh-read repos/<owner>/<repo>/<path> [--raw] [--paginate] [--jq '<filter>']`, one GET request to the REST API. It reads this repository and any public one. When a finding or a patch depends on upstream code, read that code at the pinned tag or commit instead of leaving it unchecked: `gh-read 'repos/<owner>/<repo>/git/trees/<ref>?recursive=1' --jq '.tree[].path'` lists the files and `gh-read 'repos/<owner>/<repo>/contents/<file>?ref=<ref>' --raw` prints one. Pipe a long file into `grep -n` or `sed -n`. `repos/<owner>/<repo>/issues/<number>` is an issue or pull request, and `repos/<owner>/<repo>/commits/<sha>/check-runs` is the CI status. `gh api`, `gh issue` and `gh pr checks` are refused, and so is `--jq` on any `gh` command: pipe its `--json` output into `jq`.
     # yamllint enable rule:line-length
 runs:
   using: composite
@@ -16,9 +17,25 @@ runs:
       # Root-owned and outside the workspace, because the agent runs as the
       # runner user.
       run: |-
+        gh=$(command -v gh)
+        if [ "$gh" = /usr/local/bin/gh ]; then
+          echo "::error::gh is already in /usr/local/bin"
+          exit 1
+        fi
         sudo install -D -m 0755 "$GITHUB_ACTION_PATH/gh-read.sh" \
           /usr/local/libexec/gh-read
         printf '#!/bin/bash\nexec /usr/local/libexec/gh-read %q %q "$@"\n' \
-          "$(command -v gh)" "$(command -v jq)" |
+          "$gh" "$(command -v jq)" |
           sudo tee /usr/local/bin/gh-read >/dev/null
         sudo chmod 0755 /usr/local/bin/gh-read
+        sudo install -D -m 0755 "$GITHUB_ACTION_PATH/gh-guard.sh" \
+          /usr/local/libexec/gh-guard
+        printf '#!/bin/bash\nexec /usr/local/libexec/gh-guard %q "$@"\n' "$gh" |
+          sudo tee /usr/local/bin/gh >/dev/null
+        sudo chmod 0755 /usr/local/bin/gh
+        hash -r
+        refusal=$(gh version --jq . 2>&1 || true)
+        if [[ "$refusal" != gh-guard:* ]]; then
+          echo "::error::gh-guard is not the first gh on PATH"
+          exit 1
+        fi

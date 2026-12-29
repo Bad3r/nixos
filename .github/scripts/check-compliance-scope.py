@@ -318,6 +318,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/ci-check-compliance-scope/",
         ".github/scripts/check-compliance-scope.py",
     ),
+    "script-tests-ci-gh-read": (
+        "modules/meta/script-tests.nix",
+        "tests/ci-gh-read/",
+        ".github/actions/gh-read/",
+    ),
     "script-tests-ci-upstream-tracker": (
         "modules/meta/script-tests.nix",
         "tests/ci-upstream-tracker/",
