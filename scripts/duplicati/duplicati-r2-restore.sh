@@ -77,6 +77,7 @@ Exit codes:
        --restore-path without --force, --chown user or group unresolvable,
        another restore already holds --restore-path)
   66   manifest, env file, or db unreadable; target missing or disabled;
+       R2 endpoint missing or invalid;
        fileset selector, timestamp, or scan query failed;
        fileset scan filter failed to write the matching-ID file;
        impact-analysis query failed or returned non-numeric output;
@@ -91,7 +92,8 @@ Exit codes:
        the restore lock could not be created
   75   restore completed but the ownership/permission pass was incomplete
   77   not running as root
-  78   missing credentials in env file or invalid manifest extraArgs
+  78   missing credentials or a malformed line in env file, or invalid
+       manifest extraArgs
   127  required command not found
   *    duplicati-cli exit code on failure
 
@@ -364,15 +366,57 @@ if ! wait "$!"; then
 	exit 78
 fi
 
-# shellcheck source=/dev/null disable=SC1091
-. "$env_file"
+_duplicati_trim_ws() {
+	local LC_ALL=C
+	local raw=$1
+	raw="${raw#"${raw%%[^ $'\t']*}"}"
+	raw="${raw%"${raw##*[^ $'\t']}"}"
+	printf '%s' "$raw"
+}
+
+# sops.templates renders raw KEY=value lines without shell quoting, so
+# sourcing the file would expand $, strip \, fail on quotes, or execute
+# metacharacters in passphrases. Match under LC_ALL=C so UTF-8 locales
+# cannot widen [A-Za-z] or [[:space:]] to non-ASCII characters.
+_duplicati_env_match() {
+	local LC_ALL=C
+	[[ $1 =~ ^[[:space:]]*(#.*)?$ ]] && return 2
+	if [[ $1 =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+		_duplicati_env_export="${BASH_REMATCH[1]}"
+		_duplicati_env_key="${BASH_REMATCH[2]}"
+		_duplicati_env_val="${BASH_REMATCH[3]}"
+		# Only a passphrase can hold outer blanks on purpose.
+		if [[ $_duplicati_env_key != DUPLICATI_PASSPHRASE ]]; then
+			_duplicati_env_val=$(_duplicati_trim_ws "$_duplicati_env_val")
+		fi
+		return 0
+	fi
+	return 1
+}
+while IFS= read -r _duplicati_env_line || [[ -n $_duplicati_env_line ]]; do
+	_duplicati_env_line="${_duplicati_env_line%$'\r'}"
+	_duplicati_env_rc=0
+	_duplicati_env_match "$_duplicati_env_line" || _duplicati_env_rc=$?
+	if [[ $_duplicati_env_rc -eq 2 ]]; then
+		continue
+	elif [[ $_duplicati_env_rc -eq 0 ]]; then
+		if [[ -n $_duplicati_env_export ]]; then
+			export -- "$_duplicati_env_key=$_duplicati_env_val"
+		else
+			printf -v "$_duplicati_env_key" '%s' "$_duplicati_env_val"
+		fi
+	else
+		echo "malformed line in environment file $env_file" >&2
+		exit 78
+	fi
+done <"$env_file"
 
 if [[ -z ${AWS_ACCESS_KEY_ID:-} || -z ${AWS_SECRET_ACCESS_KEY:-} ]]; then
 	echo "AWS credentials missing in $env_file" >&2
 	exit 78
 fi
 
-if [[ -z ${DUPLICATI_PASSPHRASE:-} ]]; then
+if [[ -z $(_duplicati_trim_ws "${DUPLICATI_PASSPHRASE:-}") ]]; then
 	echo "DUPLICATI_PASSPHRASE missing in $env_file" >&2
 	exit 78
 fi
@@ -385,17 +429,20 @@ export AUTH_USERNAME="$AWS_ACCESS_KEY_ID" AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
 # Use the env var: cmdline args are world-readable via /proc/<pid>/cmdline.
 export DUPLICATI_PASSPHRASE PASSPHRASE="$DUPLICATI_PASSPHRASE"
 
-endpoint_host="${R2_S3_ENDPOINT:-}"
-if [[ -z $endpoint_host && -n ${R2_ACCOUNT_ID:-} ]]; then
-	endpoint_host="${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+endpoint_host=$(_duplicati_trim_ws "${R2_S3_ENDPOINT:-}")
+r2_account_id=$(_duplicati_trim_ws "${R2_ACCOUNT_ID:-}")
+if [[ -z $endpoint_host && -n $r2_account_id ]]; then
+	endpoint_host="$r2_account_id.r2.cloudflarestorage.com"
 fi
 
-if [[ -n ${R2_S3_ENDPOINT_URL:-} ]]; then
-	export AWS_ENDPOINT_URL="$R2_S3_ENDPOINT_URL"
+trimmed_endpoint_url=$(_duplicati_trim_ws "${R2_S3_ENDPOINT_URL:-}")
+if [[ -n $trimmed_endpoint_url ]]; then
+	export AWS_ENDPOINT_URL="$trimmed_endpoint_url"
 elif [[ -n $endpoint_host ]]; then
 	export AWS_ENDPOINT_URL="https://${endpoint_host}"
 elif [[ -n ${AWS_ENDPOINT_URL:-} ]]; then
-	export AWS_ENDPOINT_URL
+	trimmed_aws_endpoint_url=$(_duplicati_trim_ws "$AWS_ENDPOINT_URL")
+	export AWS_ENDPOINT_URL="$trimmed_aws_endpoint_url"
 fi
 
 if [[ -z ${AWS_REGION:-} && -z ${AWS_DEFAULT_REGION:-} ]]; then
@@ -406,12 +453,27 @@ if [[ -z ${AWS_REGION:-} && -z ${AWS_DEFAULT_REGION:-} ]]; then
 	fi
 fi
 
+_duplicati_extract_endpoint_host() {
+	local LC_ALL=C
+	local raw
+	raw=$(_duplicati_trim_ws "$1")
+	# Strip http(s):// case-insensitively, reject other schemes, drop path,
+	# query, and fragment suffixes, and accept only host[:port] or [ipv6][:port].
+	if [[ $raw =~ ^[Hh][Tt][Tt][Pp][Ss]?://(.*)$ ]]; then
+		raw="${BASH_REMATCH[1]}"
+	elif [[ $raw =~ ^[A-Za-z0-9+.-]*:// ]]; then
+		return 0
+	fi
+	raw="${raw%%[/?#]*}"
+	if [[ $raw =~ ^\[[0-9A-Fa-f:.]+\](:[0-9]+)?$ || $raw =~ ^[^][[:space:]\&@:/]+(:[0-9]+)?$ ]]; then
+		printf '%s' "$raw"
+	fi
+}
+
 server_name="$endpoint_host"
 # Match the backup producer before applying the URL-only fallbacks.
 if [[ -z $server_name ]]; then
-	server_name=${R2_S3_ENDPOINT_URL:-${AWS_ENDPOINT_URL:-}}
-	server_name=${server_name#https://}
-	server_name=${server_name#http://}
+	server_name=$(_duplicati_extract_endpoint_host "${trimmed_endpoint_url:-${AWS_ENDPOINT_URL:-}}")
 fi
 if [[ -z $server_name ]]; then
 	echo "could not resolve R2 endpoint hostname (set R2_S3_ENDPOINT, R2_S3_ENDPOINT_URL, AWS_ENDPOINT_URL, or R2_ACCOUNT_ID)" >&2

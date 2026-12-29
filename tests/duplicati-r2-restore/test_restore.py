@@ -5,6 +5,7 @@
 
 import fcntl
 import json
+import locale
 import os
 import shutil
 import signal
@@ -23,6 +24,9 @@ SUBJECT = Path(__file__).resolve().parents[2] / "scripts/duplicati/duplicati-r2-
 class _Call(TypedDict):
     endpoint: str
     argv: list[str]
+    passphrase: str
+    region: str
+    custom: str
 
 
 class RestoreTests(unittest.TestCase):
@@ -44,8 +48,12 @@ class RestoreTests(unittest.TestCase):
         cli = bindir / "duplicati-cli"
         cli.write_text(
             f"#!{shutil.which('bash')}\n"
-            """jq -cn --arg endpoint "$AWS_ENDPOINT_URL" --args """
-            """'{endpoint: $endpoint, argv: $ARGS.positional}' -- "$@" >>"$CALLS"\n"""
+            """jq -cn --arg endpoint "$AWS_ENDPOINT_URL" """
+            """--arg passphrase "${PASSPHRASE:-}" """
+            """--arg region "${AWS_REGION:-}" """
+            """--arg custom "${CUSTOM_TEST_VAR:-}" --args """
+            """'{endpoint: $endpoint, argv: $ARGS.positional, passphrase: $passphrase, """
+            """region: $region, custom: $custom}' -- "$@" >>"$CALLS"\n"""
         )
         cli.chmod(0o700)
         self.env = {
@@ -306,6 +314,162 @@ class RestoreTests(unittest.TestCase):
                     watchdog.cancel()
         self.assertEqual(process.returncode, 0)
         self.assertIn("Fileset        : ID=1 (1970-01-01 00:03:20 UTC)", output)
+
+    def test_env_file_parsed_literally(self) -> None:
+        """Env values are parsed without shell expansion, quote stripping, or dropped exports."""
+        marker = self.root / "pwned"
+        literal_pw = f"a$UNBOUND\\b'c;touch {marker} $(exit 9)"
+        self.settings.write_text(
+            "AWS_ACCESS_KEY_ID=fixture\n"
+            "AWS_SECRET_ACCESS_KEY=fixture\n"
+            "R2_ACCOUNT_ID=test-account\n"
+            f"DUPLICATI_PASSPHRASE={literal_pw}\n"
+        )
+        self._restore()
+        self.assertFalse(marker.exists())
+        self.assertEqual(self._last_call()["passphrase"], literal_pw)
+
+        for quoted_pw in ('"my"pass"', "'wrapped'", '""', "  blanks  "):
+            self.settings.write_text(
+                "AWS_ACCESS_KEY_ID=fixture\n"
+                "AWS_SECRET_ACCESS_KEY=fixture\n"
+                "R2_ACCOUNT_ID=test-account\n"
+                f"DUPLICATI_PASSPHRASE={quoted_pw}\n"
+            )
+            self._restore()
+            self.assertEqual(self._last_call()["passphrase"], quoted_pw)
+
+        self.settings.write_text(
+            "AWS_ACCESS_KEY_ID=fixture\n"
+            "AWS_SECRET_ACCESS_KEY=fixture\n"
+            "R2_ACCOUNT_ID=test-account\n"
+            "DUPLICATI_PASSPHRASE=fixture\n"
+            "export AWS_REGION=  weur  \n"
+            "export CUSTOM_TEST_VAR=hello\n"
+        )
+        self._restore()
+        call = self._last_call()
+        self.assertEqual(call["region"], "weur")
+        self.assertEqual(call["custom"], "hello")
+
+        self.calls.unlink(missing_ok=True)
+        self.settings.write_text(self.settings.read_text() + "not a dotenv assignment\n")
+        err = self._restore(expected=78)
+        self.assertIn("malformed line in environment file", err)
+        self.assertFalse(self.calls.exists())
+
+    def test_blank_passphrase_refused(self) -> None:
+        """A passphrase of only blanks counts as missing."""
+        for blank_pw in ("", "   ", " \t "):
+            self.settings.write_text(
+                "AWS_ACCESS_KEY_ID=fixture\n"
+                "AWS_SECRET_ACCESS_KEY=fixture\n"
+                "R2_ACCOUNT_ID=test-account\n"
+                f"DUPLICATI_PASSPHRASE={blank_pw}\n"
+            )
+            err = self._restore(expected=78)
+            self.assertIn("DUPLICATI_PASSPHRASE missing", err)
+            self.assertFalse(self.calls.exists())
+
+    def test_env_file_rejects_non_ascii_key_in_utf8_locale(self) -> None:
+        """Non-ASCII keys and Unicode whitespace are rejected as malformed under en_US.UTF-8."""
+        prev = locale.setlocale(locale.LC_ALL)
+        try:
+            locale.setlocale(locale.LC_ALL, "en_US.UTF-8")
+        except locale.Error:
+            self.skipTest("en_US.UTF-8 locale unavailable")
+        finally:
+            locale.setlocale(locale.LC_ALL, prev)
+
+        orig_env = self.env
+        self.env = {**orig_env, "LC_ALL": "en_US.UTF-8"}
+        try:
+            for bad_line in (
+                "café=val",
+                "export café=val",
+                "\u2000# comment",
+                "\u2000FOO=bar",
+                "export\u2000FOO=bar",
+            ):
+                self.calls.unlink(missing_ok=True)
+                self._write_settings("R2_ACCOUNT_ID=test-account", bad_line)
+                err = self._restore(expected=78)
+                self.assertIn("malformed line in environment file", err)
+                self.assertFalse(self.calls.exists())
+        finally:
+            self.env = orig_env
+
+    def test_url_endpoint_path_stripped(self) -> None:
+        """URL-only endpoints extract the host safely and reject invalid URLs."""
+        for line, expected_host, expected_endpoint in (
+            ("R2_S3_ENDPOINT_URL=https://url.example/sub/path", "url.example", None),
+            ("R2_S3_ENDPOINT_URL=HTTPS://url.example/sub/path", "url.example", None),
+            ("R2_S3_ENDPOINT_URL=HTTP://url.example/sub/path", "url.example", None),
+            ("R2_S3_ENDPOINT_URL=https://url.example?foo=bar", "url.example", None),
+            ("R2_S3_ENDPOINT_URL=https://url.example#frag", "url.example", None),
+            ("R2_S3_ENDPOINT_URL=https://url.example:8443/sub/path", "url.example:8443", None),
+            ("R2_S3_ENDPOINT_URL=https://[::1]:8443/sub/path", "[::1]:8443", None),
+            ("R2_S3_ENDPOINT_URL=https://url.example   ", "url.example", "https://url.example"),
+            (
+                "R2_S3_ENDPOINT_URL=   https://url.example   ",
+                "url.example",
+                "https://url.example",
+            ),
+            ("AWS_ENDPOINT_URL=https://aws.example/sub", "aws.example", None),
+            ("AWS_ENDPOINT_URL=   https://aws.example   ", "aws.example", "https://aws.example"),
+        ):
+            self._write_settings(line)
+            self._restore()
+            call = self._last_call()
+            self.assertIn(f"&s3-server-name={expected_host}&", call["argv"][1])
+            if expected_endpoint is not None:
+                self.assertEqual(call["endpoint"], expected_endpoint)
+
+        for fallback_line, expected_host, expected_endpoint in (
+            (
+                "R2_ACCOUNT_ID=test-account",
+                "test-account.r2.cloudflarestorage.com",
+                "https://test-account.r2.cloudflarestorage.com",
+            ),
+            ("R2_S3_ENDPOINT=host.example", "host.example", "https://host.example"),
+            ("R2_S3_ENDPOINT=  host.example  ", "host.example", "https://host.example"),
+            (
+                "R2_ACCOUNT_ID=test-account  ",
+                "test-account.r2.cloudflarestorage.com",
+                "https://test-account.r2.cloudflarestorage.com",
+            ),
+            (
+                "export AWS_ENDPOINT_URL=   https://aws.example   ",
+                "aws.example",
+                "https://aws.example",
+            ),
+        ):
+            self._write_settings("R2_S3_ENDPOINT=   ", "R2_S3_ENDPOINT_URL=   ", fallback_line)
+            self._restore()
+            call = self._last_call()
+            self.assertIn(f"&s3-server-name={expected_host}&", call["argv"][1])
+            self.assertEqual(call["endpoint"], expected_endpoint)
+
+        for bad_line in (
+            "R2_S3_ENDPOINT_URL=https://",
+            "R2_S3_ENDPOINT_URL=https:///onlypath",
+            "R2_S3_ENDPOINT_URL=https://?foo=bar",
+            "R2_S3_ENDPOINT_URL=https://#frag",
+            "R2_S3_ENDPOINT_URL=https:/url.example",
+            "R2_S3_ENDPOINT_URL=http:/url.example",
+            "R2_S3_ENDPOINT_URL=://url.example",
+            "R2_S3_ENDPOINT_URL=ftp://url.example/path",
+            "R2_S3_ENDPOINT_URL=ftp:url.example",
+            "R2_S3_ENDPOINT_URL=https://user:pass@url.example/path",
+            "R2_S3_ENDPOINT_URL=https://url.example:",
+            "R2_S3_ENDPOINT_URL=https://url.example&s3-client=minio",
+            "R2_S3_ENDPOINT_URL=   ",
+        ):
+            self.calls.unlink(missing_ok=True)
+            self._write_settings(bad_line)
+            err = self._restore(expected=66)
+            self.assertIn("could not resolve R2 endpoint hostname", err)
+            self.assertFalse(self.calls.exists())
 
 
 if __name__ == "__main__":
