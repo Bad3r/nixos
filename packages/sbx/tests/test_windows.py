@@ -3,12 +3,14 @@
 
 import base64
 import dataclasses
+import io
 import json
 import tarfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path, PureWindowsPath
 from typing import IO, TYPE_CHECKING, Any, cast
+from unittest import mock
 
 from sbx import model, pipeline, windows
 from sbx.errors import SbxError
@@ -29,6 +31,23 @@ VERSIONS = ("20261001T000000Z", "20261002T000000Z")
 
 def _b64(data: bytes) -> str:
     return base64.b64encode(data).decode()
+
+
+def raw_header(name: str, kind: bytes, size: int = 0, mtime: bytes | None = None) -> bytes:
+    """Return a GNU tar header block that tarfile would not write itself."""
+    header = bytearray(512)
+    encoded = name.encode("ascii")
+    header[: len(encoded)] = encoded
+    header[100:108] = b"0000644\x00"
+    header[108:116] = b"0000000\x00"
+    header[116:124] = b"0000000\x00"
+    header[124:136] = f"{size:011o}\x00".encode("ascii")
+    header[136:148] = b"00000000000\x00" if mtime is None else mtime
+    header[156:157] = kind
+    header[257:265] = b"ustar  \x00"
+    header[148:156] = b"        "
+    header[148:156] = f"{sum(header):06o}\x00 ".encode("ascii")
+    return bytes(header)
 
 
 class FakeWindows(FakeBackend):
@@ -387,6 +406,372 @@ class WindowsTest(unittest.TestCase):
         with self.assertRaises(SbxError) as refused:
             self.sandboxes().copy(str(tree), r"w:C:\Users\Public\in")
         self.assertIn("wrote less", str(refused.exception))
+
+    def test_copy_out_rejects_traversal_and_invalid_tar(self) -> None:
+        """Traversal members, corrupt archives, and empty tars raise SbxError cleanly."""
+        self.create()
+        (self.backend.drive / "out" / "dir").mkdir(parents=True)
+        real_powershell = self.backend.powershell
+
+        def pack_with(member_name: str | None, *, raw: bytes | None = None) -> Any:  # noqa: ANN401
+            def powershell(script: str, data: dict[str, str]) -> dict[str, Any]:
+                if windows.PACK not in script:
+                    return real_powershell(script, data)
+                archive = self.backend.host(data["archive"])
+                if raw is not None:
+                    archive.write_bytes(raw)
+                else:
+                    with tarfile.open(archive, "w") as tar:
+                        if member_name is not None:
+                            info = tarfile.TarInfo(member_name)
+                            info.size = 1
+                            tar.addfile(info, io.BytesIO(b"x"))
+                return {"exitcode": 0}
+
+            return powershell
+
+        for name in ("dir/../evil", "dir/../../escape"):
+            with (
+                self.subTest(member=name),
+                mock.patch.object(self.backend, "powershell", side_effect=pack_with(name)),
+            ):
+                with self.assertRaises(SbxError) as refused:
+                    self.sandboxes().copy(r"w:C:\out\dir", None)
+                self.assertEqual(refused.exception.code, "path-denied")
+                self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+        for label, member, raw in (
+            ("empty", None, None),
+            ("corrupt", None, b"not a tar archive"),
+        ):
+            with (
+                self.subTest(case=label),
+                mock.patch.object(
+                    self.backend, "powershell", side_effect=pack_with(member, raw=raw)
+                ),
+            ):
+                with self.assertRaises(SbxError) as refused:
+                    self.sandboxes().copy(r"w:C:\out\dir", None)
+                self.assertEqual(refused.exception.code, "agent-reply")
+                self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+
+    def test_copy_in_abort_does_not_flush_or_mask_error(self) -> None:
+        """A failed >1 MiB upload sends no extra writes and keeps its error if close fails."""
+        self.create()
+        tree = self.scratch / "tmp" / "big"
+        tree.mkdir(parents=True)
+        (tree / "data.bin").write_bytes(b"x" * (windows.FILE_CHUNK + 128))
+        self.backend.short_writes = True
+        writes = 0
+        real_agent = self.backend.agent
+
+        def agent(domain: str, command: dict[str, object], timeout: int) -> dict[str, Any]:
+            nonlocal writes
+            if command["execute"] == "guest-file-write":
+                writes += 1
+            if command["execute"] == "guest-file-close":
+                real_agent(domain, command, timeout)
+                msg = "close failed"
+                raise SbxError(msg, code="libvirt")
+            return real_agent(domain, command, timeout)
+
+        with (
+            mock.patch.object(self.backend, "agent", side_effect=agent),
+            self.assertRaises(SbxError) as refused,
+        ):
+            self.sandboxes().copy(str(tree), r"w:C:\Users\Public\in")
+        self.assertIn("wrote less", str(refused.exception))
+        self.assertEqual(writes, 1)
+
+        self.backend.short_writes = False
+        writes = 0
+        with (
+            mock.patch.object(self.backend, "agent", side_effect=agent),
+            mock.patch.object(tarfile.TarFile, "add", side_effect=OSError("disk error")),
+            self.assertRaises(OSError) as host_error,
+        ):
+            self.sandboxes().copy(str(tree), r"w:C:\Users\Public\in")
+        self.assertEqual(str(host_error.exception), "disk error")
+        self.assertEqual(writes, 0)
+
+    def test_copy_in_abort_skips_stream_flush_near_chunk(self) -> None:
+        """An error mid-directory with ~1 MiB buffered sends no write and keeps the error."""
+        self.create()
+        tree = self.scratch / "tmp" / "near"
+        tree.mkdir(parents=True)
+        # Keep buffered tar bytes just under FILE_CHUNK so _Stream.close() pushes them over.
+        (tree / "a.bin").write_bytes(b"x" * (windows.FILE_CHUNK - 1024))
+        (tree / "b.bin").write_bytes(b"y")
+        writes = 0
+        real_agent = self.backend.agent
+        real_addfile = tarfile.TarFile.addfile
+
+        def agent(domain: str, command: dict[str, object], timeout: int) -> dict[str, Any]:
+            nonlocal writes
+            if command["execute"] == "guest-file-write":
+                writes += 1
+                msg = "write failed during abort"
+                raise SbxError(msg, code="libvirt")
+            return real_agent(domain, command, timeout)
+
+        def fail_second(
+            tar: tarfile.TarFile, tarinfo: tarfile.TarInfo, fileobj: IO[bytes] | None = None
+        ) -> None:
+            if tarinfo.name.endswith("/b.bin"):
+                msg = "disk error on second file"
+                raise OSError(msg)
+            real_addfile(tar, tarinfo, fileobj)
+
+        with (
+            mock.patch.object(self.backend, "agent", side_effect=agent),
+            mock.patch.object(tarfile.TarFile, "addfile", autospec=True, side_effect=fail_second),
+            self.assertRaises(OSError) as host_error,
+        ):
+            self.sandboxes().copy(str(tree), r"w:C:\Users\Public\in")
+        self.assertEqual(str(host_error.exception), "disk error on second file")
+        self.assertEqual(writes, 0)
+
+    def test_copy_out_rejects_malformed_pax_archive(self) -> None:
+        """PAX headers that make tarfile or extraction raise ValueError yield agent-reply."""
+        self.create()
+        (self.backend.drive / "out" / "dir").mkdir(parents=True)
+        real_powershell = self.backend.powershell
+
+        def pax_bytes(headers: dict[str, str]) -> bytes:
+            buffer = io.BytesIO()
+            with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
+                info = tarfile.TarInfo("dir/file")
+                info.size = 1
+                info.pax_headers = headers
+                tar.addfile(info, io.BytesIO(b"x"))
+            return buffer.getvalue()
+
+        cases = (
+            ("bad-sparse-realsize", {"GNU.sparse.realsize": "abc"}),
+            (
+                "bad-sparse-map",
+                {"GNU.sparse.major": "0", "GNU.sparse.minor": "1", "GNU.sparse.map": "abc"},
+            ),
+            ("embedded-nul-path", {"path": "dir/good\x00evil"}),
+        )
+        for label, headers in cases:
+            raw = pax_bytes(headers)
+
+            def powershell(
+                script: str, data: dict[str, str], *, payload: bytes = raw
+            ) -> dict[str, Any]:
+                if windows.PACK not in script:
+                    return real_powershell(script, data)
+                self.backend.host(data["archive"]).write_bytes(payload)
+                return {"exitcode": 0}
+
+            with (
+                self.subTest(case=label),
+                mock.patch.object(self.backend, "powershell", side_effect=powershell),
+            ):
+                with self.assertRaises(SbxError) as refused:
+                    self.sandboxes().copy(r"w:C:\out\dir", None)
+                self.assertEqual(refused.exception.code, "agent-reply")
+                self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+
+    def test_copy_out_rejects_negative_member_size(self) -> None:
+        """A negative PAX size cannot offset another member's budget charge."""
+        self.create()
+        (self.backend.drive / "out" / "dir").mkdir(parents=True)
+        real_powershell = self.backend.powershell
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
+            fake = tarfile.TarInfo("dir/neg")
+            fake.size = 1
+            fake.pax_headers = {"GNU.sparse.realsize": str(-(10 << 20))}
+            tar.addfile(fake, io.BytesIO(b"x"))
+            big = tarfile.TarInfo("dir/big")
+            big.size = 5 << 20
+            tar.addfile(big, io.BytesIO(b"x" * (5 << 20)))
+        raw = buffer.getvalue()
+
+        def powershell(script: str, data: dict[str, str]) -> dict[str, Any]:
+            if windows.PACK not in script:
+                return real_powershell(script, data)
+            self.backend.host(data["archive"]).write_bytes(raw)
+            return {"exitcode": 0}
+
+        self.settings = dataclasses.replace(self.settings, disk_cap_bytes=6 << 20)
+        with (
+            mock.patch.object(self.backend, "powershell", side_effect=powershell),
+            self.assertRaises(SbxError) as refused,
+        ):
+            self.sandboxes().copy(r"w:C:\out\dir", None)
+        self.assertEqual(refused.exception.code, "agent-reply")
+        self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+
+    def test_copy_out_rejects_archive_exceptions(self) -> None:
+        """Out-of-range times, damaged headers, and deep archives yield agent-reply."""
+        self.create()
+        (self.backend.drive / "out" / "dir").mkdir(parents=True)
+        real_powershell = self.backend.powershell
+
+        def pax_bytes(headers: dict[str, str]) -> bytes:
+            buffer = io.BytesIO()
+            with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
+                info = tarfile.TarInfo("dir/file")
+                info.size = 1
+                info.pax_headers = headers
+                tar.addfile(info, io.BytesIO(b"x"))
+            return buffer.getvalue()
+
+        base256_header = raw_header(
+            "dir/file", tarfile.REGTYPE, size=1, mtime=b"\x80" + (1 << 70).to_bytes(11)
+        )
+        chained_gnulong = (
+            b"".join(raw_header(f"h{i}", tarfile.GNUTYPE_LONGNAME) for i in range(400))
+            + b"\x00" * 1024
+        )
+        chained_pax = (
+            b"".join(raw_header(f"h{i}", tarfile.XHDTYPE) for i in range(400)) + b"\x00" * 1024
+        )
+        deep_path = "dir/" + "/".join(["a"] * 1000) + "/f"
+
+        cases = (
+            ("pax-mtime-overflow", pax_bytes({"mtime": "1e30"})),
+            ("gnu-base256-mtime-overflow", base256_header + b"x" + b"\x00" * 1535),
+            ("chained-gnulong", chained_gnulong),
+            ("chained-pax", chained_pax),
+            ("deep-pax-path", pax_bytes({"path": deep_path})),
+            ("deep-path", pax_bytes({"path": "dir/" + "a/" * windows.MAX_DEPTH + "f"})),
+            ("damaged-second-header", pax_bytes({})[:1024] + b"x" * 512 + b"\x00" * 1024),
+        )
+        for label, raw in cases:
+
+            def powershell(
+                script: str, data: dict[str, str], *, payload: bytes = raw
+            ) -> dict[str, Any]:
+                if windows.PACK not in script:
+                    return real_powershell(script, data)
+                self.backend.host(data["archive"]).write_bytes(payload)
+                return {"exitcode": 0}
+
+            with (
+                self.subTest(case=label),
+                mock.patch.object(self.backend, "powershell", side_effect=powershell),
+            ):
+                with self.assertRaises(SbxError) as refused:
+                    self.sandboxes().copy(r"w:C:\out\dir", None)
+                self.assertEqual(refused.exception.code, "agent-reply")
+                self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+
+    def test_copy_out_refuses_headers_that_fill_memory(self) -> None:
+        """Each archive is valid to its end, so only the limit on its headers can refuse it."""
+        self.create()
+        (self.backend.drive / "out" / "dir").mkdir(parents=True)
+        real_powershell = self.backend.powershell
+        end = raw_header("dir/file", tarfile.REGTYPE) + bytes(1024)
+
+        def extension(kind: bytes, size: int) -> bytes:
+            return raw_header("h", kind, size=size) + bytes(size)
+
+        def records(*pairs: tuple[str, str]) -> bytes:
+            body = b"".join(
+                f"{len(key) + len(value) + 5:02d} {key}={value}\n".encode() for key, value in pairs
+            )
+            return raw_header("h", tarfile.XHDTYPE, size=len(body)) + body.ljust(512, b"\0")
+
+        sparse_map = records(("GNU.sparse.major", "1"), ("GNU.sparse.minor", "0"))
+        half = windows.MAX_EXTENSION // 2
+        cases = (
+            *(
+                (
+                    f"huge-{kind!r}",
+                    extension(kind, windows.MAX_EXTENSION + 512) + end,
+                    "agent-reply",
+                    "extension headers of",
+                )
+                for kind in (tarfile.XHDTYPE, tarfile.SOLARIS_XHDTYPE, tarfile.GNUTYPE_LONGNAME)
+            ),
+            (
+                "chained",
+                extension(tarfile.XHDTYPE, half) * 2 + end,
+                "agent-reply",
+                "extension headers of",
+            ),
+            (
+                "second-member",
+                end[:512] + extension(tarfile.XHDTYPE, windows.MAX_EXTENSION + 512) + end,
+                "agent-reply",
+                "extension headers of",
+            ),
+            ("global", extension(tarfile.XGLTYPE, 512) + end, "agent-reply", "global extension"),
+            (
+                "gnu-sparse",
+                raw_header("dir/sparse", tarfile.GNUTYPE_SPARSE) + end,
+                "path-denied",
+                "not a plain file",
+            ),
+            (
+                "pax-sparse-map",
+                sparse_map
+                + raw_header("dir/sparse", tarfile.REGTYPE, size=512)
+                + b"1\n0\n0\n".ljust(512, b"\0")
+                + end,
+                "path-denied",
+                "not a plain file",
+            ),
+        )
+        for label, raw, code, message in cases:
+
+            def powershell(
+                script: str, data: dict[str, str], *, payload: bytes = raw
+            ) -> dict[str, Any]:
+                if windows.PACK not in script:
+                    return real_powershell(script, data)
+                self.backend.host(data["archive"]).write_bytes(payload)
+                return {"exitcode": 0}
+
+            with (
+                self.subTest(case=label),
+                mock.patch.object(self.backend, "powershell", side_effect=powershell),
+            ):
+                with self.assertRaises(SbxError) as refused:
+                    self.sandboxes().copy(r"w:C:\out\dir", None)
+                self.assertEqual(refused.exception.code, code)
+                self.assertIn(message, str(refused.exception))
+                self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+
+    def test_listed_members_are_limited_and_keep_no_extension_data(self) -> None:
+        """Members stop at the entry and name limits, and lose what extraction ignores."""
+
+        def check(count: int) -> list[tarfile.TarInfo]:
+            members = [tarfile.TarInfo("dir/f") for _ in range(count)]
+            for member in members:
+                member.pax_headers = {"comment": "x"}
+                member.uname = "x"
+            return windows._check_members(members, "dir", 1 << 20, 512)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+        self.assertEqual([(m.pax_headers, m.uname) for m in check(2)], [({}, "")] * 2)
+        with mock.patch.object(windows, "MAX_ENTRIES", 2), self.assertRaises(SbxError) as refused:
+            check(3)
+        self.assertIn("more than 2 entries", str(refused.exception))
+        with mock.patch.object(windows, "MAX_NAMES", 100), self.assertRaises(SbxError) as refused:
+            check(3)
+        self.assertIn("names in the guest archive", str(refused.exception))
+
+    def test_implied_directories_count_against_the_budget_and_the_entry_limit(self) -> None:
+        """Parents an archive does not list cost a block each, once, and are limited in number."""
+
+        def check(room: int) -> None:
+            members = [tarfile.TarInfo(f"dir/{i}/a/b/f") for i in range(2)]
+            windows._check_members(members, "dir", room, 512)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+        # Two empty files, and the directories dir, 0, 0/a, 0/a/b, 1, 1/a and 1/a/b.
+        check(9 * 512)
+        with self.assertRaises(SbxError) as refused:
+            check(9 * 512 - 1)
+        self.assertEqual(refused.exception.code, "disk-full")
+        with (
+            mock.patch.object(windows, "MAX_ENTRIES", 8),
+            self.assertRaises(SbxError) as refused,
+        ):
+            check(1 << 20)
+        self.assertEqual(refused.exception.code, "agent-reply")
 
     def test_gc_prunes_superseded_exports(self) -> None:
         """Pruning keeps the newest export and any a sandbox uses, and skips partial ones."""
