@@ -39,10 +39,10 @@ _: {
           description = "How often the systemd user timer checks configured repositories for drift.";
         };
 
-        onBootSec = lib.mkOption {
+        onStartupSec = lib.mkOption {
           type = lib.types.str;
           default = "3m";
-          description = "Delay after user session startup before the first reindex check.";
+          description = "Delay after the systemd user manager starts before the first reindex check.";
         };
 
         configFile = lib.mkOption {
@@ -75,7 +75,7 @@ _: {
                 watchGitHead = lib.mkOption {
                   type = lib.types.bool;
                   default = true;
-                  description = "Watch .git/logs/HEAD with a systemd user path unit to trigger reindexing after commits or pulls.";
+                  description = "Watch .git/logs/HEAD with a systemd user path unit to trigger reindexing after commits or pulls. A linked worktree has no such file, so only the timer covers it.";
                 };
               };
             }
@@ -109,13 +109,19 @@ _: {
 
         systemd.user = {
           services.spannercg-reindex = {
-            Unit.Description = "Reindex configured SpannerCG repositories";
+            Unit = {
+              Description = "Reindex configured SpannerCG repositories";
+              # Hitting the start limit would fail the path unit, which then stops watching.
+              StartLimitIntervalSec = 0;
+            };
             Service = {
               Type = "oneshot";
               TimeoutStartSec = "15m";
               Nice = 10;
               IOSchedulingClass = "idle";
               RuntimeDirectory = "spannercg-reindex";
+              # Coalesces a burst of commits into one run.
+              ExecStartPre = "${lib.getExe' pkgs.coreutils "sleep"} 10";
               ExecStart = lib.getExe reindexScript;
             };
           };
@@ -123,7 +129,7 @@ _: {
           timers.spannercg-reindex = {
             Unit.Description = "Periodic SpannerCG reindex check (every ${cfg.interval})";
             Timer = {
-              OnBootSec = cfg.onBootSec;
+              OnStartupSec = cfg.onStartupSec;
               OnUnitActiveSec = cfg.interval;
               RandomizedDelaySec = "1m";
             };
@@ -135,8 +141,6 @@ _: {
             Path = {
               PathModified = watchedHeadLogs;
               Unit = "spannercg-reindex.service";
-              TriggerLimitIntervalSec = "30s";
-              TriggerLimitBurst = 3;
             };
             Install.WantedBy = [ "default.target" ];
           };

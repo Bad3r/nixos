@@ -116,18 +116,20 @@ in
         printf 'stub-scip-data\n' >"$out"
       '';
 
-      reindexTestBin = import ./_reindex.nix {
-        inherit lib pkgs;
-        configFile = "/tmp/spannercg-reindex-fixture/config.json";
-        spannercgPackage = stubSpannercg;
-        scipPythonPackage = stubScipPython;
-        repositories.fixture = {
-          path = "/tmp/spannercg-reindex-fixture/repo";
-          scipPython = true;
-          requireExcludeSecrets = true;
-          watchGitHead = true;
+      mkReindexTestBin =
+        requireExcludeSecrets:
+        import ./_reindex.nix {
+          inherit lib pkgs;
+          configFile = "/tmp/spannercg-reindex-fixture/config.json";
+          spannercgPackage = stubSpannercg;
+          scipPythonPackage = stubScipPython;
+          repositories.fixture = {
+            path = "/tmp/spannercg-reindex-fixture/repo";
+            scipPython = true;
+            inherit requireExcludeSecrets;
+            watchGitHead = true;
+          };
         };
-      };
     in
     {
       checks."spannercg/reindex" =
@@ -144,7 +146,8 @@ in
           }
           ''
             set -euo pipefail
-            reindex=${lib.getExe reindexTestBin}
+            reindex=${lib.getExe (mkReindexTestBin true)}
+            reindex_secrets_optional=${lib.getExe (mkReindexTestBin false)}
             export XDG_STATE_HOME="$PWD/state"
             export TMPDIR="$PWD/tmp"
             mkdir -p "$TMPDIR"
@@ -244,6 +247,7 @@ in
               mv "$PWD/spannercg.json.bak" "$repo/spannercg.json"
               fail "missing_secrets unexpectedly succeeded"
             fi
+            "$reindex_secrets_optional" --allow-dirty --dry-run || fail "requireExcludeSecrets = false still refused"
             mv "$PWD/spannercg.json.bak" "$repo/spannercg.json"
             grep -qE '^(scip-python|spannercg (drop-repo|index))' "$STUB_LOG" && fail "missing_secrets ran mutation"
 
@@ -301,6 +305,23 @@ in
             grep -q '^spannercg drop-repo' "$STUB_LOG" && fail "new_repo unexpectedly called drop-repo"
             grep -q '^scip-python index ' "$STUB_LOG" || fail "new_repo did not run scip-python"
             grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "new_repo did not run index"
+
+            # 9. A submodule checkout that differs from the recorded commit is not a dirty tree
+            reset_case submodule_mismatch
+            git -C "$repo" init -b main sub >/dev/null
+            git -C "$repo/sub" config user.email "test@example.invalid"
+            git -C "$repo/sub" config user.name "Test"
+            git -C "$repo/sub" commit --allow-empty -m "one" >/dev/null
+            git -C "$repo" add sub
+            git -C "$repo" commit -m "add sub" >/dev/null
+            git -C "$repo/sub" commit --allow-empty -m "two" >/dev/null
+            git -C "$repo" diff --quiet && fail "submodule_mismatch fixture has no mismatch"
+            sub_sha="$(git -C "$repo" rev-parse HEAD)"
+            write_repos "$STUB_REPOS_JSON" true "$old_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$old_sha" healthy 100 10
+            write_status "$STUB_POST_STATUS_JSON" "$sub_sha" healthy 120 15
+            "$reindex" || fail "submodule_mismatch exited non-zero"
+            grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "submodule_mismatch skipped the rebuild"
 
             touch "$out"
           '';

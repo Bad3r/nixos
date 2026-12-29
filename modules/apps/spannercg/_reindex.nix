@@ -115,7 +115,7 @@ pkgs.writeShellApplication {
 
       repo_path="$(jq -er --arg name "$name" '.[$name].path' "$manifest")"
       scip_python="$(jq -r --arg name "$name" '.[$name].scipPython // false' "$manifest")"
-      require_exclude_secrets="$(jq -r --arg name "$name" '.[$name].requireExcludeSecrets // true' "$manifest")"
+      require_exclude_secrets="$(jq -r --arg name "$name" '.[$name].requireExcludeSecrets != false' "$manifest")"
 
       if [ ! -d "$repo_path" ]; then
         echo "spannercg-reindex: [$name] missing directory: $repo_path" >&2
@@ -143,7 +143,9 @@ pkgs.writeShellApplication {
       head_sha="$(git -C "$repo_path" rev-parse HEAD)"
 
       if [ "$allow_dirty" -eq 0 ]; then
-        if ! git -C "$repo_path" diff --quiet || ! git -C "$repo_path" diff --cached --quiet; then
+        # A pull leaves submodule checkouts behind the recorded commit.
+        if ! git -C "$repo_path" diff --quiet --ignore-submodules=all ||
+          ! git -C "$repo_path" diff --cached --quiet --ignore-submodules=all; then
           echo "spannercg-reindex: [$name] tracked files are dirty; skipping $repo_id"
           return 0
         fi
