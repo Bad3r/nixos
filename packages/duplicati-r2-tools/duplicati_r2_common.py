@@ -225,8 +225,8 @@ def _file_state(path: str) -> tuple[int, int, int] | None:
 def _connect_private_copy(db_path: str) -> tuple[sqlite3.Connection, sqlite3.Row | None]:
     """Open a copy that only this user can read, and delete it once it is open.
 
-    SQLite keeps the deleted files open, so nothing stays behind when the tool
-    ends, however it ends.
+    SQLite keeps the deleted files open. Only a kill during the copy itself can
+    leave the directory behind.
     """
     wal_path = f"{db_path}-wal"
     for _ in range(_COPY_ATTEMPTS):
