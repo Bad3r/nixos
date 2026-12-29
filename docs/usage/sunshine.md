@@ -14,12 +14,12 @@ Sunshine streams the active X11 desktop and PipeWire audio to Moonlight clients 
 - Sunshine probes and advertises H.265 (HEVC), AV1, and H.264 so each Moonlight client negotiates its best supported codec.
 - [sunshine-client-last-seen.patch](../../modules/apps/sunshine-client-last-seen.patch) makes Sunshine record each client's last pairing, launch, resume, or stream end as `last_seen`, reported with the certificate's `cert_sha256` in `/api/clients/list`.
 - With `idleUnpair` enabled, Sunshine unpairs a client after `guestTimeout` without a stream, or after `trustedTimeout` when `trustedClientsFile` lists its certificate fingerprint.
-- Sunshine checks each client as it connects and sweeps once a minute.
-  Active streams stay paired.
+- Sunshine checks each client as it connects and sweeps once a minute; active streams stay paired.
 - Offline time counts toward expiry for idle clients.
   If a crash leaves a stream open on disk, its idle interval starts at recovery because the disconnect time is unknown.
   A client without a saved open-stream marker keeps its recorded deadline, even if storage failed during playback.
-- Re-pairing replaces the earlier record or unfinished request of the same certificate; error 409 means another certificate holds that client ID, for up to five minutes.
+- Re-pairing replaces the earlier record or unfinished request of the same certificate; Moonlight shows error 410 for the replaced request when the new pairing ends, even if it succeeds.
+- Error 409 means another certificate holds that client ID, for up to five minutes.
 - Trust follows the certificate of a Moonlight install, so a re-paired client stays trusted, while a reinstalled Moonlight needs its new fingerprint listed.
 
 ## Initial host setup
