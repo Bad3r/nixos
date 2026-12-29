@@ -19,9 +19,9 @@ let
   # Revisit this when something needed requires off-box IPv6. Before turning
   # enableIPv6 back on, check that the firewall and the VPN cover IPv6.
   # Switching between full-off and loopback-only takes effect only after a
-  # reboot; when switching from loopback-only back to full-off, use
-  # `nixos-rebuild boot` and reboot because a live switch removes the
-  # ipv6-loopback-only nftables table before ipv6.disable=1 is active.
+  # reboot. Activating a generation that lacks the ipv6-loopback-only table on a
+  # kernel booted for loopback-only removes the block until then, so use
+  # `nixos-rebuild boot` and reboot for that.
   body =
     { config, lib, ... }:
     {
@@ -67,7 +67,12 @@ let
             "net.ipv6.conf.all.autoconf" = 0;
             "net.ipv6.conf.default.autoconf" = 0;
           };
+        })
 
+        # Full-off hosts carry the table too, so a live switch away from
+        # loopback-only keeps IPv6 blocked until the reboot applies
+        # ipv6.disable=1.
+        (lib.mkIf (!config.networking.enableIPv6 && config.networking.nftables.enable) {
           networking.nftables.tables.ipv6-loopback-only = {
             family = "inet";
             content = ''

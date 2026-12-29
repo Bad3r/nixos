@@ -282,6 +282,8 @@ in
               client_mac = client.succeed("cat /sys/class/net/eth1/address").strip()
               peer.succeed(f"ip -6 neigh replace fd00:db8::1 lladdr {client_mac} dev eth1 nud permanent")
               client.succeed('nft insert rule inet ipv6-loopback-only input iifname != "lo" meta nfproto ipv6 counter comment "test-input-drop-probe"')
+              # Hooked between the table under test and nixos-fw, so it sees only what the drop rule lets through.
+              client.succeed("nft 'table inet test-after-drop { chain input { type filter hook input priority filter - 5; policy accept; iifname != \"lo\" meta nfproto ipv6 counter comment \"test-after-drop-probe\"; }; }'")
               client.succeed("${clientListener} >/dev/null 2>&1 &")
               client.wait_until_succeeds("ss -ltn | grep -q '\\[fd00:db8::1\\]:18081'")
               peer.succeed("""python3 - <<'EOF'
@@ -302,6 +304,10 @@ in
               m = re.search(r"packets (\d+) bytes \d+ comment \"test-input-drop-probe\"", input_after)
               assert m is not None, f"missing probe counter in input chain:\n{input_after}"
               t.assertGreaterEqual(int(m.group(1)), 1, f"expected input probe packet to hit client input chain:\n{input_after}")
+              after_drop = client.succeed("nft list chain inet test-after-drop input")
+              m = re.search(r"packets (\d+) bytes \d+ comment \"test-after-drop-probe\"", after_drop)
+              assert m is not None, f"missing counter after the drop rule:\n{after_drop}"
+              t.assertEqual(int(m.group(1)), 0, f"IPv6 packets passed the drop rule:\n{after_drop}")
               t.assertEqual(client.succeed("cat /run/client-v6-conns").strip(), "0")
 
               # IPv4 connectivity remains working.
