@@ -287,7 +287,7 @@ The maintainer gets read access to the SQLite file and to the WAL/SHM sidecar fi
 **What was actually shipped**: Cut A and Cut B both open the database with `file:<percent-encoded path>?mode=ro` and apply `PRAGMA query_only = ON;` after open. `immutable=1` is deliberately not set. The reason is that Duplicati continues to write to the live database between operator queries, and `immutable=1` would make SQLite ignore WAL replay and return stale or torn rows. The trade-off:
 
 - `mode=ro` lets SQLite acquire shared locks and replay the WAL, so the reader sees the last durably-committed transaction (including WAL-resident changes).
-- The shared-lock acquisition needs write on the WAL/SHM sidecar files, which `stateDirReadableBy` grants via the per-target depth-2 ACL. Cut A's installCheckPhase confirms reads work concurrently against a writer.
+- A read needs the `-shm` sidecar file. A running writer keeps it in place, and the `stateDirReadableBy` ACL then lets the reader open it. Without a writer the file is missing, and that ACL doesn't let the reader create it. The tools then read a private copy of the database and its WAL, which they delete once it is open.
 - `mode=ro` cannot corrupt the database (the engine refuses writes), and `PRAGMA query_only = ON` doubles up the guarantee at the connection level.
 
 `immutable=1` would still be the right choice for a pure forensic mode where the DB is known to be frozen (e.g., copied off the host for analysis); the tools accept `--db <path>` to point at such a snapshot, and a future operator-mode flag could opt into `immutable=1` if desired. The default targets the common case: querying live state alongside an active duplicati instance.

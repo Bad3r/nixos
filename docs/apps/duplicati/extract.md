@@ -72,6 +72,8 @@ It holds decrypted content, so look for it afterwards:
 find /tmp/torrents -name '.duplicati-*.partial'
 ```
 
+It may also copy the target's database until it ends, as [query.md](query.md) describes.
+
 Downloaded volumes stay encrypted in a cache under `$XDG_CACHE_HOME/duplicati-r2-tools`, or `~/.cache/duplicati-r2-tools`.
 Each target has its own cache there.
 The oldest volumes go first when a target's cache reaches `--cache-size`, and `--cache-size 0` turns it off.

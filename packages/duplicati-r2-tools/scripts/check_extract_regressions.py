@@ -19,13 +19,16 @@ import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+import duplicati_r2_common as common_mod
 import duplicati_r2_extract as extract_mod
+import duplicati_r2_list as list_mod
 from duplicati_r2_extract import (
     EXIT_DATA_ERR,
     EXIT_OPEN_ERR,
@@ -960,6 +963,168 @@ def check_open_volume_evicts_corrupt_cache_hit(work: Path) -> None:
         extract_mod.OpenedVolume = original_opened_volume
 
 
+@contextlib.contextmanager
+def read_only_wal_db(work: Path, name: str, *, pending_wal: bool = False):
+    """Yield a WAL database without -shm in a directory this user cannot write to."""
+    source = work / f"{name}-source.sqlite"
+    state = work / name
+    state.mkdir()
+    db = state / "db.sqlite"
+    writer = sqlite3.connect(source, isolation_level=None)
+    writer.execute("PRAGMA journal_mode = WAL")
+    writer.execute("CREATE TABLE Version (ID INTEGER PRIMARY KEY, Version INTEGER)")
+    writer.execute("INSERT INTO Version VALUES (1, 19)")
+    writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    if pending_wal:
+        writer.execute("UPDATE Version SET Version = 22")
+        db.with_name("db.sqlite-wal").write_bytes(Path(f"{source}-wal").read_bytes())
+    db.write_bytes(source.read_bytes())
+    writer.close()
+    scratch = work / f"{name}-tmp"
+    scratch.mkdir()
+    state.chmod(0o500)
+    try:
+        with mock.patch.object(tempfile, "tempdir", str(scratch)):
+            yield db, scratch
+    finally:
+        state.chmod(0o700)
+
+
+def check_read_only_wal_db_opens(work: Path) -> None:
+    for pending_wal, version in ((False, 19), (True, 22)):
+        with read_only_wal_db(work, f"ro-wal-{version}", pending_wal=pending_wal) as (db, scratch):
+            before = sorted(db.parent.iterdir())
+            modes = []
+            real_copy = common_mod.shutil.copyfile
+
+            def copy(src: str, dst: str) -> str:
+                modes.append(stat.S_IMODE(os.stat(os.path.dirname(dst)).st_mode))
+                return real_copy(src, dst)
+
+            with mock.patch.object(common_mod.shutil, "copyfile", copy):
+                conn = common_mod.open_db(str(db))
+            assert set(modes) == {0o700}, modes
+            # The copy is gone while the connection still reads from it.
+            assert list(scratch.iterdir()) == []
+            assert conn.execute("SELECT Version FROM Version").fetchone()[0] == version
+            conn.close()
+            assert sorted(db.parent.iterdir()) == before
+
+
+def check_db_opens_during_a_backup(work: Path) -> None:
+    """A live writer keeps -shm in place, so the reader opens the original."""
+    state = work / "live-wal"
+    state.mkdir()
+    db = state / "db.sqlite"
+    writer = sqlite3.connect(db, isolation_level=None)
+    writer.execute("PRAGMA journal_mode = WAL")
+    writer.execute("CREATE TABLE Version (ID INTEGER PRIMARY KEY, Version INTEGER)")
+    writer.execute("INSERT INTO Version VALUES (1, 22)")
+    assert db.with_name("db.sqlite-wal").stat().st_size > 0
+    for path in state.iterdir():
+        path.chmod(0o400)
+    state.chmod(0o500)
+    # Another process, because connections in one process share the writer's -shm.
+    reader = (
+        "import sys, unittest.mock as mock, duplicati_r2_common as common\n"
+        "with mock.patch.object(common, '_connect_private_copy', side_effect=AssertionError):\n"
+        "    conn = common.open_db(sys.argv[1])\n"
+        "print(conn.execute('SELECT Version FROM Version').fetchone()[0])\n"
+    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", reader, str(db)], check=False, capture_output=True, text=True
+        )
+        assert result.stdout == "22\n", result
+    finally:
+        state.chmod(0o700)
+        writer.close()
+
+
+def check_copy_of_changing_db(work: Path) -> None:
+    real_copy = common_mod.shutil.copyfile
+    for name, changes, opens in (("changes-once", 1, True), ("changes-always", 99, False)):
+        with read_only_wal_db(work, name) as (db, scratch):
+            copies = []
+
+            def copy(src: str, dst: str) -> str:
+                real_copy(src, dst)
+                copies.append(dst)
+                if len(copies) <= changes:
+                    os.utime(db, ns=(0, len(copies)))
+                return dst
+
+            with mock.patch.object(common_mod.shutil, "copyfile", copy):
+                if opens:
+                    common_mod.open_db(str(db)).close()
+                    assert len(copies) == 2, copies
+                else:
+                    expect_exit(EXIT_OPEN_ERR, common_mod.open_db, str(db))
+            assert list(scratch.iterdir()) == []
+
+
+def check_backup_starting_during_copy_opens_original(work: Path) -> None:
+    writers = []
+    copies = []
+    real_copy = common_mod.shutil.copyfile
+    with read_only_wal_db(work, "starts-during-copy") as (db, scratch):
+
+        def copy(src: str, dst: str) -> str:
+            real_copy(src, dst)
+            copies.append(dst)
+            db.parent.chmod(0o700)
+            if not writers:
+                writers.append(sqlite3.connect(db, isolation_level=None))
+            # The backup keeps writing, so that no copy could ever be used.
+            writers[0].execute("UPDATE Version SET Version = 22")
+            db.parent.chmod(0o500)
+            return dst
+
+        try:
+            with mock.patch.object(common_mod.shutil, "copyfile", copy):
+                conn = common_mod.open_db(str(db))
+            assert len(copies) == 1, copies
+            assert conn.execute("SELECT Version FROM Version").fetchone()[0] == 22
+            conn.close()
+            assert list(scratch.iterdir()) == []
+        finally:
+            db.parent.chmod(0o700)
+            for writer in writers:
+                writer.close()
+
+
+def check_signal_during_copy_removes_it(work: Path) -> None:
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    for received in (signal.SIGTERM, signal.SIGHUP):
+        original_handlers = [signal.signal(signum, signal.SIG_DFL) for signum in signals]
+
+        def interrupt(_src: str, dst: str, signum: int = received) -> str:
+            Path(dst).write_bytes(b"partial")
+            signal.raise_signal(signum)
+            raise AssertionError("the signal did not stop the run")
+
+        try:
+            with (
+                read_only_wal_db(work, f"signal-{received}") as (db, scratch),
+                mock.patch.object(common_mod.shutil, "copyfile", interrupt),
+            ):
+                expect_exit(128 + received, list_mod.main, ["--db", str(db), "versions", "test"])
+                assert list(scratch.iterdir()) == []
+        finally:
+            for signum, handler in zip(signals, original_handlers, strict=True):
+                signal.signal(signum, handler)
+
+
+def check_db_with_rollback_journal_is_not_copied(work: Path) -> None:
+    with read_only_wal_db(work, "journal") as (db, _):
+        db.parent.chmod(0o700)
+        db.with_name("db.sqlite-journal").write_bytes(b"")
+        db.parent.chmod(0o500)
+        with mock.patch.object(common_mod.shutil, "copyfile") as copy:
+            expect_exit(EXIT_OPEN_ERR, common_mod.open_db, str(db))
+        copy.assert_not_called()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--work", required=True, type=Path)
@@ -998,6 +1163,12 @@ def main(argv: list[str] | None = None) -> int:
     check_include_rejects_output_flag()
     check_open_volume_lru()
     check_open_volume_evicts_corrupt_cache_hit(args.work)
+    check_read_only_wal_db_opens(args.work)
+    check_db_opens_during_a_backup(args.work)
+    check_copy_of_changing_db(args.work)
+    check_backup_starting_during_copy_opens_original(args.work)
+    check_signal_during_copy_removes_it(args.work)
+    check_db_with_rollback_journal_is_not_copied(args.work)
     return 0
 
 

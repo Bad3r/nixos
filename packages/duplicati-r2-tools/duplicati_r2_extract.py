@@ -49,6 +49,7 @@ from duplicati_r2_common import (  # noqa: E402
     EXIT_OPEN_ERR,
     EXIT_USAGE,
     exact_match_variants,
+    exit_on_signals,
     fail,
     iso_utc,
     load_manifest,
@@ -56,6 +57,7 @@ from duplicati_r2_common import (  # noqa: E402
     parse_snapshot,
     resolve_db_path,
     resolve_snapshot,
+    run,
     sanitize_slug,
     set_program_name,
 )
@@ -1492,17 +1494,7 @@ def _load_manifest_for_layout(args: argparse.Namespace) -> dict | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Exit through SystemExit, so that an interrupted restore removes its plaintext partial file.
-    # Later signals are ignored, so that they cannot interrupt that cleanup.
-    def terminate(received: int, _frame: object) -> None:
-        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(signum, signal.SIG_IGN)
-        sys.exit(128 + received)
-
-    # An ignored signal stays ignored: nohup relies on it.
-    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        if signal.getsignal(signum) != signal.SIG_IGN:
-            signal.signal(signum, terminate)
+    exit_on_signals()
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -1702,13 +1694,4 @@ def _normalize_include_pattern(pattern: str) -> str:
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except SystemExit as exc:
-        if exc.code in (128 + signal.SIGINT, 128 + signal.SIGPIPE):
-            # A shell stops its loop or script only when SIGINT ended the tool.
-            # SIGPIPE also skips Python's last flush, which would fail again.
-            signum = exc.code - 128
-            signal.signal(signum, signal.SIG_DFL)
-            signal.raise_signal(signum)
-        raise
+    run(main)
