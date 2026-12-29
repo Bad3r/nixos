@@ -17,8 +17,9 @@ let
       # Set once Suricata is done with a connection, so the rest of it stays in
       # the kernel. modules/workloads/sharing/grants.nix owns 0x00f00000.
       doneMark = "0x01000000";
-      # Set by Suricata on a connection whose name is blocked.
+      # Clears doneMark.
       notDone = "0xfeffffff";
+      # Set by Suricata on a connection whose name is blocked.
       blockMark = "0x02000000";
       # warp-svc marks its own sockets with this value.
       warpMark = "0x100cf";
@@ -275,18 +276,21 @@ let
               meta nfproto ipv6 ct original ip6 daddr { ${lib.concatStringsSep ", " localCidrs6} } return
               # The first packets of a QUIC version 1 or 2 connection are read even
               # on an address and port pair that is done.
-              ct direction original udp dport 443 @th,64,4 0xc @th,72,32 0x1 goto quic-start
-              ct direction original udp dport 443 @th,64,4 0xd @th,72,32 0x6b3343cf goto quic-start
-              ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,2 3 jump quic-server
-              # The kernel can still list a lost connection as open when its port is reused.
-              ct direction original tcp flags & (fin | syn | rst | ack) == syn ct mark & ${doneMark} != 0 jump restart
+              # A peer may clear the second bit (RFC 9287), so no rule tests it alone.
+              ct direction original udp dport 443 @th,64,1 1 @th,66,2 0 @th,72,32 0x1 goto quic-start
+              ct direction original udp dport 443 @th,64,1 1 @th,66,2 1 @th,72,32 0x6b3343cf goto quic-start
+              # Suricata cannot read other versions. Media packets, which can also use
+              # this port, start with the bits 10.
+              ct direction original udp dport 443 @th,64,2 3 @th,72,32 != { 0x1, 0x6b3343cf } drop
+              ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,1 1 @th,72,32 { 0x1, 0x6b3343cf } jump quic-server
+              # A source port reused while Suricata still knows its last connection
+              # waits: the program's kernel sends the packet again. The kernel can still
+              # list the last connection as open, so its state does not matter.
+              ct direction original tcp flags & (fin | syn | rst | ack) == syn jump restart
               ct mark & ${doneMark} != 0 return
               # No QUIC handshake completes before Suricata has read an allowed name.
-              ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,4 0xc @th,72,32 0x1 drop
-              ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,4 0xd @th,72,32 0x6b3343cf drop
-              # A source port reused while Suricata still knows its last connection
-              # waits: the program's kernel sends the packet again.
-              tcp flags & (syn | ack) == syn ct state new jump reused
+              ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,1 1 @th,66,2 0 @th,72,32 0x1 drop
+              ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,1 1 @th,66,2 1 @th,72,32 0x6b3343cf drop
               tcp flags & (syn | ack) != syn jump remember
               # No bypass flag: with no reader the packets are dropped, not let through.
               meta l4proto tcp queue to ${queue}
@@ -332,12 +336,8 @@ let
             }
 
             chain restart {
-              jump reused
-              ct mark set ct mark & ${notDone}
-            }
-
-            chain reused {
               ${perFamily (family: key: "${key} @recent-${family} drop")}
+              ct mark set ct mark & ${notDone}
             }
 
             chain remember {

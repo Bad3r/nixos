@@ -158,6 +158,15 @@ in
           inherit blockedDomains;
         };
       };
+      # Sends each UDP packet back.
+      mirror = pkgs.writeText "mirror.py" ''
+        import socket
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind(("", 443))
+        while True:
+            sock.sendto(*sock.recvfrom(2048))
+      '';
     in
     {
       checks.blocked-domains = pkgs.testers.runNixOSTest {
@@ -264,30 +273,35 @@ in
                           assert status not in (0, 45), f"{status} {output}"
                           assert names() == "", names()
 
-          with subtest("a connection the kernel still lists as open does not cover a new one"):
-              port = next(ports)
-              hello = f"openssl s_client -connect {public}:443 -servername other.test -bind 0.0.0.0:{port}"
-              client.succeed(f"systemd-run --unit stale --setenv=PATH=$PATH sh -c 'sleep 60 | {hello}'")
-              time.sleep(2)
-              # Both ends lose the connection without a packet that conntrack could see.
-              client.succeed(
-                  "nft add table inet silent",
-                  "nft add chain inet silent input '{ type filter hook prerouting priority -300; }'",
-                  "nft add chain inet silent output '{ type filter hook output priority -300; }'",
-                  f"nft add rule inet silent input tcp dport {port} drop",
-                  f"nft add rule inet silent output tcp sport {port} drop",
-                  f"ss -K sport = :{port}",
-              )
-              server.succeed(f"ss -K dport = :{port}")
-              client.succeed("nft delete table inet silent")
-              time.sleep(3)
-              assert "ESTABLISHED" in client.succeed(f"conntrack -L -p tcp --orig-port-src {port}")
-              server.succeed("truncate -s 0 /var/log/nginx/names.log")
-              fixed = f"--http1.1 --local-port {port}"
-              status, output = client.execute(curl("vendor.test", flags=fixed) + " 2>&1")
-              print(f"TCP over a stale entry: exit {status}: {output}")
-              assert status not in (0, 45), f"{status} {output}"
-              assert names() == "", names()
+          # Suricata has finished with the TLS connection and is still reading the HTTP one.
+          stale = {
+              "https": (443, "sleep 60 | openssl s_client -connect {public}:443 -servername other.test -bind 0.0.0.0:{port}"),
+              "http": (80, "(echo GET / HTTP/1.1; echo Host: other.test; echo; sleep 60) | socat - TCP:{public}:80,crlf,sourceport={port}"),
+          }
+          for scheme, (service, command) in stale.items():
+              with subtest(f"a connection the kernel still lists as open does not cover a new one, {scheme}"):
+                  port = next(ports)
+                  command = command.format(public=public, port=port)
+                  client.succeed(f"systemd-run --unit stale-{scheme} --setenv=PATH=$PATH sh -c '{command}'")
+                  time.sleep(2)
+                  # Both ends lose the connection without a packet that conntrack could see.
+                  client.succeed(
+                      "nft add table inet silent",
+                      "nft add chain inet silent input '{ type filter hook prerouting priority -300; }'",
+                      "nft add chain inet silent output '{ type filter hook output priority -300; }'",
+                      f"nft add rule inet silent input tcp dport {port} drop",
+                      f"nft add rule inet silent output tcp sport {port} drop",
+                      f"ss -K sport = :{port}",
+                  )
+                  server.succeed(f"ss -K dport = :{port}")
+                  client.succeed("nft delete table inet silent")
+                  assert "ESTABLISHED" in client.succeed(f"conntrack -L -p tcp --orig-port-src {port} --orig-port-dst {service}")
+                  server.succeed("truncate -s 0 /var/log/nginx/names.log")
+                  fixed = f"--http1.1 --max-time 20 --local-port {port}"
+                  status, output = client.execute(curl("vendor.test", scheme=scheme, flags=fixed) + " 2>&1")
+                  print(f"{scheme} over a stale entry: exit {status}: {output}")
+                  assert status not in (0, 28, 45), f"{status} {output}"
+                  assert names() == "", names()
 
           with subtest("a QUIC connection that names no server fails"):
               for before in (None, "other.test"):
@@ -309,9 +323,10 @@ in
               for domain, expected in (("other.test", True), ("vendor.test", False)):
                   server.succeed("truncate -s 0 /var/log/nginx/names.log")
                   client.succeed("systemctl kill --signal=STOP blocked-domains.service")
-                  for n in range(20):
-                      command = curl(f"n{n}.many.{domain}", flags="--http3-only --max-time 18")
-                      client.succeed(f"systemd-run --setenv=PATH=$PATH sh -c \"{command}\"")
+                  # One unit starts them all. curl gives up on a QUIC connection after ten
+                  # seconds, which one unit each can use up on a slow machine.
+                  commands = " & ".join(curl(f"n{n}.many.{domain}", flags="--http3-only --max-time 18") for n in range(20))
+                  client.succeed(f"systemd-run --setenv=PATH=$PATH sh -c \"{commands} & wait\"")
                   time.sleep(2)
                   client.succeed("systemctl kill --signal=CONT blocked-domains.service")
                   # The late replies make curl wait about six seconds before it sends again.
@@ -336,6 +351,29 @@ in
                   output = client.execute(f"{request} | socat -t 2 - TCP:{public}:80 2>&1")[1]
                   assert ("reached" in output) == reached, f"{name}: {output}"
               assert "vendor.test" not in names(), names()
+
+          with subtest("unusual QUIC packets do not get around the block"):
+              used = next(ports)
+              assert "reached" in client.succeed(curl("other.test", flags=f"--http3-only --local-port {used}"))
+              server.succeed("systemctl stop nginx")
+              server.succeed("systemd-run --unit mirror ${lib.getExe pkgs.python3} ${mirror}")
+              time.sleep(4)
+              identifiers = r"\010abcdefgh\000\000"
+              # Media packets share the first bit with QUIC and have to pass.
+              for label, header, port, passes in (
+                  ("media", r"\200\140\001\002\003", next(ports), True),
+                  ("version 1", r"\300\000\000\000\001", next(ports), False),
+                  ("version 1 without the fixed bit", r"\200\000\000\000\001", next(ports), False),
+                  ("version 1 without the fixed bit, used port", r"\200\000\000\000\001", used, False),
+                  ("draft 29", r"\300\377\000\000\035", next(ports), False),
+                  ("media again", r"\200\140\001\002\004", next(ports), True),
+              ):
+                  time.sleep(1)
+                  packet = f"(printf '{header}{identifiers}'; head -c 1184 /dev/zero)"
+                  size = client.execute(f"{packet} | socat -b 1200 -t 2 - UDP:{public}:443,sourceport={port} 2>/dev/null | wc -c")[1].strip()
+                  print(f"QUIC packet, {label}: {size} bytes came back")
+                  assert (size != "0") == passes, f"{label}: {size}"
+              server.succeed("systemctl stop mirror", "systemctl start nginx")
 
           with subtest("the block is logged with its name"):
               client.succeed("journalctl -t blocked-domains | grep -F 'blocked domain vendor.test'")

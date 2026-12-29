@@ -15,10 +15,10 @@ A QUIC handshake completes only after Suricata has read an allowed name.
 One it cannot read fails, and browsers then use TCP.
 
 Suricata does not see a connection end, and it would pass a new one from the same source port unread.
-It therefore forgets a connection within 10 seconds, and nftables holds back a TCP connection that reuses the port sooner.
+It therefore forgets a connection soon after its last packet, and nftables holds back a TCP connection that reuses the port sooner.
 Such a connection opens a few seconds late.
-A QUIC connection that reuses the port of another to the same address within 3 seconds fails at once, allowed or not.
-So does one on a port that was refused in the last 30 seconds.
+A QUIC connection fails, allowed or not, when it reuses the port of a recent one to the same address or of one that was refused.
+The timeouts are in the shared module, and a refused port stays refused until the kernel forgets the connection.
 Browsers then use TCP, and a program that only speaks QUIC has to try again.
 
 The lookup that produced the address plays no part, so a program with its own encrypted DNS is covered.
@@ -54,9 +54,11 @@ sudo nft delete table inet blocked-domains
 - A TCP connection that omits its server name, such as HTTPS to a bare IP address.
   An inspected QUIC connection without a server name cannot complete its handshake, so the client needs a working TCP fallback.
 - QUIC on a port other than 443.
+- QUIC of a version other than 1 and 2 that also clears the header's fixed bit, because media traffic looks the same.
+  Other versions fail when they set the bit.
 - A TCP connection whose handshake Suricata cannot parse.
 - Traffic through a proxy such as Tor, and from the qBittorrent network namespace.
-- A request for a blocked name over a connection already open to an allowed one, when one certificate covers both.
+- A request for a blocked name over a connection already open to an allowed one, such as when one certificate covers both.
 - Data that a site collects on its own domain and forwards to a vendor.
 - DNS lookups of the blocked names, which still answer.
 
