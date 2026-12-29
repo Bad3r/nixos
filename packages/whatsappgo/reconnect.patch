@@ -1,0 +1,147 @@
+diff --git a/cmd/whatsappd/main.go b/cmd/whatsappd/main.go
+index 98aab9e..e395d60 100644
+--- a/cmd/whatsappd/main.go
++++ b/cmd/whatsappd/main.go
+@@ -198,15 +198,7 @@ func run(socketOverride, profile string, desktopNotifications, exitWithParent bo
+ 		return err
+ 	}
+ 	defer server.Close()
+-	if wa.Status().LoggedIn {
+-		go func() {
+-			connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+-			defer cancel()
+-			if err := wa.Connect(connectCtx); err != nil {
+-				log.Printf("initial connection failed: %v", err)
+-			}
+-		}()
+-	}
++	go connectLinked(ctx, wa, time.Second, time.Minute)
+ 	log.Printf("whatsappd %s listening on %s", version, paths.Socket)
+ 	return server.Serve(ctx)
+ }
+diff --git a/cmd/whatsappd/reconnect.go b/cmd/whatsappd/reconnect.go
+new file mode 100644
+index 0000000..03e44d2
+--- /dev/null
++++ b/cmd/whatsappd/reconnect.go
+@@ -0,0 +1,38 @@
++package main
++
++import (
++	"context"
++	"log"
++	"time"
++
++	"github.com/shukiv/whatsappgo/internal/model"
++)
++
++type connector interface {
++	Status() model.ConnectionStatus
++	Connect(context.Context) error
++}
++
++// connectLinked retries until the first connection succeeds. whatsmeow
++// reconnects by itself only after that.
++func connectLinked(ctx context.Context, wa connector, delay, maxDelay time.Duration) {
++	for wa.Status().LoggedIn {
++		connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
++		err := wa.Connect(connectCtx)
++		cancel()
++		if err == nil {
++			return
++		}
++		log.Printf("initial connection failed, retrying in %v: %v", delay, err)
++		select {
++		case <-ctx.Done():
++			return
++		case <-time.After(delay):
++		}
++		// connection.disconnect was called while waiting.
++		if wa.Status().State == "disconnected" {
++			return
++		}
++		delay = min(delay*2, maxDelay)
++	}
++}
+diff --git a/cmd/whatsappd/reconnect_test.go b/cmd/whatsappd/reconnect_test.go
+new file mode 100644
+index 0000000..d38dc3f
+--- /dev/null
++++ b/cmd/whatsappd/reconnect_test.go
+@@ -0,0 +1,76 @@
++package main
++
++import (
++	"context"
++	"errors"
++	"testing"
++	"testing/synctest"
++	"time"
++
++	"github.com/shukiv/whatsappgo/internal/model"
++)
++
++type fakeConnector struct {
++	status   model.ConnectionStatus
++	failures int
++	calls    int
++}
++
++func (f *fakeConnector) Status() model.ConnectionStatus { return f.status }
++
++func (f *fakeConnector) Connect(context.Context) error {
++	f.calls++
++	if f.calls <= f.failures {
++		f.status.State = "error"
++		return errors.New("offline")
++	}
++	f.status.State = "connected"
++	return nil
++}
++
++func TestConnectLinked(t *testing.T) {
++	linked := model.ConnectionStatus{State: "disconnected", LoggedIn: true}
++
++	t.Run("retries until the network is up", func(t *testing.T) {
++		synctest.Test(t, func(t *testing.T) {
++			f := &fakeConnector{status: linked, failures: 5}
++			start := time.Now()
++			connectLinked(t.Context(), f, time.Second, 4*time.Second)
++			if f.calls != 6 || f.status.State != "connected" {
++				t.Fatalf("calls=%d state=%q", f.calls, f.status.State)
++			}
++			if waited := time.Since(start); waited != 15*time.Second {
++				t.Fatalf("waited %v, want 1+2+4+4+4 s", waited)
++			}
++		})
++	})
++
++	t.Run("leaves an unlinked profile alone", func(t *testing.T) {
++		f := &fakeConnector{}
++		connectLinked(t.Context(), f, time.Second, time.Second)
++		if f.calls != 0 {
++			t.Fatalf("calls=%d", f.calls)
++		}
++	})
++
++	for name, stop := range map[string]func(*fakeConnector, context.CancelFunc){
++		"disconnect": func(f *fakeConnector, _ context.CancelFunc) { f.status.State = "disconnected" },
++		"logout":     func(f *fakeConnector, _ context.CancelFunc) { f.status.LoggedIn = false },
++		"shutdown":   func(_ *fakeConnector, cancel context.CancelFunc) { cancel() },
++	} {
++		t.Run("stops after "+name, func(t *testing.T) {
++			synctest.Test(t, func(t *testing.T) {
++				ctx, cancel := context.WithCancel(t.Context())
++				defer cancel()
++				f := &fakeConnector{status: linked, failures: 100}
++				go connectLinked(ctx, f, time.Second, time.Second)
++				synctest.Wait()
++				stop(f, cancel)
++				time.Sleep(time.Minute)
++				if f.calls != 1 {
++					t.Fatalf("calls=%d after %s", f.calls, name)
++				}
++			})
++		})
++	}
++}
