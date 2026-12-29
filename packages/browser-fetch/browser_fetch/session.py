@@ -727,6 +727,20 @@ class Trail:
             self.downloads.add(id(last))
             self.committed.discard(id(last))
 
+    def file(self, target: str) -> Response | None:
+        """The last response, when it is the download of target itself.
+
+        A page that waits, such as a challenge, may answer first and reload
+        as the file. A page's form that posts to its own URL is not the fetch.
+        """
+        if not self.responses or id(self.responses[-1]) not in self.downloads:
+            return None
+        request = self.responses[-1].request
+        while request.redirected_from is not None:
+            request = request.redirected_from
+        wanted = urls.canonical(request.url) == urls.canonical(target)
+        return self.responses[-1] if wanted and request.method == "GET" else None
+
     def shown(self) -> list[Response]:
         """The responses up to that of the page's document; all of them when none is known.
 
@@ -771,7 +785,16 @@ def drive(
     shown = _verify(page, policy, trail)
     if policy.blocked is not None:
         return {"blocked": _blocked(page, policy.blocked, trail), "cookies": added}
-    result = _document(page, Path(str(request["workdir"])), state, shown, failure)
+    workdir = Path(str(request["workdir"]))
+    file = trail.file(policy.target)
+    if file is not None:
+        result = _file(workdir, file)
+        result["cookies"] = added
+        if request.get("screenshot"):
+            missing = "no screenshot was taken: the browser downloaded the file"
+            result |= {"screenshot": False, "warnings": [missing]}
+        return result
+    result = _document(page, workdir, state, shown, failure)
     result["cookies"] = added
     good = 200 <= result["status"] < 300  # noqa: PLR2004 - no page to show otherwise
     if good and request.get("screenshot"):
@@ -867,6 +890,13 @@ def _blocked(page: Page, blocked: dict[str, Any], trail: Trail) -> dict[str, Any
         )
         raise SessionError(msg)
     return {**blocked, "status": document[-1].status}
+
+
+def _file(workdir: Path, response: Response) -> dict[str, Any]:
+    """Write the file the target turned out to be, which no page shows."""
+    (workdir / "page.body").write_bytes(response.body())
+    content_type = response.headers.get("content-type", "")
+    return {"url": response.request.url, "status": response.status, "contentType": content_type}
 
 
 def _document(

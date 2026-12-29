@@ -196,9 +196,11 @@ class FakeRequest:
         before: FakeRequest | None = None,
         status: int = 200,
         kind: str = "text/html",
+        method: str = "GET",
     ) -> None:
         """A request for url, redirected from before and answered with a kind document."""
         self.url = url
+        self.method = method
         self.kind = kind
         self.redirected_from = before
         self.status = status
@@ -603,7 +605,7 @@ class DriveTest(unittest.TestCase):
     def test_a_same_url_answer_without_a_document_keeps_the_page(self) -> None:
         """A hash change after a same-URL download or 204 does not make that the page."""
         self.policy.ready.set()
-        file = FakeRequest(TARGET, kind="application/zip")
+        file = FakeRequest(TARGET, kind="application/zip", method="POST")
         empty = FakeRequest(TARGET, status=204, kind="application/none")
         for name, answer, steps in (
             ("download", file, ("save", "hash")),
@@ -629,6 +631,34 @@ class DriveTest(unittest.TestCase):
                 result = self.drive(page)
                 self.assertEqual((result["status"], result["contentType"]), (200, "text/html"))
                 self.assertTrue(result["html"])
+
+    def test_a_page_that_reloads_as_the_file_gives_the_file(self) -> None:
+        """The target's own download is what was asked for, whatever page came before it."""
+        self.policy.ready.set()
+        moved = "https://a.example/files/1"
+        hop = FakeRequest(TARGET, status=302)
+        for name, file, kind in (
+            ("reload", FakeRequest(TARGET, kind="application/zip"), "application/zip"),
+            ("html", FakeRequest(TARGET, kind="text/html; a=file"), "text/html; a=file"),
+            ("redirect", FakeRequest(moved, hop, kind="application/zip"), "application/zip"),
+        ):
+            with self.subTest(case=name):
+                page = FakePage([FakeRequest(TARGET, status=403)], status=403)
+
+                def then(page: FakePage = page, file: FakeRequest = file) -> None:
+                    page.answer(file)
+                    page.save(file)
+
+                page.then = then
+                result = self.drive(page, "window")
+                self.assertEqual(
+                    (result["url"], result["status"], result["contentType"]),
+                    (file.url, 200, kind),
+                )
+                self.assertNotIn("html", result)
+                self.assertEqual((self.work / "page.body").read_bytes(), kind.encode())
+                self.assertFalse(result["screenshot"])
+                self.assertIn("downloaded the file", result["warnings"][0])
 
     def test_a_page_that_commits_during_the_screenshot_drops_it(self) -> None:
         """A response from before the capture may replace the page during it."""
