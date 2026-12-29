@@ -54,6 +54,35 @@ class RenderTest(unittest.TestCase):
         page = html("https://a.org/dir/page", '<a href="My File.pdf">File</a>')
         self.assertEqual(render.render(page).links, ["https://a.org/dir/My%20File.pdf"])
 
+    def test_hostless_urls_and_invalid_ports_are_rejected(self) -> None:
+        """Links and base tags without a host or with a bad port never enter the link table."""
+        page = html(
+            "https://a.org/dir/page",
+            '<a href="http:///path">Broken</a> '
+            '<a href="https://example.com:99999/">BadPort</a> '
+            '<a href="http:// /">Space</a> '
+            '<a href="http://\xa0/">Nbsp</a> '
+            '<a href="https://example.com\x00/">Nul</a> '
+            '<a href="http://\x80/">C1Start</a> '
+            '<a href="https://example.com\x9f/">C1End</a> '
+            '<a href="http://\u200b/">Zwsp</a> '
+            '<a href="http://999.999.999.999/">BadIpv4</a> '
+            '<a href="http://[::1%25eth0]/">ZoneId</a> '
+            '<base href="http:///"><base href="http:// /"><base href="http://\x80/">'
+            '<a href="rel">Rel</a>',
+        )
+        rendered = render.render(page)
+        self.assertEqual(
+            rendered.lines,
+            [
+                (
+                    "Broken BadPort Space Nbsp Nul C1Start C1End Zwsp BadIpv4 ZoneId "
+                    "\u30100\u2020Rel\u3011"
+                )
+            ],
+        )
+        self.assertEqual(rendered.links, ["https://a.org/dir/rel"])
+
     def test_structure(self) -> None:
         """Headings, lists, tables, and preformatted text keep their shape."""
         page = html(
@@ -65,6 +94,44 @@ class RenderTest(unittest.TestCase):
             render.render(page).lines,
             ["# T", "", "  * a", "    1. b", "    2. c", "", "k | v", "", "x", "  y"],
         )
+
+    def test_empty_list_items_do_not_leak_markers(self) -> None:
+        """An unused bullet or number is cleared when its item or list ends."""
+        cases = [
+            ("<ul><li><svg>icon</svg></li></ul><p>After</p>", ["After"]),
+            ("<ul><li><svg>icon</svg></ul><p>After</p>", ["After"]),
+            ("<ul><li><a href='https://b.org/'></a></li></ul><p>After</p>", ["After"]),
+            ("<ol><li>a</li><li></li></ol><h2>Next</h2>", ["  1. a", "", "## Next"]),
+            ("<ul><li><a href='https://b.org/'></li></a><p>After</p></ul>", ["    After"]),
+            ("<ul><li><a href='https://b.org/'></li></ul></a><p>After</p>", ["After"]),
+            ("<a href='https://b.org/'><ul><li></li></ul></a><p>After</p>", ["After"]),
+            ("<ul><li><a href='https://b.org/'></a>Text</li></ul>", ["  * Text"]),
+            (
+                "<ul><li><ul></ul>First</li></ul><ol><li><ul></ul>Second</li></ol>",
+                ["  * First", "", "  1. Second"],
+            ),
+            (
+                "<ul><li>First<a href='https://b.org/'></li></a><p>After</p></ul>",
+                ["  * First", "    After"],
+            ),
+        ]
+        for markup, expected in cases:
+            with self.subTest(markup=markup):
+                self.assertEqual(render.render(html("https://a.org/", markup)).lines, expected)
+
+    def test_links_spanning_list_boundaries_keep_their_bullet(self) -> None:
+        """A link wrapping or spanning a list keeps its item's bullet when closed."""
+        cases = [
+            "<a href='https://b.org/'><ul><li>Item</li></ul></a>",
+            "<ul><li><a href='https://b.org/'>Item</ul>",
+            "<ul><li><a href='https://b.org/'>Item</li></ul></a>",
+        ]
+        for markup in cases:
+            with self.subTest(markup=markup):
+                self.assertEqual(
+                    render.render(html("https://a.org/", markup)).lines,
+                    ["  * \u30100\u2020Item\u2020b.org\u3011"],
+                )
 
     def test_long_lines_split_outside_link_markers(self) -> None:
         """Segments stay within the limit, keep markers whole, and rejoin to the line."""
