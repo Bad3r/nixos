@@ -13,8 +13,10 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
+import tempfile
 import urllib.parse
 from datetime import datetime, timezone
 from typing import NoReturn
@@ -194,19 +196,71 @@ _UNREADABLE = {
 }
 
 
+# A WAL database needs its -shm file even for reads. SQLite reports these when
+# the file is missing and the directory doesn't let this user create it.
+_NEEDS_COPY = {sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY}
+_COPY_ATTEMPTS = 5
+
+
+def _connect(db_path: str) -> tuple[sqlite3.Connection, sqlite3.Row | None]:
+    quoted = urllib.parse.quote(os.path.abspath(db_path))
+    conn = sqlite3.connect(f"file:{quoted}?mode=ro", uri=True, isolation_level=None)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON")
+        return conn, conn.execute("SELECT Version FROM Version").fetchone()
+    except BaseException:
+        conn.close()
+        raise
+
+
+def _file_state(path: str) -> tuple[int, int, int] | None:
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _connect_private_copy(db_path: str) -> tuple[sqlite3.Connection, sqlite3.Row | None]:
+    """Open a copy that only this user can read, and delete it once it is open.
+
+    SQLite keeps the deleted files open, so nothing stays behind when the tool
+    ends, however it ends.
+    """
+    wal_path = f"{db_path}-wal"
+    for _ in range(_COPY_ATTEMPTS):
+        before = _file_state(db_path), _file_state(wal_path)
+        # mkdtemp creates the directory with mode 0700.
+        with tempfile.TemporaryDirectory(prefix="duplicati-r2-") as directory:
+            copy = os.path.join(directory, "db.sqlite")
+            shutil.copyfile(db_path, copy)
+            if before[1] is not None:
+                try:
+                    shutil.copyfile(wal_path, f"{copy}-wal")
+                except FileNotFoundError:
+                    continue
+            # A backup that started meanwhile can leave the copy half old, half new.
+            if before == (_file_state(db_path), _file_state(wal_path)):
+                return _connect(copy)
+    raise OSError(f"it kept changing during {_COPY_ATTEMPTS} attempts to copy it")
+
+
 def open_db(db_path: str) -> sqlite3.Connection:
     if not os.path.exists(db_path):
         fail(f"database not found: {db_path}")
-    quoted = urllib.parse.quote(os.path.abspath(db_path))
-    uri = f"file:{quoted}?mode=ro"
     try:
-        conn = sqlite3.connect(uri, uri=True, isolation_level=None)
-    except sqlite3.Error as exc:
-        fail(f"sqlite open failed for {db_path}: {exc}")
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA query_only = ON")
-    try:
-        version_row = conn.execute("SELECT Version FROM Version").fetchone()
+        try:
+            conn, version_row = _connect(db_path)
+        except sqlite3.OperationalError as exc:
+            # A copy without its rollback journal could hold half a transaction.
+            if exc.sqlite_errorcode & 0xFF not in _NEEDS_COPY or os.path.exists(
+                f"{db_path}-journal"
+            ):
+                raise
+            conn, version_row = _connect_private_copy(db_path)
+    except OSError as exc:
+        fail(f"{db_path} cannot be copied: {exc}")
     except sqlite3.DatabaseError as exc:
         # The low byte of an extended result code is its primary code.
         unreadable = exc.sqlite_errorcode & 0xFF in _UNREADABLE

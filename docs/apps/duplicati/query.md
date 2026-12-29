@@ -6,6 +6,10 @@ It downloads and decrypts nothing, and it can run during a backup.
 It is installed on hosts where `services.duplicati-r2.stateDirReadableBy` names a user.
 The users named there run it without `sudo`; for anyone else the database fails to open.
 
+Those users can read the state directory but not write to it, and SQLite may need to create a file there.
+The tool then reads a copy in `$TMPDIR` that only the user can open, and deletes it as soon as it is open.
+The copy needs as much free space as the database.
+
 ## Commands
 
 `<target>` is the target's key in the manifest.
