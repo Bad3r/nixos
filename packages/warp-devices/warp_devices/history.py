@@ -98,7 +98,11 @@ def resolve(physical: list[Json], query: str) -> Json:
     if by_id:
         return by_id[0]
     wanted = query.casefold()
-    by_name = [device for device in physical if (field(device, "name") or "").casefold() == wanted]
+    by_name = [
+        device
+        for device in physical
+        if (name := field(device, "name")) is not None and name.casefold() == wanted
+    ]
     if not by_name:
         msg = f"no device named {query!r}"
         raise LookupFailedError(msg)
