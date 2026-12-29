@@ -36,6 +36,13 @@ _: {
 A declared network or service turns the podman app row on.
 The rootful API socket stays off, so the owner reaches these containers only through `sudo podman`.
 
+## Image cleanup
+
+`workloads-podman-image-prune.timer` weekly removes superseded images of every repository that a declared service pins by digest with a full registry name.
+It keeps the declared digests, images a container uses, tagged images, and all other repositories.
+A rollback to a generation with a removed digest pulls that image again.
+Images of a service removed from the configuration stay until `sudo podman image rm <image>`.
+
 ## User namespaces
 
 Every service runs with `--userns=auto`, so root in the container is an unprivileged id on the host.

@@ -10,6 +10,7 @@ let
   songbird = config.flake.nixosConfigurations.songbird;
   nixosDevImage = config.flake.nixosConfigurations.nixos-dev.config.system.build.images.qemu-efi;
   secretFile = secretsRoot + "/workloads.yaml";
+  spannerOmniImage = builtins.fromJSON (builtins.readFile ./_spanner-omni-image.json);
   # Both halves, as every other secret consumer here gates (services.nix).
   win11Ready = policy.sopsRuntimeReady && builtins.pathExists secretFile;
   withOffice = win11.officeInstaller != null;
@@ -106,6 +107,30 @@ in
           }
         ];
 
+      systemd.tmpfiles.settings."10-spanner-omni"."/var/lib/spanner-omni".d = {
+        mode = "0750";
+        user = "root";
+        group = "root";
+      };
+
+      virtualisation.oci-containers.containers.svc-spanner-omni = {
+        cmd = [
+          "start-single-server"
+          # Required behind workloads.services DNAT (127.0.0.1:15000 -> 172.16.3.10:15000).
+          "--listen-addresses=0.0.0.0"
+          # Default 30m0s exceeds podman stop's timeout; 3 groups * 15s fits under --stop-timeout=60.
+          "--stop-delay=15s"
+        ];
+        extraOptions = [
+          # Developer Edition stays non-expiring only at <= 4 vCPUs; 4 GiB/vCPU recommended.
+          "--cpus=4"
+          # --cpus is only a quota; the cpuset (E-cores) also limits the affinity mask that nproc reads.
+          "--cpuset-cpus=20-23"
+          "--memory=16g"
+          "--stop-timeout=60"
+        ];
+      };
+
       workloads = {
         host.services = {
           dev = {
@@ -199,6 +224,29 @@ in
               bindLeases = true;
             };
           };
+
+          # Airgapped rootful Podman network for local Spanner Omni.
+          spanner = {
+            egress = "none";
+            isolatePeers = true;
+            podman.enable = true;
+          };
+        };
+
+        services.spanner-omni = {
+          # Tag stays in _spanner-omni-image.json for tracking; omit it here because
+          # Podman's docker:// transport rejects tag@digest references.
+          image = "${spannerOmniImage.repository}@${spannerOmniImage.digest}";
+          network = "spanner";
+          address = 10;
+          ports = [
+            {
+              host = 15000;
+              container = 15000;
+            }
+          ];
+          volumes = [ "/var/lib/spanner-omni:/spanner:idmap" ];
+          autostart = true;
         };
 
         images.nixos-dev = {
