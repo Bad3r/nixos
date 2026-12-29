@@ -719,6 +719,8 @@ class ViewTest(WebRunTestCase):
             {"type": "text_result", "ref_id": "turn1view0", "title": "Internal Error"},
         )
         self.assertTrue(any("HTTP 404 Not Found" in line for line in emulator.logged))
+        retried = output(emulator.call({"open": [{"ref_id": "turn1view0"}]}))
+        self.assertIn("URL https://example.org/gone is not accessible via this tool.", retried)
 
     def test_a_long_pdf_text_is_cut_as_a_page_is(self) -> None:
         """A PDF's text past the page limit is cut, and the answer says so."""

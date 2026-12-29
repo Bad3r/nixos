@@ -1005,6 +1005,8 @@ def _view(call: _Call, operation: Operation, budget: int) -> None:
         page = call.get(url) if operation.kind == "screenshot" else call.read(url)
     except FetchError as error:
         _not_accessible(call, ref_id, source, url, error)
+        # The answer names ref_id, so a retry has to find it.
+        call.new_refs[ref_id] = Ref(url, ref.title if ref else "")
         return
     if operation.kind == "screenshot":
         _screenshot(call, operation, page, ref_id, ref)
