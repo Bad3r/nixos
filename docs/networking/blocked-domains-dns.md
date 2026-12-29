@@ -16,7 +16,7 @@ A program that reads that file instead of calling the system's lookup functions 
 
 ## Turn it off
 
-Until the next boot or switch:
+Until the next boot, switch, or restart of systemd-resolved:
 
 ```bash
 sudo systemctl stop blocked-domains-dns.socket
