@@ -148,13 +148,47 @@ class MainTest(unittest.TestCase):
         self.assertIn("# Hi", json.loads(out)["text"])
         self.assertNotIn("finalUrl", json.loads(out))
 
+    def test_lines_number_the_page_and_its_links(self) -> None:
+        """--lines numbers lines and links, and the record's table holds each link's URL."""
+        url = "https://example.org/old"
+        final = "https://example.org/docs/page"
+        body = '<h1>Hi</h1><p>See <a href="next">Next</a>, <a href="https://b.org/x">B</a>.</p>'
+        self.fake.serve(
+            {
+                url: {"status": 302, "headers": {"Location": final}},
+                final: {"status": 200, "headers": {"Content-Type": "text/html"}, "body": body},
+            }
+        )
+        text = "L0: # Hi\nL1: \nL2: See \u30100\u2020Next\u3011, \u30101\u2020B\u2020b.org\u3011."
+        self.assertEqual(self.run_main("--lines", url)[:2], (0, f"{text}\n"))
+        _, out, _ = self.run_main("--lines", "--json", "--offset", "4", "--max-chars", "4", url)
+        page = json.loads(out)
+        self.assertEqual((page["text"], page["length"]), ("# Hi", len(text)))
+        self.assertEqual(page["links"], ["https://example.org/docs/next", "https://b.org/x"])
+
+    def test_lines_of_a_rendered_page_and_of_plain_text(self) -> None:
+        """--lines numbers the browser's DOM, and text without links has an empty table."""
+        url = "https://example.org/"
+        self.browser.rendered = browser.Rendered(url, 200, "text/html", '<a href="/js">JS</a>')
+        _, out, _ = self.run_main("--lines", "--json", "--browser", "always", url)
+        page = json.loads(out)
+        self.assertEqual(page["text"], "L0: \u30100\u2020JS\u3011")
+        self.assertEqual(page["links"], ["https://example.org/js"])
+        self.fake.serve(
+            {url: {"status": 200, "headers": {"Content-Type": "text/plain"}, "body": "one\ntwo\n"}}
+        )
+        page = json.loads(self.run_main("--lines", "--json", url)[1])
+        self.assertEqual((page["text"], page["links"]), ("L0: one\nL1: two", []))
+
     def test_raw_keeps_an_http_error_off_stdout(self) -> None:
-        """With --raw, a page that failed is an error, so stdout holds only a page's source."""
+        """With --raw or --lines, a failed page is an error, so stdout holds only a page."""
         url = "https://example.org/"
         self.fake.serve({url: {"status": 404}})
-        status, out, err = self.run_main("--raw", url)
-        self.assertEqual((status, out), (cli.FETCH_EXIT, ""))
-        self.assertIn(f"{url} answered HTTP 404 Not Found", err)
+        for form in ("--raw", "--lines"):
+            with self.subTest(form=form):
+                status, out, err = self.run_main(form, url)
+                self.assertEqual((status, out), (cli.FETCH_EXIT, ""))
+                self.assertIn(f"{url} answered HTTP 404 Not Found", err)
 
     def test_final_url_names_only_a_redirects_end(self) -> None:
         """Another spelling of the URL is no redirect; an HTTP error after one is."""
