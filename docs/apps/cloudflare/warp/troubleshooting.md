@@ -43,7 +43,7 @@ Fix: `warp-cli --accept-tos connect`, after `nmcli con down "<ProtonVPN connecti
 
 ## warp-svc reports an IPv6 error
 
-Cause: unless a host sets `networking.enableIPv6 = true`, the common baseline boots it with `ipv6.disable=1` or, with `networking.ipv6LoopbackOnly`, disables off-box IPv6 through sysctls and nftables, and the client assigns an IPv6 address to its interface.
+Cause: off-box IPv6 is off unless a host sets `networking.enableIPv6 = true`, and the client assigns an IPv6 address to its interface.
 Diagnostic: `grep -i -E 'ipv6|inet6|address family' /var/log/cloudflare-warp/cfwarp_service_log.txt*`.
 With IPv6 off, the journal omits the IPv6 fwmark retry lines that `warp-svc` repeats every 30 s.
 Fix: report the log lines and change the Cloudflare side.
