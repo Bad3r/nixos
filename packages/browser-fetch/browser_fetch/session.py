@@ -695,6 +695,16 @@ class Trail:
         if urls.canonical(frame.url) == urls.canonical(last.request.url):
             self.committed.add(id(last))
 
+    def shown(self) -> list[Response]:
+        """The responses up to that of the page's document; all of them when none is known.
+
+        A later one never replaced the page: a 204, a download, or not committed yet.
+        """
+        for index in range(len(self.responses), 0, -1):
+            if id(self.responses[index - 1]) in self.committed:
+                return self.responses[:index]
+        return self.responses
+
 
 def drive(
     context: BrowserContext,
@@ -723,18 +733,18 @@ def drive(
     except Exception as error:  # noqa: BLE001 - a later allowed navigation may still commit
         failure = str(error).splitlines()[0][:200] if str(error) else type(error).__name__
     if policy.blocked is not None:
-        return {"blocked": _blocked(policy.blocked, document), "cookies": added}
+        return {"blocked": _blocked(policy.blocked, trail.shown()), "cookies": added}
     state = _settle(page, policy, min(until, time.monotonic() + SETTLE_SECONDS))
     shown = _verify(page, policy, trail)
     if policy.blocked is not None:
-        return {"blocked": _blocked(policy.blocked, document), "cookies": added}
+        return {"blocked": _blocked(policy.blocked, trail.shown()), "cookies": added}
     result = _document(page, Path(str(request["workdir"])), state, shown, failure)
     result["cookies"] = added
     good = 200 <= result["status"] < 300  # noqa: PLR2004 - no page to show otherwise
     if good and request.get("screenshot"):
         result |= _shoot(page, request, policy, trail, until)
     if policy.blocked is not None:
-        return {"blocked": _blocked(policy.blocked, document), "cookies": added}
+        return {"blocked": _blocked(policy.blocked, trail.shown()), "cookies": added}
     return result
 
 
@@ -796,8 +806,8 @@ def _capture(page: Page, image: Path, until: float, *, full: bool) -> dict[str, 
 def _blocked(blocked: dict[str, Any], document: list[Response]) -> dict[str, Any]:
     """The refused hop; a script's navigation has no status and takes its document's.
 
-    That is the status of the last main-document response: a refused
-    navigation never replaces the document it leaves.
+    That is the status of document's last response: a refused navigation
+    never replaces the document it leaves.
     """
     if blocked["status"]:
         return blocked
@@ -909,11 +919,7 @@ def _verify(page: Page, policy: Policy, trail: Trail) -> list[Response]:
     seen: set[int] = set()
     landed = policy.target
     landed_status = 0
-    left: str | None = None
-    start = 0
-    for index, response in enumerate(document):
-        if response.request.redirected_from is None:
-            left, start = (landed if seen else None), index
+    for response in document:
         step = _verify_response(policy, response, seen, landed, landed_status)
         if step is None:
             return document
@@ -921,20 +927,16 @@ def _verify(page: Page, policy: Policy, trail: Trail) -> list[Response]:
     final = page.url
     if final.startswith(("about:", "data:")) or policy.blocked is not None:
         return document
-    if (
-        left is not None
-        and id(document[-1]) not in trail.committed
-        and urls.canonical(final) == urls.canonical(left)
-    ):
-        # The last response never replaced the page: a 204, a download, or not committed yet.
-        return document[:start]
+    shown = trail.shown()
+    if len(shown) < len(document):
+        landed = shown[-1].request.url
     if not seen and policy.upgraded is not None:
         landed = policy.upgraded
     if not policy.follows(landed, final) and (
         bool(seen) or policy.upgraded is not None or urls.canonical(final) not in policy.approved
     ):
         policy.block(landed, final, 0)
-    return document
+    return shown
 
 
 def main(argv: list[str] | None = None) -> int:

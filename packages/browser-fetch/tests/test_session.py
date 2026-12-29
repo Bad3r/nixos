@@ -524,6 +524,46 @@ class DriveTest(unittest.TestCase):
                 self.assertNotIn("html", result)
                 self.assertEqual((self.work / "page.body").read_bytes(), kind.encode())
 
+    def test_a_download_after_other_navigations_keeps_the_page(self) -> None:
+        """A changed URL or an earlier 204 does not hide that a download left the page."""
+        plain = "http://a.example/start"
+        moved = "http://a.example/start?x=1"
+        file = FakeRequest("https://a.example/file.zip", kind="application/zip")
+        empty = FakeRequest("http://a.example/none", status=204)
+        for name, final in (("push", moved), ("204", plain)):
+            with self.subTest(case=name):
+                self.policy = session.Policy(target=plain, token="t")  # noqa: S106
+                self.policy.ready.set()
+                self.policy.check("navigate", "", plain, 0)
+                self.policy.check("navigate", plain, file.url, 0)
+                page = FakePage([FakeRequest(plain)])
+
+                def then(page: FakePage = page, name: str = name) -> None:
+                    if name == "push":
+                        page.commit(moved)
+                    else:
+                        page.answer(empty)
+                    page.answer(file)
+
+                page.then = then
+                result = self.drive(page)
+                self.assertNotIn("blocked", result)
+                self.assertEqual((result["url"], result["contentType"]), (final, "text/html"))
+
+    def test_a_refused_navigation_has_the_status_of_the_page_it_leaves(self) -> None:
+        """A 204 the page got before does not stand in for the page's own status."""
+        self.policy.ready.set()
+        evil = "https://b.example/"
+        page = FakePage([FakeRequest(TARGET, status=404)])
+
+        def then() -> None:
+            page.answer(FakeRequest("https://a.example/none", status=204))
+            self.policy.check("navigate", TARGET, evil, 0)
+
+        page.then = then
+        result = self.drive(page)
+        self.assertEqual(result["blocked"], {"origin": TARGET, "target": evil, "status": 404})
+
     def test_a_reload_that_never_commits_keeps_the_page(self) -> None:
         """A same-URL navigation answered 204 leaves the page and its response."""
         self.policy.ready.set()
