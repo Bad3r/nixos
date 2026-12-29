@@ -97,6 +97,23 @@ def is_character_device(path: str) -> bool:
         return False
 
 
+def destination_device(target: str) -> int | None:
+    """Return the device id where cp writes target, or None if unknown."""
+    if not target:
+        return None
+    path = Path(target)
+    while True:
+        try:
+            return os.stat(path).st_dev  # noqa: PTH116
+        except FileNotFoundError:
+            parent = path.parent
+            if parent == path:
+                return None
+            path = parent
+        except OSError:
+            return None
+
+
 class Sources:
     """What the operands add up to, counted while cp already runs."""
 
@@ -108,6 +125,7 @@ class Sources:
         self.recursive = not names.isdisjoint({"-a", "--archive", "-r", "-R", "--recursive"})
         self.follow_operands = self.follow_nested = not self.recursive
         self.preserve_links = False
+        self._may_clone = True
         for name, value in options:
             if name in {"-a", "--archive", "-d"}:
                 self.preserve_links = True
@@ -121,25 +139,39 @@ class Sources:
                 self.follow_operands, self.follow_nested = True, False
             elif name in {"-a", "--archive", "-d", "-P", "--no-dereference"}:
                 self.follow_operands = self.follow_nested = False
+            if name == "--reflink":
+                # GNU cp accepts unambiguous prefixes; bare --reflink means always.
+                self._may_clone = not value or not "never".startswith(value)
         self.bytes = 0
         self.files = 0
         self.counted = False
+        self.mixed_devices = False
+        self._devices: set[int] = set()
         self._hard_links: set[Identity] = set()
         self._countable = names.isdisjoint(UNKNOWN_TOTAL_OPTIONS)
-        self.merges = self.recursive and self._merges(options, operands)
+        self._target = self._destination(options, operands)
+        self.merges = self.recursive and self._merges(options)
 
-    def _merges(self, options: list[tuple[str, str]], operands: list[str]) -> bool:
-        """Tell whether a source folder already exists in the destination."""
+    @staticmethod
+    def _destination(options: list[tuple[str, str]], operands: list[str]) -> str:
+        """Return the destination operand or the -t directory."""
         target = operands[-1] if operands else ""
-        nested = True
         for name, value in options:
             if name in {"-t", "--target-directory"}:
                 target = value
-            elif name in {"-T", "--no-target-directory", "--parents"}:
-                nested = False
+        return target
+
+    def _merges(self, options: list[tuple[str, str]]) -> bool:
+        """Tell whether a source folder already exists in the destination."""
+        nested = all(
+            name not in {"-T", "--no-target-directory", "--parents"} for name, _ in options
+        )
         if not nested:
-            return Path(target).is_dir()
-        return any(Path(target, os.path.basename(path.rstrip("/"))).is_dir() for path in self.paths)  # noqa: PTH119
+            return Path(self._target).is_dir()
+        return any(
+            Path(self._target, os.path.basename(path.rstrip("/"))).is_dir()  # noqa: PTH119
+            for path in self.paths
+        )
 
     def start_counting(self) -> None:
         """Count in the background, unless the options leave the total open."""
@@ -156,6 +188,10 @@ class Sources:
             with contextlib.suppress(OSError), os.scandir(folder) as entries:
                 for entry in entries:
                     self._add(entry.path, parents, pending, follow=self.follow_nested)
+        dest_dev = destination_device(self._target) if self._may_clone else None
+        self.mixed_devices = (
+            dest_dev is not None and dest_dev in self._devices and len(self._devices) > 1
+        )
         self.counted = True
 
     def _add(
@@ -171,8 +207,9 @@ class Sources:
             if not self.recursive or identity in parents:
                 return
             pending.append((path, parents | {identity} if self.follow_nested else parents))
-        elif self.preserve_links and info.st_nlink > 1:
-            # cp then copies the data of hard links once.
+        elif self.preserve_links and (info.st_nlink > 1 or follow):
+            # With links preserved, cp copies a file once and hard-links repeats
+            # when it has multiple links or was reached by following links.
             if identity in self._hard_links:
                 self.files += 1
                 return
@@ -180,7 +217,10 @@ class Sources:
         self.files += 1
         if stat.S_ISREG(info.st_mode):
             # cp skips the holes of a sparse file.
-            self.bytes += min(info.st_size, info.st_blocks * 512)
+            size = min(info.st_size, info.st_blocks * 512)
+            self.bytes += size
+            if self._may_clone and size:
+                self._devices.add(info.st_dev)
 
 
 def inherited_descriptors() -> frozenset[str]:
@@ -313,7 +353,8 @@ class ProgressLine:
         now, _ = self._samples[-1]
         rate = max(0, self.copied - before) / (now - then) if now > then else 0.0
         speed = f"{format_size(rate)}/s"
-        if not sources.counted or not sources.bytes:
+        # Cloned files on the destination device never appear in copied bytes.
+        if not sources.counted or not sources.bytes or sources.mixed_devices:
             return f"{format_size(self.copied)}  {speed}"
         copied = min(self.copied, sources.bytes)
         percent = min(99, copied * 100 // sources.bytes)

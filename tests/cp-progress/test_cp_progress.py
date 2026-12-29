@@ -15,17 +15,33 @@ import re
 import select
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from unittest import mock
+
+if TYPE_CHECKING:
+    import types
 
 SUBJECT = shutil.which("cp-progress") or sys.exit("cp-progress is not on PATH")
 LOADER = importlib.machinery.SourceFileLoader("cp_progress", SUBJECT)
 MIB = 1024 * 1024
 TIMEOUT = 20.0
+
+
+def load_subject() -> types.ModuleType:
+    """Import the packaged cp-progress script as a module."""
+    spec = importlib.util.spec_from_loader(LOADER.name, LOADER)
+    assert spec is not None  # noqa: S101
+    module = importlib.util.module_from_spec(spec)
+    LOADER.exec_module(module)
+    return module
 
 
 class Terminal:
@@ -267,10 +283,7 @@ class CpProgressTest(unittest.TestCase):
 
     def test_clone_is_not_copied_data(self) -> None:
         """A complete output with its offset at 0 is a clone, a partial one isn't."""
-        spec = importlib.util.spec_from_loader(LOADER.name, LOADER)
-        assert spec is not None  # noqa: S101
-        module = importlib.util.module_from_spec(spec)
-        LOADER.exec_module(module)
+        module = load_subject()
         (self.root / "source").write_bytes(b"x" * 4 * MIB)
         measured: list[int] = []
         with (
@@ -319,6 +332,124 @@ class CpProgressTest(unittest.TestCase):
             terminal.read(rf"cp  99%  {total}\.0 MiB of {total}\.0 MiB")
             (root / "fifo").write_text("")
             self.assertEqual(terminal.finish(), 0)
+
+    def test_followed_links_counted_once(self) -> None:
+        """Symlinks to one file count once only when cp preserves links."""
+        root = self.slow_job([b"x" * MIB])
+        (root / "l1").symlink_to(root / "0")
+        (root / "l2").symlink_to(root / "0")
+        for index, (options, total) in enumerate(
+            (
+                (["-aL"], "1"),
+                (["-aH"], "1"),
+                (["-rL"], "2"),
+                (["-aL", "--no-preserve=links"], "2"),
+            )
+        ):
+            with self.subTest(options=options):
+                target = root / f"dir{index}"
+                target.mkdir()
+                command = [SUBJECT, *options, "--reflink=never", "--copy-contents"]
+                command += ["l1", "l2", "fifo", str(target)]
+                terminal = Terminal(command, root)
+                terminal.read(rf"cp  99%  {total}\.0 MiB of {total}\.0 MiB")
+                (root / "fifo").write_text("")
+                self.assertEqual(terminal.finish(), 0)
+
+        # Check combinations that differ in whether links are followed.
+        module = load_subject()
+        real_dir = root / "real"
+        real_dir.mkdir()
+        (real_dir / "f").write_bytes(b"x" * MIB)
+        (root / "l3").symlink_to(real_dir / "f")
+        (root / "l4").symlink_to(real_dir / "f")
+        (root / "tree").mkdir()
+        (root / "tree/sub").mkdir()
+        (root / "tree/sub/g").write_bytes(b"x" * MIB)
+        (root / "tree/sdir").symlink_to("sub")
+        for options, sources, expected_mib, expected_files in (
+            ([("-L", ""), ("--preserve", "links")], [str(root / "l3"), str(root / "l4")], 1, 2),
+            ([("--preserve", "links")], [str(root / "l3"), str(root / "l4")], 1, 2),
+            ([("-a", ""), ("-H", "")], [str(real_dir), str(root / "l3")], 2, 3),
+            ([("-a", ""), ("-L", "")], [str(root / "tree")], 1, 5),
+        ):
+            with self.subTest(sources_options=options):
+                counted = module.Sources(options, [*sources, str(root / "dir")])
+                counted._count()  # noqa: SLF001
+                self.assertEqual(round(counted.bytes / MIB), expected_mib)
+                self.assertEqual(counted.files, expected_files)
+
+    def test_mixed_clone_and_copy_devices(self) -> None:
+        """Byte progress omits percentage when sources mix destination and other devices."""
+        module = load_subject()
+        a = str(self.root / "dev1_a")
+        b = str(self.root / "dev1_b")
+        empty = str(self.root / "dev1_empty")
+        c = str(self.root / "dev2_a")
+        dst = str(self.root / "dst")
+        new_dst = str(self.root / "dst/new")
+        other = str(self.root / "other_dst")
+        entries = {
+            a: (1, 10, 4 * MIB, stat.S_IFREG | 0o644),
+            b: (1, 11, 4 * MIB, stat.S_IFREG | 0o644),
+            empty: (1, 12, 0, stat.S_IFREG | 0o644),
+            c: (2, 20, 4 * MIB, stat.S_IFREG | 0o644),
+            dst: (1, 30, 0, stat.S_IFDIR | 0o755),
+            other: (3, 40, 0, stat.S_IFDIR | 0o755),
+        }
+
+        def fake_stat(path: os.PathLike[str] | str, **_kwargs: object) -> SimpleNamespace:
+            text = os.fspath(path)
+            if text not in entries:
+                raise FileNotFoundError(text)
+            dev, ino, size, mode = entries[text]
+            return SimpleNamespace(
+                st_mode=mode,
+                st_ino=ino,
+                st_dev=dev,
+                st_nlink=1,
+                st_size=size,
+                st_blocks=size // 512,
+            )
+
+        def describe(options: list[tuple[str, str]], operands: list[str]) -> str:
+            with mock.patch.object(module.os, "stat", side_effect=fake_stat):
+                sources = module.Sources(options, operands)
+                sources._count()  # noqa: SLF001
+            line = module.ProgressLine(sources, module.CopiedBytes(-1))
+            line.copied = 4 * MIB
+            line._samples.append((line.started + 1.0, 4 * MIB))  # noqa: SLF001
+            return line._describe()  # noqa: SLF001
+
+        for label, options, operands, expect_percent in (
+            ("mixed_default", [], [a, c, dst], False),
+            ("mixed_reflink_never", [("--reflink", "never")], [a, c, dst], True),
+            ("mixed_reflink_n", [("--reflink", "n")], [a, c, dst], True),
+            ("mixed_reflink_neve", [("--reflink", "neve")], [a, c, dst], True),
+            ("mixed_reflink_auto_prefix", [("--reflink", "au")], [a, c, dst], False),
+            (
+                "mixed_reflink_last_wins",
+                [("--reflink", "never"), ("--reflink", "auto")],
+                [a, c, dst],
+                False,
+            ),
+            (
+                "mixed_reflink_prefix_last_wins",
+                [("--reflink", "n"), ("--reflink", "au")],
+                [a, c, dst],
+                False,
+            ),
+            ("mixed_reflink_bare", [("--reflink", "")], [a, c, dst], False),
+            ("mixed_other_dst", [], [a, c, other], True),
+            ("single_device", [], [a, b, dst], True),
+            ("mixed_new_dst", [], [a, c, new_dst], False),
+            ("mixed_target_dir_opt", [("-t", dst)], [a, c], False),
+            ("empty_on_dst_dev", [], [empty, c, dst], True),
+        ):
+            with self.subTest(case=label):
+                text = describe(options, operands)
+                self.assertEqual("%" in text, expect_percent, f"{label}: {text!r}")
+                self.assertEqual("left" in text, expect_percent, f"{label}: {text!r}")
 
     def test_killed(self) -> None:
         """A cp killed outright ends the wrapper the same way."""

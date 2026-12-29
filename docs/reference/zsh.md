@@ -32,6 +32,8 @@ zsh code written inline in a `.nix` file is parsed after the NixOS aliases exist
 The wrapper in `packages/cp-progress/` only watches cp through `/proc`, so options, messages and exit codes are cp's own.
 `-i` and `-v` turn the line off, and so does output that isn't a terminal.
 The line has no percentage with `-n`, `-u`, `-x` or `--sparse`, because cp then decides along the way what to read.
+It also has none when the sources are on several devices and one of them is the destination's, unless `--reflink=never` is given.
+This goes by device, so it applies on filesystems that can't clone too.
 Copies that share their blocks with the original, as on XFS, count files instead of bytes.
 
 ## Completion cache
