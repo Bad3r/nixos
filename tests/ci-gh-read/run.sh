@@ -15,7 +15,7 @@ bash=$(command -v bash)
 cat >"$work/gh" <<STUB
 #!$bash
 printf '%s\n' "\$@" >"$work/args"
-compgen -e >"$work/env"
+export -p >"$work/env"
 [ "\${GH_TOKEN:-}" = secret-token ] || echo "no token" >>"$work/args"
 [ ! -e "$work/fail" ] || exit 1
 echo '{"name":"value"}'
@@ -54,7 +54,7 @@ sent api --method GET repos/o/r/compare/v1...v2
 run repos/o/.github >/dev/null
 sent api --method GET repos/o/.github
 
-if grep -qxE 'OTHER_SECRET|GH_HOST' "$work/env"; then
+if grep -qE '^declare -x (OTHER_SECRET|GH_HOST)=' "$work/env"; then
 	fail "gh inherited the job's environment"
 fi
 [ "$(run repos/o/r --jq .name)" = value ] || fail "the filter did not run"

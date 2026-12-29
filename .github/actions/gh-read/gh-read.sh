@@ -63,9 +63,11 @@ fi
 # it showing in a command line. An absent configuration directory keeps gh from
 # reading a file the agent or the pull request could have placed.
 token=${GH_TOKEN:-${GITHUB_TOKEN:-}}
-while IFS= read -r name; do
-	unset "$name"
-done < <(compgen -e)
+while IFS= read -r -d '' entry; do
+	name=${entry%%=*}
+	# An exported function has a name that unset rejects.
+	if [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then unset "$name"; fi
+done </proc/self/environ
 export HOME=/nonexistent
 
 request() (
