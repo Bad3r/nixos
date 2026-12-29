@@ -1,5 +1,5 @@
 diff --git a/cmd/whatsappd/main.go b/cmd/whatsappd/main.go
-index 98aab9e..e395d60 100644
+index 98aab9e..7c891ec 100644
 --- a/cmd/whatsappd/main.go
 +++ b/cmd/whatsappd/main.go
 @@ -198,15 +198,7 @@ func run(socketOverride, profile string, desktopNotifications, exitWithParent bo
@@ -15,13 +15,13 @@ index 98aab9e..e395d60 100644
 -			}
 -		}()
 -	}
-+	go connectLinked(ctx, wa, time.Second, time.Minute)
++	go connectLinked(wa.UntilDisconnect(ctx), wa, time.Second, time.Minute)
  	log.Printf("whatsappd %s listening on %s", version, paths.Socket)
  	return server.Serve(ctx)
  }
 diff --git a/cmd/whatsappd/reconnect.go b/cmd/whatsappd/reconnect.go
 new file mode 100644
-index 0000000..03e44d2
+index 0000000..7c4ba90
 --- /dev/null
 +++ b/cmd/whatsappd/reconnect.go
 @@ -0,0 +1,38 @@
@@ -41,7 +41,8 @@ index 0000000..03e44d2
 +}
 +
 +// connectLinked retries until the first connection succeeds. whatsmeow
-+// reconnects by itself only after that.
++// reconnects by itself only after that. A disconnect request or shutdown
++// cancels ctx.
 +func connectLinked(ctx context.Context, wa connector, delay, maxDelay time.Duration) {
 +	for wa.Status().LoggedIn {
 +		connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -50,30 +51,32 @@ index 0000000..03e44d2
 +		if err == nil {
 +			return
 +		}
++		if ctx.Err() != nil {
++			return
++		}
 +		log.Printf("initial connection failed, retrying in %v: %v", delay, err)
 +		select {
 +		case <-ctx.Done():
 +			return
 +		case <-time.After(delay):
 +		}
-+		// connection.disconnect was called while waiting.
-+		if wa.Status().State == "disconnected" {
-+			return
-+		}
 +		delay = min(delay*2, maxDelay)
 +	}
 +}
 diff --git a/cmd/whatsappd/reconnect_test.go b/cmd/whatsappd/reconnect_test.go
 new file mode 100644
-index 0000000..d38dc3f
+index 0000000..3af16a6
 --- /dev/null
 +++ b/cmd/whatsappd/reconnect_test.go
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,94 @@
 +package main
 +
 +import (
 +	"context"
 +	"errors"
++	"log"
++	"os"
++	"strings"
 +	"testing"
 +	"testing/synctest"
 +	"time"
@@ -85,12 +88,16 @@ index 0000000..d38dc3f
 +	status   model.ConnectionStatus
 +	failures int
 +	calls    int
++	during   func()
 +}
 +
 +func (f *fakeConnector) Status() model.ConnectionStatus { return f.status }
 +
 +func (f *fakeConnector) Connect(context.Context) error {
 +	f.calls++
++	if f.during != nil {
++		f.during()
++	}
 +	if f.calls <= f.failures {
 +		f.status.State = "error"
 +		return errors.New("offline")
@@ -124,10 +131,21 @@ index 0000000..d38dc3f
 +		}
 +	})
 +
++	t.Run("stops when canceled during an attempt", func(t *testing.T) {
++		ctx, cancel := context.WithCancel(t.Context())
++		f := &fakeConnector{status: linked, failures: 100, during: cancel}
++		var logged strings.Builder
++		log.SetOutput(&logged)
++		defer log.SetOutput(os.Stderr)
++		connectLinked(ctx, f, time.Second, time.Second)
++		if f.calls != 1 || logged.Len() != 0 {
++			t.Fatalf("calls=%d log=%q", f.calls, logged.String())
++		}
++	})
++
 +	for name, stop := range map[string]func(*fakeConnector, context.CancelFunc){
-+		"disconnect": func(f *fakeConnector, _ context.CancelFunc) { f.status.State = "disconnected" },
-+		"logout":     func(f *fakeConnector, _ context.CancelFunc) { f.status.LoggedIn = false },
-+		"shutdown":   func(_ *fakeConnector, cancel context.CancelFunc) { cancel() },
++		"logout":                 func(f *fakeConnector, _ context.CancelFunc) { f.status.LoggedIn = false },
++		"disconnect or shutdown": func(_ *fakeConnector, cancel context.CancelFunc) { cancel() },
 +	} {
 +		t.Run("stops after "+name, func(t *testing.T) {
 +			synctest.Test(t, func(t *testing.T) {
@@ -145,3 +163,56 @@ index 0000000..d38dc3f
 +		})
 +	}
 +}
+diff --git a/internal/whatsapp/client.go b/internal/whatsapp/client.go
+index 4a6c7c3..36a06ea 100644
+--- a/internal/whatsapp/client.go
++++ b/internal/whatsapp/client.go
+@@ -61,6 +61,7 @@ type Client struct {
+ 	subs            map[uint64]func(gateway.Event)
+ 	pairing         bool
+ 	closed          bool
++	stopRetries     context.CancelCauseFunc
+ 	historyRequests map[string]time.Time
+ 	callAlerts      map[string]time.Time
+ 	// Set while the post-connection sweep is running, so a reconnect does not
+@@ -221,7 +222,15 @@ func (c *Client) Connect(ctx context.Context) error {
+ }
+ 
+ func (c *Client) connectNow(ctx context.Context) error {
++	// Disconnect reports its own state. A caller that merely hung up does not
++	// stop the attempt.
++	if context.Cause(ctx) == errDisconnected {
++		return errDisconnected
++	}
+ 	if err := c.wa.Connect(); err != nil {
++		if context.Cause(ctx) == errDisconnected {
++			return errDisconnected
++		}
+ 		c.setStatus(func(s *model.ConnectionStatus) { s.State = "error"; s.LastError = err.Error() })
+ 		return err
+ 	}
+@@ -374,7 +383,24 @@ func (c *Client) recordAccount(format string, args ...any) {
+ 	}
+ }
+ 
++var errDisconnected = errors.New("disconnect requested")
++
++// UntilDisconnect returns a context that the next Disconnect cancels.
++func (c *Client) UntilDisconnect(ctx context.Context) context.Context {
++	ctx, cancel := context.WithCancelCause(ctx)
++	c.mu.Lock()
++	c.stopRetries = cancel
++	c.mu.Unlock()
++	return ctx
++}
++
+ func (c *Client) Disconnect() {
++	c.mu.RLock()
++	stop := c.stopRetries
++	c.mu.RUnlock()
++	if stop != nil {
++		stop(errDisconnected)
++	}
+ 	c.wa.Disconnect()
+ 	c.setStatus(func(s *model.ConnectionStatus) { s.State = "disconnected"; s.Connected = false })
+ }
