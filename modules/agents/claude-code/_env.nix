@@ -587,7 +587,9 @@
     # Set to 0 to stop Claude Code from opening the browser automatically when a new artifact is published. [0 or unset]
     # CLAUDE_CODE_ARTIFACT_AUTO_OPEN = "0";
     # Set to 0 to omit the attribution block, which carries the client version and a prompt fingerprint, from the start of the system prompt. [0 or unset]
-    CLAUDE_CODE_ATTRIBUTION_HEADER = "0";
+    # Left unset: the API answers a plugin's model calls, WebFetch's included,
+    # with HTTP 429 when the block is missing.
+    # CLAUDE_CODE_ATTRIBUTION_HEADER = "0";
     # Override the debug log file path.
     # CLAUDE_CODE_DEBUG_LOGS_DIR = "";
     # Minimum log level written to the debug log file.
