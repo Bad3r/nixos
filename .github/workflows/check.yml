@@ -206,6 +206,7 @@ jobs:
           # Multi-line-aware detector: a single-line grep missed every path
           # placed on a line after "imports = [". Paths with any segment
           # starting with "_" are outside import-tree discovery and stay exempt.
+          # So do files with another extension: an inline module may read them.
           # shellcheck disable=SC2016
           detector='
             FNR == 1 { inblock = 0; depth = 0 }
@@ -222,7 +223,7 @@ jobs:
                 while (match(tmp, "\\.\\.?/[A-Za-z0-9_./-]+")) {
                   p = substr(tmp, RSTART, RLENGTH)
                   n = split(p, parts, "/")
-                  exempt = 0
+                  exempt = parts[n] ~ /[^.]\.[A-Za-z0-9]+$/ && parts[n] !~ /\.nix$/
                   for (i = 1; i <= n; i++) {
                     if (substr(parts[i], 1, 1) == "_") {
                       exempt = 1
@@ -251,6 +252,11 @@ jobs:
               exit 1
             fi
           done
+          sample='{ a.imports = [ { x = builtins.readFile ./x.sh; } ]; }\n'
+          if [ -n "$(printf '%b' "$sample" | awk "$detector")" ]; then
+            echo "literal-import detector self-test refused a data file: $sample" >&2
+            exit 1
+          fi
           violations=$(find modules/ -name '*.nix' -print0 | \
             xargs -0 -r awk "$detector")
           if [ -n "$violations" ]; then
