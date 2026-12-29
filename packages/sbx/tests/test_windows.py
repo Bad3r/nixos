@@ -644,6 +644,16 @@ class WindowsTest(unittest.TestCase):
             ("chained-gnulong", chained_gnulong),
             ("chained-pax", chained_pax),
             ("deep-pax-path", pax_bytes({"path": deep_path})),
+            ("deep-path", pax_bytes({"path": "dir/" + "a/" * windows.MAX_DEPTH + "f"})),
+            ("damaged-second-header", pax_bytes({})[:1024] + b"x" * 512 + b"\x00" * 1024),
+            *(
+                (
+                    f"huge-extension-{kind!r}",
+                    checksum(raw_header("h", kind, size=windows.MAX_EXTENSION + 1))
+                    + b"\x00" * (windows.MAX_EXTENSION + 2048),
+                )
+                for kind in (tarfile.XHDTYPE, tarfile.GNUTYPE_LONGNAME)
+            ),
         )
         for label, raw in cases:
 
@@ -663,6 +673,25 @@ class WindowsTest(unittest.TestCase):
                     self.sandboxes().copy(r"w:C:\out\dir", None)
                 self.assertEqual(refused.exception.code, "agent-reply")
                 self.assertEqual(list((self.paths.sandbox("w") / "xfer").iterdir()), [])
+
+    def test_implied_directories_count_against_the_budget_and_the_entry_limit(self) -> None:
+        """Parents an archive does not list cost a block each, once, and are limited in number."""
+
+        def check(room: int) -> None:
+            members = [tarfile.TarInfo(f"dir/{i}/a/b/f") for i in range(2)]
+            windows._check_members(members, "dir", room, 512)  # noqa: SLF001
+
+        # Two empty files, and the directories dir, 0, 0/a, 0/a/b, 1, 1/a and 1/a/b.
+        check(9 * 512)
+        with self.assertRaises(SbxError) as refused:
+            check(9 * 512 - 1)
+        self.assertEqual(refused.exception.code, "disk-full")
+        with (
+            mock.patch.object(windows, "MAX_ENTRIES", 8),
+            self.assertRaises(SbxError) as refused,
+        ):
+            check(1 << 20)
+        self.assertEqual(refused.exception.code, "agent-reply")
 
     def test_gc_prunes_superseded_exports(self) -> None:
         """Pruning keeps the newest export and any a sandbox uses, and skips partial ones."""

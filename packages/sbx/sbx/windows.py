@@ -16,7 +16,7 @@ import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import IO, TYPE_CHECKING, Any, NoReturn, cast
+from typing import IO, TYPE_CHECKING, Any, NoReturn, Self, cast
 
 from sbx import journal
 from sbx.agent import (
@@ -50,6 +50,16 @@ VARS = "VARS.fd"
 FILE_CHUNK = 1 << 20
 # Deeper trees could exhaust file descriptors when the host deletes them.
 MAX_DEPTH = 128
+# Bounds on the host memory that listing a guest archive takes.
+MAX_ENTRIES = 1_000_000
+MAX_EXTENSION = 1 << 20
+_EXTENSIONS = (
+    tarfile.XHDTYPE,
+    tarfile.XGLTYPE,
+    tarfile.SOLARIS_XHDTYPE,
+    tarfile.GNUTYPE_LONGNAME,
+    tarfile.GNUTYPE_LONGLINK,
+)
 AGENT_TIMEOUT = 60
 OPERATION_TIMEOUT = 600
 HYPERV = (
@@ -406,6 +416,18 @@ def copy_in(guest: Guest, source: Path, destination: str) -> str:
     return str(target)
 
 
+class _Member(tarfile.TarInfo):
+    """A member whose extension header is refused before tarfile reads a huge one whole."""
+
+    @classmethod
+    def frombuf(cls, buf: bytes | bytearray, encoding: str | None, errors: str) -> Self:
+        member = super().frombuf(buf, encoding, errors)
+        if member.type in _EXTENSIONS and not 0 <= member.size <= MAX_EXTENSION:
+            msg = f"an extension header of {member.size} bytes"
+            raise tarfile.ReadError(msg)
+        return member
+
+
 def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) -> None:
     """Copy a guest file or directory into `stage`, refusing links and special files."""
     archive = _staging()
@@ -421,8 +443,12 @@ def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) ->
         guest.powershell(REMOVE, {"path": archive})
         local.seek(0)
         try:
-            with tarfile.open(fileobj=local, mode="r:") as tar:
-                members = tar.getmembers()
+            with tarfile.open(fileobj=local, mode="r:", tarinfo=_Member) as tar:
+                members = []
+                for member in tar:
+                    members.append(member)
+                    if len(members) > MAX_ENTRIES:
+                        _too_many()
                 # tarfile takes a damaged header after the first member for the archive's end.
                 local.seek(tar.offset)
                 if local.read(tarfile.BLOCKSIZE) != bytes(tarfile.BLOCKSIZE):
@@ -443,6 +469,11 @@ def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) ->
             raise SbxError(msg, code="agent-reply") from error
 
 
+def _too_many() -> NoReturn:
+    msg = f"the guest archive holds more than {MAX_ENTRIES} entries"
+    raise SbxError(msg, code="agent-reply")
+
+
 def _over_budget(budget: int) -> NoReturn:
     msg = f"the copy passed its {budget >> 20}M budget under the disk cap and floor"
     raise SbxError(msg, code="disk-full")
@@ -456,12 +487,28 @@ def cleanup(step: Callable[[], object], what: str) -> None:
         journal.record(f"cannot {what}: {error}", code="cleanup-failed")
 
 
+def _new_parents(charged: dict[tuple[int, str], int], parts: tuple[str, ...]) -> int:
+    """Add a path to charged; return how many of its parent directories were not in it.
+
+    A path is kept as its parent's number and its last part, which stays small at any depth.
+    """
+    new = 0
+    parent = 0
+    for depth, part in enumerate(parts, 1):
+        number = charged.get((parent, part))
+        if number is None:
+            number = charged[parent, part] = len(charged) + 1
+            new += depth < len(parts)
+        parent = number
+    return new
+
+
 def _check_members(members: list[tarfile.TarInfo], leaf: str, room: int, block: int) -> None:
     if not members:
         msg = f"the guest archive holds no {leaf!r}"
         raise SbxError(msg, code="agent-reply")
     total = 0
-    charged: set[tuple[str, ...]] = set()
+    charged: dict[tuple[int, str], int] = {}
     for member in members:
         parts = PurePosixPath(member.name).parts
         if member.name.startswith("/") or not parts or parts[0] != leaf or ".." in parts:
@@ -478,11 +525,9 @@ def _check_members(members: list[tarfile.TarInfo], leaf: str, room: int, block: 
             raise SbxError(msg, code="agent-reply")
         # Allocation rounds up to whole blocks, and every entry costs at least one more.
         total += -(-member.size // block) * block + block
-        charged.add(parts)
         # Extraction also creates parent directories the archive does not list.
-        for depth in range(1, len(parts)):
-            if parts[:depth] not in charged:
-                charged.add(parts[:depth])
-                total += block
-    if total > room:
-        _over_budget(room)
+        total += _new_parents(charged, parts) * block
+        if total > room:
+            _over_budget(room)
+        if len(charged) > MAX_ENTRIES:
+            _too_many()
