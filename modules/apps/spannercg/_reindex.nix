@@ -104,12 +104,18 @@ pkgs.writeShellApplication {
       jq -r '([.repo.quality.edgesByProvenance[]? | select(.provenance == "scip") | .count] | add) // 0' <<<"$status_json"
     }
 
+    # A pull leaves submodule checkouts behind the recorded commit.
+    tracked_clean() {
+      git -C "$1" diff --quiet --ignore-submodules=all &&
+        git -C "$1" diff --cached --quiet --ignore-submodules=all
+    }
+
     process_repo() {
       local name="$1"
       local repo_path scip_python require_exclude_secrets
       local spanner_cfg repo_id head_sha repos_json
       local remote_exists remote_head status_json remote_status remote_nodes remote_scip
-      local up_to_date scip_file env_file
+      local up_to_date scip_file env_file unverified
       local post_json post_status post_head post_nodes post_scip
       local -a index_args
 
@@ -143,9 +149,7 @@ pkgs.writeShellApplication {
       head_sha="$(git -C "$repo_path" rev-parse HEAD)"
 
       if [ "$allow_dirty" -eq 0 ]; then
-        # A pull leaves submodule checkouts behind the recorded commit.
-        if ! git -C "$repo_path" diff --quiet --ignore-submodules=all ||
-          ! git -C "$repo_path" diff --cached --quiet --ignore-submodules=all; then
+        if ! tracked_clean "$repo_path"; then
           echo "spannercg-reindex: [$name] tracked files are dirty; skipping $repo_id"
           return 0
         fi
@@ -172,8 +176,12 @@ pkgs.writeShellApplication {
         remote_scip="$(scip_edge_count "$status_json")"
       fi
 
+      # Present while the graph may hold content other than its recorded commit.
+      unverified="$state_dir/unverified-''${name//\//_}"
+
       up_to_date=0
-      if [ "$remote_exists" = "true" ] &&
+      if [ ! -e "$unverified" ] &&
+        [ "$remote_exists" = "true" ] &&
         [ "$remote_head" = "$head_sha" ] &&
         [ "$remote_status" = "healthy" ] &&
         [ "$remote_nodes" -gt 0 ]; then
@@ -207,6 +215,13 @@ pkgs.writeShellApplication {
           work_dir=""
           return 1
         fi
+      fi
+
+      if ! touch -- "$unverified"; then
+        echo "spannercg-reindex: [$name] cannot write $unverified; keeping existing graph" >&2
+        cleanup
+        work_dir=""
+        return 1
       fi
 
       # Upstream spannercg 0.1.19 `sync --no-local-state --scip` corrupts
@@ -253,6 +268,12 @@ pkgs.writeShellApplication {
       if [ "$scip_python" = "true" ] && [ "$post_scip" -le 0 ]; then
         echo "spannercg-reindex: [$name] post-index verification failed for $repo_id (expected scip edges > 0, got $post_scip)" >&2
         return 1
+      fi
+
+      if tracked_clean "$repo_path" && [ "$(git -C "$repo_path" rev-parse HEAD)" = "$head_sha" ]; then
+        rm -f -- "$unverified"
+      else
+        echo "spannercg-reindex: [$name] checkout differs from ''${head_sha:0:8}; the next clean run rebuilds $repo_id"
       fi
 
       # Advance config.json mtime so long-lived `spannercg serve --mcp`

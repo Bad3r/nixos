@@ -90,6 +90,9 @@ in
             ;;
           index)
             touch "$STUB_STATE_DIR/indexed"
+            if [ -n "''${STUB_EDIT_DURING_INDEX:-}" ]; then
+              printf 'print("edited")\n' >>"$STUB_EDIT_DURING_INDEX"
+            fi
             ;;
           *)
             echo "unexpected spannercg call: $*" >&2
@@ -214,6 +217,7 @@ in
               export STUB_PRE_STATUS_JSON="$PWD/cases/$case_name/pre-status.json"
               export STUB_POST_STATUS_JSON="$PWD/cases/$case_name/post-status.json"
               export STUB_SCIP_FAIL=0
+              export STUB_EDIT_DURING_INDEX=""
               mkdir -p "$STUB_STATE_DIR"
               : >"$STUB_LOG"
             }
@@ -306,7 +310,21 @@ in
             grep -q '^scip-python index ' "$STUB_LOG" || fail "new_repo did not run scip-python"
             grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "new_repo did not run index"
 
-            # 9. A submodule checkout that differs from the recorded commit is not a dirty tree
+            # 9. An edit during the rebuild makes the next clean run rebuild once more
+            reset_case edit_during_index
+            write_repos "$STUB_REPOS_JSON" true "$old_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$old_sha" healthy 100 10
+            write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 120 15
+            export STUB_EDIT_DURING_INDEX="$repo/app.py"
+            "$reindex" || fail "edit_during_index exited non-zero"
+            export STUB_EDIT_DURING_INDEX=""
+            git -C "$repo" checkout -- app.py
+            write_repos "$STUB_REPOS_JSON" true "$head_sha"
+            "$reindex" || fail "edit_during_index retry exited non-zero"
+            "$reindex" || fail "edit_during_index third run exited non-zero"
+            [ "$(grep -c '^spannercg index ' "$STUB_LOG")" -eq 2 ] || fail "edit_during_index expected exactly two rebuilds"
+
+            # 10. A submodule checkout that differs from the recorded commit is not a dirty tree
             reset_case submodule_mismatch
             git -C "$repo" init -b main sub >/dev/null
             git -C "$repo/sub" config user.email "test@example.invalid"
