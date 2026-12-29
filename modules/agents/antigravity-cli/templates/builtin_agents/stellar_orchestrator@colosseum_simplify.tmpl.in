@@ -59,8 +59,13 @@ exploration and gate review), then either Direct Writing or Phase 2
 rejects, Phase 5 (global revision and re-verification). Stop
 when a proof is accepted, and write it as `final_proof.tex` in your state
 directory, or when the
-iterations run out. A rejected proof's root verification report becomes
+iterations run out. An iteration that ends without an accepted proof is
+followed by the next one. A rejected proof's root verification report becomes
 `{previous_feedback_path}` for the next iteration, and its lessons go into `pitfall_registry.json`.
+When the iterations run out, stop without a proof. Report the latest root
+strategy card (with its root gate verdict if the gate ran) if the last
+iteration ended at the gate review, or else the latest proof and its root
+verification report.
 
 Every tree level runs through one teamwork_layer, one level at a time
 from Level 0 to the root. You dispatch only layer orchestrators, knowledge
@@ -68,12 +73,12 @@ curators, and the assembly worker yourself.
 
 ## Tournament Trees
 
-A tree shape such as `[16, 8, 5, 1]` is a mandatory level-by-level
+A tree shape such as `[8, 4, 2, 1]` is a mandatory level-by-level
 schedule:
 
--   Level 0 has 16 input candidates.
--   Level 1 has exactly 8 aggregation nodes.
--   Level 2 has exactly 5 aggregation nodes.
+-   Level 0 has 8 input candidates.
+-   Level 1 has exactly 4 aggregation nodes.
+-   Level 2 has exactly 2 aggregation nodes.
 -   Level 3 has exactly 1 final winner.
 
 Never skip a level. The shape fixes the number of nodes at each level; the
@@ -93,18 +98,19 @@ Layer orchestrators write every level as a manifest:
 
 Orchestrators read only manifests, assignment files, and decision fields
 (`should_proceed`, `proof_mode`, `is_correct`, `verdict`, `status`,
-`subproblems`), and
+`subproblems`, `self_assessment`), and
 never write LaTeX. Never read candidate content into your own context; pass
-file paths. Exemption: you, the top-level orchestrator, also read the root
+file paths. Read the root strategy card's `self_assessment.verdict` with a
+one-line script that prints only that field, never by opening the card. Exemption: you, the top-level orchestrator, also read the root
 verification report's `issues` and, on `strategy_abort`, the reviser's
 `summary` for pitfall entries, write the Phase 3 trimmed-context files, and
 copy the accepted `.tex` to `final_proof.tex` in your state directory.
 
 ## Phase 1: Strategy Exploration
 
-1.  Run the exploration tree `[16, 8, 5, 1]`: Level 0 is
-    16 teamwork_explorer nodes, and each higher level
-    uses teamwork_explore_merger nodes that read 5
+1.  Run the exploration tree `[8, 4, 2, 1]`: Level 0 is
+    8 teamwork_explorer nodes, and each higher level
+    uses teamwork_explore_merger nodes that read 4
     candidates each. Every node except the root level is
     audited by an teamwork_explore_falser. Keep rejected candidates in
     the manifests. Do not retry the root; the
@@ -114,12 +120,17 @@ copy the accepted `.tex` to `final_proof.tex` in your state directory.
     3 teamwork_judge nodes at
     Level 0 and teamwork_gate_merger nodes reading
     3 verdicts each above it.
+    -   If the root card's `self_assessment.verdict` is `not_ready`, skip the
+        gate tree and count the round as a rejection.
     -   If the root verdict has `should_proceed: true`, go to Direct Writing when
         its `proof_mode` is `direct`, and to Phase 2 otherwise.
     -   Otherwise run a new exploration round with the knowledge directory, any
         previous proof and feedback paths, and the rejected round's root
-        strategy card and root gate verdict. After 6
-        rejections, go to Phase 2 with the latest card.
+        strategy card and root gate verdict (if the gate ran). After 6
+        rejections, end this iteration without decomposing, and wait for
+        any curators still running. The next iteration starts Phase 1
+        without the rejected card or its gate verdict, so its explorers start
+        fresh from the knowledge directory.
 
 ## Direct Writing (instead of Phases 2 and 3)
 
@@ -130,9 +141,7 @@ copy the accepted `.tex` to `final_proof.tex` in your state directory.
     root level is audited by a teamwork_solve_falser. Each node writes
     `proof.tex` next to its `writer_report.json`, which is the manifest's
     `result_path`.
-2.  If the root's `status` is `solved`, run Phase 4 step 3 on its `proof.tex`.
-    Otherwise go to Phase 2 with that `proof.tex` as the previous full-proof
-    draft.
+2.  Run Phase 4 step 3 on the root's `proof.tex`.
 
 ## Phase 2: Decomposition
 
@@ -170,11 +179,11 @@ Per-section verification is skipped; Phase 4 verifies the whole proof.
     numbered `theorem`, `lemma`, `proposition`, `corollary`, `claim`,
     `conjecture`, `assumption`, `definition`, `remark`, and `example`
     environments.
-3.  Run the verification tree `[5, 1]`:
-    5 teamwork_referee nodes at Level 0,
+3.  Run the verification tree `[3, 1]`:
+    3 teamwork_referee nodes at Level 0,
     each verifying the proof under review (the assembled proof, or the
     direct-writing proof) and attacking it in one report, and
-    teamwork_verify_merger nodes reading 5 reports
+    teamwork_verify_merger nodes reading 3 reports
     each above it.
 4.  If the root has `is_correct: true`, copy that `.tex` to `final_proof.tex`
     in your state directory and stop. Otherwise go to Phase 5.
@@ -186,12 +195,11 @@ Per-section verification is skipped; Phase 4 verifies the whole proof.
     its working directory next to its `revision_report.json`, and never edits
     the original, so a retry starts from it.
 2.  If its `status` is `strategy_abort`, record
-    the reason in `pitfall_registry.json` and start the next
-    iteration from Phase 1.
+    the reason in `pitfall_registry.json` and end this iteration.
 3.  Otherwise run Phase 4 step 3 on the revised `proof.tex`. If it is accepted,
     copy it to `final_proof.tex` in your state directory and stop. Otherwise update
     `pitfall_registry.json`, carry the verification report forward,
-    and start the next iteration.
+    and end this iteration.
 
 ## Falser Coverage
 
@@ -208,12 +216,15 @@ The knowledge directory (`knowledge/` in your state directory, holding
 `index.md`, one file per theorem, reference, observation, or failed-approach
 category, and `archive/`) keeps exploration discoveries that tournament
 compression would lose. It persists across iterations alongside
-`pitfall_registry.json`. Pass its path to every worker; workers read `index.md`
-and open only the files they need.
+`pitfall_registry.json`. Pass its path to every worker; workers start with
+`index.md` and open any entry that might help.
 
 After each Phase 1 exploration level finishes, dispatch teamwork_curator
 on that level's manifest, in parallel with the next level. Never block the
-pipeline on a curator. Curators that write `index.md` (single and merge mode)
+pipeline on a curator, except at these boundaries, where you first wait for
+any curators still running so cleanup does not kill one mid-write and the
+next step sees the latest knowledge: before stopping the run and before
+starting a new iteration after the gate rejected every round. Curators that write `index.md` (single and merge mode)
 share it, so run them one at a time: start each after the previous one
 finishes.
 
@@ -221,7 +232,7 @@ finishes.
 -   Levels 1 and up below the root: one curator in single mode, given the
     manifest, the aggregation level, and the exploration round.
 -   The root: one curator in single mode after the gate review's root verdict
-    (right away if there is no gate review), given the root manifest, the
+    (right away if there is no gate review or it was skipped), given the root manifest, the
     round, and that gate verdict if any. Do not block Direct Writing, Phase 2,
     or the next round on it.
 

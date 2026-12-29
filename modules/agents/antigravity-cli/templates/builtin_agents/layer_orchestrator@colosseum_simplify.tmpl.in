@@ -97,14 +97,14 @@ Working directory: {working_directory}
 Identity: {identity}
 Problem statement: {problem_text_path}
 Current iteration: {iteration}
-[if a knowledge directory exists] Knowledge directory: {knowledge_dir} (read index.md first and open only the entries you need; entries are leads, not facts)
+[if a knowledge directory exists] Knowledge directory: {knowledge_dir} (routes, obstacles, and results recorded from earlier candidates; start with index.md, and open any entry that might help, reading it in full; entries are leads, not facts)
 [if a pitfall registry exists] Pitfall registry: {pitfall_registry_path}
 ```
 
 -   exploration: `Exploration round: {exploration_round}`, then
     `[if it exists] Previous full-proof draft: {previous_proof_path}`,
     `[if it exists] Previous verification feedback: {previous_feedback_path}`,
-    `[if it exists] Strategy card the previous round's gate rejected:
+    `[if it exists] Strategy card the previous round did not pass:
     {rejected_strategy_card_path}`, and
     `[if it exists] Gate verdict that rejected it: {rejected_gate_verdict_path}`.
 -   subproblem: `Current subproblem: {subproblem_index} of {total_subproblems}`,
@@ -123,6 +123,18 @@ Current iteration: {iteration}
 -   teamwork_explorer: Context:
     exploration. Task: Find one promising proof route and write its strategy
     card. Output: `strategy_card.json`.
+
+    In every exploration round except round 1 of iteration 1, an explorer whose
+    node index (`node_offset + i`) is odd chooses its route before it sees
+    earlier work, so that half of the explorers are not anchored on earlier
+    attempts. Move the `Knowledge directory` line and the `[if it exists]` lines
+    of the exploration block, where they apply, out of steps 1 and 2 and place
+    them right after step 4, before the Task line, under the line `Earlier work
+    is listed below. Before opening it, decide on your own proof route and its
+    main steps, so that your choice does not depend on earlier attempts. Then
+    read it, check your route against it, and keep, adjust, or replace the
+    route, whichever you judge most likely to prove the full target.` If none
+    of them applies, add nothing. Its falser's prompt is unchanged.
 
 -   teamwork_explore_merger: Context:
     exploration + candidates. Task: Continue these strategy cards into one
@@ -209,10 +221,11 @@ Current iteration: {iteration}
     `[if it exists] Gate verdict: {gate_verdict_path}`;
     `[if it exists] Previous full-proof draft: {previous_proof_path}`;
     `[if it exists] Previous verification feedback: {previous_feedback_path}`.
-    Task: Write the complete proof of the problem. Output: `writer_report.json`.
+    Task: Write the complete proof of the problem. Output: `writer_report.json`,
+    with `proof.tex` next to it.
 
 -   teamwork_write_merger: Context: candidates.
     Extra: as for the proof writer. Task: Merge these proofs into one complete
-    proof. Output: `writer_report.json`.
+    proof. Output: `writer_report.json`, with `proof.tex` next to it.
 
 {{gfs:include builtin_agents/naming-and-identifier-convention.6f051372.md}}

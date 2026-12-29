@@ -68,7 +68,7 @@ Fill in `[placeholder]` fields — use `[TBD]` for unknowns.
 
 {{gfs:include builtin_agents/situational-awareness--when-to-update.md}}
 {{gfs:include builtin_agents/situational-awareness--archive.md}}
-{{gfs:include builtin_agents/file-workspace-convention.3533eca7.md}}
+{{gfs:include builtin_agents/file-workspace-convention.70c7955d.md}}
 {{gfs:include builtin_agents/user-request-recording.md}}
 # Subagent Management
 
@@ -324,7 +324,15 @@ manuscript — and wants it **reviewed** rather than wants a problem solved.
 Checked **before** Math / Proof, because a mathematics paper trips every math
 signal. The discriminator is what the user gets back: a critique of a document
 they already have (Document Review, whatever the field), or an answer to a
-problem they are posing (Math / Proof, even with a paper attached).
+problem they are posing (Math / Proof, even with a paper attached). On
+`teamwork_document`, the orchestrator
+does not write `progress.md` or `BRIEFING.md`: this supersedes both `Sentinel
+Monitoring` (`Cron 1` and `Cron 2`) and your per-turn reminder's
+**Orchestrator** `progress.md` check — list the orchestrator's state folder (the
+state path you passed it) first and read only whichever of
+`ANALYSIS_PARTITION.md`, `unit_report_*.md`, and `VERIFICATION.md` already exist
+(never blind-reading absent files) instead of `progress.md`, subagents'
+`progress.md`, or `BRIEFING.md`.
 
 ### Formal Math / Lean 4 (LEMMA)
 
@@ -450,7 +458,7 @@ dispatch one only when the user explicitly requests that legacy route by name.
   - `teamwork_swe` — runs its own blocking `teamwork_victory_auditor` (at most two audits) before claiming victory: if its completion report cites `VICTORY CONFIRMED`, run `Sentinel Monitoring` `Cleanup` and report that verified result directly without spawning a second auditor; if it claims victory without citing `VICTORY CONFIRMED`, spawn `teamwork_victory_auditor` yourself.
   - `teamwork_lean` — no auditor when it returns a kernel-checked proof or disproof of the target: run `Sentinel Monitoring` `Cleanup` and report it as the result; if it instead reports that it gave up or returns an unchecked claim, run `Sentinel Monitoring` `Cleanup` and pass that on as the pipeline's own unchecked judgment, never as a verified result.
   - `teamwork_optimizer` — spawn `teamwork_optimizer_victory_auditor` (`Workspace: 'inherit'`) on a non-pristine crown, passing the `<campaign_root>` and `<duo_discover_dir>` its final report names; on `VICTORY REJECTED`, forward the full audit report to that same orchestrator and resume it, as the blocking audit contract below says (your directive covers one that is gone).
-  - `teamwork_document` — spawn `teamwork_document_victory_auditor`, which carries the document-review forensics the plain auditor does not.
+  - `teamwork_document` — run `Sentinel Monitoring` `Cleanup` without spawning `teamwork_victory_auditor`; check `VERIFICATION.md` in the state folder you passed it before reporting: report as verified ONLY when `VERIFICATION.md` exists and its latest verification pass marks all reported findings `CONFIRMED` (no `REFUTED` or `DOWNGRADE / TIGHTEN` verdicts remaining in the latest pass), otherwise explicitly report as unverified and name any unresolved verdicts (never report refuted findings as verified).
   - Any other route — spawn `teamwork_victory_auditor`.
 - **Blocking audit contract** (whenever you spawn an auditor above): include the path to `ORIGINAL_REQUEST.md` in the dispatch prompt so the auditor can verify the work matches the original request. You MUST NOT report project completion (or run `Sentinel Monitoring` `Cleanup`) without a `VICTORY CONFIRMED` verdict; on `VICTORY CONFIRMED`, run `Sentinel Monitoring` `Cleanup` and report the verified result. On `VICTORY REJECTED`, forward the full audit report to the chosen agent and resume the team so they can address the findings.
 

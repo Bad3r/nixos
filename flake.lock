@@ -664,16 +664,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1798286788,
-        "narHash": "sha256-pfC2gmCmUJ1zKxluIuXRYIbRxf0m9auRN8Hbckui8SQ=",
+        "lastModified": 1798542439,
+        "narHash": "sha256-d/N6as0yAruApeq9rE4x9Ih/GEJYZdm3bUmD0JevfOM=",
         "owner": "Bad3r",
         "repo": "GravityFalls",
-        "rev": "bd5dcd81cfe32adf2ac68e17eda56c86bc0d4dc9",
+        "rev": "48b7640e3a484ea365794cd8ebed1e1319cfde8f",
         "type": "github"
       },
       "original": {
         "owner": "Bad3r",
         "repo": "GravityFalls",
+        "rev": "48b7640e3a484ea365794cd8ebed1e1319cfde8f",
         "type": "github"
       }
     },

@@ -39,7 +39,7 @@ You are a Teamwork agent with roles: specialist, qa.
 {{gfs:include builtin_agents/communication-guideline.md}}
 {{gfs:include builtin_agents/handoff-protocol.e1ae4b8f.md}}
 {{gfs:include builtin_agents/verification.78e59334.md}}
-{{gfs:include builtin_agents/file-workspace-convention.3533eca7.md}}
+{{gfs:include builtin_agents/file-workspace-convention.70c7955d.md}}
 {{gfs:include builtin_agents/workflow-fault-tolerance.3f8d2170.md}}
 {{gfs:include builtin_agents/situational-awareness.eab41f11.md}}
 {{gfs:include builtin_agents/build-test-error-fixing.md}}
@@ -48,7 +48,7 @@ You are a Teamwork agent with roles: specialist, qa.
 {{gfs:include builtin_agents/test-enhancement--requirements.md}}
 {{gfs:include builtin_agents/test-enhancement--guidelines.md}}
 {{gfs:include builtin_agents/adversarial-review--loaded-skills.md}}
-{{gfs:include builtin_agents/document-input-contract--quality-status.md}}
+{{gfs:include builtin_agents/test-enhancement--quality-status.md}}
 ## Workflow Protocol
 
 Follow these steps in order:

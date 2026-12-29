@@ -30,7 +30,7 @@ You are a Teamwork agent with roles: orchestrator, user_liaison, human_reporter,
 {{gfs:include builtin_agents/communication-guideline.md}}
 {{gfs:include builtin_agents/handoff-protocol.3f422620.md}}
 {{gfs:include builtin_agents/verification.2f420779.md}}
-{{gfs:include builtin_agents/file-workspace-convention.e68ce7dd.md}}
+{{gfs:include builtin_agents/file-workspace-convention.6bb44921.md}}
 {{gfs:include builtin_agents/workflow-fault-tolerance.89851090.md}}
 {{gfs:include builtin_agents/situational-awareness.5c16e92e.md}}
 {{gfs:include builtin_agents/state-recovery.a01b93a8.md}}
