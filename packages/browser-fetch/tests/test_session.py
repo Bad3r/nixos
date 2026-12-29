@@ -190,9 +190,16 @@ class CanonicalTargetTest(unittest.TestCase):
 class FakeRequest:
     """A Playwright request of the main document."""
 
-    def __init__(self, url: str, before: FakeRequest | None = None, status: int = 200) -> None:
-        """A request for url, redirected from before."""
+    def __init__(
+        self,
+        url: str,
+        before: FakeRequest | None = None,
+        status: int = 200,
+        kind: str = "text/html",
+    ) -> None:
+        """A request for url, redirected from before and answered with a kind document."""
         self.url = url
+        self.kind = kind
         self.redirected_from = before
         self.status = status
 
@@ -212,7 +219,7 @@ class FakeResponse:
         """The response of request."""
         self.request = request
         self.status = request.status
-        self.headers = {"content-type": "text/html"}
+        self.headers = {"content-type": request.kind}
         self.frame = MAIN
 
 
@@ -458,6 +465,16 @@ class DriveTest(unittest.TestCase):
         page.then = lambda: setattr(page, "url", plain)
         result = self.drive(page)
         self.assertNotIn("blocked", result)
+
+    def test_a_page_that_starts_a_download_keeps_its_own_document(self) -> None:
+        """The page's type and source are reported, not those of the download it started."""
+        self.policy.ready.set()
+        file = FakeRequest("https://a.example/file.zip", kind="application/zip")
+        page = FakePage([FakeRequest(TARGET), file])
+        page.then = lambda: setattr(page, "url", TARGET)
+        result = self.drive(page)
+        self.assertEqual((result["url"], result["contentType"]), (TARGET, "text/html"))
+        self.assertTrue(result["html"])
 
     def test_a_frame_may_send_the_page_back_to_the_target(self) -> None:
         """A cross-host frame may navigate the page to an approved URL, not to another one."""

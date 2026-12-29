@@ -700,10 +700,10 @@ def drive(
     if policy.blocked is not None:
         return {"blocked": _blocked(policy.blocked, document), "cookies": added}
     state = _settle(page, policy, min(until, time.monotonic() + SETTLE_SECONDS))
-    _verify(page, policy, document)
+    shown = _verify(page, policy, document)
     if policy.blocked is not None:
         return {"blocked": _blocked(policy.blocked, document), "cookies": added}
-    result = _document(page, Path(str(request["workdir"])), state, document, failure)
+    result = _document(page, Path(str(request["workdir"])), state, shown, failure)
     result["cookies"] = added
     good = 200 <= result["status"] < 300  # noqa: PLR2004 - no page to show otherwise
     if good and request.get("screenshot"):
@@ -872,36 +872,39 @@ def _verify_response(
     return hops[-1].url, response.status
 
 
-def _verify(page: Page, policy: Policy, document: list[Response]) -> None:
+def _verify(page: Page, policy: Policy, document: list[Response]) -> list[Response]:
     """Hold every main-document response chain and the final URL to the policy as well.
 
     The guard stops a hop before it is sent; this catches one it never saw.
+    Returns the responses up to that of the document the page shows.
     """
     if policy.blocked is not None:
-        return
+        return document
     seen: set[int] = set()
     landed = policy.target
     landed_status = 0
     left: str | None = None
-    for response in document:
+    start = 0
+    for index, response in enumerate(document):
         if response.request.redirected_from is None:
-            left = landed if seen else None
+            left, start = (landed if seen else None), index
         step = _verify_response(policy, response, seen, landed, landed_status)
         if step is None:
-            return
+            return document
         landed, landed_status = step
     final = page.url
     if final.startswith(("about:", "data:")) or policy.blocked is not None:
-        return
+        return document
     if left is not None and urls.canonical(final) == urls.canonical(left):
         # The last response never replaced the page: a 204, a download, or not committed yet.
-        return
+        return document[:start]
     if not seen and policy.upgraded is not None:
         landed = policy.upgraded
     if not policy.follows(landed, final) and (
         bool(seen) or policy.upgraded is not None or urls.canonical(final) not in policy.approved
     ):
         policy.block(landed, final, 0)
+    return document
 
 
 def main(argv: list[str] | None = None) -> int:
