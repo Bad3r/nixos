@@ -17,6 +17,21 @@ sudo grep -E 'Oops|BUG|RIP:|Kernel panic|Hardware Error' /var/lib/systemd/pstore
 A general protection fault on a non-canonical address, list corruption, or a machine check points to memory.
 Drop the DRAM speed one step per [songbird-hardware.md](songbird-hardware.md), then run memtest86+ from the boot menu.
 
+## No network after boot because nftables failed
+
+`NetworkManager.service` requires `nftables.service`, so a ruleset that does not load leaves the host without a network instead of without a firewall.
+
+```sh
+systemctl status nftables.service NetworkManager.service
+journalctl -b -u nftables.service
+```
+
+Boot the previous generation from the boot menu, or fix the ruleset and start both units from the local console.
+
+```sh
+sudo systemctl start nftables.service NetworkManager.service
+```
+
 ## /data is empty after boot
 
 The optional LUKS `data` volume stays closed when its initrd unlock prompt in `modules/hosts/songbird/hardware-config.nix` goes unanswered inside the bounded wait.
