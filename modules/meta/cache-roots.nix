@@ -60,6 +60,7 @@ let
     "radicle-node"
     "searchfox-cli"
     "source-map-explorer"
+    "spannercg"
     "tweakcc"
     "upscayl"
     "ventoy-full"

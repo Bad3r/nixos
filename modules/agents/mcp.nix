@@ -70,6 +70,7 @@ let
       "app"
     ];
     app = [
+      "args"
       "timeout"
       "toolTimeout"
       "autoApprove"
@@ -375,7 +376,7 @@ let
                 meta.program cfg
               else
                 lib.getExe' (cfg.finalPackage or cfg.package) meta.program;
-            args = [ ];
+            args = meta.args or [ ];
             type = "stdio";
           }
           // timeouts

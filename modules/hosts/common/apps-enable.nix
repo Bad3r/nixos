@@ -498,6 +498,7 @@ let
       "source-map-explorer".extended.enable = lib.mkOverride 1100 true;
       "sourcekit-lsp".extended.enable = lib.mkOverride 1100 false;
       sourcemapper.extended.enable = lib.mkOverride 1100 true;
+      spannercg.extended.enable = lib.mkOverride 1100 false;
       "spec-kit".extended.enable = lib.mkOverride 1100 true;
       spectacle.extended.enable = lib.mkOverride 1100 false;
       spwn.extended.enable = lib.mkOverride 1100 true;
