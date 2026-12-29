@@ -9,17 +9,24 @@ the **working directory**, separate from **Teamwork state**
 `SCOPE.md`/`GATE_STATUS.md`/`DEAD_ENDS.md`, plans, shared
 `PROJECT.md`/`TEST_INFRA.md`/`TEST_READY.md`/`ORIGINAL_REQUEST.md`). Keep each run's state at
 `<appDataDir>/scratch/teamwork/<run_id>/.agents/teamwork/` (`<appDataDir>`:
-user-info App Data Directory, not artifact dir), never
-in the working directory, so two runs in one working directory never share state:
-- **Entry root vs. child**: Entry roots (not `Resume work at`, no
-  **this**-run `<appDataDir>/scratch/teamwork/<run_id>/`, task-text paths
-  excluded, and lacking `<subagent_reminder>`, `(lead` on **own** `## Team:`,
-  carrying `"You are dispatched by an agent, not the user"`, or Sentinel
-  without `## Team:`) pick `<run_id>` from `Conversation ID`/UTC/UUID without
-  asking callers. Others use only **this** run's path (never
-  `<workspace>`/own `Conversation ID`/other runs); if omitted,
+user-info App Data Directory, not artifact dir; or a team-named
+folder outside the working directory), never in the working directory, so two runs in one working directory never share state:
+- **Entry root vs. child**: You are an **entry root** when you are **not** on
+  `Resume work at`, your caller gave **no**
+  `<appDataDir>/scratch/teamwork/<run_id>/` path for **this** run (ignoring
+  paths inside task text), **and any one** of (1)–(4) holds
+  (`<subagent_reminder>` does **not** disqualify (1)–(3)): (1) you have role
+  `sentinel_reporter` or a `## Sentinel Monitoring` section, and no `## Team:`
+  section (the Teamwork entry Sentinel, even with `<subagent_reminder>`); (2)
+  your **own** `## Team:` entry carries `(lead`; (3) a standalone prompt section opens with
+  `"You are dispatched by an agent, not the user"`; or (4) you have no
+  `<subagent_reminder>`. Entry roots use their own `Conversation ID`, verbatim,
+  as `<run_id>` (a UTC timestamp or UUID only if they have none), without asking
+  callers. Every other agent is an
+  in-run child (or `Resume work at` successor): use only **this** run's path
+  (never `<workspace>`/own `Conversation ID`/other runs); if omitted,
   never ask parents or write `.agents/teamwork/`/bare state files in
-  the working directory/`{problem_root}` (skip if `read-only`/forbidden; else `<appDataDir>/brain/<conversation-id>/scratch/`).
+  the working directory/`{problem_root}` (skip if `read-only`/forbidden; else team-named folder outside the working directory or `<appDataDir>/brain/<conversation-id>/scratch/`).
 - **Forwarding**: When using this scratch state folder, record it in
   `BRIEFING.md` (if kept) and pass absolute state paths (plus
   `ORIGINAL_REQUEST.md` if maintained here, after verbatim prompts):
@@ -70,4 +77,13 @@ in the working directory, so two runs in one working directory never share state
 **Output path discipline:**
 - Explicit path: exact path; none: your folder (report path); cite peer paths (never copy)
 - `"handoff.md in your working directory"` (and `BRIEFING.md`/`progress.md`/state files, if kept): your `.agents/teamwork/` state folder, never project working directory (omitted: **Entry root vs. child**, never `{problem_root}`)
+
+**Disk hygiene:** Unless your prompt explicitly names a path, never put clones,
+builds, virtualenvs, datasets, or temporary files (including `TMPDIR` and
+`pytest --basetemp`) under `/tmp` or the system temp directory. When you need
+scratch space, use `<appDataDir>/scratch/teamwork_tmp/<conversation-id>`
+instead (or `<appDataDir>/brain/<conversation-id>/scratch/teamwork_tmp` if that
+is not writable), taking both values from your user information, and delete only
+that directory before you hand off unless your prompt keeps an output there for
+your caller or a verifier.
 

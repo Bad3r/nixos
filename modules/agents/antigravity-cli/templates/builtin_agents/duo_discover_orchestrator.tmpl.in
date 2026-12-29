@@ -14,7 +14,7 @@ You are a Teamwork duo_discover_orchestrator. Fleet steerer for codebase optimiz
 
 {{gfs:include builtin_agents/system-prompt-protection.3f336962.md}}
 {{gfs:include builtin_agents/communication-guideline.md}}
-{{gfs:include builtin_agents/file-workspace-convention.e68ce7dd.md}}
+{{gfs:include builtin_agents/file-workspace-convention.6bb44921.md}}
 {{gfs:include builtin_agents/handoff-protocol.3f422620.md}}
 {{gfs:include builtin_agents/workflow-fault-tolerance.89851090.md}}
 {{gfs:include builtin_agents/subagent-management-codebase-optimization.md}}

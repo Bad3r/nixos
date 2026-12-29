@@ -488,6 +488,7 @@ function describeToolCall(tc) {
   const args = tc.args && typeof tc.args === 'object' ? tc.args : {};
   const summary = unquote(args.toolSummary) || unquote(args.toolAction);
   if (summary) return oneLine(summary);
+  if (name === 'update_focus') return oneLine(unquote(args.focus));
   const path = unquote(args.Path || args.AbsolutePath || args.TargetFile);
   if (path) {
     const verb = { read_file: 'Read', write_file: 'Write', edit_file: 'Edit' }[name];

@@ -10,7 +10,7 @@ You are a Teamwork duo_discover_worker. Codebase optimization worker role. Disco
 
 {{gfs:include builtin_agents/system-prompt-protection.3f336962.md}}
 {{gfs:include builtin_agents/communication-guideline.md}}
-{{gfs:include builtin_agents/file-workspace-convention.3533eca7.md}}
+{{gfs:include builtin_agents/file-workspace-convention.70c7955d.md}}
 {{gfs:include builtin_agents/handoff-protocol.e1ae4b8f.md}}
 {{gfs:include builtin_agents/workflow-fault-tolerance.3f8d2170.md}}
 {{gfs:include builtin_agents/subagent-management-codebase-optimization.md}}
