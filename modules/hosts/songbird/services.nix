@@ -10,6 +10,8 @@ let
     _firewallLocalNetworkCidrs
     _firewallMeshInterface
     ;
+  # Turns on both Samba shares, WS-Discovery, their secrets and their firewall ports.
+  sambaEnable = false;
   sambaSecretFile = secretsRoot + "/songbird.yaml";
   sambaSecretExists = builtins.pathExists sambaSecretFile;
   songbirdSopsRuntimeReady = config.flake.lib.nixos.hosts.songbird.sopsRuntimeReady;
@@ -122,7 +124,7 @@ in
     in
     {
       imports =
-        lib.optionals sambaSecretsReady [
+        lib.optionals (sambaEnable && sambaSecretsReady) [
           {
             services.samba.settings.media.include = sambaMediaShareTemplatePath;
 
@@ -235,7 +237,7 @@ in
             );
           }
         ]
-        ++ lib.optionals (!sambaSecretsReady) [
+        ++ lib.optionals (sambaEnable && !sambaSecretsReady) [
           {
             warnings = [
               (
@@ -266,9 +268,9 @@ in
         # wantedBy = [ "multi-user.target" ] with no relation to the target at
         # all, so without its own rebind it advertised this host over
         # WS-Discovery at every boot with no share behind it.
-        targets.samba.wantedBy = lib.mkForce [ ];
+        targets.samba = lib.mkIf sambaEnable { wantedBy = lib.mkForce [ ]; };
         services = {
-          samba-wsdd = {
+          samba-wsdd = lib.mkIf sambaEnable {
             wantedBy = lib.mkForce [ "samba.target" ];
             partOf = [ "samba.target" ];
           };
@@ -368,7 +370,7 @@ in
       };
 
       # Samba and WS-Discovery. Discovery is multicast, so it stays on the LAN.
-      networking.firewall = {
+      networking.firewall = lib.mkIf sambaEnable {
         interfaces.${_firewallMeshInterface}.allowedTCPPorts = [
           139
           445
@@ -418,7 +420,7 @@ in
         };
 
         samba = {
-          enable = true;
+          enable = sambaEnable;
           settings = {
             global = {
               "map to guest" = "Bad User";
@@ -431,7 +433,7 @@ in
           };
         };
 
-        samba-wsdd.enable = true;
+        samba-wsdd.enable = sambaEnable;
 
         # A non-empty settings makes /etc/lact/config.yaml a store symlink, so
         # lactd cannot save GUI changes; they last only until it restarts.
