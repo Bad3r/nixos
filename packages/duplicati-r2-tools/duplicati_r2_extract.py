@@ -1467,7 +1467,7 @@ def _resolve_passphrase(args: argparse.Namespace, env: dict[str, str]) -> str:
             )
         return val
     val = env.get("DUPLICATI_PASSPHRASE")
-    if not val:
+    if not val or not val.strip(" \t"):
         fail(
             "DUPLICATI_PASSPHRASE missing from env file; pass --passphrase-env to override",
             EXIT_USAGE,

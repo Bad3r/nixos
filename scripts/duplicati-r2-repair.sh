@@ -211,7 +211,7 @@ if [[ -z ${AWS_ACCESS_KEY_ID:-} || -z ${AWS_SECRET_ACCESS_KEY:-} ]]; then
 	exit 78
 fi
 
-if [[ -z ${DUPLICATI_PASSPHRASE:-} ]]; then
+if [[ -z $(_duplicati_trim_ws "${DUPLICATI_PASSPHRASE:-}") ]]; then
 	echo "DUPLICATI_PASSPHRASE missing in $env_file" >&2
 	exit 78
 fi

@@ -275,6 +275,20 @@ ENV
 	jq -e --arg pw "$quoted_pw" '.PASSPHRASE == $pw' "$test_root/env.json" >/dev/null || fail "env file altered quoted passphrase $quoted_pw"
 done
 
+# A passphrase of only blanks counts as missing.
+for blank_pw in '' '   ' $' \t '; do
+	cat >"$test_root/credentials" <<ENV
+AWS_ACCESS_KEY_ID=synthetic-key
+AWS_SECRET_ACCESS_KEY=synthetic-secret
+R2_ACCOUNT_ID=test-account
+DUPLICATI_PASSPHRASE=$blank_pw
+ENV
+	run_subject 78 photos
+	grep -Fq 'DUPLICATI_PASSPHRASE missing' "$test_root/stderr" || fail 'a blank passphrase was not reported'
+	[[ ! -s $test_root/calls ]] || fail 'repair called duplicati-cli with a blank passphrase'
+done
+printf 'PASS a blank passphrase is refused\n'
+
 cat >"$test_root/credentials" <<'ENV'
 AWS_ACCESS_KEY_ID=synthetic-key
 AWS_SECRET_ACCESS_KEY=synthetic-secret

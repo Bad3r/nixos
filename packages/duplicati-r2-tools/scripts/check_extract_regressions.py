@@ -44,6 +44,7 @@ from duplicati_r2_extract import (
     _glob_paths,
     _load_manifest_for_layout,
     _resolve_endpoint_url,
+    _resolve_passphrase,
     build_source,
     default_env_file,
     load_env_file,
@@ -332,6 +333,21 @@ def check_env_values_are_literal(work: Path) -> None:
     assert env["DOUBLE_QUOTED"] == '" spaced "'
     assert env["SINGLE_QUOTED"] == "' padded '"
     assert _resolve_endpoint_url(env) == "https://abc.r2.example.com"
+
+
+def check_blank_passphrase_refused(work: Path) -> None:
+    env_file = work / "blank-passphrase.env"
+    args = argparse.Namespace(passphrase_env=None)
+    for blank in ("", "   ", " \t "):
+        env_file.write_text(f"DUPLICATI_PASSPHRASE={blank}\n", encoding="utf-8")
+        env_file.chmod(0o600)
+        expect_exit_stderr_contains(
+            EXIT_USAGE,
+            "DUPLICATI_PASSPHRASE missing",
+            _resolve_passphrase,
+            args,
+            load_env_file(str(env_file)),
+        )
 
 
 def check_endpoint_host_strips_pasted_scheme() -> None:
@@ -961,6 +977,7 @@ def main(argv: list[str] | None = None) -> int:
     check_env_acl_mask_allows_named_user_read(args.work)
     check_env_acl_group_grant_rejected(args.work)
     check_env_values_are_literal(args.work)
+    check_blank_passphrase_refused(args.work)
     check_endpoint_host_strips_pasted_scheme()
     check_endpoint_order_matches_backups()
     check_interrupt_exits_and_ignores_later_signals()

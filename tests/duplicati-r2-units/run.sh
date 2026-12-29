@@ -170,6 +170,22 @@ ENV
 	[[ $(cat "$test_root/passphrase") == "$quoted_pw" ]] || fail "env file altered quoted passphrase $quoted_pw"
 done
 
+# A passphrase of only blanks counts as missing.
+for blank_pw in '' '   ' $' \t '; do
+	cat >"$test_root/credentials" <<ENV
+AWS_ACCESS_KEY_ID=synthetic-key
+AWS_SECRET_ACCESS_KEY=synthetic-secret
+R2_ACCOUNT_ID=test-account
+DUPLICATI_PASSPHRASE=$blank_pw
+ENV
+	for operation in backup verify; do
+		run_unit 1 "$operation"
+		grep -Fq 'DUPLICATI_PASSPHRASE missing' "$test_root/output" || fail "$operation did not report a blank passphrase"
+		[[ ! -s $test_root/calls ]] || fail "$operation called duplicati-cli with a blank passphrase"
+	done
+done
+printf 'PASS a blank passphrase is refused\n'
+
 cat >"$test_root/credentials" <<'ENV'
 AWS_ACCESS_KEY_ID=synthetic-key
 AWS_SECRET_ACCESS_KEY=synthetic-secret

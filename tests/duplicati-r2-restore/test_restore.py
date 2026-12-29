@@ -358,6 +358,19 @@ class RestoreTests(unittest.TestCase):
         self.assertIn("malformed line in environment file", err)
         self.assertFalse(self.calls.exists())
 
+    def test_blank_passphrase_refused(self) -> None:
+        """A passphrase of only blanks counts as missing."""
+        for blank_pw in ("", "   ", " \t "):
+            self.settings.write_text(
+                "AWS_ACCESS_KEY_ID=fixture\n"
+                "AWS_SECRET_ACCESS_KEY=fixture\n"
+                "R2_ACCOUNT_ID=test-account\n"
+                f"DUPLICATI_PASSPHRASE={blank_pw}\n"
+            )
+            err = self._restore(expected=78)
+            self.assertIn("DUPLICATI_PASSPHRASE missing", err)
+            self.assertFalse(self.calls.exists())
+
     def test_env_file_rejects_non_ascii_key_in_utf8_locale(self) -> None:
         """Non-ASCII keys and Unicode whitespace are rejected as malformed under en_US.UTF-8."""
         prev = locale.setlocale(locale.LC_ALL)

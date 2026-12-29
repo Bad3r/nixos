@@ -391,7 +391,7 @@ let
 
         dest="s3://$bucket/$hostname/$encoded_subpath?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio''${server_param}"
 
-        if [ -z "''${DUPLICATI_PASSPHRASE:-}" ]; then
+        if [ -z "$(_duplicati_trim_ws "''${DUPLICATI_PASSPHRASE:-}")" ]; then
           echo "Duplicati R2: DUPLICATI_PASSPHRASE missing from environment" >&2
           exit 1
         fi
