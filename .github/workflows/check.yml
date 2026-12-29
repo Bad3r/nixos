@@ -206,13 +206,15 @@ jobs:
           # Multi-line-aware detector: a single-line grep missed every path
           # placed on a line after "imports = [". Paths with any segment
           # starting with "_" are outside import-tree discovery and stay exempt.
+          # So do files with another extension: an inline module may read them.
           # shellcheck disable=SC2016
           detector='
             FNR == 1 { inblock = 0; depth = 0 }
             {
               line = $0
               sub(/#.*/, "", line)
-              if (!inblock && line ~ /^[[:space:]]*imports[[:space:]]*=/) {
+              if (!inblock && match(line, /(^|[.{[:space:]])imports[[:space:]]*=/)) {
+                line = substr(line, RSTART + RLENGTH)
                 inblock = 1
                 depth = 0
               }
@@ -221,7 +223,7 @@ jobs:
                 while (match(tmp, "\\.\\.?/[A-Za-z0-9_./-]+")) {
                   p = substr(tmp, RSTART, RLENGTH)
                   n = split(p, parts, "/")
-                  exempt = 0
+                  exempt = parts[n] ~ /[^.]\.[A-Za-z0-9]+$/ && parts[n] !~ /\.nix$/
                   for (i = 1; i <= n; i++) {
                     if (substr(parts[i], 1, 1) == "_") {
                       exempt = 1
@@ -240,12 +242,19 @@ jobs:
               }
             }
           '
-          # Self-test against a known violation so a broken awk cannot
+          # Self-test against known violations so a broken awk cannot
           # produce a vacuous pass.
-          selftest=$(printf '{\n  imports = [\n    ./x.nix\n  ];\n}\n' \
-            | awk "$detector")
-          if [ -z "$selftest" ]; then
-            echo "literal-import detector self-test found nothing" >&2
+          for sample in '{\n  imports = [\n    ./x.nix\n  ];\n}\n' \
+            '{ flake.nixosModules.a.imports = [ ./x.nix ]; }\n' \
+            '{ a = { imports = [ ./x.nix ]; }; }\n'; do
+            if [ -z "$(printf '%b' "$sample" | awk "$detector")" ]; then
+              echo "literal-import detector self-test found nothing in: $sample" >&2
+              exit 1
+            fi
+          done
+          sample='{ a.imports = [ { x = builtins.readFile ./x.sh; } ]; }\n'
+          if [ -n "$(printf '%b' "$sample" | awk "$detector")" ]; then
+            echo "literal-import detector self-test refused a data file: $sample" >&2
             exit 1
           fi
           violations=$(find modules/ -name '*.nix' -print0 | \
