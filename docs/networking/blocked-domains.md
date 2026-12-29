@@ -42,7 +42,7 @@ No new public TCP or QUIC connection opens until `blocked-domains.service` is ba
 systemd restarts the service after a crash.
 Private addresses, Mesh, and the WARP tunnel's own packets skip the queue, so SSH over the LAN or Mesh keeps working.
 
-This removes the block until the next firewall reload:
+This removes the connection block until the next firewall reload, and [the DNS block](blocked-domains-dns.md#turn-it-off) has its own switch:
 
 ```bash
 sudo nft delete table inet blocked-domains
@@ -60,7 +60,7 @@ sudo nft delete table inet blocked-domains
 - Traffic through a proxy such as Tor, and from the qBittorrent network namespace.
 - A request for a blocked name over a connection already open to an allowed one, such as when one certificate covers both.
 - Data that a site collects on its own domain and forwards to a vendor.
-- DNS lookups of the blocked names, which still answer.
+- DNS lookups that [the DNS block](blocked-domains-dns.md#what-skips-it) does not see, which still answer.
 
 ## See what was refused
 
