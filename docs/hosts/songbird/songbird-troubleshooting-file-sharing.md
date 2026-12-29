@@ -4,7 +4,10 @@
 
 ## The Samba media share is unreachable after boot
 
-`modules/hosts/songbird/services.nix` detaches `samba.target` from `multi-user.target`, so smbd, nmbd, and wsdd stay down until the target is started by hand.
+Samba is off while `sambaEnable` in `modules/hosts/songbird/services.nix` is `false`, and `samba.target` does not exist then.
+Set it to `true` and switch.
+
+With Samba on, the same file detaches `samba.target` from `multi-user.target`, so smbd, nmbd, and wsdd stay down until the target is started by hand.
 
 ```sh
 systemctl is-active samba.target
