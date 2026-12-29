@@ -25,7 +25,7 @@ in
 
       topRight = "resize set ${qWidth} px ${qHeight} px, move position ${xPos} px ${yPos} px";
       onePassword = "resize set 949 px 765 px, move position center";
-      protonvpnX = toString (cfg.screenWidth - 408 - (cfg.borderWidth * 2) - 1);
+      protonvpnX = toString (cfg.screenWidth - 450 - (cfg.borderWidth * 2) - 1);
       nativeRules = lib.filterAttrs (
         _: rule: rule.enable && rule.condition && rule.processArgs == [ ]
       ) cfg.windowRules;
