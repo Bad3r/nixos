@@ -119,6 +119,8 @@ class _Link:
     parts: list[str]
     # Names a link without text, such as an icon or an image.
     label: str = ""
+    # The first heading inside the link, which puts the link on a line of its own.
+    heading: str | None = None
     drop_marker: bool = False
 
 
@@ -225,6 +227,11 @@ class _Renderer(HTMLParser):
         self.link = None
         raw = "".join(link.parts)
         text = _clean(raw) or link.label
+        outer = self.heading
+        if text and link.heading:
+            self.heading = None
+            self._flush()
+            self.heading = link.heading
         if text:
             if raw[:1].isspace():
                 self._text(" ")
@@ -242,6 +249,9 @@ class _Renderer(HTMLParser):
                 self.parts += [f" {part}" for part in rest]
             if raw[-1:].isspace():
                 self._text(" ")
+        if text and link.heading:
+            self._block(blank=True)
+            self.heading = outer
         if link.drop_marker:
             self._flush()
             self.marker = None
@@ -367,6 +377,8 @@ class _Renderer(HTMLParser):
         elif tag in HEADINGS:
             self._block()
             self.heading = "#" * HEADINGS[tag] + " "
+            if self.link is not None:
+                self.link.heading = self.link.heading or self.heading
         elif tag in BLOCK_TAGS or tag == "p":
             self._block()
 

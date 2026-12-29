@@ -42,6 +42,33 @@ class LinesTest(unittest.TestCase):
         page = rendered('<p><a href="/x">X<a name="s" title="Top"></a> after</p>')
         self.assertEqual(page.lines, ["\u30100\u2020X\u3011 after"])
 
+    def test_a_heading_inside_a_link_keeps_its_level(self) -> None:
+        """A card link is a heading line of its own, apart from its neighbours."""
+        one, two = "\u30100\u2020A\u3011", "\u30101\u2020B more\u3011"
+        cases = {
+            '<a href="/1"><h2>A</h2></a><a href="/2"><h3>B</h3><p>more</p></a>end': [
+                f"## {one}",
+                "",
+                f"### {two}",
+                "",
+                "end",
+            ],
+            'See <a href="/1"><h2>A</a> rest</h2><p>end</p>': [
+                "See",
+                f"## {one}",
+                "",
+                "## rest",
+                "",
+                "end",
+            ],
+            '<ul><li><a href="/1"><h2>A</h2></a></li></ul>': [f"  * ## {one}"],
+            '<h2><a href="/1">A</a> rest</h2>': [f"## {one} rest"],
+            '<a href="/1"><h2></h2></a><p>end</p>': ["end"],
+        }
+        for markup, expected in cases.items():
+            with self.subTest(markup=markup):
+                self.assertEqual(rendered(markup).lines, expected)
+
     def test_a_host_cannot_break_its_marker(self) -> None:
         """Marker characters in a link's host are blanked, and its URL keeps them."""
         page = rendered('<a href="https://x\u30109\u2020b.org/">B</a>')
