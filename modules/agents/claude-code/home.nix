@@ -107,6 +107,7 @@ in
         colors = config.lib.stylix.colors.withHashtag;
       };
       sbxEnabled = agents.skills.sbx.enabledOn osConfig;
+      spannercgEnabled = agents.skills.spannercg.enabledOn osConfig;
       registryClaudeSkills = lib.filterAttrs (
         _name: skill: skill ? claude && skill.enabledOn osConfig
       ) agents.skills.list;
@@ -309,6 +310,7 @@ in
         vars = {
           questionTool = "AskUserQuestion";
           sbx = sbxEnabled;
+          spannercg = spannercgEnabled;
         };
         sectionAdditions.toolsAndEnvironment = lib.optionalString osConfig.programs.browser-fetch.extended.enable ''
           - `WebFetch` returns a model's reading of a page. For the page's HTML, or for

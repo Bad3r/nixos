@@ -205,6 +205,7 @@ _: {
         "serve"
         "--mcp"
       ];
+      autoApprove = true;
       clients = [
         "antigravity"
         "claude"

@@ -10,6 +10,7 @@ let
     questionTool = defaultQuestionTool;
     shellRules = [ ];
     sbx = false;
+    spannercg = false;
   };
 
   questionToolText =
@@ -74,6 +75,12 @@ let
       + lib.optionalString vars.sbx ''
         - Run unknown binaries, downloads, and untrusted repositories in a disposable
           `sbx` VM, never on the host without explicit confirmation.
+      ''
+      + lib.optionalString vars.spannercg ''
+        - In repositories with `spannercg.json` or `.spannercg/` at the root, or when
+          asked about another indexed repository (`spannercg_list_repos`), call
+          `spannercg_explore` before grep, find, or reading source files. Skip SpannerCG
+          for local questions in non-onboarded repositories.
       ''
       + builtins.concatStringsSep "" vars.shellRules;
 
