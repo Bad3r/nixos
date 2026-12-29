@@ -7,23 +7,8 @@ import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
-VOID = frozenset(
-    {
-        "area",
-        "base",
-        "br",
-        "col",
-        "embed",
-        "hr",
-        "img",
-        "input",
-        "link",
-        "meta",
-        "source",
-        "track",
-        "wbr",
-    }
-)
+from browser_fetch.lines import VOID
+
 RAW_TEXT = frozenset({"script", "style", "template"})
 CONTAINERS = frozenset({"search-result", "__srgi"})
 LAST_BLANK_CODE_POINT = 0x20

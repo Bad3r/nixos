@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 from urllib.parse import urlsplit
 
-from browser_fetch import browser, convert, curl, display, fetch, network, tools, urls
+from browser_fetch import browser, convert, curl, display, fetch, lines, network, tools, urls
 from browser_fetch import cookies as jar
 
 if TYPE_CHECKING:
@@ -73,10 +73,16 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("url")
     parser.add_argument("--json", action="store_true", help="print the WebFetch record as JSON")
-    parser.add_argument(
+    form = parser.add_mutually_exclusive_group()
+    form.add_argument(
         "--raw",
         action="store_true",
         help="give an HTML page's source, or its DOM after a render, instead of Markdown",
+    )
+    form.add_argument(
+        "--lines",
+        action="store_true",
+        help="give numbered lines with numbered link markers; --json adds the links' URLs",
     )
     parser.add_argument(
         "--offset", type=int, default=0, help="first UTF-16 code unit of the text to print"
@@ -274,8 +280,10 @@ def _landed(page: fetch.Page) -> str | None:
     return page.final_url
 
 
-def record(page: fetch.Page, offset: int, max_chars: int | None) -> dict[str, Any]:
-    """Return the page as the JSON record the plugin reads."""
+def record(
+    page: fetch.Page, offset: int, max_chars: int | None, links: list[str] | None = None
+) -> dict[str, Any]:
+    """Return the page as the JSON record the plugin reads, with the URLs its markers number."""
     out: dict[str, Any] = {
         "outcome": page.outcome,
         "url": page.url,
@@ -293,6 +301,7 @@ def record(page: fetch.Page, offset: int, max_chars: int | None) -> dict[str, An
     if page.warnings:
         out["warnings"] = page.warnings
     optional = {
+        "links": links,
         "finalUrl": _landed(page),
         "reason": page.reason,
         "redirectFrom": page.redirect_from,
@@ -379,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
                 use_cookies=not args.no_cookies,
                 browser_mode=args.browser,
                 # Only the record carries the text beside a screenshot.
-                raw=args.raw or (args.screenshot and not args.json),
+                raw=args.raw or args.lines or (args.screenshot and not args.json),
                 deadline=args.deadline,
                 public_only=args.public_only,
                 allowed=allowed,
@@ -483,12 +492,16 @@ def _print(page: fetch.Page, args: argparse.Namespace) -> int:
     if os.environ.get("BROWSER_FETCH_DEBUG"):
         for note in page.notes:
             print(f"browser-fetch: note: {note}", file=sys.stderr)
-    if args.raw and not args.json and page.outcome != "ok":
+    if (args.raw or args.lines) and not args.json and page.outcome != "ok":
         # Never on stdout, where it would pass for the page.
         return _fail(_render_text(page, 0, None), FETCH_EXIT)
+    links = None
+    if args.lines and page.outcome == "ok":
+        rendered = lines.render(page.final_url or page.url, page.content_type, page.text)
+        page.text, links = rendered.numbered(), rendered.links
     offset = max(args.offset, 0)
     if args.json:
-        print(json.dumps(record(page, offset, args.max_chars)))
+        print(json.dumps(record(page, offset, args.max_chars, links)))
     elif page.screenshot is not None:
         print(page.screenshot)
     elif args.screenshot and page.outcome == "ok":
