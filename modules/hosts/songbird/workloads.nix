@@ -124,6 +124,8 @@ in
         extraOptions = [
           # Developer Edition stays non-expiring only at <= 4 vCPUs; 4 GiB/vCPU recommended.
           "--cpus=4"
+          # --cpus is only a quota; the cpuset (E-cores) also limits the affinity mask that nproc reads.
+          "--cpuset-cpus=20-23"
           "--memory=16g"
           "--stop-timeout=60"
         ];
