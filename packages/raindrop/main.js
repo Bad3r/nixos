@@ -122,6 +122,14 @@ function focusMainWindow() {
 	}
 	mainWindow.show();
 	mainWindow.focus();
+
+	// i3 ignores focus requests for a scratchpad window, but shows a remapped one.
+	setTimeout(() => {
+		if (mainWindow !== null && !mainWindow.isFocused()) {
+			mainWindow.hide();
+			mainWindow.show();
+		}
+	}, 300);
 }
 
 function configureWindow(window) {
