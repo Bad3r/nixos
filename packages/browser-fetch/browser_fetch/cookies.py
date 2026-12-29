@@ -186,6 +186,8 @@ def trustworthy(url: str) -> bool:
 
 
 def _is_ip(host: str) -> bool:
+    if host.startswith("[") and host.endswith("]") and ":" in host:
+        host = host[1:-1]
     try:
         ipaddress.ip_address(host)
     except ValueError:
@@ -228,7 +230,7 @@ def partition_key(url: str) -> str:
     MakeTopLevelInfo writes "(scheme,site)", with no port.
     """
     parts = urlsplit(url)
-    return f"({parts.scheme},{site((parts.hostname or '').lower())})"
+    return f"({parts.scheme},{site(cookie_host(parts.hostname or ''))})"
 
 
 def origin_attributes(partition: str) -> str:
@@ -285,7 +287,7 @@ def domain_match(request_host: str, cookie_host: str) -> bool:
 def _domain_covers(cookie: Cookie, host: str) -> bool:
     """CookieCommons::DomainMatches: host, dotted or not, is the cookie's or under its domain."""
     return cookie.host.removeprefix(".") == host or (
-        cookie.host.startswith(".") and host.endswith(cookie.host)
+        cookie.host.startswith(".") and host.endswith(cookie.host) and not _is_ip(host)
     )
 
 
@@ -522,7 +524,8 @@ def _expiry(attributes: _Attributes, created_ms: int, date: str | None) -> int |
     if max_age.startswith("-"):
         return EXPIRED_MS
     if max_age and max_age.isascii() and max_age.isdigit():
-        return created_ms + min(int(max_age), MAXAGE_CAP_SECONDS) * 1000
+        seconds = int(max_age)
+        return EXPIRED_MS if seconds == 0 else created_ms + min(seconds, MAXAGE_CAP_SECONDS) * 1000
     if not attributes.expires:
         return None
     expires = _time_ms(attributes.expires)
@@ -531,6 +534,8 @@ def _expiry(attributes: _Attributes, created_ms: int, date: str | None) -> int |
     # The server's clock, from its Date header, against this one.
     server = _time_ms(date) if date else None
     if server is not None:
+        if expires <= server:
+            return EXPIRED_MS
         expires += created_ms - server
     return min(expires, cap)
 

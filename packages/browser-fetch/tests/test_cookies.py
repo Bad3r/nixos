@@ -97,6 +97,11 @@ class MatchTest(unittest.TestCase):
         """A domain cookie never matches an IP address by suffix."""
         cookies = [cookie("dom", ".0.0.1")]
         self.assertEqual(jar.for_request(cookies, "https://127.0.0.1/", NOW), [])
+        self.assertIsNone(jar.base_domain("[::ffff:127.0.0.1]"))
+        self.assertIsNone(
+            jar.parse_set_cookie("a=1; Domain=0.1]", "https://[::ffff:127.0.0.1]/", NOW_US)
+        )
+        self.assertFalse(jar.domain_match("[::ffff:10.0.0.1]", ".0.1]"))
 
     def test_path(self) -> None:
         """A cookie path matches itself and paths below it at a slash."""
@@ -213,6 +218,8 @@ class SiteTest(unittest.TestCase):
             ("https://user.github.io/", "(https,user.github.io)"),
             ("https://github.io/", "(https,github.io)"),
             ("https://93.184.215.14/", "(https,93.184.215.14)"),
+            ("https://[2001:db8::1]:8443/", "(https,[2001:db8::1])"),
+            ("https://[::1]/", "(https,[::1])"),
         ):
             with self.subTest(url=url):
                 self.assertEqual(jar.partition_key(url), key)
@@ -299,6 +306,25 @@ class SetCookieTest(FreshClock):
         self.assertTrue(parsed("a=1; Max-Age=-1").expired(NOW))
         self.assertTrue(parsed("a=; Max-Age=0").expired(NOW))
 
+    def test_max_age_zero_and_negative_max_age_gecko_parity(self) -> None:
+        """Max-Age=0 expires across a ms boundary; Gecko 159 expires all leading-'-' Max-Age."""
+        for line in ("a=; Max-Age=0", "a=; Max-Age=00"):
+            with self.subTest(line=line):
+                self.assertEqual(parsed(line, now=NOW_US + 999).expiry_ms, jar.EXPIRED_MS)
+        expires = "Expires=Thu, 15 Jan 2027 09:00:00 GMT"
+        for line in (
+            "a=1; Max-Age=-",
+            "a=1; Max-Age=-abc",
+            "a=1; Max-Age=-1s",
+            f"a=1; {expires}; Max-Age=-",
+            f"a=1; {expires}; Max-Age=-abc",
+            f"a=1; {expires}; Max-Age=-1s",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(parsed(line).expiry_ms, jar.EXPIRED_MS)
+        self.assertEqual(parsed(f"a=1; {expires}; Max-Age=+600").expiry_ms, NOW + HOUR_MS)
+        self.assertTrue(parsed("a=1; Max-Age=5s").session)
+
     def test_expires_follows_the_servers_clock(self) -> None:
         """Expires is moved by the gap between this clock and the Date header (GetExpiry).
 
@@ -362,6 +388,14 @@ class SetCookieTest(FreshClock):
         result = parsed("a=1; Secure; Partitioned")
         self.assertEqual(result.partition, "(https,example.org)")
         self.assertEqual(result.origin_attributes, "^partitionKey=%28https%2Cexample.org%29")
+        v6 = parsed("a=1; Secure; Partitioned", "https://[2001:db8::1]/")
+        self.assertEqual(v6.partition, "(https,[2001:db8::1])")
+        self.assertEqual(
+            v6.origin_attributes, "^partitionKey=%28https%2C%5B2001%2Bdb8%2B%2B1%5D%29"
+        )
+        self.assertEqual(
+            names(jar.for_request([v6], "https://[2001:db8::1]/", NOW_US // 1000)), ["a"]
+        )
 
     def test_prefixes(self) -> None:
         """__Host- wants Secure, no Domain and Path=/ as sent; __Secure- wants Secure."""
@@ -487,6 +521,17 @@ class JarTest(FreshClock):
         cookies.receive("http://a.example.org/", ["sid=x; Path=/"], NOW_US + 1000, None)
         self.assertEqual(cookies.pending(), [])
 
+    def test_secure_domain_cookie_does_not_cover_ip_by_suffix(self) -> None:
+        """A Secure domain cookie does not block an IP address sharing its suffix."""
+        for stored_host, url in (
+            (".0.1]", "http://[::ffff:10.0.0.1]/"),
+            (".0.0.1", "http://10.0.0.1/"),
+        ):
+            with self.subTest(stored_host=stored_host, url=url):
+                cookies = self.stored(cookie("sid", stored_host, secure=True))
+                cookies.receive(url, ["sid=x; Path=/"], NOW_US + 1000, None)
+                self.assertEqual([c.value for c in cookies.pending()], ["x"])
+
     def test_loopback_over_http_may_replace_a_secure_cookie(self) -> None:
         """Loopback is potentially trustworthy, so AddCookie lets it overlay a Secure cookie."""
         cookies = self.stored(cookie("sid", "localhost", secure=True))
@@ -584,6 +629,59 @@ class DatabaseTest(FreshClock):
         cookies.receive(URL, ["d=; Max-Age=0; Path=/"], NOW_US + 1000, None)
         self.store(*cookies.pending(), now=NOW_US + 1000)
         self.assertEqual([row["name"] for row in rows(self.database)], ["keep"])
+
+    def test_max_age_zero_after_creation_clock_bump_still_deletes_and_resets(self) -> None:
+        """Max-Age=0 deletes even when CREATION.next() advances into the next millisecond."""
+        old = replace(parsed("sid=old; Max-Age=600; Path=/"), created=5)
+        jar.CREATION.last = 0
+        self.store(old)
+        now = NOW_US + 999
+        cookies = jar.Jar.of(jar.read(self.database))
+        cookies.receive(URL, ["other=1; Path=/", "sid=; Max-Age=0; Path=/"], now, None)
+        self.store(*cookies.pending(), now=now)
+        self.assertEqual(rows(self.database), [])
+
+        jar.CREATION.last = 0
+        self.store(old)
+        cookies = jar.Jar.of(jar.read(self.database))
+        cookies.receive(
+            URL,
+            ["other=1; Path=/", "sid=; Max-Age=0; Path=/", "sid=new; Max-Age=600; Path=/"],
+            now,
+            None,
+        )
+        created = cookies.changed[old.key].created
+        self.store(*cookies.pending(), now=now)
+        (row,) = rows(self.database)
+        self.assertEqual((row["value"], row["creationTime"]), ("new", created))
+        self.assertGreater(created, old.created)
+
+    def test_expires_at_date_after_creation_clock_bump_still_deletes_and_resets(self) -> None:
+        """Expires equal to Date deletes even when CREATION.next() crosses a millisecond."""
+        old = replace(parsed("sid=old; Max-Age=600; Path=/"), created=5)
+        date = "Fri, 15 Jan 2027 08:00:00 GMT"
+        now = NOW_US + 999
+        jar.CREATION.last = 0
+        self.store(old)
+        cookies = jar.Jar.of(jar.read(self.database))
+        cookies.receive(URL, ["other=1; Path=/", f"sid=; Expires={date}; Path=/"], now, date)
+        self.store(*cookies.pending(), now=now)
+        self.assertEqual(rows(self.database), [])
+
+        jar.CREATION.last = 0
+        self.store(old)
+        cookies = jar.Jar.of(jar.read(self.database))
+        cookies.receive(
+            URL,
+            ["other=1; Path=/", f"sid=; Expires={date}; Path=/", "sid=new; Max-Age=600; Path=/"],
+            now,
+            date,
+        )
+        created = cookies.changed[old.key].created
+        self.store(*cookies.pending(), now=now)
+        (row,) = rows(self.database)
+        self.assertEqual((row["value"], row["creationTime"]), ("new", created))
+        self.assertGreater(created, old.created)
 
     def test_deletion_reaches_a_row_the_fetch_never_read(self) -> None:
         """A deletion received while the jar went unread removes the row all the same."""
