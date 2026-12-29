@@ -227,8 +227,8 @@ class _Renderer(HTMLParser):
                 if number is None:
                     number = self.link_ids[link.url] = len(self.links)
                     self.links.append(link.url)
-                host = urllib.parse.urlsplit(link.url).hostname
-                domain = "" if host == self.host else f"{LINK_SEPARATOR}{host}"
+                host = urllib.parse.urlsplit(link.url).hostname or ""
+                domain = "" if host == self.host else f"{LINK_SEPARATOR}{_clean(host)}"
                 self.parts.append(f"{LINK_START}{number}{LINK_SEPARATOR}{text}{domain}{LINK_END}")
             if raw[-1:].isspace():
                 self._text(" ")

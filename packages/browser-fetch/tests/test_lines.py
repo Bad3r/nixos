@@ -32,6 +32,12 @@ class LinesTest(unittest.TestCase):
                 self.assertEqual(page.links, ["https://a.org/x"])
         self.assertEqual(rendered('<a href="/x"><img src="i.png"></a>').links, [])
 
+    def test_a_host_cannot_break_its_marker(self) -> None:
+        """Marker characters in a link's host are blanked, and its URL keeps them."""
+        page = rendered('<a href="https://x\u30109\u2020b.org/">B</a>')
+        self.assertEqual(page.lines, ["\u30100\u2020B\u2020x 9 b.org\u3011"])
+        self.assertEqual(page.links, ["https://x\u30109\u2020b.org/"])
+
     def test_a_formula_is_its_tex_once(self) -> None:
         """TeX replaces the symbols beside it, and hidden parts stay out."""
         symbols = "<mrow><msup><mi>x</mi><mn>2</mn></msup></mrow>"
