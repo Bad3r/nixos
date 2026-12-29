@@ -28,11 +28,14 @@ class Error(libvirt.libvirtError):
 class Handle:
     """A domain whose calls succeed until the named method fails."""
 
-    def __init__(self, name: str, fail: str | None = None, code: int = 0) -> None:
+    def __init__(
+        self, name: str, fail: str | None = None, code: int = 0, *, active: bool = True
+    ) -> None:
         """Fail `fail` with `code` when set."""
         self._name = name
         self.fail = fail
         self.code = code or libvirt.VIR_ERR_NO_DOMAIN
+        self.active = active
         self.calls: list[str] = []
 
     def _call(self, method: str) -> None:
@@ -55,9 +58,14 @@ class Handle:
         return [1, 0]
 
     def isActive(self) -> int:  # noqa: N802
-        """Report active."""
+        """Report whether the domain is active."""
         self._call("isActive")
-        return 1
+        return int(self.active)
+
+    def jobInfo(self) -> list[int]:  # noqa: N802
+        """Report no running job."""
+        self._call("jobInfo")
+        return [libvirt.VIR_DOMAIN_JOB_NONE]
 
     def hasManagedSaveImage(self, _flags: int) -> int:  # noqa: N802
         """Report no saved state."""
@@ -140,3 +148,19 @@ class DomainsTest(unittest.TestCase):
         with self.assertRaises(SbxError) as raised:
             _backend().live_xml("sbx-a")
         self.assertEqual(raised.exception.code, "not-found")
+
+    def test_job_active_inactive_or_vanished(self) -> None:
+        """Inactive or vanished domains have no running job; other errors still raise."""
+        inactive = Handle("sbx-a", "jobInfo", libvirt.VIR_ERR_OPERATION_INVALID, active=False)
+        self.assertFalse(_backend(inactive).job_active("sbx-a"))
+        self.assertFalse(_backend().job_active("sbx-a"))
+        vanished = Handle("sbx-a", "jobInfo", libvirt.VIR_ERR_NO_DOMAIN)
+        self.assertFalse(_backend(vanished).job_active("sbx-a"))
+        active_invalid = Handle("sbx-a", "jobInfo", libvirt.VIR_ERR_OPERATION_INVALID, active=True)
+        with self.assertRaises(SbxError) as raised:
+            _backend(active_invalid).job_active("sbx-a")
+        self.assertEqual(raised.exception.code, "libvirt")
+        internal = Handle("sbx-a", "jobInfo", libvirt.VIR_ERR_INTERNAL_ERROR)
+        with self.assertRaises(SbxError) as raised:
+            _backend(internal).job_active("sbx-a")
+        self.assertEqual(raised.exception.code, "libvirt")
