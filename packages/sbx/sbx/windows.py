@@ -10,13 +10,14 @@ import json
 import re
 import secrets
 import shutil
+import sys
 import tarfile
 import tempfile
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import IO, TYPE_CHECKING, Any, NoReturn, Self, cast
+from typing import IO, TYPE_CHECKING, Any, NoReturn, cast
 
 from sbx import journal
 from sbx.agent import (
@@ -32,7 +33,7 @@ from sbx.agent import (
 from sbx.errors import SbxError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from sbx.model import Backend, ExecResult
 
@@ -52,10 +53,11 @@ FILE_CHUNK = 1 << 20
 MAX_DEPTH = 128
 # Bounds on the host memory that listing a guest archive takes.
 MAX_ENTRIES = 1_000_000
+MAX_NAMES = 512 << 20
+# All extension headers in front of one member, since tarfile holds them at once.
 MAX_EXTENSION = 1 << 20
 _EXTENSIONS = (
     tarfile.XHDTYPE,
-    tarfile.XGLTYPE,
     tarfile.SOLARIS_XHDTYPE,
     tarfile.GNUTYPE_LONGNAME,
     tarfile.GNUTYPE_LONGLINK,
@@ -417,15 +419,31 @@ def copy_in(guest: Guest, source: Path, destination: str) -> str:
 
 
 class _Member(tarfile.TarInfo):
-    """A member whose extension header is refused before tarfile reads a huge one whole."""
+    """A member refused before tarfile reads more of its headers than fits in memory.
 
-    @classmethod
-    def frombuf(cls, buf: bytes | bytearray, encoding: str, errors: str) -> Self:
-        member = super().frombuf(buf, encoding, errors)
-        if member.type in _EXTENSIONS and not 0 <= member.size <= MAX_EXTENSION:
-            msg = f"an extension header of {member.size} bytes"
+    tarfile calls these methods for every header; its public frombuf is never called.
+    """
+
+    def _proc_member(self, archive: tarfile.TarFile) -> tarfile.TarInfo:
+        if self.type == tarfile.XGLTYPE:
+            # tarfile copies its records into every later member, and Windows tar writes none.
+            msg = "a global extension header"
             raise tarfile.ReadError(msg)
-        return member
+        if self.type == tarfile.GNUTYPE_SPARSE:
+            _not_plain(self.name)
+        # The archive's offset stays at a member's first extension header until its data is found.
+        held = self.offset - archive.offset + self.size
+        if self.type in _EXTENSIONS and not (self.size >= 0 and held <= MAX_EXTENSION):
+            msg = f"extension headers of {held} bytes"
+            raise tarfile.ReadError(msg)
+        # typeshed does not list this method, which tarfile documents as the one to override.
+        return cast("tarfile.TarInfo", super()._proc_member(archive))  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+
+    def _proc_gnusparse_10(
+        self, member: tarfile.TarInfo, headers: dict[str, str], _archive: tarfile.TarFile
+    ) -> NoReturn:
+        # This format keeps a map of any length in the member's data.
+        _not_plain(headers.get("GNU.sparse.name", member.name))
 
 
 def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) -> None:
@@ -444,18 +462,13 @@ def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) ->
         local.seek(0)
         try:
             with tarfile.open(fileobj=local, mode="r:", tarinfo=_Member) as tar:
-                members: list[tarfile.TarInfo] = []
-                for member in tar:
-                    members.append(member)
-                    if len(members) > MAX_ENTRIES:
-                        _too_many()
+                # The archive stays on disk while it is extracted, so its size counts too.
+                members = _check_members(tar, source.name, budget - size, stage.stat().st_blksize)
                 # tarfile takes a damaged header after the first member for the archive's end.
                 local.seek(tar.offset)
                 if local.read(tarfile.BLOCKSIZE) != bytes(tarfile.BLOCKSIZE):
                     msg = "it is damaged or cut short"
                     raise tarfile.ReadError(msg)
-                # The archive stays on disk while it is extracted, so its size counts too.
-                _check_members(members, source.name, budget - size, stage.stat().st_blksize)
                 tar.extractall(stage, members=members, filter="data")
         except (
             tarfile.TarError,
@@ -472,6 +485,11 @@ def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) ->
 def _too_many() -> NoReturn:
     msg = f"the guest archive holds more than {MAX_ENTRIES} entries"
     raise SbxError(msg, code="agent-reply")
+
+
+def _not_plain(name: str) -> NoReturn:
+    msg = f"{name!r} is not a plain file or directory"
+    raise SbxError(msg, code="path-denied")
 
 
 def _over_budget(budget: int) -> NoReturn:
@@ -503,13 +521,15 @@ def _new_parents(charged: dict[tuple[int, str], int], parts: tuple[str, ...]) ->
     return new
 
 
-def _check_members(members: list[tarfile.TarInfo], leaf: str, room: int, block: int) -> None:
-    if not members:
-        msg = f"the guest archive holds no {leaf!r}"
-        raise SbxError(msg, code="agent-reply")
+def _check_members(
+    archive: Iterable[tarfile.TarInfo], leaf: str, room: int, block: int
+) -> list[tarfile.TarInfo]:
+    """Check each member as it is read, so a refused archive is not listed any further."""
+    members: list[tarfile.TarInfo] = []
     total = 0
+    names = 0
     charged: dict[tuple[int, str], int] = {}
-    for member in members:
+    for member in archive:
         parts = PurePosixPath(member.name).parts
         if member.name.startswith("/") or not parts or parts[0] != leaf or ".." in parts:
             msg = f"the guest archive holds {member.name!r} outside {leaf!r}"
@@ -518,8 +538,7 @@ def _check_members(members: list[tarfile.TarInfo], leaf: str, room: int, block: 
             msg = f"the guest archive nests deeper than {MAX_DEPTH} levels"
             raise SbxError(msg, code="agent-reply")
         if not (member.isreg() or member.isdir()) or member.issparse():
-            msg = f"{member.name!r} is not a plain file or directory"
-            raise SbxError(msg, code="path-denied")
+            _not_plain(member.name)
         if member.size < 0:
             msg = f"the guest archive holds a negative size for {member.name!r}"
             raise SbxError(msg, code="agent-reply")
@@ -529,5 +548,18 @@ def _check_members(members: list[tarfile.TarInfo], leaf: str, room: int, block: 
         total += _new_parents(charged, parts) * block
         if total > room:
             _over_budget(room)
-        if len(charged) > MAX_ENTRIES:
+        # Extraction ignores these, and an extension header can make each one large.
+        member.pax_headers = {}
+        member.linkname = member.uname = member.gname = ""
+        member.uid = member.gid = 0
+        members.append(member)
+        if max(len(members), len(charged)) > MAX_ENTRIES:
             _too_many()
+        names += sys.getsizeof(member.name)
+        if names > MAX_NAMES:
+            msg = f"the names in the guest archive take more than {MAX_NAMES >> 20}M"
+            raise SbxError(msg, code="agent-reply")
+    if not members:
+        msg = f"the guest archive holds no {leaf!r}"
+        raise SbxError(msg, code="agent-reply")
+    return members
