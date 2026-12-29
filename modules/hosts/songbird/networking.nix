@@ -1,6 +1,11 @@
 { config, ... }:
 {
   configurations.nixos.songbird.module = {
+    # Keep AF_INET6 registered so local workloads such as Spanner Omni can open
+    # IPv6 sockets and use ::1, while all off-box IPv6 remains disabled via
+    # sysctl and blocked via inet nftables.
+    networking.ipv6LoopbackOnly = true;
+
     # No Name= on any of these: the kernel's own eth0/eth1/wlan0 stand under
     # net.ifnames=0, and systemd.link(5) calls a pin into those pools a race.
     # The files exist only to displace 99-default.link, whose

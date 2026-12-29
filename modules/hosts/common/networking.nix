@@ -1,7 +1,7 @@
 {
   flake.nixosModules.hosts-common.imports = [
     (
-      { lib, ... }:
+      { config, lib, ... }:
       {
         networking = {
           networkmanager = {
@@ -24,6 +24,15 @@
           # NetworkManager hashes the interface name into it.
           usePredictableInterfaceNames = lib.mkDefault false;
         };
+
+        # No network without the firewall: if the ruleset fails to load at
+        # boot, NetworkManager stays down.
+        systemd.services.NetworkManager =
+          lib.mkIf (config.networking.networkmanager.enable && config.networking.nftables.enable)
+            {
+              requires = [ "nftables.service" ];
+              after = [ "nftables.service" ];
+            };
       }
     )
   ];
