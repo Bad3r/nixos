@@ -16,7 +16,7 @@ let
       name = "blocked-domains-dns";
       nft = lib.getExe pkgs.nftables;
       domains = pkgs.writeText "${name}.json" (builtins.toJSON config.networking.blockedDomains);
-      # warp-svc puts its resolvers in /etc/resolv.conf. Only login users are
+      # warp-svc puts its resolvers in /etc/resolv.conf. Login and Nix build users are
       # redirected: warp-svc, resolved, and the guest networks' DNS servers run
       # as system users and have to reach them.
       redirect = pkgs.writeText "${name}.nft" ''
@@ -66,6 +66,8 @@ let
             requires = [ "${name}.socket" ];
             # Up before the first lookup, which would otherwise wait for it to start.
             wantedBy = [ "multi-user.target" ];
+            # A switch would otherwise close the socket for the whole activation.
+            stopIfChanged = false;
             # Lookups wait in the socket while this restarts, so a script that
             # keeps failing gives up, which closes the socket.
             startLimitIntervalSec = 60;
@@ -116,6 +118,7 @@ let
               "systemd-resolved.service"
               "${name}.socket"
             ];
+            stopIfChanged = false;
             serviceConfig = {
               Type = "oneshot";
               RemainAfterExit = true;

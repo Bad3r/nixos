@@ -21,8 +21,6 @@ in
             "--listen-address=127.0.2.2 --user=nobody --cache-size=0"
             "--log-queries --log-facility=/run/warp-queries"
             "--address=/#/${answer}"
-            "--host-record=o1.vendor.test,${answer}"
-            "--cname=cloaked.other.test,o1.vendor.test"
           ];
         };
       };
@@ -51,6 +49,7 @@ in
               Domains = "~.";
             };
           };
+          specialisation.more.configuration.networking.blockedDomains = [ "extra.test" ];
           users.users.alice.isNormalUser = true;
           environment.systemPackages = [ pkgs.dnsutils ];
         };
@@ -103,9 +102,6 @@ in
                       t.assertIn(answer, dig(name, server))
                       t.assertIn(answer, dig(name, server, flags="+tcp"))
 
-          with subtest("an alias of a blocked name is refused"):
-              machine.fail("getent ahosts cloaked.other.test")
-
           with subtest("system users still reach WARP's resolver"):
               t.assertIn(answer, dig("vendor.test", "127.0.2.2", user="root"))
 
@@ -137,6 +133,15 @@ in
               machine.wait_until_succeeds(f"systemctl is-active {redirect}")
               check_blocked()
 
+          with subtest("a switch that changes the list keeps the socket open"):
+              opened = f"systemctl show -P ActiveEnterTimestampMonotonic {hook}.socket"
+              before = machine.succeed(opened)
+              check_allowed("extra.test")
+              machine.succeed("/run/current-system/specialisation/more/bin/switch-to-configuration test")
+              wait_for_hook()
+              check_blocked(["extra.test", "vendor.test"])
+              t.assertEqual(before, machine.succeed(opened))
+
           with subtest("a hook that cannot run lets every name resolve"):
               machine.succeed(
                   f"mkdir -p /run/systemd/system/{hook}.service.d",
@@ -162,7 +167,6 @@ in
           with subtest("the off switch"):
               machine.succeed(f"systemctl stop {hook}.socket")
               check_allowed("vendor.test")
-              check_allowed("cloaked.other.test")
               t.assertIn(answer, dig("vendor.test", "127.0.2.2"))
               machine.fail("nft list table inet blocked-domains-dns")
         '';

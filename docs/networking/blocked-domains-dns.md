@@ -8,11 +8,11 @@ Both use the same list, and the connection block still covers programs that skip
 
 systemd-resolved asks every socket in `/run/systemd/resolve.hook/` before it looks a name up.
 `blocked-domains-dns.socket` puts one there, and [a small script](../../modules/hosts/common/blocked-domains-dns.py) answers it.
-The upstream resolver never sees a blocked name, and an alias that points at a blocked name is refused too.
+The upstream resolver never sees a blocked name.
 
 While the tunnel is up, warp-svc lists its own resolvers, `127.0.2.2` and `127.0.2.3`, in `/etc/resolv.conf`.
 A program that reads that file instead of calling the system's lookup functions would skip systemd-resolved.
-`blocked-domains-dns-redirect.service` sends such lookups from login users to systemd-resolved with an nftables rule.
+`blocked-domains-dns-redirect.service` sends such lookups from login users and Nix builds to systemd-resolved with an nftables rule.
 
 ## Turn it off
 
@@ -39,6 +39,7 @@ networking.blockedDomainsDns.enable = false;
 
 - The browsers that [`browser-gateway-doh.nix`](../../modules/hosts/common/browser-gateway-doh.nix) gives their own encrypted DNS, and any other program that brings its own.
 - A program that asks a DNS server it chose itself, such as `dig @1.1.1.1`.
+- A site's own name that is an alias of a blocked one, because the hook sees only the name that was asked for.
 - System services that read `/etc/resolv.conf` themselves.
 - Virtual machines and containers on workload networks, which ask WARP's resolver.
 
