@@ -1,7 +1,6 @@
 name: Install gh-read
 description: >-
-  Install gh-read, a read-only GitHub API command for a review agent, and a gh
-  that refuses --jq.
+  Install gh-read, a read-only GitHub API command, and a gh without --jq.
 outputs:
   instructions:
     description: Prompt rule that tells the agent how to call gh-read.
