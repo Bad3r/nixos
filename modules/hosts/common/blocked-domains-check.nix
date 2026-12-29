@@ -43,10 +43,14 @@ in
         domain:
         pkgs.writeText "page.html" ''
           <script>
-            const get = (host) => fetch("https://" + host + "/", { mode: "no-cors" });
-            // Its source port can match one that was just refused.
-            const done = () => get("done.other.test").catch(() => setTimeout(done, 500));
-            Promise.allSettled(${builtins.toJSON (manyNames domain)}.map(get)).then(done);
+            const once = (host, path = "/") => fetch("https://" + host + path, { mode: "no-cors", cache: "no-store" });
+            const get = (host) => once(host).then(() => once(host));
+            Promise.allSettled(${builtins.toJSON (manyNames domain)}.map(get)).then((results) => {
+              const failed = results.filter((result) => result.status === "rejected").length;
+              // Chromium has no TCP to fall back to here, and this can land on a port just refused.
+              const done = () => once("done.other.test", "/failed-" + failed).catch(() => setTimeout(done, 500));
+              done();
+            });
           </script>
         '';
 
@@ -95,7 +99,7 @@ in
           eventsConfig = "worker_connections 16384;";
           appendConfig = "worker_rlimit_nofile 32768;";
           commonHttpConfig = ''
-            log_format names '$server_protocol $host sni=$ssl_server_name';
+            log_format names '$server_protocol $host sni=$ssl_server_name $request_uri';
             access_log /var/log/nginx/names.log names;
           '';
           virtualHosts =
@@ -239,16 +243,20 @@ in
                   "QUIC": "--http3-only",
               }.items():
                   fixed = f"{flags} --max-time 20 --local-port {next(ports)}"
-                  for _ in range(2):
+                  for load in range(2):
+                      if load and kind == "QUIC":
+                          assert client.execute(curl("other.test", flags=fixed))[0] == 55
+                          time.sleep(4)
                       start = time.monotonic()
                       assert "reached" in client.succeed(curl("other.test", flags=fixed))
                       print(f"{kind} allowed name on one port: {time.monotonic() - start:.1f} s")
                   for first in ("other.test", "vendor.test"):
-                      for _ in range(5):
+                      for attempt in range(6):
                           fixed = f"{flags} --local-port {next(ports)}"
                           client.execute(curl(first, flags=fixed))
-                          if kind == "QUIC":
-                              time.sleep(1.5)
+                          # Suricata has forgotten the first connection after three seconds.
+                          if kind == "QUIC" and attempt >= 4:
+                              time.sleep(4)
                           server.succeed("truncate -s 0 /var/log/nginx/names.log")
                           status, output = client.execute(curl("vendor.test", flags=fixed) + " 2>&1")
                           print(f"{kind} port reused after {first}: exit {status}: {output}")
@@ -266,16 +274,24 @@ in
                   server.succeed("truncate -s 0 /var/log/nginx/names.log")
                   client.succeed("systemctl kill --signal=STOP blocked-domains.service")
                   for n in range(20):
-                      command = curl(f"n{n}.many.{domain}", flags="--http3-only")
+                      command = curl(f"n{n}.many.{domain}", flags="--http3-only --max-time 18")
                       client.succeed(f"systemd-run --setenv=PATH=$PATH sh -c \"{command}\"")
                   time.sleep(2)
                   client.succeed("systemctl kill --signal=CONT blocked-domains.service")
-                  time.sleep(7)
+                  # The late replies make curl wait about six seconds before it sends again.
+                  time.sleep(12)
                   arrived = len(names().splitlines())
                   print(f"queued QUIC handshakes, {domain}: {arrived} of 20 arrived")
-                  # curl can give up on a handshake that starts two seconds late.
-                  assert arrived >= 15 if expected else arrived == 0, names()
+                  assert arrived == (20 if expected else 0), names()
               client.succeed("nft delete table inet deaf")
+
+          with subtest("a stalled journal does not hold back connections"):
+              client.succeed("systemctl kill --signal=STOP systemd-journald.service")
+              blocked_loop = "seq 400 | xargs -P 8 -I{} timeout 5 " + curl("vendor.test", flags="-o /dev/null")
+              client.execute(f"{blocked_loop} 2>/dev/null")
+              for flags in ("--http2", "--http3-only"):
+                  assert "reached" in client.succeed(curl("other.test", flags=flags))
+              client.succeed("systemctl kill --signal=CONT systemd-journald.service")
 
           with subtest("a connection that was idle before it named its server is still read"):
               server.succeed("truncate -s 0 /var/log/nginx/names.log")
@@ -411,9 +427,14 @@ in
           inherit server;
           client = {
             imports = [ client ];
+            networking = {
+              # Chromium cancels its requests when an address appears or changes.
+              useDHCP = false;
+              enableIPv6 = false;
+              hosts.${serverIp} = pageHosts;
+            };
             virtualisation.memorySize = 3072;
             virtualisation.cores = 4;
-            networking.hosts.${serverIp} = pageHosts;
             environment.systemPackages = [ pkgs.chromium ];
             programs.firefox = {
               enable = true;
@@ -439,6 +460,7 @@ in
         testScript = ''
           import time
           from datetime import timedelta
+          from itertools import count
 
           spki = ",".join(open(f"${cert}/{group}.spki").read() for group in ("allowed", "blocked"))
           flags = f"--ignore-certificate-errors-spki-list={spki} --host-resolver-rules='MAP * ${serverIp}'"
@@ -449,27 +471,28 @@ in
               "firefox-quic": "firefox --headless --no-remote --profile /tmp/profile",
           }
 
+          units = count()
+
           def visit(browser, group):
               """Opens the page and returns the lines the server logged for the group's names."""
+              unit = f"browser-{next(units)}"
               server.succeed("truncate -s 0 /var/log/nginx/names.log")
               client.succeed(
                   "rm -rf /tmp/profile; mkdir /tmp/profile",
-                  f"systemd-run --unit browser --setenv=HOME=/tmp/profile --setenv=PATH=$PATH sh -c \"exec {browsers[browser]} https://page.other.test/{group}\"",
+                  f"systemd-run --unit {unit} --setenv=HOME=/tmp/profile --setenv=PATH=$PATH sh -c \"exec {browsers[browser]} https://page.other.test/{group}\"",
               )
               try:
                   server.wait_until_succeeds("grep -q ' done.other.test' /var/log/nginx/names.log", timeout=timedelta(seconds=90))
               finally:
-                  print(client.succeed("journalctl -u browser --no-pager | tail -5"))
-                  client.succeed("systemctl stop browser || true")
-              return [
-                  line
-                  for line in server.succeed("cat /var/log/nginx/names.log").splitlines()
-                  if ".many." in line
-              ]
+                  print(client.succeed(f"journalctl -u {unit} --no-pager | tail -5"))
+                  client.succeed(f"systemctl stop {unit} || true")
+              lines = [line.split() for line in server.succeed("cat /var/log/nginx/names.log").splitlines()]
+              failed = next(int(line[3].removeprefix("/failed-")) for line in lines if line[1] == "done.other.test")
+              return [line for line in lines if ".many." in line[1]], failed
 
-          def refused(protocol):
+          def logged():
               return int(client.succeed(
-                  f"journalctl -t blocked-domains -o cat | grep 'blocked domain vendor.test' | grep -E '\"proto\":\"({protocol})\"'"
+                  "journalctl -t blocked-domains -o cat | grep 'blocked domain vendor.test'"
                   " | grep -oE 'n[0-9]+[.]many[.]vendor[.]test' | sort -u | wc -l"
               ))
 
@@ -479,27 +502,25 @@ in
           client.succeed("ping -c 1 ${serverIp}")
 
           for browser in browsers:
-              protocol = "TCP" if browser == "chromium-tcp" else "UDP"
-              version = "HTTP/2.0" if protocol == "TCP" else "HTTP/3.0"
+              version = "HTTP/2.0" if browser == "chromium-tcp" else "HTTP/3.0"
               with subtest(f"{browser} opens every allowed name"):
-                  seen = visit(browser, "allowed")
-                  over = sum(line.startswith(version) for line in seen)
-                  print(f"{browser}: {len(seen)} allowed names arrived, {over} over {version}")
-                  assert over >= ${toString (pageSize * 9 / 10)}, f"{over} over {version}"
+                  seen, failed = visit(browser, "allowed")
+                  opened = {line[1] for line in seen}
+                  print(f"{browser}: {len(opened)} allowed names arrived, {failed} failed")
+                  assert (len(opened), failed) == (${toString pageSize}, 0), opened
+                  over = sum(line[0] == version for line in seen)
+                  print(f"{browser}: {over} of {len(seen)} requests over {version}")
+                  assert over >= len(seen) * 0.9, f"{over} over {version}"
               with subtest(f"{browser} opens no blocked name"):
                   for load in range(3):
                       client.succeed("journalctl --rotate && journalctl --vacuum-time=1s")
-                      seen = visit(browser, "blocked")
-                      # The log can trail the connections. Firefox tries fewer names
-                      # over QUIC after the first load, and the rest over TCP.
-                      for _ in range(20):
-                          count = refused(protocol if load == 0 else "TCP|UDP")
-                          if count >= ${toString (pageSize * 9 / 10)}:
-                              break
-                          time.sleep(1)
-                      print(f"{browser}: {len(seen)} blocked names arrived, {count} refused ")
+                      start = time.monotonic()
+                      seen, failed = visit(browser, "blocked")
+                      took = time.monotonic() - start
+                      print(f"{browser}: {len(seen)} blocked names arrived, {failed} failed in {took:.0f} s, {logged()} logged")
                       assert seen == [], seen
-                      assert count >= ${toString (pageSize * 9 / 10)}, f"only {count} refused"
+                      assert failed == ${toString pageSize}, f"only {failed} failed"
+                      assert logged() > 0, "no refusal in the journal"
         '';
       };
     };

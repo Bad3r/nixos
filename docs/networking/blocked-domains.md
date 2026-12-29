@@ -8,6 +8,7 @@ The option lives in [the shared module](../../modules/hosts/common/blocked-domai
 nftables matches addresses, not names, and both vendors serve some of their domains from content delivery networks that other sites share.
 The `inet blocked-domains` table therefore queues the start of each connection to Suricata, which reads the server name the client sends.
 Suricata marks a connection to a blocked name, and nftables answers that connection with a reset.
+The name has left the machine by then, but no request has.
 Every other connection leaves the queue when its handshake finishes.
 The rest of it stays in the kernel.
 A QUIC handshake completes only after Suricata has read an allowed name.
@@ -16,7 +17,9 @@ One it cannot read fails, and browsers then use TCP.
 Suricata does not see a connection end, and it would pass a new one from the same source port unread.
 It therefore forgets a connection within 10 seconds, and nftables holds back a TCP connection that reuses the port sooner.
 Such a connection opens a few seconds late.
-A QUIC connection from a source port that was refused in the last 30 seconds is refused as well, and browsers then use TCP.
+A QUIC connection that reuses the port of another to the same address within 3 seconds fails at once, allowed or not.
+So does one on a port that was refused in the last 30 seconds.
+Browsers then use TCP, and a program that only speaks QUIC has to try again.
 
 The lookup that produced the address plays no part, so a program with its own encrypted DNS is covered.
 Packets are read before they enter the WARP tunnel, and the block holds with the tunnel down.
@@ -47,10 +50,8 @@ sudo nft delete table inet blocked-domains
 
 ## What passes
 
-- A connection that hides or omits its server name: Encrypted Client Hello, or a bare IP address.
+- A connection that hides its server name with Encrypted Client Hello, and a TCP connection that sends none, such as one to a bare IP address.
 - QUIC on a port other than 443.
-- A QUIC connection that starts within a second of another from the same socket to the same address, because Suricata still reads it with the first one's keys.
-  curl, Chromium, and Firefox open a socket per connection, but some HTTP/3 libraries share one.
 - A TCP connection whose handshake Suricata cannot parse.
 - Traffic inside another tunnel or proxy, such as Tor, Proton VPN, and the qBittorrent network namespace.
 - Data that a site collects on its own domain and forwards to a vendor.
@@ -63,6 +64,7 @@ journalctl -t blocked-domains
 ```
 
 Each entry carries the matched domain, the requested name, and the source port.
+The filter skips an entry when the journal is busy, so the log can miss refusals.
 Its `action` reads `allowed` because nftables, not Suricata, refuses the connection.
 
 ## Test

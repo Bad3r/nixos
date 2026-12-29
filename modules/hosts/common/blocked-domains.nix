@@ -24,21 +24,23 @@ let
       # Seconds after its last packet that Suricata forgets a connection.
       forgetAfter = 10;
       # nftables expressions for a connection's addresses and ports, by family.
-      recentKeys = lib.genAttrs [ "ip" "ip6" ] (
+      recentKeys = lib.genAttrs [ "ipv4" "ipv6" ] (
         family:
-        "ct original ${family} saddr . ct original proto-src . ct original ${family} daddr . ct original proto-dst"
+        let
+          ip = if family == "ipv4" then "ip" else "ip6";
+        in
+        "ct original ${ip} saddr . ct original proto-src . ct original ${ip} daddr . ct original proto-dst"
       );
-      # Remembers a TCP connection for as long as Suricata does.
-      remember =
-        seconds:
+      # Writes a statement once for each family.
+      perFamily =
+        statement:
         lib.concatLines (
-          lib.mapAttrsToList (
-            family: key:
-            "meta nfproto ${
-              if family == "ip" then "ipv4" else "ipv6"
-            } meta l4proto tcp update @recent-${family} { ${key} timeout ${toString seconds}s }"
-          ) recentKeys
+          lib.mapAttrsToList (family: key: "meta nfproto ${family} ${statement family key}") recentKeys
         );
+      # Adds a connection to a set, or restarts its timeout there.
+      remember =
+        set: seconds:
+        perFamily (family: key: "update @${set}-${family} { ${key} timeout ${toString seconds}s }");
       # Vendor servers are never on these, and skipping them keeps SSH over the
       # LAN and Mesh working while Suricata is down.
       localCidrs = [
@@ -70,15 +72,18 @@ let
         {
           protocol = "tls";
           match = domain: "tls.sni; ${matchFor domain}; nocase; endswith;";
+          onMatch = "bypass;";
         }
         {
           protocol = "quic";
           match = domain: "quic.sni; ${matchFor domain}; nocase; endswith;";
+          onMatch = "flowbits:set,blocked;";
         }
         {
           protocol = "http";
           # Suricata lowercases this buffer and refuses nocase on it.
           match = domain: "http.host; ${matchFor domain}; endswith;";
+          onMatch = "bypass;";
         }
       ];
       markBlocked = "nfq_set_mark:${blockMark}/${blockMark};";
@@ -87,7 +92,7 @@ let
           (
             sid:
             { buffer, domain }:
-            ''alert ${buffer.protocol} any any -> any any (msg:"blocked domain ${domain}"; ${buffer.match domain} flowbits:set,blocked; ${markBlocked} sid:${toString sid}; rev:1;)''
+            ''alert ${buffer.protocol} any any -> any any (msg:"blocked domain ${domain}"; ${buffer.match domain} ${buffer.onMatch} ${markBlocked} sid:${toString sid}; rev:1;)''
           )
           (
             lib.cartesianProduct {
@@ -95,11 +100,9 @@ let
               domain = domains;
             }
           );
-      # The first packets of a QUIC connection can sit in the queue together, each
-      # with its own conntrack entry. The kernel keeps one of those entries, so a
-      # mark can be lost, and every later packet is marked again.
+      # Suricata reads a QUIC name once, and marks every later packet of the connection.
       quicRules = [
-        ''alert quic any any -> any any (msg:"QUIC name read"; quic.sni; content:"."; flowbits:set,named; noalert; sid:1000000; rev:1;)''
+        ''alert quic any any -> any any (msg:"QUIC name read"; quic.sni; content:"."; flowbits:set,named; noalert; nfq_set_mark:${doneMark}/${doneMark}; sid:1000000; rev:1;)''
         ''alert udp any any -> any any (msg:"blocked QUIC connection"; flowbits:isset,blocked; noalert; ${markBlocked} sid:1000001; rev:1;)''
         ''alert udp any any -> any any (msg:"allowed QUIC connection"; flowbits:isset,named; flowbits:isnotset,blocked; noalert; nfq_set_mark:${doneMark}/${doneMark}; sid:1000002; rev:1;)''
       ];
@@ -121,8 +124,11 @@ let
           {
             eve-log = {
               enabled = true;
-              filetype = "syslog";
-              identity = "blocked-domains";
+              # The journal's own socket. The syslog type waits for a slow journal, and
+              # every new public connection waits with it; this one drops the entry.
+              filetype = "unix_dgram";
+              filename = "/run/systemd/journal/dev-log";
+              prefix = "blocked-domains: ";
               types = [ { alert = { }; } ];
             };
           }
@@ -220,29 +226,57 @@ let
         networking.nftables.tables.blocked-domains = {
           family = "inet";
           content = ''
-            ${lib.concatLines (
-              lib.mapAttrsToList
-                (family: type: ''
-                  set recent-${family} {
-                    type ${type} . inet_service . ${type} . inet_service
-                    flags dynamic,timeout
-                    timeout ${toString (forgetAfter + 1)}s
-                    size 65536
-                  }
-                '')
+            ${lib.concatStrings (
+              lib.mapCartesianProduct
+                (
+                  { set, family }:
+                  ''
+                    set ${set}-${family} {
+                      type ${family}_addr . inet_service . ${family}_addr . inet_service
+                      flags dynamic,timeout
+                      timeout 1m
+                      size 1048576
+                    }
+                  ''
+                )
                 {
-                  ip = "ipv4_addr";
-                  ip6 = "ipv6_addr";
+                  # TCP connections Suricata still knows, and what it decided on QUIC ones.
+                  set = [
+                    "recent"
+                    "quic-allowed"
+                    "quic-refused"
+                    "quic-known"
+                  ];
+                  family = [
+                    "ipv4"
+                    "ipv6"
+                  ];
                 }
             )}
+            ${lib.concatStrings (
+              lib.mapAttrsToList (family: key: ''
+                # The connection IDs in use on an address and port pair.
+                set quic-id-${family} {
+                  typeof ${key} . @th,112,32
+                  flags dynamic,timeout
+                  timeout 1m
+                  size 1048576
+                }
+              '') recentKeys
+            )}
             chain inspect {
+              # The reset has to reach the server too. A server that keeps the connection
+              # open answers a later one from the same port with a stray packet.
+              ct mark & ${blockMark} != 0 tcp flags & rst != 0 return
+              meta l4proto udp ct original proto-dst 443 jump recall
               ct mark & ${blockMark} != 0 goto refuse
               meta nfproto ipv4 ct original ip daddr { ${lib.concatStringsSep ", " localCidrs} } return
               meta nfproto ipv6 ct original ip6 daddr { ${lib.concatStringsSep ", " localCidrs6} } return
               # The first packets of a QUIC version 1 or 2 connection are read even
               # on an address and port pair that is done.
-              ct direction original udp dport 443 @th,64,4 0xc @th,72,32 0x1 queue to ${queue}
-              ct direction original udp dport 443 @th,64,4 0xd @th,72,32 0x6b3343cf queue to ${queue}
+              ct direction original udp dport 443 @th,64,4 0xc @th,72,32 0x1 goto quic-start
+              ct direction original udp dport 443 @th,64,4 0xd @th,72,32 0x6b3343cf goto quic-start
+              ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,2 3 jump quic-server
               ct mark & ${doneMark} != 0 return
               # No QUIC handshake completes before Suricata has read an allowed name.
               ct direction reply ct original proto-dst 443 meta l4proto udp @th,64,4 0xc @th,72,32 0x1 drop
@@ -256,13 +290,49 @@ let
               meta l4proto udp ct original proto-dst 443 queue to ${queue}
             }
 
+            # The first packets of a QUIC connection can sit in the queue together, each
+            # with its own conntrack entry. The kernel keeps one of those entries, so a
+            # mark can be lost, and the sets restore it.
+            chain recall {
+              ${perFamily (family: key: "${key} @quic-refused-${family} ct mark set ct mark | ${blockMark}")}
+              ${perFamily (family: key: "${key} @quic-allowed-${family} ct mark set ct mark | ${doneMark}")}
+            }
+
+            # Suricata reads one name for each address and port pair. A packet that starts
+            # another connection there is dropped until Suricata has forgotten the pair.
+            chain quic-start {
+              ${perFamily (family: key: "${key} . @th,112,32 @quic-id-${family} goto quic-read")}
+              ${perFamily (family: key: "${key} @quic-known-${family} drop")}
+              ${perFamily (family: key: "update @quic-id-${family} { ${key} . @th,112,32 timeout 30s }")}
+              goto quic-read
+            }
+
+            chain quic-read {
+              ${remember "quic-known" 3}
+              ${perFamily (family: key: "${key} != @quic-known-${family} drop")}
+              queue to ${queue}
+            }
+
+            # The client moves to the connection ID the server chose, which follows the
+            # client's own in the header.
+            chain quic-server {
+              ${lib.concatMapStrings (
+                length:
+                perFamily (
+                  family: key:
+                  "@th,104,8 ${toString length} update @quic-id-${family} { ${key} . @th,${toString (120 + 8 * length)},32 timeout 30s }"
+                )
+              ) (lib.range 0 20)}
+            }
+
             chain reused {
-              meta nfproto ipv4 ${recentKeys.ip} @recent-ip drop
-              meta nfproto ipv6 ${recentKeys.ip6} @recent-ip6 drop
+              ${perFamily (family: key: "${key} @recent-${family} drop")}
             }
 
             chain remember {
-              ${remember (forgetAfter + 1)}
+              ${remember "recent" (forgetAfter + 1)}
+              # A full set cannot hold the connection, so the packet waits too.
+              ${perFamily (family: key: "${key} != @recent-${family} drop")}
             }
 
             # The kernel answers for the vendor, so programs fail at once.
@@ -273,12 +343,31 @@ let
 
             # Suricata marks a packet; this carries the mark to its connection.
             chain verdict {
-              meta mark & ${blockMark} != 0 ct mark set ct mark | ${blockMark} goto refuse
-              meta mark & ${doneMark} != 0 ct mark set ct mark | ${doneMark} jump finished
+              meta mark & ${blockMark} != 0 ct mark set ct mark | ${blockMark} goto block
+              meta mark & ${doneMark} != 0 ct mark set ct mark | ${doneMark} goto done
+            }
+
+            chain block {
+              meta l4proto tcp jump finished
+              meta l4proto udp jump quic-refused
+              goto refuse
+            }
+
+            chain done {
+              meta l4proto tcp jump finished
+              meta l4proto udp jump quic-allowed
+            }
+
+            chain quic-allowed {
+              ${remember "quic-allowed" 10}
+            }
+
+            chain quic-refused {
+              ${remember "quic-refused" 10}
             }
 
             chain finished {
-              ${remember 2}
+              ${remember "recent" 2}
             }
 
             chain output {
