@@ -413,14 +413,15 @@ let
             serviceConfig.BindReadOnlyPaths = [
               "${config.sops.templates.${templateName}.path}:${config.services.cloudflare-warp.rootDir}/mdm.xml"
             ];
-            # Without an IPv6 stack, warp-svc retries its IPv6 fwmark rule every
-            # 30 s and logs three lines per attempt while the IPv4 tunnel is fine.
-            # The patterns match the uncolored text that logLevel turns on.
+            # Without an IPv6 stack (or with IPv6 disabled via sysctl),
+            # warp-svc retries its IPv6 fwmark rule every 30 s and logs three
+            # lines per attempt while the IPv4 tunnel is fine. The patterns
+            # match the uncolored text that logLevel turns on.
             serviceConfig.LogFilterPatterns =
               lib.mkIf (config.services.cloudflare-warp.logLevel != null && !config.networking.enableIPv6)
                 [
                   "~WARN warp_connection::platform::desktop::linux: Reinstalling missing WARP fwmark policy rule family=IPv6$"
-                  "~INFO warp_tun::linux: IPv6 disabled, ignoring netlink rejection .* ipv6_disabled_source=BootCommandLine$"
+                  "~INFO warp_tun::linux: IPv6 disabled, ignoring netlink rejection .* ipv6_disabled_source=(BootCommandLine|Sysctl)$"
                   "~WARN actor_connection::network: Reinstalled missing WARP fwmark policy rules observed=Ipv4Only$"
                 ];
           };
