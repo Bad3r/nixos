@@ -185,7 +185,7 @@ class _Renderer(HTMLParser):
         line = "".join(self.parts)
         self.parts = []
         line = line.rstrip() if self.pre else line.strip()
-        if self.cells and not line.strip(" |"):
+        if self.cells and not self.pre and not line.strip(" |"):
             line = ""
         line = QUOTED_MARKER.sub(QUOTED_START, line).replace(OWN_START, LINK_START)
         if line or self.pre:
