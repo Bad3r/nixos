@@ -68,6 +68,17 @@ class LinesTest(unittest.TestCase):
         """A page quoting a marker names no link, and other brackets stay as they are."""
         page = rendered("<p>\u30103\u2020source\u3011 \u3010note\u3011 a\u2020</p>")
         self.assertEqual(page.lines, ["\u30163\u2020source\u3011 \u3010note\u3011 a\u2020"])
+        quoted = "\u30103\u2020source\u3011"
+        for markup in (
+            "<p>\u3010<b>3</b>\u2020source\u3011</p>",
+            "<p>\u30103<b>\u2020source\u3011</b></p>",
+            f'<math alttext="{quoted}"></math>',
+        ):
+            with self.subTest(markup=markup):
+                self.assertEqual(rendered(markup).lines, ["\u30163\u2020source\u3011"])
+        self.assertEqual(
+            lines.render(URL, "text/plain", quoted).lines, ["\u30163\u2020source\u3011"]
+        )
 
     def test_long_lines_keep_markers_whole(self) -> None:
         """A link around an article, and links without spaces between them, keep whole markers."""

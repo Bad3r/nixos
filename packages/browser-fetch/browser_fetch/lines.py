@@ -18,7 +18,8 @@ LINK_START = "\u3010"
 LINK_END = "\u3011"
 LINK_SEPARATOR = "\u2020"
 # Page text that looks like a link marker, whose bracket is swapped for a similar one.
-QUOTED_MARKER = re.compile(f"{LINK_START}(?=\\d+{LINK_SEPARATOR})")
+# Markup may cut the text inside the marker, so one that ends early counts too.
+QUOTED_MARKER = re.compile(rf"{LINK_START}(?=\d*(?:{LINK_SEPARATOR}|\Z))")
 QUOTED_START = "\u3016"
 SEGMENT_CHARS = 1000
 # The longest link text in a marker, so that with a host it still fits a segment.
@@ -258,7 +259,8 @@ class _Renderer(HTMLParser):
 
     def _open_math(self, values: dict[str, str | None]) -> None:
         parts = self.parts if self.link is None else self.link.parts
-        self.math = _Math(parts, len(parts), " ".join((values.get("alttext") or "").split()))
+        tex = QUOTED_MARKER.sub(QUOTED_START, " ".join((values.get("alttext") or "").split()))
+        self.math = _Math(parts, len(parts), tex)
 
     def _drop_formula(self) -> None:
         """Remove the formula's symbols, which its TeX replaces."""
@@ -507,6 +509,7 @@ def render(url: str, content_type: str, body: str) -> Rendered:
         renderer.close()
         rendered = renderer.result()
     else:
+        body = QUOTED_MARKER.sub(QUOTED_START, body)
         rendered = Rendered("", [line.rstrip() for line in body.splitlines()], [])
     lines = [segment for line in rendered.lines for segment in split_line(line)]
     return Rendered(rendered.title, lines, rendered.links)
