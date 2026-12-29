@@ -58,10 +58,9 @@ let
         nativeBuildInputs = [ pkgs.makeWrapper ];
 
         postBuild = ''
-          wrapProgram $out/bin/chromium \
-            ${lib.concatMapStringsSep " \\\n            " (
-              flag: "--add-flags ${lib.escapeShellArg flag}"
-            ) wrappedFlags}
+          wrapProgram $out/bin/chromium${
+            lib.concatMapStrings (flag: " \\\n            --add-flag ${lib.escapeShellArg flag}") wrappedFlags
+          }
         '';
       };
     in

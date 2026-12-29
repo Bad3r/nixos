@@ -111,5 +111,9 @@ The stored session is unchanged, so no new sign-in is needed: fix the cause, the
 
 ## No search results kagi-search recognizes
 
-Kagi changed the markup of `kagi.com/html/search`.
+The message ends with the cause.
+
+- `its markup may have changed`: Kagi changed `kagi.com/html/search`.
+- `every hit had an unsupported URL or no title`: the page parsed, but no hit had a title and a plain host name.
+
 The parser lives in [page.py](../../../packages/kagi-search/kagi_search/page.py), and its fixtures in [test_page.py](../../../packages/kagi-search/tests/test_page.py).

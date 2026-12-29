@@ -302,6 +302,44 @@ class WaitQueueTest(Fixture):
         result = sandboxes.create(self.wait_request("t1"))
         self.assertGreaterEqual(result.ttl_left, 3599)
 
+    def test_wait_timeout_reconnects_after_daemon_restart(self) -> None:
+        """A waiter behind the head reconnects before reporting a wait timeout."""
+        first = self.start("a")
+        wait_until(lambda: self.queued() == ["a"])
+        stale = mock.Mock(wraps=self.backend)
+        restarted = threading.Event()
+        calls = 0
+
+        def connect(require_slice: bool) -> Any:  # noqa: ANN401, FBT001
+            nonlocal calls
+            calls += 1
+            if require_slice and calls == 1:
+                return stale
+            return self.backend
+
+        def domains() -> list[Any]:
+            if restarted.is_set():
+                msg = "Broken pipe"
+                raise SbxError(msg, code="libvirt")
+            return self.backend.domains()
+
+        stale.domains.side_effect = domains
+        sandboxes = Sandboxes(self.settings, self.paths, connect, "claude:one", lambda: NOW)
+
+        def restart() -> None:
+            wait_until(lambda: self.queued() == ["a", "b"])
+            restarted.set()
+
+        threading.Thread(target=restart, daemon=True).start()
+        try:
+            with self.assertRaises(SbxError) as refused:
+                sandboxes.create(self.wait_request("b", wait=1.5))
+            self.assertEqual(refused.exception.code, "wait-timeout")
+            self.assertEqual(self.queued(), ["a"])
+        finally:
+            self.free("r0")
+            first.join(10)
+
 
 if __name__ == "__main__":
     unittest.main()

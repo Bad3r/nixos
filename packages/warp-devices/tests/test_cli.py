@@ -451,6 +451,28 @@ class InvocationTest(unittest.TestCase):
                 self.assertEqual((code, err.count("usage")), (0, 0), err)
                 self.assertIn("connecting", out)
 
+    def test_ambiguous_flag_prefix_with_a_value_before_command(self) -> None:
+        """A prefix that only one subparser finds ambiguous keeps its value and the command."""
+        pin_utc()
+        code, out, err = run("--a", "acct", "list")
+        self.assertEqual(code, 0, err)
+        self.assertIn("songbird", out)
+        client = getter()
+        code, _out, err = run("--h", "5", "history", "laptop", client=client)
+        self.assertEqual(code, USAGE_EXIT, err)
+        self.assertIn("ambiguous option", err)
+        self.assertEqual(client.calls, [])
+
+    def test_ambiguous_flag_prefix_before_command(self) -> None:
+        """Ambiguous prefixes shared with valueless flags do not consume the command."""
+        for flag in ("--h", "--a"):
+            with self.subTest(flag=flag):
+                client = getter()
+                code, _out, err = run(flag, "history", "laptop", client=client)
+                self.assertEqual(code, USAGE_EXIT, err)
+                self.assertIn("ambiguous option", err)
+                self.assertEqual(client.calls, [])
+
     def test_double_dash_ends_command_scan(self) -> None:
         """A command after `--` stays a positional of list, which rejects it."""
         self.assertEqual(

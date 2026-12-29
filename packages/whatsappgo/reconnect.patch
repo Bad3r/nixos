@@ -1,0 +1,218 @@
+diff --git a/cmd/whatsappd/main.go b/cmd/whatsappd/main.go
+index 98aab9e..7c891ec 100644
+--- a/cmd/whatsappd/main.go
++++ b/cmd/whatsappd/main.go
+@@ -198,15 +198,7 @@ func run(socketOverride, profile string, desktopNotifications, exitWithParent bo
+ 		return err
+ 	}
+ 	defer server.Close()
+-	if wa.Status().LoggedIn {
+-		go func() {
+-			connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+-			defer cancel()
+-			if err := wa.Connect(connectCtx); err != nil {
+-				log.Printf("initial connection failed: %v", err)
+-			}
+-		}()
+-	}
++	go connectLinked(wa.UntilDisconnect(ctx), wa, time.Second, time.Minute)
+ 	log.Printf("whatsappd %s listening on %s", version, paths.Socket)
+ 	return server.Serve(ctx)
+ }
+diff --git a/cmd/whatsappd/reconnect.go b/cmd/whatsappd/reconnect.go
+new file mode 100644
+index 0000000..7c4ba90
+--- /dev/null
++++ b/cmd/whatsappd/reconnect.go
+@@ -0,0 +1,38 @@
++package main
++
++import (
++	"context"
++	"log"
++	"time"
++
++	"github.com/shukiv/whatsappgo/internal/model"
++)
++
++type connector interface {
++	Status() model.ConnectionStatus
++	Connect(context.Context) error
++}
++
++// connectLinked retries until the first connection succeeds. whatsmeow
++// reconnects by itself only after that. A disconnect request or shutdown
++// cancels ctx.
++func connectLinked(ctx context.Context, wa connector, delay, maxDelay time.Duration) {
++	for wa.Status().LoggedIn {
++		connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
++		err := wa.Connect(connectCtx)
++		cancel()
++		if err == nil {
++			return
++		}
++		if ctx.Err() != nil {
++			return
++		}
++		log.Printf("initial connection failed, retrying in %v: %v", delay, err)
++		select {
++		case <-ctx.Done():
++			return
++		case <-time.After(delay):
++		}
++		delay = min(delay*2, maxDelay)
++	}
++}
+diff --git a/cmd/whatsappd/reconnect_test.go b/cmd/whatsappd/reconnect_test.go
+new file mode 100644
+index 0000000..3af16a6
+--- /dev/null
++++ b/cmd/whatsappd/reconnect_test.go
+@@ -0,0 +1,94 @@
++package main
++
++import (
++	"context"
++	"errors"
++	"log"
++	"os"
++	"strings"
++	"testing"
++	"testing/synctest"
++	"time"
++
++	"github.com/shukiv/whatsappgo/internal/model"
++)
++
++type fakeConnector struct {
++	status   model.ConnectionStatus
++	failures int
++	calls    int
++	during   func()
++}
++
++func (f *fakeConnector) Status() model.ConnectionStatus { return f.status }
++
++func (f *fakeConnector) Connect(context.Context) error {
++	f.calls++
++	if f.during != nil {
++		f.during()
++	}
++	if f.calls <= f.failures {
++		f.status.State = "error"
++		return errors.New("offline")
++	}
++	f.status.State = "connected"
++	return nil
++}
++
++func TestConnectLinked(t *testing.T) {
++	linked := model.ConnectionStatus{State: "disconnected", LoggedIn: true}
++
++	t.Run("retries until the network is up", func(t *testing.T) {
++		synctest.Test(t, func(t *testing.T) {
++			f := &fakeConnector{status: linked, failures: 5}
++			start := time.Now()
++			connectLinked(t.Context(), f, time.Second, 4*time.Second)
++			if f.calls != 6 || f.status.State != "connected" {
++				t.Fatalf("calls=%d state=%q", f.calls, f.status.State)
++			}
++			if waited := time.Since(start); waited != 15*time.Second {
++				t.Fatalf("waited %v, want 1+2+4+4+4 s", waited)
++			}
++		})
++	})
++
++	t.Run("leaves an unlinked profile alone", func(t *testing.T) {
++		f := &fakeConnector{}
++		connectLinked(t.Context(), f, time.Second, time.Second)
++		if f.calls != 0 {
++			t.Fatalf("calls=%d", f.calls)
++		}
++	})
++
++	t.Run("stops when canceled during an attempt", func(t *testing.T) {
++		ctx, cancel := context.WithCancel(t.Context())
++		f := &fakeConnector{status: linked, failures: 100, during: cancel}
++		var logged strings.Builder
++		log.SetOutput(&logged)
++		defer log.SetOutput(os.Stderr)
++		connectLinked(ctx, f, time.Second, time.Second)
++		if f.calls != 1 || logged.Len() != 0 {
++			t.Fatalf("calls=%d log=%q", f.calls, logged.String())
++		}
++	})
++
++	for name, stop := range map[string]func(*fakeConnector, context.CancelFunc){
++		"logout":                 func(f *fakeConnector, _ context.CancelFunc) { f.status.LoggedIn = false },
++		"disconnect or shutdown": func(_ *fakeConnector, cancel context.CancelFunc) { cancel() },
++	} {
++		t.Run("stops after "+name, func(t *testing.T) {
++			synctest.Test(t, func(t *testing.T) {
++				ctx, cancel := context.WithCancel(t.Context())
++				defer cancel()
++				f := &fakeConnector{status: linked, failures: 100}
++				go connectLinked(ctx, f, time.Second, time.Second)
++				synctest.Wait()
++				stop(f, cancel)
++				time.Sleep(time.Minute)
++				if f.calls != 1 {
++					t.Fatalf("calls=%d after %s", f.calls, name)
++				}
++			})
++		})
++	}
++}
+diff --git a/internal/whatsapp/client.go b/internal/whatsapp/client.go
+index 4a6c7c3..36a06ea 100644
+--- a/internal/whatsapp/client.go
++++ b/internal/whatsapp/client.go
+@@ -61,6 +61,7 @@ type Client struct {
+ 	subs            map[uint64]func(gateway.Event)
+ 	pairing         bool
+ 	closed          bool
++	stopRetries     context.CancelCauseFunc
+ 	historyRequests map[string]time.Time
+ 	callAlerts      map[string]time.Time
+ 	// Set while the post-connection sweep is running, so a reconnect does not
+@@ -221,7 +222,15 @@ func (c *Client) Connect(ctx context.Context) error {
+ }
+ 
+ func (c *Client) connectNow(ctx context.Context) error {
++	// Disconnect reports its own state. A caller that merely hung up does not
++	// stop the attempt.
++	if context.Cause(ctx) == errDisconnected {
++		return errDisconnected
++	}
+ 	if err := c.wa.Connect(); err != nil {
++		if context.Cause(ctx) == errDisconnected {
++			return errDisconnected
++		}
+ 		c.setStatus(func(s *model.ConnectionStatus) { s.State = "error"; s.LastError = err.Error() })
+ 		return err
+ 	}
+@@ -374,7 +383,24 @@ func (c *Client) recordAccount(format string, args ...any) {
+ 	}
+ }
+ 
++var errDisconnected = errors.New("disconnect requested")
++
++// UntilDisconnect returns a context that the next Disconnect cancels.
++func (c *Client) UntilDisconnect(ctx context.Context) context.Context {
++	ctx, cancel := context.WithCancelCause(ctx)
++	c.mu.Lock()
++	c.stopRetries = cancel
++	c.mu.Unlock()
++	return ctx
++}
++
+ func (c *Client) Disconnect() {
++	c.mu.RLock()
++	stop := c.stopRetries
++	c.mu.RUnlock()
++	if stop != nil {
++		stop(errDisconnected)
++	}
+ 	c.wa.Disconnect()
+ 	c.setStatus(func(s *model.ConnectionStatus) { s.State = "disconnected"; s.Connected = false })
+ }

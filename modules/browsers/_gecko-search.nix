@@ -79,7 +79,7 @@ _: {
     "accessibility.typeaheadfind.flashBar" = 0;
 
     "browser.newtabpage.activity-stream.showSearch" = false;
-    "browser.search.serpEventTelemetryCategorization.regionEnabled" = false;
+    "browser.search.serpEventTelemetryCategorization.enabled" = false;
 
     # Disable Firefox Suggest (quicksuggest); keep engine suggestions working.
     "browser.urlbar.quicksuggest.enabled" = false;

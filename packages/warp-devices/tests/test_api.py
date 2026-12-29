@@ -241,6 +241,17 @@ class EnvelopeShapeTest(unittest.TestCase):
         self.assertEqual(caught.exception.status, 404)
         self.assertEqual(sleeps, [])
 
+    def test_non_200_with_success_envelope_is_final(self) -> None:
+        """A non-200 claiming success with a result list is final and keeps its status."""
+        for status in (201, 401, 403, 404):
+            with self.subTest(status=status):
+                sleeps: list[float] = []
+                transport = FakeTransport(ok(GOOD, status), ok(GOOD))
+                with self.assertRaises(ApiError) as caught:
+                    client(transport, sleeps).get("devices", {})
+                self.assertEqual(caught.exception.status, status)
+                self.assertEqual((len(transport.requests), sleeps), (1, []))
+
 
 class CertificateTest(unittest.TestCase):
     """A failed certificate check is final; retrying cannot change the certificate."""

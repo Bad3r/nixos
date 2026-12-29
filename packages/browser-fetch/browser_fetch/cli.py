@@ -8,6 +8,7 @@ import contextlib
 import fcntl
 import ipaddress
 import json
+import math
 import os
 import shutil
 import signal
@@ -40,6 +41,18 @@ ORPHAN_SECONDS = 60
 LOGIN = "login"
 LOGIN_URL = "https://kagi.com/signin"
 LOCAL_ADDRESSES = "local-addresses"
+
+
+def _positive_seconds(raw: str) -> float:
+    try:
+        value = float(raw)
+    except ValueError:
+        msg = f"invalid float value: {raw!r}"
+        raise argparse.ArgumentTypeError(msg) from None
+    if not math.isfinite(value) or value <= 0:
+        msg = "must be a positive finite number"
+        raise argparse.ArgumentTypeError(msg)
+    return value
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -106,7 +119,7 @@ def _parser() -> argparse.ArgumentParser:
         help="with --public-only, a local address to take anyway; repeatable",
     )
     parser.add_argument(
-        "--deadline", type=float, default=240.0, help="seconds the whole fetch may take"
+        "--deadline", type=_positive_seconds, default=240.0, help="seconds the whole fetch may take"
     )
     parser.add_argument(
         "--save-dir",

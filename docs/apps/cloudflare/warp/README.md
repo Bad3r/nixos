@@ -11,7 +11,8 @@ No browser login happens on the host: sops-nix renders the team name, the token,
   `warp-svc` opens its policy file without following symlinks, which rules out a link into `/run/secrets`.
 - A changed token or mode restarts `warp-svc` through the template's restart hook.
 - The client starts Connected after install and after every boot; a manual `warp-cli disconnect` holds until the next boot.
-- In `warp` mode systemd-resolved sends every lookup to the client's local DNS proxy while the `CloudflareWARP` tunnel exists, and to the link servers once it is gone.
+- In `warp` mode systemd-resolved sends lookups to the client's local DNS proxy while the `CloudflareWARP` tunnel exists, and to the link servers once it is gone.
+  Names on [the host's block list](../../../networking/blocked-domains-dns.md) are the exception: systemd-resolved refuses them itself.
   With `services.resolved.enable` off, `cloudflare-warp-dns.service` does not exist and the host resolves through the `/etc/resolv.conf` that `warp-svc` writes.
 - The tunnel protocol comes from the host's device profile, not from the module, and `warp-cli --accept-tos settings` prints it.
 - The upstream inbound UDP opening stays off, since the client only dials out.

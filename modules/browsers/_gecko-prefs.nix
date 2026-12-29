@@ -101,7 +101,13 @@ in
       # without it the per-category `_v2` prefs below are inert because
       # Firefox short-circuits the shutdown sanitizer. The `_v2.*` namespace
       # is what modern Firefox (128+) reads; the legacy v1 keys are no-ops.
+      # Mark the v3 migration complete so Firefox's one-time
+      # `Sanitizer.maybeMigratePrefs` does not copy legacy
+      # `privacy.clearOnShutdown.history` (true by default) over
+      # `browsingHistoryAndDownloads` on first shutdown (LibreWolf sets this
+      # in `librewolf.cfg`, Firefox does not).
       "privacy.sanitize.sanitizeOnShutdown" = true;
+      "privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3" = true;
       "privacy.clearOnShutdown_v2.cookiesAndStorage" = true;
       "privacy.clearOnShutdown_v2.formdata" = true;
       "privacy.clearOnShutdown_v2.browsingHistoryAndDownloads" = false;

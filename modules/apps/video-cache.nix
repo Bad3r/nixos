@@ -299,6 +299,156 @@ in
               fi
             done
 
+            # 5. Duration parsing handles zero-padded values in base 10.
+            duration_fixture="$PWD/duration-fixture"
+            mkdir -p "$duration_fixture/.cache"
+            : >"$duration_fixture/nine.mp4"
+            : >"$duration_fixture/ten.mp4"
+            duration_cache="$duration_fixture/.cache/video-durations.tsv"
+            printf '540\t%s/nine.mp4\n600\t%s/ten.mp4\n' \
+              "$duration_fixture" "$duration_fixture" >"$duration_cache"
+            duration_playlist() {
+              "$subject" --path "$duration_fixture" "$@" --quiet \
+                | sed "s|^$duration_fixture/||"
+            }
+
+            printf '%s\n' 'nine.mp4' 'ten.mp4' >duration-both
+            printf '%s\n' 'ten.mp4' >duration-ten
+
+            duration_playlist -d 08m >actual-d-08m
+            if ! diff -u duration-both actual-d-08m; then
+              echo "-d 08m did not match nine.mp4 and ten.mp4" >&2
+              exit 1
+            fi
+            duration_playlist -d 010m >actual-d-010m
+            if ! diff -u duration-ten actual-d-010m; then
+              echo "-d 010m did not parse as 600 seconds" >&2
+              exit 1
+            fi
+            duration_playlist -d :010m >actual-d-max-010m
+            if ! diff -u duration-both actual-d-max-010m; then
+              echo "-d :010m did not parse as 600 seconds" >&2
+              exit 1
+            fi
+            if duration_playlist -d 08h >actual-d-08h.out 2>actual-d-08h.err; then
+              echo "-d 08h unexpectedly matched a video" >&2
+              exit 1
+            fi
+            if grep -Fq "value too great for base" actual-d-08h.err \
+              || ! grep -Fq "No videos matched." actual-d-08h.err; then
+              echo "-d 08h failed with an unexpected error" >&2
+              cat actual-d-08h.err >&2
+              exit 1
+            fi
+            duration_playlist -d 010s >actual-d-010s
+            if ! diff -u duration-both actual-d-010s; then
+              echo "-d 010s did not match nine.mp4 and ten.mp4" >&2
+              exit 1
+            fi
+            if duration_playlist -d 9223372036854775808 \
+              >actual-d-i64.out 2>actual-d-i64.err; then
+              echo "-d 9223372036854775808 unexpectedly matched a video" >&2
+              exit 1
+            fi
+            if ! grep -Fq "No videos matched." actual-d-i64.err; then
+              echo "-d 9223372036854775808 failed with an unexpected error" >&2
+              cat actual-d-i64.err >&2
+              exit 1
+            fi
+            duration_playlist -d :9223372036854775808 >actual-d-max-i64
+            if ! diff -u duration-both actual-d-max-i64; then
+              echo "-d :9223372036854775808 did not match nine.mp4 and ten.mp4" >&2
+              exit 1
+            fi
+            if duration_playlist -d 18446744073709551616 \
+              >actual-d-u64.out 2>actual-d-u64.err; then
+              echo "-d 18446744073709551616 unexpectedly matched a video" >&2
+              exit 1
+            fi
+            if ! grep -Fq "No videos matched." actual-d-u64.err; then
+              echo "-d 18446744073709551616 failed with an unexpected error" >&2
+              cat actual-d-u64.err >&2
+              exit 1
+            fi
+            # Both products exceed 64 bits, and the first would wrap to a negative number.
+            for huge in 153722867280912931m 9999999999999999999h; do
+              if duration_playlist -d "$huge" >actual-d-huge.out 2>actual-d-huge.err; then
+                echo "-d $huge unexpectedly matched a video" >&2
+                exit 1
+              fi
+              if ! grep -Fq "No videos matched." actual-d-huge.err; then
+                echo "-d $huge failed with an unexpected error" >&2
+                cat actual-d-huge.err >&2
+                exit 1
+              fi
+              duration_playlist -d ":$huge" >actual-d-max-huge
+              if ! diff -u duration-both actual-d-max-huge; then
+                echo "-d :$huge did not match nine.mp4 and ten.mp4" >&2
+                exit 1
+              fi
+            done
+            (
+              export LOCALE_ARCHIVE=${checkLocales}/lib/locale/locale-archive
+              export LC_ALL=en_US.UTF-8
+              for bad_dur in '٠٨m' '²'; do
+                if duration_playlist -d "$bad_dur" \
+                  >actual-d-locale.out 2>actual-d-locale.err; then
+                  echo "-d $bad_dur unexpectedly succeeded under en_US.UTF-8" >&2
+                  exit 1
+                fi
+                if ! grep -Fq "invalid duration '$bad_dur'" actual-d-locale.err; then
+                  echo "-d $bad_dur failed with an unexpected error under en_US.UTF-8" >&2
+                  cat actual-d-locale.err >&2
+                  exit 1
+                fi
+              done
+            )
+
+            # 6. Empty duration ranges are rejected and repeated -d resets bounds.
+            if duration_playlist -d : >actual-d-colon.out 2>actual-d-colon.err; then
+              echo "-d : unexpectedly succeeded" >&2
+              exit 1
+            fi
+            if ! grep -Fq "invalid duration range" actual-d-colon.err; then
+              echo "-d : failed with an unexpected error" >&2
+              cat actual-d-colon.err >&2
+              exit 1
+            fi
+            duration_playlist -d 15m -d :10m >actual-d-reset-min
+            if ! diff -u duration-both actual-d-reset-min; then
+              echo "-d 15m -d :10m kept the previous lower bound" >&2
+              exit 1
+            fi
+            duration_playlist -d 1m:5m -d 10m >actual-d-reset-max
+            if ! diff -u duration-ten actual-d-reset-max; then
+              echo "-d 1m:5m -d 10m kept the previous upper bound" >&2
+              exit 1
+            fi
+
+            # 7. Missing option values and explicit empty paths fail cleanly.
+            for flag in -p --path -d --duration; do
+              if "$subject" "$flag" >missing-flag.out 2>missing-flag.err; then
+                echo "$flag without a value unexpectedly succeeded" >&2
+                exit 1
+              fi
+              if grep -Fq "unbound variable" missing-flag.err \
+                || ! grep -Fq -- "$flag" missing-flag.err; then
+                echo "$flag without a value failed with an unexpected error" >&2
+                cat missing-flag.err >&2
+                exit 1
+              fi
+            done
+            if VID_DIR="$duration_fixture" "$subject" -p "" --quiet \
+              >empty-path.out 2>empty-path.err; then
+              echo "-p \"\" unexpectedly fell back to VID_DIR" >&2
+              exit 1
+            fi
+            if ! grep -Fq "Directory does not exist" empty-path.err; then
+              echo "-p \"\" failed with an unexpected error" >&2
+              cat empty-path.err >&2
+              exit 1
+            fi
+
             touch "$out"
           '';
     };

@@ -263,15 +263,9 @@ def load_env_file(path: str) -> dict[str, str]:
                 m = _DOTENV_RE.match(line)
                 if not m:
                     continue
-                key, raw_value = m.group(1), m.group(2)
-                stripped_value = raw_value.strip()
-                if (stripped_value.startswith('"') and stripped_value.endswith('"')) or (
-                    stripped_value.startswith("'") and stripped_value.endswith("'")
-                ):
-                    value = stripped_value[1:-1]
-                else:
-                    value = stripped_value
-                env[key] = value
+                # As in the backup units, quotes stay and only a passphrase keeps outer blanks.
+                key, value = m.group(1), m.group(2)
+                env[key] = value if key == "DUPLICATI_PASSPHRASE" else value.strip(" \t")
     finally:
         if fd != -1:
             os.close(fd)
@@ -414,22 +408,31 @@ def _short_hostname() -> str:
     return os.uname().nodename.split(".", 1)[0]
 
 
+_ENDPOINT_URL_RE = re.compile(
+    r"(?:https?://)?(\[[0-9A-F:.]+\](?::[0-9]+)?|[^\]\[\s\\&@:/?#]+(?::[0-9]+)?)(?:[/?#].*)?\Z",
+    re.IGNORECASE | re.ASCII,
+)
+
+
 def _resolve_endpoint_url(env: dict[str, str]) -> str | None:
     """Return the endpoint that the backup units write to.
 
     Priority: ``R2_S3_ENDPOINT`` hostname -> the host derived from
-    ``R2_ACCOUNT_ID`` -> ``R2_S3_ENDPOINT_URL``. Returns None only when none of
-    the three are set, in which case the caller surfaces a missing-credential
-    error.
+    ``R2_ACCOUNT_ID`` -> ``R2_S3_ENDPOINT_URL`` -> ``AWS_ENDPOINT_URL``. Returns
+    None when all four are unset or blank, or when the URL names no valid host,
+    in which case the caller surfaces a missing-credential error.
     """
-    host = env.get("R2_S3_ENDPOINT")
+    host = env.get("R2_S3_ENDPOINT", "").strip()
     if host:
-        host = re.sub(r"^https?://", "", host.strip(), flags=re.IGNORECASE).rstrip("/")
+        host = re.sub(r"^https?://", "", host, flags=re.IGNORECASE).rstrip("/")
         return f"https://{host}"
-    account = env.get("R2_ACCOUNT_ID")
+    account = env.get("R2_ACCOUNT_ID", "").strip()
     if account:
         return f"https://{account}.r2.cloudflarestorage.com"
-    return env.get("R2_S3_ENDPOINT_URL") or None
+    url = env.get("R2_S3_ENDPOINT_URL", "").strip() or env.get("AWS_ENDPOINT_URL", "").strip()
+    # The units keep only the host and port of a URL and always use TLS.
+    match = _ENDPOINT_URL_RE.match(url)
+    return f"https://{match.group(1)}" if match else None
 
 
 def resolve_bucket_layout(
@@ -510,7 +513,7 @@ def build_source(
             name
             for name, val in (
                 (
-                    "R2_S3_ENDPOINT_URL or R2_S3_ENDPOINT or R2_ACCOUNT_ID",
+                    "a valid R2_S3_ENDPOINT, R2_ACCOUNT_ID, R2_S3_ENDPOINT_URL or AWS_ENDPOINT_URL",
                     layout.endpoint_url,
                 ),
                 ("AWS_ACCESS_KEY_ID", access),
@@ -1464,7 +1467,7 @@ def _resolve_passphrase(args: argparse.Namespace, env: dict[str, str]) -> str:
             )
         return val
     val = env.get("DUPLICATI_PASSPHRASE")
-    if not val:
+    if not val or not val.strip(" \t"):
         fail(
             "DUPLICATI_PASSPHRASE missing from env file; pass --passphrase-env to override",
             EXIT_USAGE,

@@ -114,9 +114,8 @@ Target attribute names are normalized into a slug used for unit names, the per-t
 A target `photos.old.` has the units `duplicati-r2-backup-photos-old.*` and the database `duplicati-r2-photos-old-.sqlite`.
 
 Use only ASCII letters, digits, `.`, `_` and `-` in a target name, and don't start it with `-`.
-The generated units do not quote it, so a name with a space is never backed up.
 
-Slugs collide deterministically: `bank/data` and `bank-data` both normalize to `bank-data`. Pick attribute names that already match the normalized form to keep manifest, units, and SQLite filenames identical.
+Two enabled targets whose names give the same unit name, such as `bank/data` and `bank-data`, or `photos.` and `photos`, stop the unit generator. Pick attribute names that already match the normalized form to keep manifest, units, and SQLite filenames identical.
 
 ## Bucket layout
 
@@ -146,5 +145,5 @@ Cut C (read-only FUSE mount) is not implemented; the `pkgs.duplicati-r2-tools.mo
 1. sops-nix decrypts `secrets/duplicati-r2.yaml` and (if `configFile` is set) `secrets/duplicati-config.json` during activation.
 2. Templates render `/etc/duplicati/r2.env`, its per-user copies and `/run/duplicati-r2/config.json`. The first and the last set `restartUnits = [ "duplicati-r2-generate-units.service" ]`, so any change triggers regeneration.
 3. `duplicati-r2-generate-units.service` runs once: cleans up old runtime units, parses the manifest, emits new backup and verify units for every enabled target with a valid `onCalendar`, then `systemctl daemon-reload`s and enables the timers with `--runtime`.
-4. Timers fire on schedule, calling `duplicati-r2-backup` (or `duplicati-r2-verify`), which sources the env file and shells out to `duplicati-cli`.
+4. Timers fire on schedule, calling `duplicati-r2-backup` (or `duplicati-r2-verify`), which reads each `KEY=value` line of the env file without shell quoting, stops on a line of another form, and shells out to `duplicati-cli`. Blanks around a value are dropped, except in the passphrase. A passphrase of only blanks counts as missing.
 5. `duplicati-cli` updates its per-target SQLite DB and uploads or verifies objects on R2.

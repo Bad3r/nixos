@@ -88,7 +88,9 @@ records including a leading tab in the cached path, cache mode preservation,
 and cleanup of successful and failed replacements. The check also exercises
 pruning of deleted and malformed records while retaining an unrelated
 literal-tab record. Surviving prune records are streamed through one
-cache-local temporary file before replacement. The locale assertion uses a
+cache-local temporary file before replacement. Further cases cover duration
+parsing, a repeated `-d`, which replaces the earlier range, missing option
+values, and an empty `-p`, which is an error. The locale assertion uses a
 one-locale glibc archive rather than realizing the full locale set. It stubs
 `ffprobe` and `mpv` through `callPackage`, so it builds neither, and it is the
 only place CI reaches this package's `writeShellApplication` shellcheck pass.

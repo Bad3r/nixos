@@ -10,12 +10,13 @@ import json
 import re
 import secrets
 import shutil
+import sys
 import tarfile
 import tempfile
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import IO, TYPE_CHECKING, Any, NoReturn, cast
 
 from sbx import journal
@@ -32,7 +33,7 @@ from sbx.agent import (
 from sbx.errors import SbxError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from sbx.model import Backend, ExecResult
 
@@ -48,6 +49,19 @@ NVRAM = "nvram.fd"
 TPM = "tpm"
 VARS = "VARS.fd"
 FILE_CHUNK = 1 << 20
+# Deeper trees could exhaust file descriptors when the host deletes them.
+MAX_DEPTH = 128
+# Bounds on the host memory that listing a guest archive takes.
+MAX_ENTRIES = 1_000_000
+MAX_NAMES = 512 << 20
+# All extension headers in front of one member, since tarfile holds them at once.
+MAX_EXTENSION = 1 << 20
+_EXTENSIONS = (
+    tarfile.XHDTYPE,
+    tarfile.SOLARIS_XHDTYPE,
+    tarfile.GNUTYPE_LONGNAME,
+    tarfile.GNUTYPE_LONGLINK,
+)
 AGENT_TIMEOUT = 60
 OPERATION_TIMEOUT = 600
 HYPERV = (
@@ -307,31 +321,49 @@ class _Upload:
         self._guest = guest
         self._handle = handle
         self._buffer = bytearray()
+        self._failed = False
+        self._closed = False
 
     def write(self, data: bytes) -> int:
+        if self._failed:
+            return len(data)
         self._buffer += data
         while len(self._buffer) >= FILE_CHUNK:
-            self._send(bytes(self._buffer[:FILE_CHUNK]))
+            chunk = bytes(self._buffer[:FILE_CHUNK])
             del self._buffer[:FILE_CHUNK]
+            self._send(chunk)
         return len(data)
 
+    def _fail(self) -> None:
+        self._failed = True
+        self._buffer.clear()
+
     def _send(self, data: bytes) -> None:
-        reply = reply_object(
-            self._guest.call(
+        try:
+            reply = reply_object(
+                self._guest.call(
+                    "guest-file-write",
+                    handle=self._handle,
+                    **{"buf-b64": base64.b64encode(data).decode()},
+                ),
                 "guest-file-write",
-                handle=self._handle,
-                **{"buf-b64": base64.b64encode(data).decode()},
-            ),
-            "guest-file-write",
-        )
-        if reply_int(reply.get("count"), "count") != len(data):
+            )
+            count = reply_int(reply.get("count"), "count")
+        except BaseException:
+            self._fail()
+            raise
+        if count != len(data):
+            self._fail()
             msg = "guest-file-write wrote less than it was sent"
             raise SbxError(msg, code="guest-command")
 
     def close(self) -> None:
         """Send the rest and close the guest file."""
+        if self._closed:
+            return
+        self._closed = True
         try:
-            if self._buffer:
+            if self._buffer and not self._failed:
                 self._send(bytes(self._buffer))
                 self._buffer.clear()
         except BaseException:
@@ -341,6 +373,17 @@ class _Upload:
             )
             raise
         self._guest.call("guest-file-close", handle=self._handle)
+
+    def abort(self) -> None:
+        """Discard buffered data and close the guest file without hiding the active error."""
+        if self._closed:
+            return
+        self._closed = True
+        self._fail()
+        cleanup(
+            lambda: self._guest.call("guest-file-close", handle=self._handle),
+            "close the guest archive",
+        )
 
 
 def _staging() -> str:
@@ -358,14 +401,49 @@ def copy_in(guest: Guest, source: Path, destination: str) -> str:
             with tarfile.open(
                 fileobj=cast("IO[bytes]", upload), mode="w|", dereference=True
             ) as tar:
-                tar.add(source, arcname=source.name)
-        finally:
-            upload.close()
+                try:
+                    tar.add(source, arcname=source.name)
+                except BaseException:
+                    # Abort before TarFile.__exit__ flushes _Stream.buf into upload.write().
+                    upload.abort()
+                    raise
+        except BaseException:
+            upload.abort()
+            raise
+        upload.close()
     except BaseException:
         cleanup(lambda: guest.powershell(REMOVE, {"path": archive}), f"remove {archive}")
         raise
     guest.powershell(EXTRACT, {"archive": archive, "destination": str(target)})
     return str(target)
+
+
+class _Member(tarfile.TarInfo):
+    """A member refused before tarfile reads more of its headers than fits in memory.
+
+    tarfile calls these methods for every header; its public frombuf is never called.
+    """
+
+    def _proc_member(self, archive: tarfile.TarFile) -> tarfile.TarInfo:
+        if self.type == tarfile.XGLTYPE:
+            # tarfile copies its records into every later member, and Windows tar writes none.
+            msg = "a global extension header"
+            raise tarfile.ReadError(msg)
+        if self.type == tarfile.GNUTYPE_SPARSE:
+            _not_plain(self.name)
+        # The archive's offset stays at a member's first extension header until its data is found.
+        held = self.offset - archive.offset + self.size
+        if self.type in _EXTENSIONS and not (self.size >= 0 and held <= MAX_EXTENSION):
+            msg = f"extension headers of {held} bytes"
+            raise tarfile.ReadError(msg)
+        # typeshed does not list this method, which tarfile documents as the one to override.
+        return cast("tarfile.TarInfo", super()._proc_member(archive))  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+
+    def _proc_gnusparse_10(
+        self, member: tarfile.TarInfo, headers: dict[str, str], _archive: tarfile.TarFile
+    ) -> NoReturn:
+        # This format keeps a map of any length in the member's data.
+        _not_plain(headers.get("GNU.sparse.name", member.name))
 
 
 def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) -> None:
@@ -382,11 +460,36 @@ def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) ->
             raise
         guest.powershell(REMOVE, {"path": archive})
         local.seek(0)
-        with tarfile.open(fileobj=local, mode="r:") as tar:
-            members = tar.getmembers()
-            # The archive stays on disk while it is extracted, so its size counts too.
-            _check_members(members, source.name, budget - size, stage.stat().st_blksize)
-            tar.extractall(stage, members=members, filter="data")
+        try:
+            with tarfile.open(fileobj=local, mode="r:", tarinfo=_Member) as tar:
+                # The archive stays on disk while it is extracted, so its size counts too.
+                members = _check_members(tar, source.name, budget - size, stage.stat().st_blksize)
+                # tarfile takes a damaged header after the first member for the archive's end.
+                local.seek(tar.offset)
+                if local.read(tarfile.BLOCKSIZE) != bytes(tarfile.BLOCKSIZE):
+                    msg = "it is damaged or cut short"
+                    raise tarfile.ReadError(msg)
+                tar.extractall(stage, members=members, filter="data")
+        except (
+            tarfile.TarError,
+            ValueError,
+            OverflowError,
+            IndexError,
+            RecursionError,
+            MemoryError,
+        ) as error:
+            msg = f"the guest archive is invalid: {error}"
+            raise SbxError(msg, code="agent-reply") from error
+
+
+def _too_many() -> NoReturn:
+    msg = f"the guest archive holds more than {MAX_ENTRIES} entries"
+    raise SbxError(msg, code="agent-reply")
+
+
+def _not_plain(name: str) -> NoReturn:
+    msg = f"{name!r} is not a plain file or directory"
+    raise SbxError(msg, code="path-denied")
 
 
 def _over_budget(budget: int) -> NoReturn:
@@ -402,16 +505,61 @@ def cleanup(step: Callable[[], object], what: str) -> None:
         journal.record(f"cannot {what}: {error}", code="cleanup-failed")
 
 
-def _check_members(members: list[tarfile.TarInfo], leaf: str, room: int, block: int) -> None:
+def _new_parents(charged: dict[tuple[int, str], int], parts: tuple[str, ...]) -> int:
+    """Add a path to charged; return how many of its parent directories were not in it.
+
+    A path is kept as its parent's number and its last part, which stays small at any depth.
+    """
+    new = 0
+    parent = 0
+    for depth, part in enumerate(parts, 1):
+        number = charged.get((parent, part))
+        if number is None:
+            number = charged[parent, part] = len(charged) + 1
+            new += depth < len(parts)
+        parent = number
+    return new
+
+
+def _check_members(
+    archive: Iterable[tarfile.TarInfo], leaf: str, room: int, block: int
+) -> list[tarfile.TarInfo]:
+    """Check each member as it is read, so a refused archive is not listed any further."""
+    members: list[tarfile.TarInfo] = []
     total = 0
-    for member in members:
-        if member.name != leaf and not member.name.startswith(f"{leaf}/"):
+    names = 0
+    charged: dict[tuple[int, str], int] = {}
+    for member in archive:
+        parts = PurePosixPath(member.name).parts
+        if member.name.startswith("/") or not parts or parts[0] != leaf or ".." in parts:
             msg = f"the guest archive holds {member.name!r} outside {leaf!r}"
             raise SbxError(msg, code="path-denied")
+        if len(parts) > MAX_DEPTH:
+            msg = f"the guest archive nests deeper than {MAX_DEPTH} levels"
+            raise SbxError(msg, code="agent-reply")
         if not (member.isreg() or member.isdir()) or member.issparse():
-            msg = f"{member.name!r} is not a plain file or directory"
-            raise SbxError(msg, code="path-denied")
+            _not_plain(member.name)
+        if member.size < 0:
+            msg = f"the guest archive holds a negative size for {member.name!r}"
+            raise SbxError(msg, code="agent-reply")
         # Allocation rounds up to whole blocks, and every entry costs at least one more.
         total += -(-member.size // block) * block + block
-    if total > room:
-        _over_budget(room)
+        # Extraction also creates parent directories the archive does not list.
+        total += _new_parents(charged, parts) * block
+        if total > room:
+            _over_budget(room)
+        # Extraction ignores these, and an extension header can make each one large.
+        member.pax_headers = {}
+        member.linkname = member.uname = member.gname = ""
+        member.uid = member.gid = 0
+        members.append(member)
+        if max(len(members), len(charged)) > MAX_ENTRIES:
+            _too_many()
+        names += sys.getsizeof(member.name)
+        if names > MAX_NAMES:
+            msg = f"the names in the guest archive take more than {MAX_NAMES >> 20}M"
+            raise SbxError(msg, code="agent-reply")
+    if not members:
+        msg = f"the guest archive holds no {leaf!r}"
+        raise SbxError(msg, code="agent-reply")
+    return members

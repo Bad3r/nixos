@@ -280,23 +280,70 @@ let
           flock 9
         fi
 
-        # shellcheck disable=SC1090
-        . "$env_file"
+        _duplicati_trim_ws() {
+          local LC_ALL=C
+          local raw=$1
+          raw="''${raw#"''${raw%%[^ $'\t']*}"}"
+          raw="''${raw%"''${raw##*[^ $'\t']}"}"
+          printf '%s' "$raw"
+        }
+
+        # sops.templates renders raw KEY=value lines without shell quoting, so
+        # sourcing the file would expand $, strip \, fail on quotes, or execute
+        # metacharacters in passphrases. Match under LC_ALL=C so UTF-8 locales
+        # cannot widen [A-Za-z] or [[:space:]] to non-ASCII characters.
+        _duplicati_env_match() {
+          local LC_ALL=C
+          [[ "$1" =~ ^[[:space:]]*(#.*)?$ ]] && return 2
+          if [[ "$1" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+            _duplicati_env_export="''${BASH_REMATCH[1]}"
+            _duplicati_env_key="''${BASH_REMATCH[2]}"
+            _duplicati_env_val="''${BASH_REMATCH[3]}"
+            # Only a passphrase can hold outer blanks on purpose.
+            if [ "$_duplicati_env_key" != DUPLICATI_PASSPHRASE ]; then
+              _duplicati_env_val=$(_duplicati_trim_ws "$_duplicati_env_val")
+            fi
+            return 0
+          fi
+          return 1
+        }
+        while IFS= read -r _duplicati_env_line || [ -n "$_duplicati_env_line" ]; do
+          _duplicati_env_line="''${_duplicati_env_line%$'\r'}"
+          _duplicati_env_rc=0
+          _duplicati_env_match "$_duplicati_env_line" || _duplicati_env_rc=$?
+          if [ "$_duplicati_env_rc" -eq 2 ]; then
+            continue
+          elif [ "$_duplicati_env_rc" -eq 0 ]; then
+            if [ -n "$_duplicati_env_export" ]; then
+              export -- "$_duplicati_env_key=$_duplicati_env_val"
+            else
+              printf -v "$_duplicati_env_key" '%s' "$_duplicati_env_val"
+            fi
+          else
+            echo "Duplicati R2: malformed line in environment file $env_file" >&2
+            exit 1
+          fi
+        done <"$env_file"
 
         if [ -z "''${AWS_ACCESS_KEY_ID:-}" ] || [ -z "''${AWS_SECRET_ACCESS_KEY:-}" ]; then
           echo "Duplicati R2: AWS credentials missing" >&2
           exit 1
         fi
 
-        endpoint_host="''${R2_S3_ENDPOINT:-}"
-        if [ -z "$endpoint_host" ] && [ -n "''${R2_ACCOUNT_ID:-}" ]; then
-          endpoint_host="''${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+        endpoint_host=$(_duplicati_trim_ws "''${R2_S3_ENDPOINT:-}")
+        r2_account_id=$(_duplicati_trim_ws "''${R2_ACCOUNT_ID:-}")
+        if [ -z "$endpoint_host" ] && [ -n "$r2_account_id" ]; then
+          endpoint_host="$r2_account_id.r2.cloudflarestorage.com"
         fi
 
-        if [ -n "''${R2_S3_ENDPOINT_URL:-}" ]; then
-          export AWS_ENDPOINT_URL="''${R2_S3_ENDPOINT_URL}"
+        trimmed_endpoint_url=$(_duplicati_trim_ws "''${R2_S3_ENDPOINT_URL:-}")
+        if [ -n "$trimmed_endpoint_url" ]; then
+          export AWS_ENDPOINT_URL="$trimmed_endpoint_url"
         elif [ -n "$endpoint_host" ]; then
           export AWS_ENDPOINT_URL="https://$endpoint_host"
+        elif [ -n "''${AWS_ENDPOINT_URL:-}" ] && [[ ''${AWS_ENDPOINT_URL@a} == *x* ]]; then
+          trimmed_aws_endpoint_url=$(_duplicati_trim_ws "$AWS_ENDPOINT_URL")
+          export AWS_ENDPOINT_URL="$trimmed_aws_endpoint_url"
         fi
 
         export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
@@ -315,14 +362,36 @@ let
 
         encoded_subpath=$(jq -nr --arg s "$dest_subpath" '$s | @uri')
 
-        server_param=""
-        if [ -n "$endpoint_host" ]; then
-          server_param="&s3-server-name=$endpoint_host"
+        _duplicati_extract_endpoint_host() {
+          local LC_ALL=C
+          local raw
+          raw=$(_duplicati_trim_ws "$1")
+          # Strip http(s):// case-insensitively, reject other schemes, drop path,
+          # query, and fragment suffixes, and accept only host[:port] or [ipv6][:port].
+          if [[ "$raw" =~ ^[Hh][Tt][Tt][Pp][Ss]?://(.*)$ ]]; then
+            raw="''${BASH_REMATCH[1]}"
+          elif [[ "$raw" =~ ^[A-Za-z0-9+.-]*:// ]]; then
+            return 0
+          fi
+          raw="''${raw%%[/?#]*}"
+          if [[ "$raw" =~ ^\[[0-9A-Fa-f:.]+\](:[0-9]+)?$ || "$raw" =~ ^[^][[:space:]\&@:/]+(:[0-9]+)?$ ]]; then
+            printf '%s' "$raw"
+          fi
+        }
+
+        server_host="$endpoint_host"
+        if [ -z "$server_host" ]; then
+          server_host=$(_duplicati_extract_endpoint_host "''${trimmed_endpoint_url:-''${AWS_ENDPOINT_URL:-}}")
         fi
+        if [ -z "$server_host" ]; then
+          echo "Duplicati R2: R2 endpoint missing" >&2
+          exit 1
+        fi
+        server_param="&s3-server-name=$server_host"
 
         dest="s3://$bucket/$hostname/$encoded_subpath?use-ssl=true&s3-ext-disablehostprefixinjection=true&s3-disable-chunk-encoding=true&s3-client=minio''${server_param}"
 
-        if [ -z "''${DUPLICATI_PASSPHRASE:-}" ]; then
+        if [ -z "$(_duplicati_trim_ws "''${DUPLICATI_PASSPHRASE:-}")" ]; then
           echo "Duplicati R2: DUPLICATI_PASSPHRASE missing from environment" >&2
           exit 1
         fi
@@ -464,6 +533,53 @@ let
                       shopt -u nullglob
                     }
 
+                    fail_generation() {
+                      cleanup_units 'duplicati-r2-backup-*.service'
+                      cleanup_units 'duplicati-r2-backup-*.timer'
+                      cleanup_units 'duplicati-r2-verify-*.service'
+                      cleanup_units 'duplicati-r2-verify-*.timer'
+                      systemctl daemon-reload
+                      echo "$1" >&2
+                      exit 1
+                    }
+
+                    # Append a sentinel so command substitution preserves trailing newlines.
+                    jq_raw_field() {
+                      local expr="$1"
+                      shift
+                      jq -j "($expr) // \"\" | tostring | . + \"x\"" "$@"
+                    }
+
+                    reject_newlines() {
+                      local field="$1"
+                      local value="$2"
+                      if [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+                        fail_generation "duplicati-r2 generator: $field contains a newline"
+                      fi
+                    }
+
+                    # A trailing backslash in OnCalendar= makes systemd join the next line.
+                    reject_trailing_backslash() {
+                      local field="$1"
+                      local value="$2"
+                      if [[ "$value" == *\\ ]]; then
+                        fail_generation "duplicati-r2 generator: $field ends with a backslash"
+                      fi
+                    }
+
+                    escape_systemd_specifiers() {
+                      printf '%s' "''${1//%/%%}"
+                    }
+
+                    systemd_env_line() {
+                      local key="$1"
+                      local value="$2"
+                      value="''${value//\\/\\\\}"
+                      value="''${value//\"/\\\"}"
+                      value="''${value//%/%%}"
+                      printf 'Environment="%s=%s"\n' "$key" "$value"
+                    }
+
                     cleanup_units 'duplicati-r2-backup-*.service'
                     cleanup_units 'duplicati-r2-backup-*.timer'
                     cleanup_units 'duplicati-r2-verify-*.service'
@@ -477,64 +593,94 @@ let
 
                     mapfile -t entries < <(jq -r '.targets // {} | to_entries[] | @base64' "$config_dest")
 
-                    bucket=$(jq -r '.bucket // empty' "$config_dest")
+                    bucket=$(jq_raw_field '.bucket' "$config_dest")
+                    bucket="''${bucket%x}"
                     if [ -z "$bucket" ] || [ "$bucket" = "null" ]; then
                       bucket="$default_bucket"
                     fi
 
-                    state_dir=$(jq -r '.stateDir // empty' "$config_dest")
+                    state_dir=$(jq_raw_field '.stateDir' "$config_dest")
+                    state_dir="''${state_dir%x}"
                     if [ -z "$state_dir" ] || [ "$state_dir" = "null" ]; then
                       state_dir="$default_state_dir"
                     fi
 
-                    mkdir -p "$state_dir"
-
-                    env_file=$(jq -r '.environmentFile // empty' "$config_dest")
+                    env_file=$(jq_raw_field '.environmentFile' "$config_dest")
+                    env_file="''${env_file%x}"
                     if [ -z "$env_file" ] || [ "$env_file" = "null" ]; then
                       env_file="$default_env_file"
                     fi
 
-                    manifest_hostname=$(jq -r '.hostname // empty' "$config_dest")
+                    manifest_hostname=$(jq_raw_field '.hostname' "$config_dest")
+                    manifest_hostname="''${manifest_hostname%x}"
                     if [ -z "$manifest_hostname" ] || [ "$manifest_hostname" = "null" ]; then
                       manifest_hostname=""
                     fi
 
-                    verify_oncalendar=$(jq -r '.verify.onCalendar // empty' "$config_dest")
-                    verify_samples=$(jq -r '.verify.samples // empty' "$config_dest")
+                    verify_oncalendar=$(jq_raw_field '.verify.onCalendar' "$config_dest")
+                    verify_oncalendar="''${verify_oncalendar%x}"
+                    verify_samples=$(jq_raw_field '.verify.samples' "$config_dest")
+                    verify_samples="''${verify_samples%x}"
                     if [ -z "$verify_samples" ] || [ "$verify_samples" = "null" ]; then
                       verify_samples="$verify_samples_default"
                     fi
 
+                    reject_newlines "config path" "$config_dest"
+                    reject_newlines "bucket" "$bucket"
+                    reject_newlines "stateDir" "$state_dir"
+                    reject_newlines "environmentFile" "$env_file"
+                    reject_newlines "hostname" "$manifest_hostname"
+                    reject_newlines "verify.onCalendar" "$verify_oncalendar"
+                    reject_newlines "verify.samples" "$verify_samples"
+                    reject_trailing_backslash "verify.onCalendar" "$verify_oncalendar"
+
+                    mkdir -p "$state_dir"
+
+                    declare -A seen_slugs=()
                     backup_timers=()
                     verify_timers=()
 
           for encoded in "''${entries[@]}"; do
             entry=$(echo "$encoded" | base64 --decode)
-            slug=$(echo "$entry" | jq -r '.key')
+            slug=$(jq_raw_field '.key' <<<"$entry")
+            slug="''${slug%x}"
             enable=$(echo "$entry" | jq -r '.value.enable')
             if [ "$enable" = "false" ]; then
               echo "duplicati-r2 generator: target $slug disabled, skipping" >&2
               continue
             fi
-            schedule=$(echo "$entry" | jq -r '.value.onCalendar // .value.schedule // empty')
+            reject_newlines "target key" "$slug"
+            schedule=$(jq_raw_field '.value.onCalendar // .value.schedule' <<<"$entry")
+            schedule="''${schedule%x}"
+            reject_newlines "target $slug onCalendar" "$schedule"
+            reject_trailing_backslash "target $slug onCalendar" "$schedule"
             [ -n "$schedule" ] || {
               echo "duplicati-r2 generator: target $slug missing onCalendar" >&2
               continue
             }
 
-            slug_safe=$(printf '%s' "$slug" | tr -c 'A-Za-z0-9_-' '-')
+            # Match targetSetup/repair/restore/duplicati-r2-tools character-wise gsub so
+            # multibyte characters collapse identically and db_slug collisions cannot
+            # slip past the unit-slug collision check.
+            slug_safe=$(jq -nr --arg s "$slug" '$s | gsub("[^A-Za-z0-9_\\-]"; "-")')
             while [ "''${slug_safe#-}" != "$slug_safe" ]; do slug_safe="''${slug_safe#-}"; done
             while [ "''${slug_safe%-}" != "$slug_safe" ]; do slug_safe="''${slug_safe%-}"; done
             if [ -z "$slug_safe" ]; then
               slug_safe="target"
             fi
+            if [ -n "''${seen_slugs[$slug_safe]+x}" ]; then
+              prev_slug="''${seen_slugs[$slug_safe]}"
+              fail_generation "duplicati-r2 generator: targets '$prev_slug' and '$slug' collide on unit slug '$slug_safe'"
+            fi
+            seen_slugs[$slug_safe]="$slug"
 
+            slug_desc=$(escape_systemd_specifiers "$slug")
             service="duplicati-r2-backup-$slug_safe.service"
             timer="duplicati-r2-backup-$slug_safe.timer"
 
                       cat > "$unit_dir/$service" <<EOF
           [Unit]
-          Description=Duplicati R2 backup ($slug)
+          Description=Duplicati R2 backup ($slug_desc)
           After=${generatedUnitAfter}${generatedUnitRequiresLine}
           Wants=network-online.target
           StartLimitBurst=3
@@ -544,18 +690,18 @@ let
           Type=oneshot
           Restart=on-failure
           RestartSec=10m
-          Environment=DUPLICATI_R2_CONFIG=$config_dest
-          Environment=DUPLICATI_R2_TARGET=$slug
-          Environment=DUPLICATI_R2_DEFAULT_BUCKET=$bucket
-          Environment=DUPLICATI_R2_DEFAULT_STATE_DIR=$state_dir
-          Environment=DUPLICATI_R2_DEFAULT_ENV_FILE=$env_file
-          $(if [ -n "$manifest_hostname" ]; then echo "Environment=DEFAULT_HOSTNAME=$manifest_hostname"; fi)
+          $(systemd_env_line DUPLICATI_R2_CONFIG "$config_dest")
+          $(systemd_env_line DUPLICATI_R2_TARGET "$slug")
+          $(systemd_env_line DUPLICATI_R2_DEFAULT_BUCKET "$bucket")
+          $(systemd_env_line DUPLICATI_R2_DEFAULT_STATE_DIR "$state_dir")
+          $(systemd_env_line DUPLICATI_R2_DEFAULT_ENV_FILE "$env_file")
+          $(if [ -n "$manifest_hostname" ]; then systemd_env_line DEFAULT_HOSTNAME "$manifest_hostname"; fi)
           ExecStart=$backup_exec
           EOF
 
                       cat > "$unit_dir/$timer" <<EOF
           [Unit]
-          Description=Schedule Duplicati R2 backup ($slug)
+          Description=Schedule Duplicati R2 backup ($slug_desc)
 
           [Timer]
           OnCalendar=$schedule
@@ -574,25 +720,25 @@ let
 
                         cat > "$unit_dir/$verify_service" <<EOF
           [Unit]
-          Description=Duplicati R2 verification ($slug)
+          Description=Duplicati R2 verification ($slug_desc)
           After=${generatedUnitAfter}${generatedUnitRequiresLine}
           Wants=network-online.target
 
           [Service]
           Type=oneshot
-          Environment=DUPLICATI_R2_CONFIG=$config_dest
-          Environment=DUPLICATI_R2_TARGET=$slug
-          Environment=DUPLICATI_R2_DEFAULT_BUCKET=$bucket
-          Environment=DUPLICATI_R2_DEFAULT_STATE_DIR=$state_dir
-          Environment=DUPLICATI_R2_DEFAULT_ENV_FILE=$env_file
-          Environment=DUPLICATI_R2_VERIFY_SAMPLES=$verify_samples
-          $(if [ -n "$manifest_hostname" ]; then echo "Environment=DEFAULT_HOSTNAME=$manifest_hostname"; fi)
+          $(systemd_env_line DUPLICATI_R2_CONFIG "$config_dest")
+          $(systemd_env_line DUPLICATI_R2_TARGET "$slug")
+          $(systemd_env_line DUPLICATI_R2_DEFAULT_BUCKET "$bucket")
+          $(systemd_env_line DUPLICATI_R2_DEFAULT_STATE_DIR "$state_dir")
+          $(systemd_env_line DUPLICATI_R2_DEFAULT_ENV_FILE "$env_file")
+          $(systemd_env_line DUPLICATI_R2_VERIFY_SAMPLES "$verify_samples")
+          $(if [ -n "$manifest_hostname" ]; then systemd_env_line DEFAULT_HOSTNAME "$manifest_hostname"; fi)
           ExecStart=$verify_exec
           EOF
 
                         cat > "$unit_dir/$verify_timer" <<EOF
           [Unit]
-          Description=Schedule Duplicati R2 verification ($slug)
+          Description=Schedule Duplicati R2 verification ($slug_desc)
 
           [Timer]
           OnCalendar=$verify_oncalendar

@@ -3,7 +3,8 @@
 Two services publish documentation trees from mirrors after each successful [sync](local-mirrors-sync.md), each switched on under its own `programs.gitMirror` option.
 A tree lands beside its source mirror in a directory with a `-docs` suffix, and `current` in it is a symlink to the newest published revision.
 Each service holds the same lock as the sync job of its mirror, so neither service reads a checkout mid-sync.
-Each keeps the newest `maxRevisions` revisions and exits early when `current` already matches the source.
+Each keeps the newest `maxRevisions` revisions by modification time and exits early when `current` already matches the source.
+The Python publisher always keeps the revision it just published, which counts toward `maxRevisions`.
 
 Run a service and read its log, as the owner:
 

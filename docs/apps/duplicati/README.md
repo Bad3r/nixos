@@ -70,7 +70,8 @@ Upstream references: the [`duplicati/documentation`](https://github.com/duplicat
 For maintenance, run `scripts/duplicati-r2-repair.sh --help` and follow [recovery.md](recovery.md).
 An empty destination subpath uses the target key, matching scheduled backups.
 The destination endpoint uses `R2_S3_ENDPOINT`, then the host derived from `R2_ACCOUNT_ID`, even when `R2_S3_ENDPOINT_URL` is also set.
-Without either host source, the repair script accepts `R2_S3_ENDPOINT_URL` or `AWS_ENDPOINT_URL`; an unresolved endpoint aborts maintenance.
+Without either host source, backup, verify, repair, restore, and extract accept `R2_S3_ENDPOINT_URL` or `AWS_ENDPOINT_URL`.
+An unresolved endpoint aborts the operation.
 
 Manifest `extraArgs` must be an array of strings; missing or null means no extra arguments, and empty strings are skipped.
 List/purge omit direct inherited `--include` and `--exclude` options because Duplicati rejects backup filters for those operations.
