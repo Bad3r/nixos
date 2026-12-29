@@ -58,6 +58,7 @@ let
     "proton-vpn"
     "radicle-desktop"
     "radicle-node"
+    "scip-python"
     "searchfox-cli"
     "source-map-explorer"
     "spannercg"
