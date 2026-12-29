@@ -49,6 +49,11 @@ writeShellApplication {
         # not truncated by bash's signed 64-bit arithmetic.
         local trimmed="''${n#"''${n%%[!0]*}"}"
         n="''${trimmed:-0}"
+        # Cap minutes and hours at 15 digits, so that the multiplication fits
+        # 64 bits. No video is that long.
+        if [[ -n "''${unit%s}" ]] && (( ''${#n} > 15 )); then
+          n=999999999999999
+        fi
         case "$unit" in
           h) echo $(( n * 3600 )) ;;
           m) echo $(( n * 60 )) ;;

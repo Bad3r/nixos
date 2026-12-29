@@ -370,6 +370,23 @@ in
               cat actual-d-u64.err >&2
               exit 1
             fi
+            # Both products exceed 64 bits, and the first would wrap to a negative number.
+            for huge in 153722867280912931m 9999999999999999999h; do
+              if duration_playlist -d "$huge" >actual-d-huge.out 2>actual-d-huge.err; then
+                echo "-d $huge unexpectedly matched a video" >&2
+                exit 1
+              fi
+              if ! grep -Fq "No videos matched." actual-d-huge.err; then
+                echo "-d $huge failed with an unexpected error" >&2
+                cat actual-d-huge.err >&2
+                exit 1
+              fi
+              duration_playlist -d ":$huge" >actual-d-max-huge
+              if ! diff -u duration-both actual-d-max-huge; then
+                echo "-d :$huge did not match nine.mp4 and ten.mp4" >&2
+                exit 1
+              fi
+            done
             (
               export LOCALE_ARCHIVE=${checkLocales}/lib/locale/locale-archive
               export LC_ALL=en_US.UTF-8
