@@ -420,7 +420,7 @@ class _Member(tarfile.TarInfo):
     """A member whose extension header is refused before tarfile reads a huge one whole."""
 
     @classmethod
-    def frombuf(cls, buf: bytes | bytearray, encoding: str | None, errors: str) -> Self:
+    def frombuf(cls, buf: bytes | bytearray, encoding: str, errors: str) -> Self:
         member = super().frombuf(buf, encoding, errors)
         if member.type in _EXTENSIONS and not 0 <= member.size <= MAX_EXTENSION:
             msg = f"an extension header of {member.size} bytes"
@@ -444,7 +444,7 @@ def copy_out(guest: Guest, source: PureWindowsPath, stage: Path, budget: int) ->
         local.seek(0)
         try:
             with tarfile.open(fileobj=local, mode="r:", tarinfo=_Member) as tar:
-                members = []
+                members: list[tarfile.TarInfo] = []
                 for member in tar:
                     members.append(member)
                     if len(members) > MAX_ENTRIES:

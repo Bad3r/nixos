@@ -679,7 +679,7 @@ class WindowsTest(unittest.TestCase):
 
         def check(room: int) -> None:
             members = [tarfile.TarInfo(f"dir/{i}/a/b/f") for i in range(2)]
-            windows._check_members(members, "dir", room, 512)  # noqa: SLF001
+            windows._check_members(members, "dir", room, 512)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
         # Two empty files, and the directories dir, 0, 0/a, 0/a/b, 1, 1/a and 1/a/b.
         check(9 * 512)
