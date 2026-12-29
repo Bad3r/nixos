@@ -34,14 +34,26 @@ writeShellApplication {
     QUIET=false
     SHUFFLE=false
     VIDEO_DIR=""
+    PATH_SET=false
     MIN=""
     MAX=""
 
     parse_duration() {
       local val="$1"
+      # Restrict [0-9] to ASCII digits regardless of caller locale.
+      local LC_ALL=C
       if [[ "$val" =~ ^([0-9]+)([smh]?)$ ]]; then
         local n="''${BASH_REMATCH[1]}"
         local unit="''${BASH_REMATCH[2]}"
+        # Strip leading zeros instead of using 10# so large second counts are
+        # not truncated by bash's signed 64-bit arithmetic.
+        local trimmed="''${n#"''${n%%[!0]*}"}"
+        n="''${trimmed:-0}"
+        # Cap minutes and hours at 15 digits, so that the multiplication fits
+        # 64 bits. No video is that long.
+        if [[ -n "''${unit%s}" ]] && (( ''${#n} > 15 )); then
+          n=999999999999999
+        fi
         case "$unit" in
           h) echo $(( n * 3600 )) ;;
           m) echo $(( n * 60 )) ;;
@@ -55,9 +67,15 @@ writeShellApplication {
 
     parse_range() {
       local val="$1"
+      MIN=""
+      MAX=""
       if [[ "$val" == *:* ]]; then
         local left="''${val%%:*}"
         local right="''${val#*:}"
+        if [[ -z "$left" && -z "$right" ]]; then
+          echo -e "''${RED}Error: invalid duration range '$val' (expected MIN[:MAX], MIN, or :MAX)''${NC}" >&2
+          exit 1
+        fi
         if [[ -n "$left" ]]; then
           MIN=$(parse_duration "$left")
         fi
@@ -102,11 +120,20 @@ writeShellApplication {
           exit 0
           ;;
         -p|--path)
+          if [[ $# -lt 2 ]]; then
+            echo -e "''${RED}Error: $1 requires a directory argument''${NC}" >&2
+            exit 1
+          fi
           VIDEO_DIR="$2"
+          PATH_SET=true
           shift 2
           ;;
         -s|--shuffle) SHUFFLE=true; shift ;;
         -d|--duration)
+          if [[ $# -lt 2 ]]; then
+            echo -e "''${RED}Error: $1 requires a duration range argument''${NC}" >&2
+            exit 1
+          fi
           parse_range "$2"
           shift 2
           ;;
@@ -120,7 +147,9 @@ writeShellApplication {
     done
 
     # Fallback chain: --path > $VID_DIR > $PWD
-    VIDEO_DIR="''${VIDEO_DIR:-''${VID_DIR:-$PWD}}"
+    if [[ "$PATH_SET" == false ]]; then
+      VIDEO_DIR="''${VID_DIR:-$PWD}"
+    fi
 
     # Validate directory
     if [[ ! -d "$VIDEO_DIR" ]]; then
