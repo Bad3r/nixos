@@ -49,7 +49,7 @@ let
   executorRoleFile = tomlFormat.generate "codex-agent-executor.toml" {
     name = "executor";
     description = executorDescription;
-    model = "gpt-6.2-sol";
+    model = "gpt-6.3-sol";
     model_reasoning_effort = "medium";
     developer_instructions = composedExecutorInstructions;
   };

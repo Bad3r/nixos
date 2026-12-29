@@ -52,7 +52,7 @@ in
 
         model = lib.mkOption {
           type = lib.types.str;
-          default = "gpt-6.2-astra";
+          default = "gpt-6.3-astra";
           description = "Default model for codex and for open-code-review's chatgpt provider.";
         };
 
