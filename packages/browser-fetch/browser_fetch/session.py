@@ -34,7 +34,15 @@ from browser_fetch import browser, challenge, curl, tools, urls
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from playwright.sync_api import BrowserContext, Frame, Page, Playwright, Request, Response
+    from playwright.sync_api import (
+        BrowserContext,
+        Download,
+        Frame,
+        Page,
+        Playwright,
+        Request,
+        Response,
+    )
 
 # The identity drawn once per browser release, by Camoucat's own launcher.
 # Linux is the host's OS: on Xvfb's software rendering Camoucat then needs no
@@ -60,6 +68,8 @@ GUARD_SECONDS = 30
 # How often a login looks for its windows being closed.
 LOGIN_POLL_MS = 1000
 POLL_SECONDS = 0.5
+# How long a refusal waits for the browser's events from before it.
+EVENTS_MS = 100
 STABLE_POLLS = 2
 STABLE_POLLS_SPARSE = 6
 XVFB_SECONDS = 30
@@ -115,6 +125,8 @@ _ERROR_PAGES = ("about:neterror", "about:certerror")
 # off): the response came, with nothing to show.
 _EMPTY_ERROR_RESPONSES = frozenset({"httpErrorPage", "serverError"})
 _HTTP_ERROR = 400
+# 204 and 205, on which a browser stays on the page it shows.
+_NO_DOCUMENT = frozenset({204, 205})
 _SOURCE = """
 () => {
   const d = document.doctype;
@@ -156,11 +168,16 @@ class Policy:
             if self.blocked is not None:
                 return False
             attributed = kind == "redirect" or (bool(origin) and not origin.startswith("about:"))
+            page = self.upgraded or self.target
             if self.upgraded is not None and not urls.canonical(to).startswith("https://"):
                 allow = False
             elif attributed:
-                # A frame may send the page back to a URL the fetch already took.
-                allow = self.follows(origin, to) or (kind == "navigate" and self.may_start(to))
+                # The origin may be a frame of another host, which vouches for its own
+                # host only: the page has to follow too. A frame may still send the
+                # page back to a URL the fetch already took.
+                allow = (self.follows(origin, to) and self.follows(page, to)) or (
+                    kind == "navigate" and self.may_start(to)
+                )
             else:
                 allow = self.may_start(to)
             if allow:
@@ -172,8 +189,9 @@ class Policy:
                     self.upgraded = to
                     self.approved = {u for u in self.approved if u.startswith("https://")}
             else:
-                source = origin if attributed else ""
-                self.block(source or self.upgraded or self.target, to, status)
+                # The page is what a frame of another host would replace.
+                own = self.follows(page, origin) or self.follows(origin, page)
+                self.block(origin if attributed and own else page, to, status)
             return allow
 
     def follows(self, origin: str, to: str) -> bool:
@@ -677,6 +695,7 @@ class Trail:
     responses: list[Response]
     # By id. A 204 or a download is a response whose document never does.
     committed: set[int] = field(default_factory=set[int])
+    downloads: set[int] = field(default_factory=set[int])
 
     def keep(self, response: Response) -> None:
         """Add a response to a navigation of the page itself."""
@@ -687,13 +706,26 @@ class Trail:
         """Note that the last response's document replaced the page.
 
         Playwright reports a same-document navigation, such as
-        history.pushState, here as well; its URL is not the response's.
+        history.pushState, here as well. Its URL is the response's only when
+        that has the page's own URL, so a response without a document is told
+        apart by its status or its download.
         """
         if frame != self.page.main_frame or not self.responses:
             return
         last = self.responses[-1]
+        if last.status in _NO_DOCUMENT or id(last) in self.downloads:
+            return
         if urls.canonical(frame.url) == urls.canonical(last.request.url):
             self.committed.add(id(last))
+
+    def download(self, download: Download) -> None:
+        """Note that the last response became a file, whatever was taken for its commit."""
+        if not self.responses:
+            return
+        last = self.responses[-1]
+        if urls.canonical(download.url) == urls.canonical(last.request.url):
+            self.downloads.add(id(last))
+            self.committed.discard(id(last))
 
     def shown(self) -> list[Response]:
         """The responses up to that of the page's document; all of them when none is known.
@@ -703,7 +735,7 @@ class Trail:
         for index in range(len(self.responses), 0, -1):
             if id(self.responses[index - 1]) in self.committed:
                 return self.responses[:index]
-        return self.responses
+        return list(self.responses)
 
 
 def drive(
@@ -727,36 +759,50 @@ def drive(
     trail = Trail(page, document)
     page.on("response", trail.keep)
     page.on("framenavigated", trail.commit)
+    page.on("download", trail.download)
     failure: str | None = None
     try:
         page.goto(policy.target, wait_until="commit", timeout=_ms(until, LOAD_SECONDS))
     except Exception as error:  # noqa: BLE001 - a later allowed navigation may still commit
         failure = str(error).splitlines()[0][:200] if str(error) else type(error).__name__
     if policy.blocked is not None:
-        return {"blocked": _blocked(policy.blocked, trail.shown()), "cookies": added}
+        return {"blocked": _blocked(page, policy.blocked, trail), "cookies": added}
     state = _settle(page, policy, min(until, time.monotonic() + SETTLE_SECONDS))
     shown = _verify(page, policy, trail)
     if policy.blocked is not None:
-        return {"blocked": _blocked(policy.blocked, trail.shown()), "cookies": added}
+        return {"blocked": _blocked(page, policy.blocked, trail), "cookies": added}
     result = _document(page, Path(str(request["workdir"])), state, shown, failure)
     result["cookies"] = added
     good = 200 <= result["status"] < 300  # noqa: PLR2004 - no page to show otherwise
     if good and request.get("screenshot"):
-        result |= _shoot(page, request, policy, trail, until)
+        result |= _shoot(page, request, policy, trail, shown=shown, until=until)
     if policy.blocked is not None:
-        return {"blocked": _blocked(policy.blocked, trail.shown()), "cookies": added}
+        return {"blocked": _blocked(page, policy.blocked, trail), "cookies": added}
     return result
 
 
-def _shoot(
-    page: Page, request: dict[str, Any], policy: Policy, trail: Trail, until: float
+def _shoot(  # noqa: PLR0913 - what one capture takes
+    page: Page,
+    request: dict[str, Any],
+    policy: Policy,
+    trail: Trail,
+    *,
+    shown: list[Response],
+    until: float,
 ) -> dict[str, Any]:
-    """Take the screenshot asked for, and drop one of a page that moved on meanwhile."""
-    shown = len(trail.responses)
+    """Take the screenshot asked for, and drop one of a page that moved on meanwhile.
+
+    shown ends with the response of the document reported with the image. One
+    that came before the capture may still replace the page during it.
+    """
+    responses = len(trail.responses)
     image = Path(str(request["workdir"])) / browser.SCREENSHOT
     taken = _capture(page, image, until, full=request["screenshot"] == "full")
     _verify(page, policy, trail)
-    if policy.blocked is not None or len(trail.responses) != shown:
+    if policy.blocked is not None or (len(trail.responses), len(trail.shown())) != (
+        responses,
+        len(shown),
+    ):
         _discard(image)
         moved = "no screenshot was kept: the page navigated while it was taken"
         return {"screenshot": False, "warnings": [moved]}
@@ -803,14 +849,18 @@ def _capture(page: Page, image: Path, until: float, *, full: bool) -> dict[str, 
     return {"screenshot": True, "warnings": warnings}
 
 
-def _blocked(blocked: dict[str, Any], document: list[Response]) -> dict[str, Any]:
+def _blocked(page: Page, blocked: dict[str, Any], trail: Trail) -> dict[str, Any]:
     """The refused hop; a script's navigation has no status and takes its document's.
 
-    That is the status of document's last response: a refused navigation
-    never replaces the document it leaves.
+    That is the status of the last response trail shows: a refused navigation
+    never replaces the document it leaves. The policy server's thread refuses
+    while Playwright still holds events from before, so those come first.
     """
     if blocked["status"]:
         return blocked
+    with contextlib.suppress(Exception):
+        page.wait_for_timeout(EVENTS_MS)
+    document = trail.shown()
     if not document:
         msg = (
             f"the browser refused a navigation to {blocked['target']} from a page no response made"
@@ -919,24 +969,26 @@ def _verify(page: Page, policy: Policy, trail: Trail) -> list[Response]:
     seen: set[int] = set()
     landed = policy.target
     landed_status = 0
+    left = False
     for response in document:
         step = _verify_response(policy, response, seen, landed, landed_status)
         if step is None:
             return document
-        landed, landed_status = step
+        # A 204 or a download leaves the page where it was, once a commit is known.
+        committed = id(response) in trail.committed
+        if committed or not left:
+            landed, landed_status = step
+        left = left or committed
     final = page.url
     if final.startswith(("about:", "data:")) or policy.blocked is not None:
         return document
-    shown = trail.shown()
-    if len(shown) < len(document):
-        landed = shown[-1].request.url
     if not seen and policy.upgraded is not None:
         landed = policy.upgraded
     if not policy.follows(landed, final) and (
         bool(seen) or policy.upgraded is not None or urls.canonical(final) not in policy.approved
     ):
         policy.block(landed, final, 0)
-    return shown
+    return trail.shown()
 
 
 def main(argv: list[str] | None = None) -> int:

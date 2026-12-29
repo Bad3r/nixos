@@ -227,6 +227,14 @@ class FakeResponse:
         return self.request.kind.encode()
 
 
+class FakeDownload:
+    """A file the browser saves instead of showing it."""
+
+    def __init__(self, url: str) -> None:
+        """The download of url."""
+        self.url = url
+
+
 class FakeFrame:
     """The page's main frame, at the URL it navigated to."""
 
@@ -269,13 +277,23 @@ class FakePage:
         self.size: list[int] | None = [2000, 3000]
         self.listener: Any = None
         self.navigated: Any = None
+        self.downloaded: Any = None
+        # Events the browser sent that Playwright has yet to deliver.
+        self.queued: list[Callable[[], object]] = []
 
     def on(self, event: str, listener: Any) -> None:  # noqa: ANN401
         """Keep the listener of event."""
         if event == "response":
             self.listener = listener
+        elif event == "download":
+            self.downloaded = listener
         else:
             self.navigated = listener
+
+    def wait_for_timeout(self, _timeout: float) -> None:
+        """Deliver the queued events, as any call that waits on Playwright does."""
+        while self.queued:
+            self.queued.pop(0)()
 
     def commit(self, url: str) -> None:
         """Report a navigation of the main frame to url, as Playwright does after its response."""
@@ -323,6 +341,10 @@ class FakePage:
     def answer(self, request: FakeRequest) -> None:
         """Answer a navigation that leaves the page as it is, such as a download."""
         self.listener(FakeResponse(request))
+
+    def save(self, request: FakeRequest) -> None:
+        """Report the last answer, request's, as a download."""
+        self.downloaded(FakeDownload(request.url))
 
     def load(self, request: FakeRequest, status: int) -> None:
         """Commit a document the page navigated to itself, with its timing status."""
@@ -564,6 +586,75 @@ class DriveTest(unittest.TestCase):
         result = self.drive(page)
         self.assertEqual(result["blocked"], {"origin": TARGET, "target": evil, "status": 404})
 
+    def test_a_refusal_waits_for_the_page_it_leaves(self) -> None:
+        """A page that came and left the host between two events gives its own status."""
+        self.policy.ready.set()
+        other, leave = "https://a.example/other", "https://b.example/"
+        page = FakePage([FakeRequest(TARGET, status=403)])
+
+        def then() -> None:
+            page.queued.append(lambda: page.load(FakeRequest(other), 200))
+            self.policy.check("navigate", other, leave, 0)
+
+        page.then = then
+        result = self.drive(page)
+        self.assertEqual(result["blocked"], {"origin": other, "target": leave, "status": 200})
+
+    def test_a_same_url_answer_without_a_document_keeps_the_page(self) -> None:
+        """A hash change after a same-URL download or 204 does not make that the page."""
+        self.policy.ready.set()
+        file = FakeRequest(TARGET, kind="application/zip")
+        empty = FakeRequest(TARGET, status=204, kind="application/none")
+        for name, answer, steps in (
+            ("download", file, ("save", "hash")),
+            ("late download", file, ("hash", "save")),
+            ("204", empty, ("hash",)),
+        ):
+            with self.subTest(case=name):
+                page = FakePage([FakeRequest(TARGET)])
+
+                def then(
+                    page: FakePage = page,
+                    answer: FakeRequest = answer,
+                    steps: tuple[str, ...] = steps,
+                ) -> None:
+                    page.answer(answer)
+                    for step in steps:
+                        if step == "save":
+                            page.save(answer)
+                        else:
+                            page.commit(TARGET + "#x")
+
+                page.then = then
+                result = self.drive(page)
+                self.assertEqual((result["status"], result["contentType"]), (200, "text/html"))
+                self.assertTrue(result["html"])
+
+    def test_a_page_that_commits_during_the_screenshot_drops_it(self) -> None:
+        """A response from before the capture may replace the page during it."""
+        self.policy.ready.set()
+        slow = FakeRequest("https://a.example/slow")
+        page = FakePage([FakeRequest(TARGET)])
+        page.then = lambda: page.answer(slow)
+        page.during_shot = lambda: page.commit(slow.url)
+        result = self.drive(page, "window")
+        self.assertEqual((result["url"], result["screenshot"]), (TARGET, False))
+        self.assertEqual(list(self.work.glob("*.png")), [])
+
+    def test_a_hop_found_afterwards_leaves_the_page_not_a_204(self) -> None:
+        """The final check names the page an unguarded hop left, with its status."""
+        self.policy.ready.set()
+        evil = "https://b.example/"
+        page = FakePage([FakeRequest(TARGET, status=404)])
+
+        def then() -> None:
+            page.answer(FakeRequest("https://a.example/none", status=204))
+            page.load(FakeRequest(evil), 200)
+
+        page.then = then
+        result = self.drive(page)
+        self.assertEqual(result["blocked"], {"origin": TARGET, "target": evil, "status": 404})
+
     def test_a_reload_that_never_commits_keeps_the_page(self) -> None:
         """A same-URL navigation answered 204 leaves the page and its response."""
         self.policy.ready.set()
@@ -591,6 +682,22 @@ class DriveTest(unittest.TestCase):
         self.assertTrue(policy.check("navigate", "", TARGET, 0))
         self.assertTrue(policy.check("navigate", "https://widget.example/frame", TARGET, 0))
         self.assertFalse(policy.check("redirect", "https://widget.example/frame", TARGET, 302))
+
+    def test_a_frame_may_not_send_the_page_to_its_own_host(self) -> None:
+        """A cross-host frame vouches for no host; the refused hop is the page's."""
+        frame, own = "https://widget.example/frame", "https://widget.example/x"
+        plain, secure = "http://a.example/start", "https://a.example/secure"
+        for name, target, upgrade, left in (
+            ("https", TARGET, None, TARGET),
+            ("upgraded", plain, secure, secure),
+        ):
+            with self.subTest(case=name):
+                policy = session.Policy(target=target, token="t")  # noqa: S106
+                self.assertTrue(policy.check("navigate", "", target, 0))
+                if upgrade is not None:
+                    self.assertTrue(policy.check("redirect", target, upgrade, 301))
+                self.assertFalse(policy.check("navigate", frame, own, 0))
+                self.assertEqual(policy.blocked, {"origin": left, "target": own, "status": 0})
 
     def test_verify_allows_legitimate_http_to_https_redirect_after_upgrade(self) -> None:
         """An http target upgraded to https passes verification of its initial redirect chain."""
