@@ -298,6 +298,9 @@ class _Renderer(HTMLParser):
 
     def _open_link(self, values: dict[str, str | None]) -> None:
         self._close_link()
+        # An anchor that only names a place holds ordinary page text.
+        if "href" not in values:
+            return
         label = _clean(values.get("aria-label") or "") or _clean(values.get("title") or "")
         self.link = _Link(self._link_url(values.get("href")), [], label)
 

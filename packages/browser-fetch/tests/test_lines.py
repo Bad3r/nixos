@@ -32,6 +32,16 @@ class LinesTest(unittest.TestCase):
                 self.assertEqual(page.links, ["https://a.org/x"])
         self.assertEqual(rendered('<a href="/x"><img src="i.png"></a>').links, [])
 
+    def test_an_anchor_without_an_address_is_ordinary_text(self) -> None:
+        """Blocks in an anchor that names a place keep their shape, even when it never closes."""
+        blocks = "<h2>T</h2><ul><li>a</li></ul><p>b</p>"
+        shaped = ["## T", "", "  * a", "", "b"]
+        for markup in (f'<a name="s">{blocks}</a>', f'<a name="s" title="Top">{blocks}'):
+            with self.subTest(markup=markup):
+                self.assertEqual(rendered(markup).lines, shaped)
+        page = rendered('<p><a href="/x">X<a name="s" title="Top"></a> after</p>')
+        self.assertEqual(page.lines, ["\u30100\u2020X\u3011 after"])
+
     def test_a_host_cannot_break_its_marker(self) -> None:
         """Marker characters in a link's host are blanked, and its URL keeps them."""
         page = rendered('<a href="https://x\u30109\u2020b.org/">B</a>')
