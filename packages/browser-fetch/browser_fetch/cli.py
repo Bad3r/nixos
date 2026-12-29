@@ -394,6 +394,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
                 allowed=allowed,
             )
             page = fetch.fetch(args.url, settings)
+            links = _number(page) if args.lines and page.outcome == "ok" else None
     except urls.UrlError as error:
         return _fail(str(error), USAGE_EXIT, error)
     except jar.CookieError as error:
@@ -410,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one exit per 
         # A signal: the exit status says so, and the warnings still go out.
         _warn(list(getattr(error, "__notes__", [])))
         raise
-    return _print(page, args)
+    return _print(page, args, links)
 
 
 def local_addresses(argv: list[str]) -> int:
@@ -486,7 +487,14 @@ def login(argv: list[str]) -> int:
     return 0
 
 
-def _print(page: fetch.Page, args: argparse.Namespace) -> int:
+def _number(page: fetch.Page) -> list[str]:
+    """Turn the page's text into numbered lines and return the URLs its link markers number."""
+    rendered = lines.render(page.final_url or page.url, page.content_type, page.text)
+    page.text = rendered.numbered()
+    return rendered.links
+
+
+def _print(page: fetch.Page, args: argparse.Namespace, links: list[str] | None) -> int:
     """Print the page and return the exit status."""
     _warn(page.warnings)
     if os.environ.get("BROWSER_FETCH_DEBUG"):
@@ -495,10 +503,6 @@ def _print(page: fetch.Page, args: argparse.Namespace) -> int:
     if (args.raw or args.lines) and not args.json and page.outcome != "ok":
         # Never on stdout, where it would pass for the page.
         return _fail(_render_text(page, 0, None), FETCH_EXIT)
-    links = None
-    if args.lines and page.outcome == "ok":
-        rendered = lines.render(page.final_url or page.url, page.content_type, page.text)
-        page.text, links = rendered.numbered(), rendered.links
     offset = max(args.offset, 0)
     if args.json:
         print(json.dumps(record(page, offset, args.max_chars, links)))

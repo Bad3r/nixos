@@ -17,7 +17,12 @@ if TYPE_CHECKING:
 LINK_START = "\u3010"
 LINK_END = "\u3011"
 LINK_SEPARATOR = "\u2020"
+# Page text that looks like a link marker, whose bracket is swapped for a similar one.
+QUOTED_MARKER = re.compile(f"{LINK_START}(?=\\d+{LINK_SEPARATOR})")
+QUOTED_START = "\u3016"
 SEGMENT_CHARS = 1000
+# Unclosed lists and quotes nest without end, and each line repeats its indent.
+MAX_INDENT = 20
 LAST_CONTROL_CODE_POINT = 0x20
 DELETE_CODE_POINT = 0x7F
 HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
@@ -153,12 +158,12 @@ class _Renderer(HTMLParser):
         self.link_ids: dict[str, int] = {}
 
     def _prefix(self) -> str:
-        prefix = "> " * self.quote
+        prefix = "> " * min(self.quote, MAX_INDENT)
         if self.marker is not None:
             prefix += self.marker
             self.marker = None
         elif self.lists:
-            prefix += "  " * (len(self.lists) + 1)
+            prefix += "  " * (min(len(self.lists), MAX_INDENT) + 1)
         return prefix + (self.heading or "")
 
     def _flush(self) -> None:
@@ -275,7 +280,7 @@ class _Renderer(HTMLParser):
         current = self.lists[-1]
         current.items += 1
         bullet = f"{current.items}. " if current.ordered else "* "
-        self.marker = "  " * len(self.lists) + bullet
+        self.marker = "  " * min(len(self.lists), MAX_INDENT) + bullet
         if self.link is not None:
             self.link.drop_marker = False
 
@@ -424,6 +429,7 @@ class _Renderer(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self.skip_tag is not None:
             return
+        data = QUOTED_MARKER.sub(QUOTED_START, data)
         if self.in_title:
             self.title.append(data)
         elif self.link is not None:
@@ -451,7 +457,10 @@ class _Renderer(HTMLParser):
 
 
 def _break_at(line: str, limit: int) -> int:
-    """Return where to cut the line: the last space within limit outside a link marker."""
+    """Return where to cut the line: the last space within limit outside a link marker.
+
+    A marker that alone exceeds the limit stays whole.
+    """
     depth = 0
     cut = 0
     for index, char in enumerate(line[: limit + 1]):
@@ -461,6 +470,8 @@ def _break_at(line: str, limit: int) -> int:
             depth = max(depth - 1, 0)
         elif char.isspace() and depth == 0 and index:
             cut = index
+    if not cut and line.startswith(LINK_START):
+        return max(limit, line.find(LINK_END) + 1)
     return cut or limit
 
 
@@ -479,7 +490,7 @@ def split_line(line: str, limit: int = SEGMENT_CHARS) -> list[str]:
 
 def render(url: str, content_type: str, body: str) -> Rendered:
     """Return the body as numbered-line text, long lines split into numbered segments."""
-    if convert.media_type(content_type) in HTML_TYPES:
+    if convert.is_html(content_type) or convert.media_type(content_type) in HTML_TYPES:
         renderer = _Renderer(url)
         renderer.feed(body)
         renderer.close()

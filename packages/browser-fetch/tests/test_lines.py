@@ -63,6 +63,29 @@ class LinesTest(unittest.TestCase):
         page = rendered('<p>A <math alttext="t"><mi>x</mi></p><p><a href="/x">B</a></p>')
         self.assertEqual(page.lines, ["A x", "", "\u30100\u2020B\u3011"])
 
+    def test_text_that_looks_like_a_marker_is_not_one(self) -> None:
+        """A page quoting a marker names no link, and other brackets stay as they are."""
+        page = rendered("<p>\u30103\u2020source\u3011 \u3010note\u3011 a\u2020</p>")
+        self.assertEqual(page.lines, ["\u30163\u2020source\u3011 \u3010note\u3011 a\u2020"])
+
+    def test_a_marker_longer_than_a_line_stays_whole(self) -> None:
+        """A link around a whole article keeps its number and end together."""
+        text = " ".join(["word"] * 400)
+        page = rendered(f'<p>See <a href="/x">{text}</a> after</p>')
+        self.assertEqual(page.lines, ["See", f"\u30100\u2020{text}\u3011", "after"])
+
+    def test_endless_nesting_stays_small(self) -> None:
+        """Unclosed lists and quotes stop indenting, so the text grows with the page."""
+        for tag in ("<ul><li>a", "<blockquote>a"):
+            with self.subTest(tag=tag):
+                self.assertLess(len(rendered(tag * 5000).numbered()), 5000 * 60)
+
+    def test_html_is_recognized_as_the_fetch_does(self) -> None:
+        """XHTML, and a type whose charset lacks its semicolon, are HTML."""
+        for kind in ("application/xhtml+xml", "text/html charset=utf-8"):
+            with self.subTest(kind=kind):
+                self.assertEqual(lines.render(URL, kind, "<p>a</p>").lines, ["a"])
+
 
 if __name__ == "__main__":
     unittest.main()
