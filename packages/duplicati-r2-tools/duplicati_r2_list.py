@@ -26,6 +26,7 @@ from duplicati_r2_common import (
     SYMLINK_BLOCKSET_ID,
     emit_rows,
     exact_match_variants,
+    exit_on_signals,
     fail,
     human_size,
     iso_utc,
@@ -33,6 +34,7 @@ from duplicati_r2_common import (
     parse_snapshot,
     resolve_db_path,
     resolve_snapshot,
+    run,
     set_program_name,
 )
 
@@ -405,10 +407,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    exit_on_signals()
     parser = build_parser()
     args = parser.parse_args(argv)
     return args.func(args)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

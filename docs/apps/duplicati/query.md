@@ -8,7 +8,8 @@ The users named there run it without `sudo`; for anyone else the database fails 
 
 Those users can read the state directory but not write to it, and SQLite may need to create a file there.
 The tool then reads a copy in `$TMPDIR` that only the user can open, and deletes it as soon as it is open.
-The copy needs as much free space as the database.
+The copy needs as much free space as the database, and the space is freed when the tool ends.
+A SIGKILL or a power cut during the copy can leave a `duplicati-r2-*` directory in `$TMPDIR`.
 
 ## Commands
 

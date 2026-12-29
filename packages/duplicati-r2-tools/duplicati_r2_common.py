@@ -14,10 +14,12 @@ import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import sys
 import tempfile
 import urllib.parse
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import NoReturn
 
@@ -50,6 +52,37 @@ def warn(msg: str) -> None:
 def fail(msg: str, code: int = EXIT_OPEN_ERR) -> NoReturn:
     warn(msg)
     sys.exit(code)
+
+
+def exit_on_signals() -> None:
+    """Exit through SystemExit, so that an interrupted run removes its temporary files.
+
+    Later signals are ignored, so that they cannot interrupt that cleanup.
+    """
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+    def terminate(received: int, _frame: object) -> None:
+        for signum in signals:
+            signal.signal(signum, signal.SIG_IGN)
+        sys.exit(128 + received)
+
+    # An ignored signal stays ignored: nohup relies on it.
+    for signum in signals:
+        if signal.getsignal(signum) != signal.SIG_IGN:
+            signal.signal(signum, terminate)
+
+
+def run(main: Callable[[], int]) -> NoReturn:
+    try:
+        sys.exit(main())
+    except SystemExit as exc:
+        if exc.code in (128 + signal.SIGINT, 128 + signal.SIGPIPE):
+            # A shell stops its loop or script only when SIGINT ended the tool.
+            # SIGPIPE also skips Python's last flush, which would fail again.
+            signum = exc.code - 128
+            signal.signal(signum, signal.SIG_DFL)
+            signal.raise_signal(signum)
+        raise
 
 
 def sanitize_slug(slug: str) -> str:
@@ -222,27 +255,43 @@ def _file_state(path: str) -> tuple[int, int, int] | None:
     return info.st_ino, info.st_size, info.st_mtime_ns
 
 
-def _connect_private_copy(db_path: str) -> tuple[sqlite3.Connection, sqlite3.Row | None]:
+def _connect_private_copy(db_path: str) -> tuple[sqlite3.Connection, sqlite3.Row | None] | None:
     """Open a copy that only this user can read, and delete it once it is open.
 
-    SQLite keeps the deleted files open. Only a kill during the copy itself can
-    leave the directory behind.
+    SQLite keeps the deleted files open. Only a SIGKILL during the copy itself
+    can leave the directory behind. Returns None if the source changed meanwhile.
     """
     wal_path = f"{db_path}-wal"
+    before = _file_state(db_path), _file_state(wal_path)
+    # mkdtemp creates the directory with mode 0700.
+    with tempfile.TemporaryDirectory(prefix="duplicati-r2-") as directory:
+        copy = os.path.join(directory, "db.sqlite")
+        shutil.copyfile(db_path, copy)
+        if before[1] is not None:
+            try:
+                shutil.copyfile(wal_path, f"{copy}-wal")
+            except FileNotFoundError:
+                return None
+        # A backup that started meanwhile can leave the copy half old, half new.
+        if before != (_file_state(db_path), _file_state(wal_path)):
+            return None
+        return _connect(copy)
+
+
+def _connect_or_copy(db_path: str) -> tuple[sqlite3.Connection, sqlite3.Row | None]:
     for _ in range(_COPY_ATTEMPTS):
-        before = _file_state(db_path), _file_state(wal_path)
-        # mkdtemp creates the directory with mode 0700.
-        with tempfile.TemporaryDirectory(prefix="duplicati-r2-") as directory:
-            copy = os.path.join(directory, "db.sqlite")
-            shutil.copyfile(db_path, copy)
-            if before[1] is not None:
-                try:
-                    shutil.copyfile(wal_path, f"{copy}-wal")
-                except FileNotFoundError:
-                    continue
-            # A backup that started meanwhile can leave the copy half old, half new.
-            if before == (_file_state(db_path), _file_state(wal_path)):
-                return _connect(copy)
+        # Tried again after a changed copy: the backup behind the change keeps -shm in place.
+        try:
+            return _connect(db_path)
+        except sqlite3.OperationalError as exc:
+            # A copy without its rollback journal could hold half a transaction.
+            if exc.sqlite_errorcode & 0xFF not in _NEEDS_COPY or os.path.exists(
+                f"{db_path}-journal"
+            ):
+                raise
+        opened = _connect_private_copy(db_path)
+        if opened is not None:
+            return opened
     raise OSError(f"it kept changing during {_COPY_ATTEMPTS} attempts to copy it")
 
 
@@ -250,15 +299,7 @@ def open_db(db_path: str) -> sqlite3.Connection:
     if not os.path.exists(db_path):
         fail(f"database not found: {db_path}")
     try:
-        try:
-            conn, version_row = _connect(db_path)
-        except sqlite3.OperationalError as exc:
-            # A copy without its rollback journal could hold half a transaction.
-            if exc.sqlite_errorcode & 0xFF not in _NEEDS_COPY or os.path.exists(
-                f"{db_path}-journal"
-            ):
-                raise
-            conn, version_row = _connect_private_copy(db_path)
+        conn, version_row = _connect_or_copy(db_path)
     except OSError as exc:
         fail(f"{db_path} cannot be copied: {exc}")
     except sqlite3.DatabaseError as exc:

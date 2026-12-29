@@ -28,6 +28,7 @@ from unittest import mock
 
 import duplicati_r2_common as common_mod
 import duplicati_r2_extract as extract_mod
+import duplicati_r2_list as list_mod
 from duplicati_r2_extract import (
     EXIT_DATA_ERR,
     EXIT_OPEN_ERR,
@@ -1062,6 +1063,58 @@ def check_copy_of_changing_db(work: Path) -> None:
             assert list(scratch.iterdir()) == []
 
 
+def check_backup_starting_during_copy_opens_original(work: Path) -> None:
+    writers = []
+    copies = []
+    real_copy = common_mod.shutil.copyfile
+    with read_only_wal_db(work, "starts-during-copy") as (db, scratch):
+
+        def copy(src: str, dst: str) -> str:
+            real_copy(src, dst)
+            copies.append(dst)
+            db.parent.chmod(0o700)
+            if not writers:
+                writers.append(sqlite3.connect(db, isolation_level=None))
+            # The backup keeps writing, so that no copy could ever be used.
+            writers[0].execute("UPDATE Version SET Version = 22")
+            db.parent.chmod(0o500)
+            return dst
+
+        try:
+            with mock.patch.object(common_mod.shutil, "copyfile", copy):
+                conn = common_mod.open_db(str(db))
+            assert len(copies) == 1, copies
+            assert conn.execute("SELECT Version FROM Version").fetchone()[0] == 22
+            conn.close()
+            assert list(scratch.iterdir()) == []
+        finally:
+            db.parent.chmod(0o700)
+            for writer in writers:
+                writer.close()
+
+
+def check_signal_during_copy_removes_it(work: Path) -> None:
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    for received in (signal.SIGTERM, signal.SIGHUP):
+        original_handlers = [signal.signal(signum, signal.SIG_DFL) for signum in signals]
+
+        def interrupt(_src: str, dst: str, signum: int = received) -> str:
+            Path(dst).write_bytes(b"partial")
+            signal.raise_signal(signum)
+            raise AssertionError("the signal did not stop the run")
+
+        try:
+            with (
+                read_only_wal_db(work, f"signal-{received}") as (db, scratch),
+                mock.patch.object(common_mod.shutil, "copyfile", interrupt),
+            ):
+                expect_exit(128 + received, list_mod.main, ["--db", str(db), "versions", "test"])
+                assert list(scratch.iterdir()) == []
+        finally:
+            for signum, handler in zip(signals, original_handlers, strict=True):
+                signal.signal(signum, handler)
+
+
 def check_db_with_rollback_journal_is_not_copied(work: Path) -> None:
     with read_only_wal_db(work, "journal") as (db, _):
         db.parent.chmod(0o700)
@@ -1113,6 +1166,8 @@ def main(argv: list[str] | None = None) -> int:
     check_read_only_wal_db_opens(args.work)
     check_db_opens_during_a_backup(args.work)
     check_copy_of_changing_db(args.work)
+    check_backup_starting_during_copy_opens_original(args.work)
+    check_signal_during_copy_removes_it(args.work)
     check_db_with_rollback_journal_is_not_copied(args.work)
     return 0
 
