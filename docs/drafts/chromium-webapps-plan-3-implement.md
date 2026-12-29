@@ -171,7 +171,7 @@ ______________________________________________________________________
 
 ### PR 3: implementation (files modified)
 
-- `modules/browsers/brave-origin/apps.nix`: gain `managedPolicies`, write `/etc/brave/policies/managed/extended.json` next to its `dns-over-https.json`
+- `modules/browsers/brave-origin/apps.nix`: gain `managedPolicies`, fold `telemetry.json` (PR #950) into `/etc/brave/policies/managed/extended.json` next to its `dns-over-https.json`
 - `modules/meta/cache-roots.nix`: add `"brave-origin"`
 - `docs/reference/binary-cache-coverage.md`: add the matching `brave-origin` inventory row
 - `docs/architecture/04-home-manager.md`: add a sentence for the webapps pair spanning both scopes, after the
@@ -308,7 +308,7 @@ DefaultSearchProviderIconURL differs)"
 
 - [ ] **Step 1: Add the policy option and the etc entry**
 
-Replace the `let` bindings, the option block and `config` in `modules/browsers/brave-origin/apps.nix` with:
+Replace the `let` bindings, the option block and `config` (removing the `environment.etc."brave/policies/managed/telemetry.json"` block added by PR #950, whose three keys `BraveP3AEnabled`, `BraveStatsPingEnabled` and `MetricsReportingEnabled` are already `false` in `_chromium-hardening.nix`) in `modules/browsers/brave-origin/apps.nix` with:
 
 ```nix
     let
@@ -333,7 +333,7 @@ Replace the `let` bindings, the option block and `config` in `modules/browsers/b
         enableManagedPolicies = lib.mkOption {
           type = lib.types.bool;
           default = true;
-          description = "Whether to install the managed policy files: managedPolicies and the DNS-over-HTTPS resolver.";
+          description = "Whether to install the managed policy files: managedPolicies, which carries the telemetry opt-outs, and the DNS-over-HTTPS resolver.";
         };
 
         managedPolicies = lib.mkOption {
@@ -342,6 +342,7 @@ Replace the `let` bindings, the option block and `config` in `modules/browsers/b
           defaultText = lib.literalExpression "(import ../_chromium-hardening.nix).policies // managedDefaultSearchProvider";
           description = ''
             Brave enterprise policies written to /etc/brave/policies/managed/extended.json.
+            Setting this replaces the default, telemetry opt-outs included.
             DnsOverHttpsMode and DnsOverHttpsTemplates are rejected here: they live in
             dns-over-https.json. Per-origin allowlists are not written here either;
             modules/browsers/webapps owns those in a separate file with a disjoint key set.
@@ -410,10 +411,13 @@ echo $(( $(rg -c '=' modules/browsers/_chromium-hardening.nix) - 1 \
 
 nix eval --raw ".#nixosConfigurations.songbird.config.environment.etc.\"brave/policies/managed/dns-over-https.json\".text" \
   --accept-flake-config | jq -r 'keys[]'
+
+nix eval --json ".#nixosConfigurations.songbird.config.environment.etc" \
+  --apply 'etc: etc ? "brave/policies/managed/telemetry.json"' --accept-flake-config
 ```
 
-Expected: the first two numbers agree (105), and the last command prints `DnsOverHttpsMode` and
-`DnsOverHttpsTemplates`. If the first command errors with a missing attribute, `brave-origin.extended.enable` is
+Expected: the first two numbers agree (105), the third command prints `DnsOverHttpsMode` and
+`DnsOverHttpsTemplates`, and the last command prints `false` (`telemetry.json` is folded into `extended.json`). If the first command errors with a missing attribute, `brave-origin.extended.enable` is
 false on that host; check `rg -n 'brave-origin' modules/hosts/common/apps-enable.nix`.
 
 - [ ] **Step 5: Commit**
@@ -422,11 +426,13 @@ false on that host; check `rg -n 'brave-origin' modules/hosts/common/apps-enable
 git add modules/browsers/brave-origin/apps.nix
 git commit -m "feat(brave-origin): apply the hardened Brave managed policy set
 
-brave-origin is the only Brave build on the hosts and ran with the DNS-over-HTTPS policy alone, so general browsing
-had no HttpsOnlyMode, BlockThirdPartyCookies, WebRtcIPHandling or Default*Setting permission blocks. The assertion
-the removed brave module carried keeps the resolver keys out of extended.json.
+brave-origin is the only Brave build on the hosts and ran without the hardened set, so general browsing had no
+HttpsOnlyMode, BlockThirdPartyCookies, WebRtcIPHandling or Default*Setting permission blocks. Fold telemetry.json
+(PR #950) into extended.json because _chromium-hardening.nix already sets BraveP3AEnabled, BraveStatsPingEnabled
+and MetricsReportingEnabled to false. The assertion the removed brave module carried keeps the resolver keys out
+of extended.json.
 
-Validation: nix eval of environment.etc.\"brave/policies/managed/extended.json\" and dns-over-https.json"
+Validation: nix eval of environment.etc.\"brave/policies/managed/extended.json\" and dns-over-https.json; confirm telemetry.json is absent"
 ```
 
 ### Task 9: Define the app catalog and the option surface
@@ -969,7 +975,8 @@ EOF
 #   * `zz-` sorts last, so the probe wins the ExtensionSettings key under the
 #     config-dir loader's pick-one-file semantics. Nothing contests it today:
 #     extended.json (_chromium-hardening.nix's policies plus
-#     managedDefaultSearchProvider) and dns-over-https.json carry no
+#     managedDefaultSearchProvider, with telemetry.json folded in) and
+#     dns-over-https.json carry no
 #     ExtensionSettings key, and
 #     webapps.json does not reach the host until the post-merge switch. The
 #     prefix is insurance against a file added later, not a dependency, so a
@@ -1000,8 +1007,8 @@ printf 'Probe policy: %s\n' "$probe_policy"
 ls /etc/brave/policies/managed/
 ```
 
-Expected: `dns-over-https.json` and `extended.json`, or `dns-over-https.json`
-alone if Task 8 has not switched yet. If the exact path printed as `$probe_policy` is still listed after an
+Expected: `dns-over-https.json`, `extended.json` and `extra.json` (Stylix's `BrowserThemeColor`), or `telemetry.json`
+in place of `extended.json` if Task 8 has not switched yet. If the exact path printed as `$probe_policy` is still listed after an
 abnormal stop, inspect it before removing it. Do not use a wildcard or guessed
 path, because an operator-managed policy must never be deleted by cleanup.
 
@@ -2710,11 +2717,12 @@ Not part of the PR. Run after `feat/chromium-webapps` merges and the host switch
 ls -la /etc/brave/policies/managed/
 
 comm -12 \
-  <(jq -r 'keys[]' /etc/brave/policies/managed/{dns-over-https,extended}.json | sort) \
+  <(jq -r 'keys[]' /etc/brave/policies/managed/{dns-over-https,extended,extra}.json | sort) \
   <(jq -r 'keys[]' /etc/brave/policies/managed/webapps.json | sort)
 ```
 
-Expected: three files listed (`dns-over-https.json`, `extended.json`, `webapps.json`), and `comm` produces no output.
+Expected: four files listed (`dns-over-https.json`, `extended.json`, `webapps.json` and Stylix's `extra.json`), no
+`telemetry.json`, and `comm` produces no output.
 
 `comm`, not two `jq -S 'keys'` listings compared by eye. `extended.json` carries 105 keys, so a `head -20` showed
 under a fifth of the set it asked the operator to compare, against a second list they also had to scan. Disjointness
