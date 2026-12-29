@@ -309,7 +309,7 @@ index f349a23..bd9696b 100644
  #ifdef _WIN32
    // Restore global NVIDIA control panel settings
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index 8e33cad..027919b 100644
+index 8e33cad..df8b500 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -7,11 +7,16 @@
@@ -1044,7 +1044,29 @@ index 8e33cad..027919b 100644
      // Generate the unique identifiers for this connection that we will send later during RTSP handshake
      unsigned char raw_payload[8];
      RAND_bytes(raw_payload, sizeof(raw_payload));
-@@ -1276,14 +1783,23 @@ namespace nvhttp {
+@@ -597,8 +1104,19 @@ namespace nvhttp {
+     expire_pair_sessions_unlocked(now);
+     pairing_id.clear();
+ 
+-    if (map_id_sess.contains(sess.client.uniqueID)) {
+-      return pair_session_insert_e::ALREADY_EXISTS;
++    if (const auto sess_it = map_id_sess.find(sess.client.uniqueID); sess_it != map_id_sess.end()) {
++      auto &existing = sess_it->second;
++      if (sess.client.cert.empty() || existing.client.cert != sess.client.cert) {
++        return pair_session_insert_e::ALREADY_EXISTS;
++      }
++
++      pt::ptree tree;
++      tree.put("root.paired", 0);
++      tree.put("root.<xmlattr>.status_code", 409);
++      tree.put("root.<xmlattr>.status_message", "Pairing request replaced by a newer one from the same client");
++      write_pairing_response(existing, tree);
++      complete_pairing(existing, false);
++      map_id_sess.erase(sess_it);
+     }
+     if (map_id_sess.size() >= MAX_PENDING_PAIRING_SESSIONS) {
+       return pair_session_insert_e::FULL;
+@@ -1276,14 +1794,23 @@ namespace nvhttp {
    nlohmann::json get_all_clients() {
      nlohmann::json named_cert_nodes = nlohmann::json::array();
      std::lock_guard lock {client_auth_mutex()};
@@ -1069,7 +1091,7 @@ index 8e33cad..027919b 100644
      return named_cert_nodes;
    }
  
-@@ -1374,8 +1890,11 @@ namespace nvhttp {
+@@ -1374,8 +1901,11 @@ namespace nvhttp {
        return;
      }
  
@@ -1083,7 +1105,7 @@ index 8e33cad..027919b 100644
  
      if (rtsp_stream::session_count() == 0) {
        // The display should be restored in case something fails as there are no other sessions.
-@@ -1421,6 +1940,12 @@ namespace nvhttp {
+@@ -1421,6 +1951,12 @@ namespace nvhttp {
        }
      }
  
@@ -1096,7 +1118,7 @@ index 8e33cad..027919b 100644
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
-@@ -1433,7 +1958,7 @@ namespace nvhttp {
+@@ -1433,7 +1969,7 @@ namespace nvhttp {
      );
      tree.put("root.gamesession", 1);
  
@@ -1105,7 +1127,7 @@ index 8e33cad..027919b 100644
  
      // Stream was started successfully, we will revert the config when the app or session terminates
      revert_display_configuration = false;
-@@ -1487,10 +2012,15 @@ namespace nvhttp {
+@@ -1487,10 +2023,15 @@ namespace nvhttp {
      // so we should use it if it's present in the args and there are
      // no active sessions we could be interfering with.
      const bool no_active_sessions {rtsp_stream::session_count() == 0};
@@ -1123,7 +1145,7 @@ index 8e33cad..027919b 100644
  
      if (no_active_sessions) {
        // We want to prepare display only if there are no active sessions at
-@@ -1522,6 +2052,9 @@ namespace nvhttp {
+@@ -1522,6 +2063,9 @@ namespace nvhttp {
        return;
      }
  
@@ -1133,7 +1155,7 @@ index 8e33cad..027919b 100644
      tree.put("root.<xmlattr>.status_code", 200);
      tree.put(
        "root.sessionUrl0",
-@@ -1534,7 +2067,7 @@ namespace nvhttp {
+@@ -1534,7 +2078,7 @@ namespace nvhttp {
      );
      tree.put("root.resume", 1);
  
@@ -1142,7 +1164,7 @@ index 8e33cad..027919b 100644
    }
  
    /**
-@@ -1555,11 +2088,17 @@ namespace nvhttp {
+@@ -1555,11 +2099,17 @@ namespace nvhttp {
        response->close_connection_after_response = true;
      });
  
@@ -1162,7 +1184,7 @@ index 8e33cad..027919b 100644
      if (proc::proc.running() > 0) {
        proc::proc.terminate();
      }
-@@ -1609,11 +2148,6 @@ namespace nvhttp {
+@@ -1609,11 +2159,6 @@ namespace nvhttp {
      auto port_https = net::map_port(PORT_HTTPS);
      auto address_family = net::af_from_enum_string(config::sunshine.address_family);
  
@@ -1174,7 +1196,7 @@ index 8e33cad..027919b 100644
  
      auto pkey = file_handler::read_file(config::nvhttp.pkey.c_str());
      auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
-@@ -1628,13 +2162,7 @@ namespace nvhttp {
+@@ -1628,13 +2173,7 @@ namespace nvhttp {
  
      // Verify certificates after establishing connection
      https_server.verify = [](SSL *ssl) {
@@ -1189,7 +1211,7 @@ index 8e33cad..027919b 100644
        if (!x509) {
          BOOST_LOG(info) << "unknown -- denied"sv;
          return 0;
-@@ -1650,7 +2178,7 @@ namespace nvhttp {
+@@ -1650,7 +2189,7 @@ namespace nvhttp {
          BOOST_LOG(debug) << subject_name << " -- "sv << (verified ? "verified"sv : "denied"sv);
        });
  
@@ -1198,7 +1220,7 @@ index 8e33cad..027919b 100644
        auto err_str = verify_client_certificate(x509.get());
        if (err_str) {
          BOOST_LOG(warning) << "SSL Verification error :: "sv << err_str;
-@@ -1666,8 +2194,15 @@ namespace nvhttp {
+@@ -1666,8 +2205,15 @@ namespace nvhttp {
          return verified;
        }
  
@@ -1216,7 +1238,7 @@ index 8e33cad..027919b 100644
        verified = 1;
  
        return verified;
-@@ -1736,6 +2271,26 @@ namespace nvhttp {
+@@ -1736,6 +2282,26 @@ namespace nvhttp {
      std::jthread ssl {accept_and_run, &https_server};
      std::jthread tcp {accept_and_run, &http_server};
  
@@ -1243,7 +1265,7 @@ index 8e33cad..027919b 100644
      // Wait for any event
      shutdown_event->view();
  
-@@ -1746,15 +2301,22 @@ namespace nvhttp {
+@@ -1746,15 +2312,22 @@ namespace nvhttp {
      tcp.join();
    }
  
@@ -1269,7 +1291,7 @@ index 8e33cad..027919b 100644
      bool removed = false;
      for (auto it = client_root.named_devices.begin(); it != client_root.named_devices.end();) {
        if ((*it).uuid == uuid) {
-@@ -1766,17 +2328,17 @@ namespace nvhttp {
+@@ -1766,17 +2339,17 @@ namespace nvhttp {
      }
  
      rebuild_client_cert_chain();
@@ -1290,7 +1312,7 @@ index 8e33cad..027919b 100644
          return true;
        }
      }
-@@ -1806,7 +2368,7 @@ namespace nvhttp {
+@@ -1806,7 +2379,7 @@ namespace nvhttp {
          return {named_cert.enabled, named_cert.name};
        }
      }
@@ -1299,7 +1321,7 @@ index 8e33cad..027919b 100644
    }
  
  #ifdef SUNSHINE_TESTS
-@@ -1818,9 +2380,38 @@ namespace nvhttp {
+@@ -1818,9 +2391,38 @@ namespace nvhttp {
        pair<SimpleWeb::HTTP>(std::move(response), std::move(request));
      }
  
@@ -1338,7 +1360,7 @@ index 8e33cad..027919b 100644
        cert_chain.clear();
      }
  
-@@ -1832,6 +2423,22 @@ namespace nvhttp {
+@@ -1832,6 +2434,22 @@ namespace nvhttp {
        return uuid;
      }
  
@@ -1361,7 +1383,7 @@ index 8e33cad..027919b 100644
      bool authorize_client_certificate(const std::string_view cert) {
        auto certificate = crypto::x509(cert);
        if (!certificate) {
-@@ -1842,6 +2449,11 @@ namespace nvhttp {
+@@ -1842,6 +2460,11 @@ namespace nvhttp {
        return verify_client_certificate(certificate.get()) == nullptr;
      }
  
@@ -1374,7 +1396,7 @@ index 8e33cad..027919b 100644
        std::scoped_lock lock {map_id_sess_mutex()};
        const auto sess_it = std::ranges::find_if(map_id_sess, [&](const auto &entry) {
 diff --git a/src/nvhttp.h b/src/nvhttp.h
-index fe7e2c6..1de5faa 100644
+index fe7e2c6..caf8689 100644
 --- a/src/nvhttp.h
 +++ b/src/nvhttp.h
 @@ -9,6 +9,7 @@
@@ -1404,7 +1426,18 @@ index fe7e2c6..1de5faa 100644
      virtual ~SunshineHTTPS() {
        // Gracefully shutdown the TLS connection
        SimpleWeb::error_code ec;
-@@ -345,8 +358,39 @@ namespace nvhttp {
+@@ -209,6 +222,10 @@ namespace nvhttp {
+   /**
+    * @brief Insert a newly created pairing session into bounded pending storage.
+    *
++   * A client that starts over cannot resume its earlier handshake, so a session with the same
++   * unique ID and certificate is failed and replaced. A different certificate is rejected,
++   * which keeps another client from displacing a request the operator is approving.
++   *
+    * @param sess Pairing session to insert.
+    * @param pairing_id Receives the unguessable approval identifier on success.
+    * @return Status describing whether the session was inserted.
+@@ -345,8 +362,39 @@ namespace nvhttp {
     */
    std::string get_cert_by_uuid(std::string_view uuid);
  
@@ -1444,7 +1477,7 @@ index fe7e2c6..1de5faa 100644
     * @return The list of all paired clients.
     * @examples
     * nlohmann::json clients = nvhttp::get_all_clients();
-@@ -393,6 +437,14 @@ namespace nvhttp {
+@@ -393,6 +441,14 @@ namespace nvhttp {
       */
      std::string add_client(const std::string &name, std::string cert, bool enabled);
  
@@ -1459,7 +1492,7 @@ index fe7e2c6..1de5faa 100644
      /**
       * @brief Run the production certificate authorization checks against PEM input.
       *
-@@ -401,6 +453,18 @@ namespace nvhttp {
+@@ -401,6 +457,18 @@ namespace nvhttp {
       */
      bool authorize_client_certificate(std::string_view cert);
  
@@ -1714,6 +1747,102 @@ index c0b0f96..d4a7560 100644
      /**
       * @brief Stop a streaming session and prevent more packets from being queued.
       *
+diff --git a/tests/unit/test_http_pairing.cpp b/tests/unit/test_http_pairing.cpp
+index 353180d..3bbaff2 100644
+--- a/tests/unit/test_http_pairing.cpp
++++ b/tests/unit/test_http_pairing.cpp
+@@ -588,6 +588,68 @@ TEST_F(PairingHttpHandlerTest, DuplicateAndCapacityErrorsReturnImmediately) {
+   EXPECT_NE(request(server_certificate_target("overflow")).find("status_code=\"503\""), std::string::npos);
+ }
+ 
++TEST_F(PairingHttpHandlerTest, RetryReplacesRequestAwaitingPin) {
++  setup(PRIVATE_KEY, PUBLIC_CERT);
++  std::packaged_task<std::string()> first_task {[this]() {
++    return request(server_certificate_target("retry"));
++  }};
++  auto first_response = first_task.get_future();
++  std::jthread first_thread {std::move(first_task)};
++  const auto first_pairing_id = wait_for_pending_pairing();
++  ASSERT_FALSE(first_pairing_id.empty());
++
++  std::packaged_task<std::string()> retry_task {[this]() {
++    return request(server_certificate_target("retry"));
++  }};
++  auto retry_response = retry_task.get_future();
++  std::jthread retry_thread {std::move(retry_task)};
++  EXPECT_NE(first_response.get().find("replaced by a newer one"), std::string::npos);
++
++  const auto retry_pairing_id = wait_for_pending_pairing();
++  ASSERT_FALSE(retry_pairing_id.empty());
++  EXPECT_NE(retry_pairing_id, first_pairing_id);
++  EXPECT_EQ(get_pending_pairings().size(), 1);
++
++  // The replaced request can no longer be approved, while the retry accepts its PIN.
++  config::stream.ping_timeout = std::chrono::milliseconds {50};
++  EXPECT_FALSE(pin(first_pairing_id, "5338", "Test client"));
++  EXPECT_EQ(get_pending_pairings().size(), 1);
++  EXPECT_FALSE(pin(retry_pairing_id, "5338", "Test client"));
++  EXPECT_NE(retry_response.get().find("plaincert"), std::string::npos);
++}
++
++TEST_F(PairingHttpHandlerTest, RetryReplacesHandshakeAbandonedAfterPin) {
++  setup(PRIVATE_KEY, PUBLIC_CERT);
++  std::packaged_task<std::string()> first_task {[this]() {
++    return request(server_certificate_target("retry"));
++  }};
++  auto first_response = first_task.get_future();
++  std::jthread first_thread {std::move(first_task)};
++  const auto first_pairing_id = wait_for_pending_pairing();
++  ASSERT_FALSE(first_pairing_id.empty());
++
++  config::stream.ping_timeout = std::chrono::seconds {10};
++  std::packaged_task<bool()> pin_task {[&first_pairing_id]() {
++    return pin(first_pairing_id, "5338", "Test client");
++  }};
++  auto pin_result = pin_task.get_future();
++  std::jthread pin_thread {std::move(pin_task)};
++  EXPECT_NE(first_response.get().find("plaincert"), std::string::npos);
++
++  std::packaged_task<std::string()> retry_task {[this]() {
++    return request(server_certificate_target("retry"));
++  }};
++  auto retry_response = retry_task.get_future();
++  std::jthread retry_thread {std::move(retry_task)};
++  ASSERT_EQ(pin_result.wait_for(std::chrono::seconds {5}), std::future_status::ready);
++  EXPECT_FALSE(pin_result.get());
++
++  const auto retry_pairing_id = wait_for_pending_pairing();
++  ASSERT_FALSE(retry_pairing_id.empty());
++  EXPECT_TRUE(cancel_pairing(retry_pairing_id));
++  EXPECT_NE(retry_response.get().find("cancelled by operator"), std::string::npos);
++}
++
+ TEST_F(PairingHttpHandlerTest, ConsolePinCompletesOrRejectsTheCertificatePhase) {
+   setup(PRIVATE_KEY, PUBLIC_CERT);
+   config::sunshine.flags[config::flag::PIN_STDIN] = true;
+@@ -673,6 +735,22 @@ TEST_F(PairingSessionRegistryTest, RestApiPairingFieldsAreValidatedServerSide) {
+   EXPECT_FALSE(is_valid_pairing_name(std::string(MAX_PAIRING_CLIENT_NAME_SIZE + 1, 'a')));
+ }
+ 
++TEST_F(PairingSessionRegistryTest, DifferentCertificateCannotReplacePendingSession) {
++  auto original = pending_session("shared", "Original", "192.0.2.10");
++  original.client.cert = "original certificate";
++  std::string original_pairing_id;
++  ASSERT_EQ(insert_pair_session(std::move(original), original_pairing_id), pair_session_insert_e::ADDED);
++
++  auto other = pending_session("shared", "Other", "192.0.2.10");
++  other.client.cert = "other certificate";
++  std::string other_pairing_id;
++  EXPECT_EQ(insert_pair_session(std::move(other), other_pairing_id), pair_session_insert_e::ALREADY_EXISTS);
++
++  const auto pending = get_pending_pairings();
++  ASSERT_EQ(pending.size(), 1);
++  EXPECT_EQ(pending.front().id, original_pairing_id);
++}
++
+ TEST_F(PairingSessionRegistryTest, DuplicateUniqueIdIsRejectedWithoutReplacingOriginal) {
+   std::string original_pairing_id;
+   ASSERT_EQ(
 diff --git a/tests/unit/test_nvhttp_client_auth.cpp b/tests/unit/test_nvhttp_client_auth.cpp
 index eddaf20..e98ef3e 100644
 --- a/tests/unit/test_nvhttp_client_auth.cpp
