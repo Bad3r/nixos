@@ -358,10 +358,19 @@ class SearchTest(WebRunTestCase):
         self.assertEqual(
             emulator.search.calls,
             [
-                ("a", None, None, webrun.HITS_PER_LENGTH["short"]),
+                ("a", None, None, webrun.HITS_PER_LENGTH["medium"]),
                 ("b", ["x.org"], None, webrun.HITS_PER_LENGTH["long"]),
                 ("c", ["y.org"], ["z.org"], webrun.HITS_PER_LENGTH["medium"]),
             ],
+        )
+
+    def test_null_response_length_uses_the_default(self) -> None:
+        """A response_length of null uses the default hit limit instead of failing."""
+        emulator = self.emulator(GUIX_HITS)
+        emulator.call({"search_query": [{"q": "a"}], "response_length": None})
+        self.assertEqual(
+            emulator.search.calls,
+            [("a", None, None, webrun.HITS_PER_LENGTH[webrun.DEFAULT_LENGTH])],
         )
 
     def test_query_domains_narrow_the_allowed_domains(self) -> None:
@@ -417,6 +426,21 @@ class SearchTest(WebRunTestCase):
         emulator = self.emulator(GUIX_HITS)
         emulator.call({"search_query": [{"q": "a", "recency": 7}, {"q": "b"}]})
         self.assertEqual(emulator.search.since, [dt.date(2026, 11, 1), None])
+
+    def test_large_recency_omits_start_date_instead_of_overflowing(self) -> None:
+        """A recency reaching before date.min omits from_date instead of raising OverflowError."""
+        emulator = self.emulator(GUIX_HITS)
+        today_ordinal = NOW.date().toordinal()
+        emulator.call(
+            {
+                "search_query": [
+                    {"q": "a", "recency": today_ordinal - 1},
+                    {"q": "b", "recency": today_ordinal},
+                    {"q": "c", "recency": 1_000_000_000},
+                ]
+            }
+        )
+        self.assertEqual(emulator.search.since, [dt.date.min, None, None])
 
     def test_a_search_ends_by_the_calls_deadline(self) -> None:
         """Each search is handed the call's deadline, so one started late cannot outlast it."""
@@ -695,6 +719,8 @@ class ViewTest(WebRunTestCase):
             {"type": "text_result", "ref_id": "turn1view0", "title": "Internal Error"},
         )
         self.assertTrue(any("HTTP 404 Not Found" in line for line in emulator.logged))
+        retried = output(emulator.call({"open": [{"ref_id": "turn1view0"}]}))
+        self.assertIn("URL https://example.org/gone is not accessible via this tool.", retried)
 
     def test_a_long_pdf_text_is_cut_as_a_page_is(self) -> None:
         """A PDF's text past the page limit is cut, and the answer says so."""
@@ -960,6 +986,48 @@ class ScreenshotTest(WebRunTestCase):
         response = self.pdf_emulator().call({"open": [{"ref_id": "https://x.org/"}]})
         self.assertNotIn("content", response)
 
+    def test_screenshot_and_unreadable_page_refs_persist_across_turns(self) -> None:
+        """Refs minted by NO_READABLE_LINES opens and screenshots resolve in later turns."""
+        scan_url = "https://x.org/scan.pdf"
+        scan_emulator = self.emulator(
+            pages={
+                scan_url: fetch.Page(
+                    scan_url, "application/pdf", None, redirected=False, data=PDF_BYTES
+                )
+            }
+        )
+        scan_emulator.render = FakeRender(1)
+        scan_emulator.convert = unittest.mock.Mock(return_value="")
+        first_scan = scan_emulator.call({"open": [{"ref_id": scan_url}]}, id="scan")
+        self.assertIn(webrun.NO_READABLE_LINES, output(first_scan))
+        self.assertIn(CITE_VIEW.format(0), output(first_scan))
+        second_scan = scan_emulator.call(
+            {"screenshot": [{"ref_id": "turn0view0", "pageno": 0}]}, id="scan"
+        )
+        self.assertNotEqual(output(second_scan), webrun.UNKNOWN_REF)
+        scan_content = cast("list[dict[str, str]]", second_scan["content"])
+        self.assertEqual(scan_content[1], shot(PDF_BYTES, 0))
+
+        pdf_emulator = self.pdf_emulator()
+        first_shot = pdf_emulator.call({"screenshot": [{"ref_id": PDF_URL, "pageno": 0}]})
+        self.assertIn(CITE_VIEW.format(0), output(first_shot))
+        follow_up = pdf_emulator.call(
+            {
+                "screenshot": [{"ref_id": "turn0view0", "pageno": 1}],
+                "open": [{"ref_id": "turn0view0"}],
+            }
+        )
+        self.assertNotEqual(output(follow_up), webrun.UNKNOWN_REF)
+        follow_content = cast("list[dict[str, str]]", follow_up["content"])
+        self.assertEqual(follow_content[1], shot(PDF_BYTES, 1))
+        self.assertIn("L2: Abstract", output(follow_up))
+
+        failed_emulator = self.pdf_emulator()
+        failed = failed_emulator.call({"screenshot": [{"ref_id": PDF_URL, "pageno": 999}]})
+        self.assertIn("Failed to fetch", output(failed))
+        reopened = failed_emulator.call({"open": [{"ref_id": "turn0view0"}]})
+        self.assertIn("L2: Abstract", output(reopened))
+
 
 class WindowTest(WebRunTestCase):
     """lineno positioning and truncation to the output budget."""
@@ -1169,6 +1237,22 @@ class OtherCommandsTest(WebRunTestCase):
         self.assertIsNone(response["encrypted_output"])
         batched = emulator.call({**commands, "time": [{"utc_offset": "+00:00"}]})
         self.assertTrue(output(batched).startswith("\ue200cite\ue202turn1time0\ue201 The time"))
+
+    def test_empty_and_null_command_lists_are_ignored(self) -> None:
+        """A null or empty command list produces no output, empty search, or warning."""
+        emulator = self.emulator(GUIX_HITS)
+        cases: tuple[object, ...] = (None, [])
+        for empty in cases:
+            with self.subTest(empty=empty):
+                only = emulator.call({"search_query": empty})
+                self.assertEqual(output(only), webrun.NO_TOOL_RESPONSE)
+                batched = emulator.call({"search_query": empty, "time": [{"utc_offset": "+00:00"}]})
+                self.assertTrue(output(batched).startswith("\ue200cite\ue202turn"))
+                self.assertNotIn("Empty search results", output(batched))
+        self.assertEqual(emulator.search.calls, [])
+        emulator.logged.clear()
+        emulator.call({"finance": None, "time": [{"utc_offset": "+00:00"}]})
+        self.assertEqual(emulator.logged, [])
 
 
 class StateTest(WebRunTestCase):

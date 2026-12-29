@@ -61,7 +61,7 @@ WORD_LIMIT = 200
 # carrying page text; Kagi's one results page holds about 30 hits and no page
 # text, so the length scales the hit count and long rarely exceeds medium.
 HITS_PER_LENGTH = {"short": 20, "medium": 30, "long": 40}
-DEFAULT_LENGTH = "short"
+DEFAULT_LENGTH = "medium"
 DEFAULT_MAX_OUTPUT_TOKENS = 10_000
 CHARS_PER_TOKEN = 4
 MIN_VIEW_CHARS = 2_000
@@ -289,8 +289,10 @@ def _operation(kind: str, entry: dict[str, object]) -> Operation:
     return Operation(kind, ref, pageno=_required_integer(entry, "pageno", kind))
 
 
-def _group(commands: dict[str, object], key: str) -> Group:
+def _group(commands: dict[str, object], key: str) -> Group | None:
     entries = _entries(commands, key)
+    if not entries:
+        return None
     if key == "search_query":
         queries = [
             Query(
@@ -313,8 +315,13 @@ def parse_request(value: object) -> Request:
     request = _object(value, "the request")
     session = _string(request, "id", "request")
     commands = _object(request.get("commands"), "request.commands")
-    groups = [_group(commands, key) for key in commands if key != "response_length"]
-    length = commands.get("response_length", DEFAULT_LENGTH)
+    groups = [
+        group
+        for key in commands
+        if key != "response_length" and (group := _group(commands, key)) is not None
+    ]
+    raw_length = commands.get("response_length")
+    length = DEFAULT_LENGTH if raw_length is None else raw_length
     if not isinstance(length, str) or length not in HITS_PER_LENGTH:
         msg = f"commands.response_length is not one of {', '.join(HITS_PER_LENGTH)}"
         raise RequestError(msg)
@@ -928,7 +935,11 @@ def _query(call: _Call, request: Request, search: Searcher, query: Query) -> lis
     if time.monotonic() > call.deadline - SEARCH_START_MARGIN_SECONDS:
         call.log(f"search {query.q!r}: not started, the call's deadline is near")
         return None
-    since = None if query.recency is None else call.today - dt.timedelta(days=query.recency)
+    since = (
+        call.today - dt.timedelta(days=query.recency)
+        if query.recency is not None and query.recency < call.today.toordinal()
+        else None
+    )
     hits = search(
         query.q,
         allowed=allowed,
@@ -994,15 +1005,18 @@ def _view(call: _Call, operation: Operation, budget: int) -> None:
         page = call.get(url) if operation.kind == "screenshot" else call.read(url)
     except FetchError as error:
         _not_accessible(call, ref_id, source, url, error)
+        # The answer names ref_id, so a retry has to find it.
+        call.new_refs[ref_id] = Ref(url, ref.title if ref else "")
         return
     if operation.kind == "screenshot":
-        _screenshot(call, operation, page, ref_id)
+        _screenshot(call, operation, page, ref_id, ref)
         return
     rendered = render(page) if page.body is not None else None
     if rendered is None or not rendered.lines:
         title = rendered.title if rendered else ""
         text = NO_READABLE_LINES_CUT if page.cut else NO_READABLE_LINES
         call.blocks.append(f"{title} ({page.url})\n{cite(ref_id)} {text}")
+        call.new_refs[ref_id] = Ref(page.url, title or (ref.title if ref else ""))
         return
     _show(call, operation, page, rendered=rendered, ref_id=ref_id, ref=ref, budget=budget)
 
@@ -1035,8 +1049,11 @@ def _show(  # noqa: PLR0913 - the parts of one page view
     call.new_refs[ref_id] = Ref(page.url, title, rendered.links)
 
 
-def _screenshot(call: _Call, operation: Operation, page: Page, ref_id: str) -> None:
+def _screenshot(
+    call: _Call, operation: Operation, page: Page, ref_id: str, ref: Ref | None
+) -> None:
     source = operation.source()
+    call.new_refs[ref_id] = Ref(page.url, ref.title if ref else "")
     if page.content_type != PDF_TYPE:
         call.blocks.append(invalid_call_block(ref_id, SCREENSHOT_NOT_PDF))
         call.results.append(error_result(ref_id, SCREENSHOT_NOT_PDF))
