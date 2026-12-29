@@ -75,6 +75,7 @@ refused repos/o/..
 refused repos/o/r/../../../user
 refused repos/o/r/%2e%2E/x
 refused 'repos/o/..?a=b'
+refused 'repos/o/r/..#a'
 
 touch "$work/fail"
 if run repos/o/r --jq . >/dev/null 2>&1; then
@@ -89,6 +90,8 @@ guard() {
 
 guard pr view 1 --json title >/dev/null
 sent pr view 1 --json title
+guard pr view 1 -Ro/query >/dev/null
+sent pr view 1 -Ro/query
 for flag in --jq --jq=env -q -qenv -cq; do
 	if guard pr view 1 --json title "$flag" env >/dev/null 2>&1; then
 		fail "gh-guard accepted $flag"

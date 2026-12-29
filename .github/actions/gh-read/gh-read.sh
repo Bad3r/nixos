@@ -53,7 +53,7 @@ if [[ ! "$path" =~ ^repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+([/?].*)?$ ]]; then
 	usage
 fi
 # GitHub resolves dot segments, so repos/../user would leave repos/.
-route=/${path%%\?*}/
+route=/${path%%[?#]*}/
 route=${route//%2[eE]/.}
 if [[ "$route" == */./* || "$route" == */../* ]]; then
 	usage

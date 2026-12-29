@@ -15,6 +15,8 @@ shift
 
 for arg in "$@"; do
 	case "$arg" in
+	# -R takes the rest of the argument as the repository.
+	-R*) ;;
 	# The second pattern is -q, alone or in a group such as -cq.
 	--jq | --jq=* | -[!-]*q* | -q*)
 		echo "gh-guard: $arg is not available to the agent; pipe --json output into jq" >&2
