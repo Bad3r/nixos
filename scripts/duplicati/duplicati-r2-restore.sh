@@ -91,7 +91,8 @@ Exit codes:
        the restore lock could not be created
   75   restore completed but the ownership/permission pass was incomplete
   77   not running as root
-  78   missing credentials in env file or invalid manifest extraArgs
+  78   missing credentials or a malformed line in env file, or invalid
+       manifest extraArgs
   127  required command not found
   *    duplicati-cli exit code on failure
 
@@ -364,6 +365,14 @@ if ! wait "$!"; then
 	exit 78
 fi
 
+_duplicati_trim_ws() {
+	local LC_ALL=C
+	local raw=$1
+	raw="${raw#"${raw%%[^ $'\t']*}"}"
+	raw="${raw%"${raw##*[^ $'\t']}"}"
+	printf '%s' "$raw"
+}
+
 # sops.templates renders raw KEY=value lines without shell quoting, so
 # sourcing the file would expand $, strip \, fail on quotes, or execute
 # metacharacters in passphrases. Match under LC_ALL=C so UTF-8 locales
@@ -375,6 +384,10 @@ _duplicati_env_match() {
 		_duplicati_env_export="${BASH_REMATCH[1]}"
 		_duplicati_env_key="${BASH_REMATCH[2]}"
 		_duplicati_env_val="${BASH_REMATCH[3]}"
+		# Only a passphrase can hold outer blanks on purpose.
+		if [[ $_duplicati_env_key != DUPLICATI_PASSPHRASE ]]; then
+			_duplicati_env_val=$(_duplicati_trim_ws "$_duplicati_env_val")
+		fi
 		return 0
 	fi
 	return 1
@@ -414,14 +427,6 @@ export AUTH_USERNAME="$AWS_ACCESS_KEY_ID" AUTH_PASSWORD="$AWS_SECRET_ACCESS_KEY"
 # duplicati-cli accepts --passphrase on the CLI or via the PASSPHRASE env var.
 # Use the env var: cmdline args are world-readable via /proc/<pid>/cmdline.
 export DUPLICATI_PASSPHRASE PASSPHRASE="$DUPLICATI_PASSPHRASE"
-
-_duplicati_trim_ws() {
-	local LC_ALL=C
-	local raw=$1
-	raw="${raw#"${raw%%[^ $'\t']*}"}"
-	raw="${raw%"${raw##*[^ $'\t']}"}"
-	printf '%s' "$raw"
-}
 
 endpoint_host=$(_duplicati_trim_ws "${R2_S3_ENDPOINT:-}")
 r2_account_id=$(_duplicati_trim_ws "${R2_ACCOUNT_ID:-}")

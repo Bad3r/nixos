@@ -263,7 +263,7 @@ TEST_ENV_OUT="$test_root/env.json" run_subject 0 photos
 [[ ! -e $test_root/pwned ]] || fail 'env file executed shell metacharacters'
 jq -e --arg pw "$literal_pw" '.PASSPHRASE == $pw' "$test_root/env.json" >/dev/null || fail 'env file altered DUPLICATI_PASSPHRASE'
 
-for quoted_pw in '"my"pass"' "'wrapped'" '""'; do
+for quoted_pw in '"my"pass"' "'wrapped'" '""' '  blanks  '; do
 	cat >"$test_root/credentials" <<ENV
 AWS_ACCESS_KEY_ID=synthetic-key
 AWS_SECRET_ACCESS_KEY=synthetic-secret
@@ -280,7 +280,7 @@ AWS_ACCESS_KEY_ID=synthetic-key
 AWS_SECRET_ACCESS_KEY=synthetic-secret
 R2_ACCOUNT_ID=test-account
 DUPLICATI_PASSPHRASE=synthetic-passphrase
-export AWS_REGION=weur
+export AWS_REGION=  weur  
 export CUSTOM_TEST_VAR=hello
 ENV
 : >"$test_root/env.json"

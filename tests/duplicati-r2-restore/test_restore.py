@@ -329,7 +329,7 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertEqual(self._last_call()["passphrase"], literal_pw)
 
-        for quoted_pw in ('"my"pass"', "'wrapped'", '""'):
+        for quoted_pw in ('"my"pass"', "'wrapped'", '""', "  blanks  "):
             self.settings.write_text(
                 "AWS_ACCESS_KEY_ID=fixture\n"
                 "AWS_SECRET_ACCESS_KEY=fixture\n"
@@ -344,7 +344,7 @@ class RestoreTests(unittest.TestCase):
             "AWS_SECRET_ACCESS_KEY=fixture\n"
             "R2_ACCOUNT_ID=test-account\n"
             "DUPLICATI_PASSPHRASE=fixture\n"
-            "export AWS_REGION=weur\n"
+            "export AWS_REGION=  weur  \n"
             "export CUSTOM_TEST_VAR=hello\n"
         )
         self._restore()

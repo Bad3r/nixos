@@ -158,7 +158,7 @@ TEST_PASSPHRASE_OUT="$test_root/passphrase" run_unit 100 verify
 [[ ! -e $test_root/pwned ]] || fail 'env file executed shell metacharacters'
 [[ $(cat "$test_root/passphrase") == "$literal_pw" ]] || fail 'env file altered DUPLICATI_PASSPHRASE'
 
-for quoted_pw in '"my"pass"' "'wrapped'" '""'; do
+for quoted_pw in '"my"pass"' "'wrapped'" '""' '  blanks  '; do
 	cat >"$test_root/credentials" <<ENV
 AWS_ACCESS_KEY_ID=synthetic-key
 AWS_SECRET_ACCESS_KEY=synthetic-secret
@@ -174,7 +174,7 @@ cat >"$test_root/credentials" <<'ENV'
 AWS_ACCESS_KEY_ID=synthetic-key
 AWS_SECRET_ACCESS_KEY=synthetic-secret
 DUPLICATI_PASSPHRASE=synthetic-passphrase
-export AWS_REGION=weur
+export AWS_REGION=  weur  
 export AWS_ENDPOINT_URL=https://aws.example
 export CUSTOM_TEST_VAR=hello
 ENV

@@ -280,6 +280,14 @@ let
           flock 9
         fi
 
+        _duplicati_trim_ws() {
+          local LC_ALL=C
+          local raw=$1
+          raw="''${raw#"''${raw%%[^ $'\t']*}"}"
+          raw="''${raw%"''${raw##*[^ $'\t']}"}"
+          printf '%s' "$raw"
+        }
+
         # sops.templates renders raw KEY=value lines without shell quoting, so
         # sourcing the file would expand $, strip \, fail on quotes, or execute
         # metacharacters in passphrases. Match under LC_ALL=C so UTF-8 locales
@@ -291,6 +299,10 @@ let
             _duplicati_env_export="''${BASH_REMATCH[1]}"
             _duplicati_env_key="''${BASH_REMATCH[2]}"
             _duplicati_env_val="''${BASH_REMATCH[3]}"
+            # Only a passphrase can hold outer blanks on purpose.
+            if [ "$_duplicati_env_key" != DUPLICATI_PASSPHRASE ]; then
+              _duplicati_env_val=$(_duplicati_trim_ws "$_duplicati_env_val")
+            fi
             return 0
           fi
           return 1
@@ -317,14 +329,6 @@ let
           echo "Duplicati R2: AWS credentials missing" >&2
           exit 1
         fi
-
-        _duplicati_trim_ws() {
-          local LC_ALL=C
-          local raw=$1
-          raw="''${raw#"''${raw%%[^ $'\t']*}"}"
-          raw="''${raw%"''${raw##*[^ $'\t']}"}"
-          printf '%s' "$raw"
-        }
 
         endpoint_host=$(_duplicati_trim_ws "''${R2_S3_ENDPOINT:-}")
         r2_account_id=$(_duplicati_trim_ws "''${R2_ACCOUNT_ID:-}")

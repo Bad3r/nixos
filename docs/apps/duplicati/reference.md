@@ -146,5 +146,5 @@ Cut C (read-only FUSE mount) is not implemented; the `pkgs.duplicati-r2-tools.mo
 1. sops-nix decrypts `secrets/duplicati-r2.yaml` and (if `configFile` is set) `secrets/duplicati-config.json` during activation.
 2. Templates render `/etc/duplicati/r2.env`, its per-user copies and `/run/duplicati-r2/config.json`. The first and the last set `restartUnits = [ "duplicati-r2-generate-units.service" ]`, so any change triggers regeneration.
 3. `duplicati-r2-generate-units.service` runs once: cleans up old runtime units, parses the manifest, emits new backup and verify units for every enabled target with a valid `onCalendar`, then `systemctl daemon-reload`s and enables the timers with `--runtime`.
-4. Timers fire on schedule, calling `duplicati-r2-backup` (or `duplicati-r2-verify`), which sources the env file and shells out to `duplicati-cli`.
+4. Timers fire on schedule, calling `duplicati-r2-backup` (or `duplicati-r2-verify`), which reads each `KEY=value` line of the env file without shell quoting, stops on a line of another form, and shells out to `duplicati-cli`. Blanks around a value are dropped, except in the passphrase.
 5. `duplicati-cli` updates its per-target SQLite DB and uploads or verifies objects on R2.

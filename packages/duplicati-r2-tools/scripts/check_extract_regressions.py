@@ -319,6 +319,7 @@ def check_env_values_are_literal(work: Path) -> None:
             "R2_S3_ENDPOINT_URL=https://abc.r2.example.com   \n"
             'DOUBLE_QUOTED=" spaced "\n'
             "SINGLE_QUOTED=' padded '\n"
+            "AWS_ACCESS_KEY_ID=  key \t\n"
         ),
         encoding="utf-8",
     )
@@ -327,6 +328,7 @@ def check_env_values_are_literal(work: Path) -> None:
     env = load_env_file(str(env_file))
 
     assert env["DUPLICATI_PASSPHRASE"] == "secret   "
+    assert env["AWS_ACCESS_KEY_ID"] == "key"
     assert env["DOUBLE_QUOTED"] == '" spaced "'
     assert env["SINGLE_QUOTED"] == "' padded '"
     assert _resolve_endpoint_url(env) == "https://abc.r2.example.com"
@@ -403,6 +405,17 @@ def check_endpoint_order_matches_backups() -> None:
     assert _resolve_endpoint_url(env) == "https://aws.example.com"
     env["R2_S3_ENDPOINT_URL"] = "https://url.example.com"
     assert _resolve_endpoint_url(env) == "https://url.example.com"
+    for url, host in (
+        ("HTTPS://url.example/sub/path?x#y", "url.example"),
+        ("http://url.example:8443", "url.example:8443"),
+        ("url.example", "url.example"),
+        ("https://[::1]:8443/sub", "[::1]:8443"),
+    ):
+        env["R2_S3_ENDPOINT_URL"] = url
+        assert _resolve_endpoint_url(env) == f"https://{host}", url
+    for url in ("ftp://url.example", "https://", "https:///path", "https://user@url.example"):
+        env["R2_S3_ENDPOINT_URL"] = url
+        assert _resolve_endpoint_url(env) is None, url
     env["R2_ACCOUNT_ID"] = "account "
     assert _resolve_endpoint_url(env) == "https://account.r2.cloudflarestorage.com"
     env["R2_S3_ENDPOINT"] = "host.example.com"
