@@ -464,6 +464,17 @@ in
               grep -q '^spannercg sync' "$STUB_LOG" || fail "extractor_changed did not return to sync"
             done
 
+            reset_case extractor_changed_same_head
+            printf 'older-rev\n' >"$XDG_STATE_HOME/spannercg-reindex/extractor-fixture"
+            write_repos "$STUB_REPOS_JSON" true "$sub_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$sub_sha" healthy 100 10
+            write_status "$STUB_POST_STATUS_JSON" "$sub_sha" healthy 120 15
+            "$reindex" || fail "extractor_changed_same_head exited non-zero"
+            "$reindex" || fail "extractor_changed_same_head second run exited non-zero"
+            [ "$(grep -c '^spannercg drop-repo ' "$STUB_LOG")" -eq 1 ] || fail "extractor_changed_same_head expected exactly one drop-repo"
+            [ "$(grep -c '^spannercg index ' "$STUB_LOG")" -eq 1 ] || fail "extractor_changed_same_head expected exactly one index"
+            grep -q '^spannercg sync' "$STUB_LOG" && fail "extractor_changed_same_head unexpectedly ran sync"
+
             # 16. --allow-dirty indexes uncommitted edits even when HEAD is already indexed
             reset_case allow_dirty_same_head
             write_repos "$STUB_REPOS_JSON" true "$sub_sha"

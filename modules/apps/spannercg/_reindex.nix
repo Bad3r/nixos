@@ -120,7 +120,8 @@ pkgs.writeShellApplication {
       local repo_path scip_python require_exclude_secrets
       local spanner_cfg repo_id head_sha repos_json repos_err
       local remote_exists remote_head status_json remote_status remote_nodes remote_scip
-      local remote_healthy up_to_date mode action_past scip_file env_file unverified extractor_record
+      local remote_healthy up_to_date mode action_past scip_file env_file unverified
+      local extractor_record extractor_current
       local post_json post_status post_head post_nodes post_scip
       local -a cmd_args
 
@@ -201,9 +202,14 @@ pkgs.writeShellApplication {
       # SpannerCG revision of the last verified run.
       extractor_record="$state_dir/extractor-''${name//\//_}"
 
+      extractor_current=0
+      if [ -f "$extractor_record" ] && [ "$(cat -- "$extractor_record")" = "$extractor_rev" ]; then
+        extractor_current=1
+      fi
+
       up_to_date=0
       if [ ! -e "$unverified" ] && [ "$remote_healthy" -eq 1 ] && [ "$remote_head" = "$head_sha" ] &&
-        tracked_clean "$repo_path"; then
+        [ "$extractor_current" -eq 1 ] && tracked_clean "$repo_path"; then
         up_to_date=1
       fi
 
@@ -221,8 +227,7 @@ pkgs.writeShellApplication {
         [ ! -e "$unverified" ] &&
         [ "$remote_healthy" -eq 1 ] &&
         [ -n "$remote_head" ] &&
-        [ -f "$extractor_record" ] &&
-        [ "$(cat -- "$extractor_record")" = "$extractor_rev" ] &&
+        [ "$extractor_current" -eq 1 ] &&
         git -C "$repo_path" merge-base --is-ancestor "$remote_head" "$head_sha" 2>/dev/null &&
         git -C "$repo_path" diff --quiet "$remote_head" -- spannercg.json; then
         mode="sync"
