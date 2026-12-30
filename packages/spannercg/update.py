@@ -15,6 +15,7 @@ from typing import Any, cast
 PACKAGE_NAME = "spannercg"
 OWNER = "Bad3r"
 REPO = "spannercg"
+UPSTREAM_OWNER = "cloudspannerecosystem"
 BRANCH = "main"
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
 DATE_PATTERN = re.compile(r"(\d{4}-\d{2}-\d{2})T")
@@ -34,11 +35,13 @@ sys.path.insert(0, str(FLAKE_ROOT / "scripts"))
 from updater import (  # noqa: E402
     calculate_dependency_hash,
     calculate_url_hash,
+    fetch_github_latest_tag_version,
     fetch_json,
     load_hashes,
     restored_on_error,
     save_hashes,
 )
+from updater.version import compare_versions  # noqa: E402
 
 
 def latest_commit() -> tuple[str, str]:
@@ -76,6 +79,16 @@ def fetch_package_version(rev: str) -> str:
     return base_version
 
 
+def report_newer_upstream(base_version: str) -> None:
+    """Print a notice when upstream has tagged a release the fork has not merged."""
+    upstream = fetch_github_latest_tag_version(UPSTREAM_OWNER, REPO)
+    if compare_versions(base_version, upstream) < 0:
+        print(
+            f"Notice: {UPSTREAM_OWNER}/{REPO} has {upstream}, but {OWNER}/{REPO} "
+            f"{BRANCH} is based on {base_version}; merge upstream into the fork",
+        )
+
+
 def parse_args() -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser()
@@ -103,6 +116,7 @@ def main() -> None:
 
     print(f"Current: {current or '<none>'}")
     print(f"Latest:  {rev} ({version})")
+    report_newer_upstream(base_version)
 
     if args.check_release:
         print("Release metadata is valid")

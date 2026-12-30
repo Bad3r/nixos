@@ -1,9 +1,9 @@
 /*
   Package: spannercg
   Description: Code intelligence and knowledge graph served from Google Cloud Spanner or local Spanner Omni.
-  Homepage: https://github.com/cloudspannerecosystem/spannercg
-  Documentation: https://github.com/cloudspannerecosystem/spannercg#readme
-  Repository: https://github.com/cloudspannerecosystem/spannercg
+  Homepage: https://github.com/Bad3r/spannercg
+  Documentation: https://github.com/Bad3r/spannercg#readme
+  Repository: https://github.com/Bad3r/spannercg
 
   Summary:
     * Indexes repositories into a Spanner-backed code graph with call paths, source, and blast-radius queries.
