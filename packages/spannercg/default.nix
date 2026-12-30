@@ -6,16 +6,16 @@
   makeWrapper,
   nodejs_24,
   stdenv,
-  versionCheckHook,
 }:
 
 let
   pin = lib.importJSON ./hashes.json;
+  baseVersion = lib.head (lib.splitString "-unstable-" pin.version);
 
   src = fetchFromGitHub {
-    owner = "cloudspannerecosystem";
+    owner = "Bad3r";
     repo = "spannercg";
-    tag = "v${pin.version}";
+    inherit (pin) rev;
     hash = pin.srcHash;
   };
 
@@ -28,12 +28,6 @@ let
     # cdylib N-API addon resolves napi_* symbols from Node at dlopen time;
     # contract and extraction verification run under Node in spannercg's installCheckPhase.
     doCheck = false;
-
-    # Upstream 0.1.19's SPANNERCG_* rename dropped `std::` on fallback
-    # `env::var("CODEGRAPH_*")` calls across 13 extractors.
-    postPatch = ''
-      find src -name '*.rs' -exec sed -i 's/\.or_else(|_| env::var(/.or_else(|_| std::env::var(/g' {} +
-    '';
 
     installPhase = ''
       runHook preInstall
@@ -68,13 +62,23 @@ buildNpmPackage rec {
   '';
 
   doInstallCheck = true;
-  nativeInstallCheckInputs = [ versionCheckHook ];
 
-  preInstallCheck = ''
+  # Compare against the upstream base version because versionCheckHook expects
+  # the full `<base>-unstable-YYYY-MM-DD` suffix in `--version` output.
+  installCheckPhase = ''
+    runHook preInstallCheck
     export HOME="$TMPDIR"
-  '';
 
-  postInstallCheck = ''
+    reported_version="$("$out/bin/spannercg" --version)"
+    pkg_version="$("${lib.getExe nodejs_24}" -e '
+      console.log(require(process.argv[1]).version);
+    ' "$out/lib/node_modules/@google-cloud/spannercg/package.json")"
+
+    if [ "$reported_version" != "$pkg_version" ] || [ "$reported_version" != "${baseVersion}" ]; then
+      echo "spannercg version mismatch: --version=$reported_version package.json=$pkg_version expected=${baseVersion}" >&2
+      exit 1
+    fi
+
     SPANNERCG_KERNEL_DEBUG=1 "${lib.getExe nodejs_24}" -e '
       const loader = require(process.argv[1]);
       const kernel = loader.getKernel();
@@ -90,6 +94,8 @@ buildNpmPackage rec {
         throw new Error("codegraph-kernel extractFile returned no nodes");
       }
     ' "$out/lib/node_modules/@google-cloud/spannercg/dist/extraction/kernel/loader.js"
+
+    runHook postInstallCheck
   '';
 
   passthru = {
@@ -99,8 +105,8 @@ buildNpmPackage rec {
 
   meta = {
     description = "Code intelligence and knowledge graph served from Google Cloud Spanner or local Spanner Omni";
-    homepage = "https://github.com/cloudspannerecosystem/spannercg";
-    changelog = "https://github.com/cloudspannerecosystem/spannercg/releases/tag/v${pin.version}";
+    homepage = "https://github.com/Bad3r/spannercg";
+    changelog = "https://github.com/Bad3r/spannercg/commits/${pin.rev}";
     license = lib.licenses.mit;
     mainProgram = "spannercg";
     platforms = lib.platforms.linux;
