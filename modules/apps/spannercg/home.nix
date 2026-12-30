@@ -22,6 +22,7 @@ _: {
         inherit lib pkgs;
         inherit (cfg) configFile repositories;
         spannercgPackage = osConfig.programs.spannercg.extended.package;
+        extractorRev = osConfig.programs.spannercg.extended.package.src.rev;
         scipPythonPackage =
           if anyScipPython && scipPythonEnabled then
             osConfig.programs."scip-python".extended.package
@@ -48,7 +49,7 @@ _: {
         configFile = lib.mkOption {
           type = lib.types.str;
           default = "${config.xdg.configHome}/spannercg/config.json";
-          description = "SpannerCG config file whose mtime is touched after a successful rebuild so running MCP servers reload handles.";
+          description = "SpannerCG config file whose mtime is touched after a successful sync or rebuild so running MCP servers reload handles.";
         };
 
         repositories = lib.mkOption {
@@ -63,7 +64,7 @@ _: {
                 scipPython = lib.mkOption {
                   type = lib.types.bool;
                   default = false;
-                  description = "Whether to generate a Python SCIP index before rebuilding.";
+                  description = "Whether to generate a Python SCIP index before syncing or rebuilding.";
                 };
 
                 requireExcludeSecrets = lib.mkOption {
