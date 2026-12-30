@@ -4,6 +4,7 @@
   repositories,
   configFile,
   spannercgPackage,
+  extractorRev,
   scipPythonPackage ? null,
 }:
 let
@@ -23,6 +24,7 @@ pkgs.writeShellApplication {
   text = ''
     manifest=${lib.escapeShellArg (toString manifest)}
     config_file=${lib.escapeShellArg configFile}
+    extractor_rev=${lib.escapeShellArg extractorRev}
 
     force=0
     allow_dirty=0
@@ -36,7 +38,8 @@ pkgs.writeShellApplication {
     Incrementally sync configured SpannerCG repositories with `sync --no-local-state`
     when the remote graph is healthy and HEAD descends from remote headSha. Fall back
     to `drop-repo` + `index --no-local-state` for `--force`, new or unhealthy graphs,
-    non-fast-forward history, or recovery after an unverified run.
+    non-fast-forward history, a changed spannercg.json or SpannerCG revision, or
+    recovery after an unverified run.
 
     Options:
       --force         Rebuild with `drop-repo` + `index --no-local-state` even when up to date
@@ -117,7 +120,7 @@ pkgs.writeShellApplication {
       local repo_path scip_python require_exclude_secrets
       local spanner_cfg repo_id head_sha repos_json repos_err
       local remote_exists remote_head status_json remote_status remote_nodes remote_scip
-      local remote_healthy up_to_date mode action_past scip_file env_file unverified
+      local remote_healthy up_to_date mode action_past scip_file env_file unverified extractor_record
       local post_json post_status post_head post_nodes post_scip
       local -a cmd_args
 
@@ -195,9 +198,12 @@ pkgs.writeShellApplication {
 
       # Present while the graph may hold content other than its recorded commit.
       unverified="$state_dir/unverified-''${name//\//_}"
+      # SpannerCG revision of the last verified run.
+      extractor_record="$state_dir/extractor-''${name//\//_}"
 
       up_to_date=0
-      if [ ! -e "$unverified" ] && [ "$remote_healthy" -eq 1 ] && [ "$remote_head" = "$head_sha" ]; then
+      if [ ! -e "$unverified" ] && [ "$remote_healthy" -eq 1 ] && [ "$remote_head" = "$head_sha" ] &&
+        tracked_clean "$repo_path"; then
         up_to_date=1
       fi
 
@@ -208,12 +214,17 @@ pkgs.writeShellApplication {
 
       # `spannercg sync` refuses non-descendant commits, and an unverified marker
       # indicates a prior interrupted or dirty run that needs a clean full rebuild.
+      # `sync` also keeps the rows of unchanged files, which a new extractor revision or
+      # spannercg.json setting must reach.
       mode="rebuild"
       if [ "$force" -eq 0 ] &&
         [ ! -e "$unverified" ] &&
         [ "$remote_healthy" -eq 1 ] &&
         [ -n "$remote_head" ] &&
-        git -C "$repo_path" merge-base --is-ancestor "$remote_head" "$head_sha" 2>/dev/null; then
+        [ -f "$extractor_record" ] &&
+        [ "$(cat -- "$extractor_record")" = "$extractor_rev" ] &&
+        git -C "$repo_path" merge-base --is-ancestor "$remote_head" "$head_sha" 2>/dev/null &&
+        git -C "$repo_path" diff --quiet "$remote_head" -- spannercg.json; then
         mode="sync"
       fi
 
@@ -231,7 +242,8 @@ pkgs.writeShellApplication {
         env_file="$work_dir/scip-empty-env.json"
         scip_file="$work_dir/python.scip"
         printf '[]\n' >"$env_file"
-        if ! scip-python index --cwd "$repo_path" --project-name "$repo_id" --environment "$env_file" --output "$scip_file" || [ ! -s "$scip_file" ]; then
+        # The default project version is HEAD, which would change every document on each commit.
+        if ! scip-python index --project-version 0 --cwd "$repo_path" --project-name "$repo_id" --environment "$env_file" --output "$scip_file" || [ ! -s "$scip_file" ]; then
           echo "spannercg-reindex: [$name] scip-python indexing failed for $repo_id; keeping existing graph" >&2
           cleanup
           work_dir=""
@@ -295,6 +307,11 @@ pkgs.writeShellApplication {
       fi
       if [ "$scip_python" = "true" ] && [ "$post_scip" -le 0 ]; then
         echo "spannercg-reindex: [$name] post-$mode verification failed for $repo_id (expected scip edges > 0, got $post_scip)" >&2
+        return 1
+      fi
+
+      if ! printf '%s\n' "$extractor_rev" >"$extractor_record"; then
+        echo "spannercg-reindex: [$name] cannot write $extractor_record" >&2
         return 1
       fi
 

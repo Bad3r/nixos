@@ -139,6 +139,7 @@ in
           inherit lib pkgs;
           configFile = "/tmp/spannercg-reindex-fixture/config.json";
           spannercgPackage = stubSpannercg;
+          extractorRev = "fixture-rev";
           scipPythonPackage = stubScipPython;
           repositories.fixture = {
             path = "/tmp/spannercg-reindex-fixture/repo";
@@ -246,7 +247,8 @@ in
               export STUB_SYNC_FAIL=0
               export STUB_EDIT_DURING_INDEX=""
               export STUB_REPOS_ERROR=""
-              mkdir -p "$STUB_STATE_DIR"
+              mkdir -p "$STUB_STATE_DIR" "$XDG_STATE_HOME/spannercg-reindex"
+              printf 'fixture-rev\n' >"$XDG_STATE_HOME/spannercg-reindex/extractor-fixture"
               : >"$STUB_LOG"
             }
 
@@ -308,6 +310,7 @@ in
             printf '%s\n' "$sync_out" | grep -q 'synced Bad3r/fixture' || fail "incremental_sync did not report synced"
             scip_line="$(grep -n '^scip-python index ' "$STUB_LOG" | head -n1 | cut -d: -f1)"
             sync_line="$(grep -n "^spannercg sync $repo --no-local-state --scip " "$STUB_LOG" | head -n1 | cut -d: -f1)"
+            grep -q '^scip-python index .*--project-version 0 ' "$STUB_LOG" || fail "incremental_sync left the SCIP project version tied to HEAD"
             [ -n "$scip_line" ] && [ -n "$sync_line" ] || fail "incremental_sync missing expected call order"
             [ "$scip_line" -lt "$sync_line" ] || fail "incremental_sync order wrong: scip=$scip_line sync=$sync_line"
             grep -qE '^spannercg (drop-repo|index)' "$STUB_LOG" && fail "incremental_sync unexpectedly ran drop-repo or index"
@@ -442,6 +445,47 @@ in
             grep -q '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" || fail "sync_failure_recovers_with_rebuild recovery did not drop"
             grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "sync_failure_recovers_with_rebuild recovery did not index"
             [ ! -e "$XDG_STATE_HOME/spannercg-reindex/unverified-fixture" ] || fail "sync_failure_recovers_with_rebuild recovery did not clear unverified marker"
+
+            # 15. A missing or different extractor revision rebuilds once, then syncs again
+            for recorded in "" older-rev; do
+              reset_case "extractor_changed_''${recorded:-missing}"
+              record="$XDG_STATE_HOME/spannercg-reindex/extractor-fixture"
+              rm -f "$record"
+              if [ -n "$recorded" ]; then
+                printf '%s\n' "$recorded" >"$record"
+              fi
+              write_repos "$STUB_REPOS_JSON" true "$head_sha"
+              write_status "$STUB_PRE_STATUS_JSON" "$head_sha" healthy 100 10
+              write_status "$STUB_POST_STATUS_JSON" "$sub_sha" healthy 120 15
+              "$reindex" || fail "extractor_changed exited non-zero"
+              grep -q '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" || fail "extractor_changed did not drop"
+              grep -q '^spannercg sync' "$STUB_LOG" && fail "extractor_changed unexpectedly ran sync"
+              "$reindex" || fail "extractor_changed second run exited non-zero"
+              grep -q '^spannercg sync' "$STUB_LOG" || fail "extractor_changed did not return to sync"
+            done
+
+            # 16. --allow-dirty indexes uncommitted edits even when HEAD is already indexed
+            reset_case allow_dirty_same_head
+            write_repos "$STUB_REPOS_JSON" true "$sub_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$sub_sha" healthy 100 10
+            write_status "$STUB_POST_STATUS_JSON" "$sub_sha" healthy 120 15
+            printf 'print("dirty")\n' >>"$repo/app.py"
+            "$reindex" --allow-dirty || fail "allow_dirty_same_head exited non-zero"
+            git -C "$repo" checkout -- app.py
+            grep -q '^spannercg sync' "$STUB_LOG" || fail "allow_dirty_same_head skipped the edits"
+            [ -e "$XDG_STATE_HOME/spannercg-reindex/unverified-fixture" ] || fail "allow_dirty_same_head did not keep unverified marker"
+
+            # 17. A committed spannercg.json change triggers full rebuild
+            reset_case config_change_rebuilds
+            printf '{"repoId":"Bad3r/fixture","storeSource":false,"exclude":["secrets/"]}\n' >"$repo/spannercg.json"
+            git -C "$repo" commit -m "config" -- spannercg.json >/dev/null
+            config_sha="$(git -C "$repo" rev-parse HEAD)"
+            write_repos "$STUB_REPOS_JSON" true "$sub_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$sub_sha" healthy 100 10
+            write_status "$STUB_POST_STATUS_JSON" "$config_sha" healthy 120 15
+            "$reindex" || fail "config_change_rebuilds exited non-zero"
+            grep -q '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" || fail "config_change_rebuilds did not drop"
+            grep -q '^spannercg sync' "$STUB_LOG" && fail "config_change_rebuilds unexpectedly ran sync"
 
             touch "$out"
           '';

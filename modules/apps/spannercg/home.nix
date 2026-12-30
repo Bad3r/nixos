@@ -22,6 +22,7 @@ _: {
         inherit lib pkgs;
         inherit (cfg) configFile repositories;
         spannercgPackage = osConfig.programs.spannercg.extended.package;
+        extractorRev = osConfig.programs.spannercg.extended.package.src.rev;
         scipPythonPackage =
           if anyScipPython && scipPythonEnabled then
             osConfig.programs."scip-python".extended.package
