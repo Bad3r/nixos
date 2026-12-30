@@ -1,6 +1,7 @@
 {
-	"version": "0.1.19",
-	"srcHash": "sha256-5GB7ugpMhh+0q3q0lTePK12LpxvTnKHeBf9hNTZHvbI=",
+	"version": "0.1.19-unstable-2026-12-30",
+	"rev": "8bfaca4e73588f9f420836548c84cc4de9aaa8c2",
+	"srcHash": "sha256-3KT+4QJr2hZiEDJrYSIHxobm0x01i1vu8Y+9m/JajsI=",
 	"cargoHash": "sha256-1NEf/2q2IwXqFIyDlkNT4anrYUuboLumWIVSLifOZMs=",
 	"npmDepsHash": "sha256-V0jw71ePrQ+R+p/lttOg8AHRlhC4mteAT4kh1hUc2xc="
 }
