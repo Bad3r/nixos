@@ -214,7 +214,7 @@ _: {
       docs = {
         primaryUse = "Query indexed codebases for source, call paths, and blast radius.";
         accessNotes = "Local stdio server of the `spannercg` app, present only where its row is on; reads `~/.config/spannercg/config.json` and connects to the configured Spanner Omni or Cloud Spanner backend.";
-        example = "`spannercg_explore` with a symbol name or architecture question";
+        example = "`spannercg_explore` with an exact symbol, option, or file name";
       };
     };
 

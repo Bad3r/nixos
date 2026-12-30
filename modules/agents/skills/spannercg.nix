@@ -3,8 +3,12 @@ let
   skillBody = ''
     ## When To Use
 
-    - Reach for `spannercg_explore` before grep, find, or reading source files
-      whenever the repository root contains `spannercg.json` or `.spannercg/`.
+    - Reach for `spannercg_explore` first when you know an exact symbol, option,
+      or file name and the repository root contains `spannercg.json` or
+      `.spannercg/`.
+    - Start with grep for an open question, such as "how is X configured". The
+      search matches names and words, not meaning, and often returns unrelated
+      files. Pass the names that grep finds to `spannercg_explore`.
     - Reach for `spannercg_list_repos` and `spannercg_explore` when the user
       asks about another repository served on the shared Spanner Omni instance.
     - Skip SpannerCG for local questions in repositories without
@@ -12,10 +16,9 @@ let
 
     ## Querying The Graph
 
-    - **Understand a feature, bug, architecture, or blast radius**: pass a
-      natural-language question or relevant symbol and file names to
-      `spannercg_explore`. One call returns verbatim line-numbered source, call
-      paths, and dependents.
+    - **Understand a feature, bug, architecture, or blast radius**: pass the
+      relevant symbol and file names to `spannercg_explore`. One call returns
+      verbatim line-numbered source, call paths, and dependents.
     - **Trace a flow from A to B**: pass both endpoint symbol names in one
       `spannercg_explore` query.
     - **Query another indexed repository**: call `spannercg_list_repos` to list
@@ -59,7 +62,7 @@ in
       openaiYaml.interface = {
         display_name = "SpannerCG Code Graph";
         short_description = "Query indexed codebases with SpannerCG MCP";
-        default_prompt = "Use $spannercg to query indexed repositories with spannercg_explore before grep or file reads.";
+        default_prompt = "Use $spannercg to query indexed repositories with spannercg_explore when you know an exact symbol, option, or file name.";
       };
     };
   };

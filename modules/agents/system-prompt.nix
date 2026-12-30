@@ -79,8 +79,10 @@ let
       + lib.optionalString vars.spannercg ''
         - In repositories with `spannercg.json` or `.spannercg/` at the root, or when
           asked about another indexed repository (`spannercg_list_repos`), call
-          `spannercg_explore` before grep, find, or reading source files. Skip SpannerCG
-          for local questions in non-onboarded repositories.
+          `spannercg_explore` first when you know an exact symbol, option, or file
+          name. It matches names, not meaning: for an open question, find the names
+          with grep first. Skip SpannerCG for local questions in non-onboarded
+          repositories.
       ''
       + builtins.concatStringsSep "" vars.shellRules;
 
