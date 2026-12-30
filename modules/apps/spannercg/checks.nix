@@ -92,6 +92,16 @@ in
           drop-repo)
             rm -f "$STUB_STATE_DIR/indexed"
             ;;
+          sync)
+            if [ "''${STUB_SYNC_FAIL:-0}" -ne 0 ]; then
+              echo "simulated sync failure" >&2
+              exit 1
+            fi
+            touch "$STUB_STATE_DIR/indexed"
+            if [ -n "''${STUB_EDIT_DURING_INDEX:-}" ]; then
+              printf 'print("edited")\n' >>"$STUB_EDIT_DURING_INDEX"
+            fi
+            ;;
           index)
             touch "$STUB_STATE_DIR/indexed"
             if [ -n "''${STUB_EDIT_DURING_INDEX:-}" ]; then
@@ -174,8 +184,19 @@ in
             printf 'print("hi")\n' >"$repo/app.py"
             git -C "$repo" add spannercg.json app.py
             git -C "$repo" commit -m "init" >/dev/null
+            prev_sha="$(git -C "$repo" rev-parse HEAD)"
+            printf 'print("two")\n' >>"$repo/app.py"
+            git -C "$repo" add app.py
+            git -C "$repo" commit -m "update" >/dev/null
             head_sha="$(git -C "$repo" rev-parse HEAD)"
-            old_sha="0000000000000000000000000000000000000000"
+            git -C "$repo" checkout -q -b diverged "$prev_sha"
+            printf 'print("diverged")\n' >>"$repo/app.py"
+            git -C "$repo" add app.py
+            git -C "$repo" commit -m "diverged" >/dev/null
+            diverged_sha="$(git -C "$repo" rev-parse HEAD)"
+            git -C "$repo" tag diverged-ref "$diverged_sha"
+            git -C "$repo" checkout -q main
+            git -C "$repo" branch -q -D diverged
 
             write_status() {
               local file="$1" sha="$2" status="$3" nodes="$4" scip="$5"
@@ -215,12 +236,14 @@ in
 
             reset_case() {
               local case_name="$1"
+              export XDG_STATE_HOME="$PWD/cases/$case_name/xdg-state"
               export STUB_STATE_DIR="$PWD/cases/$case_name/state"
               export STUB_LOG="$PWD/cases/$case_name/log"
               export STUB_REPOS_JSON="$PWD/cases/$case_name/repos.json"
               export STUB_PRE_STATUS_JSON="$PWD/cases/$case_name/pre-status.json"
               export STUB_POST_STATUS_JSON="$PWD/cases/$case_name/post-status.json"
               export STUB_SCIP_FAIL=0
+              export STUB_SYNC_FAIL=0
               export STUB_EDIT_DURING_INDEX=""
               export STUB_REPOS_ERROR=""
               mkdir -p "$STUB_STATE_DIR"
@@ -233,22 +256,22 @@ in
             write_status "$STUB_PRE_STATUS_JSON" "$head_sha" healthy 100 10
             write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 100 10
             "$reindex" || fail "up_to_date exited non-zero"
-            grep -qE '^(scip-python|spannercg (drop-repo|index))' "$STUB_LOG" && fail "up_to_date ran mutation"
+            grep -qE '^(scip-python|spannercg (drop-repo|index|sync))' "$STUB_LOG" && fail "up_to_date ran mutation"
 
             # 2. Dirty tracked file skip
             reset_case dirty
-            write_repos "$STUB_REPOS_JSON" true "$old_sha"
-            write_status "$STUB_PRE_STATUS_JSON" "$old_sha" healthy 100 10
+            write_repos "$STUB_REPOS_JSON" true "$prev_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$prev_sha" healthy 100 10
             write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 100 10
             printf 'print("dirty")\n' >>"$repo/app.py"
             "$reindex" || fail "dirty exited non-zero"
             git -C "$repo" checkout -- app.py
-            grep -qE '^(scip-python|spannercg (drop-repo|index))' "$STUB_LOG" && fail "dirty ran mutation"
+            grep -qE '^(scip-python|spannercg (drop-repo|index|sync))' "$STUB_LOG" && fail "dirty ran mutation"
 
-            # 3. Missing secrets/ exclude refuses without dropping
+            # 3. Missing secrets/ exclude refuses without mutating
             reset_case missing_secrets
-            write_repos "$STUB_REPOS_JSON" true "$old_sha"
-            write_status "$STUB_PRE_STATUS_JSON" "$old_sha" healthy 100 10
+            write_repos "$STUB_REPOS_JSON" true "$prev_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$prev_sha" healthy 100 10
             write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 100 10
             cp "$repo/spannercg.json" "$PWD/spannercg.json.bak"
             printf '{"repoId":"Bad3r/fixture","storeSource":true,"exclude":[]}\n' >"$repo/spannercg.json"
@@ -258,43 +281,47 @@ in
             fi
             "$reindex_secrets_optional" --allow-dirty --dry-run || fail "requireExcludeSecrets = false still refused"
             mv "$PWD/spannercg.json.bak" "$repo/spannercg.json"
-            grep -qE '^(scip-python|spannercg (drop-repo|index))' "$STUB_LOG" && fail "missing_secrets ran mutation"
+            grep -qE '^(scip-python|spannercg (drop-repo|index|sync))' "$STUB_LOG" && fail "missing_secrets ran mutation"
 
-            # 4. scip-python failure before drop keeps existing graph intact
+            # 4. scip-python failure before mutation keeps existing graph intact
             reset_case scip_fail
             export STUB_SCIP_FAIL=1
-            write_repos "$STUB_REPOS_JSON" true "$old_sha"
-            write_status "$STUB_PRE_STATUS_JSON" "$old_sha" healthy 100 10
+            write_repos "$STUB_REPOS_JSON" true "$prev_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$prev_sha" healthy 100 10
             write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 100 10
             if "$reindex"; then
               fail "scip_fail unexpectedly succeeded"
             fi
-            grep -q '^spannercg drop-repo' "$STUB_LOG" && fail "scip_fail called drop-repo"
-            grep -q '^spannercg index' "$STUB_LOG" && fail "scip_fail called index"
+            grep -qE '^spannercg (drop-repo|index|sync)' "$STUB_LOG" && fail "scip_fail ran spannercg mutation"
+            [ ! -e "$XDG_STATE_HOME/spannercg-reindex/unverified-fixture" ] || fail "scip_fail created unverified marker"
 
-            # 5. Normal rebuild: scip-python -> drop-repo -y -> index <path> --no-local-state --scip <file>, mtime advances
-            reset_case rebuild
-            write_repos "$STUB_REPOS_JSON" true "$old_sha"
-            write_status "$STUB_PRE_STATUS_JSON" "$old_sha" healthy 100 10
+            # 5. Incremental sync on healthy fast-forward: scip-python -> sync <path> --no-local-state --scip <file>, mtime advances
+            reset_case incremental_sync
+            write_repos "$STUB_REPOS_JSON" true "$prev_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$prev_sha" healthy 100 10
             write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 120 15
             touch -d '2020-01-01 00:00:00 UTC' "$cfg_file"
             before_mtime="$(stat -c %Y "$cfg_file")"
-            "$reindex" || fail "rebuild exited non-zero"
+            sync_out="$("$reindex")" || fail "incremental_sync exited non-zero"
             after_mtime="$(stat -c %Y "$cfg_file")"
-            [ "$after_mtime" -gt "$before_mtime" ] || fail "rebuild did not advance config.json mtime ($before_mtime -> $after_mtime)"
+            [ "$after_mtime" -gt "$before_mtime" ] || fail "incremental_sync did not advance config.json mtime ($before_mtime -> $after_mtime)"
+            printf '%s\n' "$sync_out" | grep -q 'synced Bad3r/fixture' || fail "incremental_sync did not report synced"
             scip_line="$(grep -n '^scip-python index ' "$STUB_LOG" | head -n1 | cut -d: -f1)"
-            drop_line="$(grep -n '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" | head -n1 | cut -d: -f1)"
-            index_line="$(grep -n "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" | head -n1 | cut -d: -f1)"
-            [ -n "$scip_line" ] && [ -n "$drop_line" ] && [ -n "$index_line" ] || fail "rebuild missing expected call order"
-            [ "$scip_line" -lt "$drop_line" ] && [ "$drop_line" -lt "$index_line" ] || fail "rebuild order wrong: scip=$scip_line drop=$drop_line index=$index_line"
+            sync_line="$(grep -n "^spannercg sync $repo --no-local-state --scip " "$STUB_LOG" | head -n1 | cut -d: -f1)"
+            [ -n "$scip_line" ] && [ -n "$sync_line" ] || fail "incremental_sync missing expected call order"
+            [ "$scip_line" -lt "$sync_line" ] || fail "incremental_sync order wrong: scip=$scip_line sync=$sync_line"
+            grep -qE '^spannercg (drop-repo|index)' "$STUB_LOG" && fail "incremental_sync unexpectedly ran drop-repo or index"
 
-            # 6. --dry-run exits 0 without mutations
+            # 6. --dry-run reports planned mode and exits 0 without mutations
             reset_case dry_run
-            write_repos "$STUB_REPOS_JSON" true "$old_sha"
-            write_status "$STUB_PRE_STATUS_JSON" "$old_sha" healthy 100 10
+            write_repos "$STUB_REPOS_JSON" true "$prev_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$prev_sha" healthy 100 10
             write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 120 15
-            "$reindex" --dry-run || fail "dry_run exited non-zero"
-            grep -qE '^(scip-python|spannercg (drop-repo|index))' "$STUB_LOG" && fail "dry_run ran mutation"
+            dry_sync_out="$("$reindex" --dry-run)" || fail "dry_run sync exited non-zero"
+            printf '%s\n' "$dry_sync_out" | grep -q 'dry-run: would sync' || fail "dry_run did not report would sync"
+            dry_force_out="$("$reindex" --dry-run --force)" || fail "dry_run force exited non-zero"
+            printf '%s\n' "$dry_force_out" | grep -q 'dry-run: would rebuild' || fail "dry_run --force did not report would rebuild"
+            grep -qE '^(scip-python|spannercg (drop-repo|index|sync))' "$STUB_LOG" && fail "dry_run ran mutation"
 
             # 7. --force rebuilds even when up to date
             reset_case force
@@ -302,32 +329,41 @@ in
             write_status "$STUB_PRE_STATUS_JSON" "$head_sha" healthy 100 10
             write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 100 10
             "$reindex" --force || fail "force exited non-zero"
-            grep -q '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" || fail "force did not drop"
-            grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "force did not index"
+            scip_line="$(grep -n '^scip-python index ' "$STUB_LOG" | head -n1 | cut -d: -f1)"
+            drop_line="$(grep -n '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" | head -n1 | cut -d: -f1)"
+            index_line="$(grep -n "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" | head -n1 | cut -d: -f1)"
+            [ -n "$scip_line" ] && [ -n "$drop_line" ] && [ -n "$index_line" ] || fail "force missing expected call order"
+            [ "$scip_line" -lt "$drop_line" ] && [ "$drop_line" -lt "$index_line" ] || fail "force order wrong: scip=$scip_line drop=$drop_line index=$index_line"
+            grep -q '^spannercg sync' "$STUB_LOG" && fail "force unexpectedly ran sync"
 
-            # 8. Brand-new repo skips drop-repo
+            # 8. Brand-new repo skips drop-repo and sync
             reset_case new_repo
             write_repos "$STUB_REPOS_JSON" false ""
             write_status "$STUB_PRE_STATUS_JSON" "" none 0 0
             write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 120 15
             "$reindex" || fail "new_repo exited non-zero"
-            grep -q '^spannercg drop-repo' "$STUB_LOG" && fail "new_repo unexpectedly called drop-repo"
+            grep -qE '^spannercg (drop-repo|sync)' "$STUB_LOG" && fail "new_repo unexpectedly called drop-repo or sync"
             grep -q '^scip-python index ' "$STUB_LOG" || fail "new_repo did not run scip-python"
             grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "new_repo did not run index"
 
-            # 9. An edit during the rebuild makes the next clean run rebuild once more
-            reset_case edit_during_index
-            write_repos "$STUB_REPOS_JSON" true "$old_sha"
-            write_status "$STUB_PRE_STATUS_JSON" "$old_sha" healthy 100 10
+            # 9. An edit during sync leaves unverified marker so the next clean run rebuilds once
+            reset_case edit_during_sync
+            write_repos "$STUB_REPOS_JSON" true "$prev_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$prev_sha" healthy 100 10
             write_status "$STUB_POST_STATUS_JSON" "$head_sha" healthy 120 15
             export STUB_EDIT_DURING_INDEX="$repo/app.py"
-            "$reindex" || fail "edit_during_index exited non-zero"
+            "$reindex" || fail "edit_during_sync exited non-zero"
             export STUB_EDIT_DURING_INDEX=""
+            [ -e "$XDG_STATE_HOME/spannercg-reindex/unverified-fixture" ] || fail "edit_during_sync did not keep unverified marker"
             git -C "$repo" checkout -- app.py
             write_repos "$STUB_REPOS_JSON" true "$head_sha"
-            "$reindex" || fail "edit_during_index retry exited non-zero"
-            "$reindex" || fail "edit_during_index third run exited non-zero"
-            [ "$(grep -c '^spannercg index ' "$STUB_LOG")" -eq 2 ] || fail "edit_during_index expected exactly two rebuilds"
+            write_status "$STUB_PRE_STATUS_JSON" "$head_sha" healthy 120 15
+            "$reindex" || fail "edit_during_sync retry exited non-zero"
+            [ ! -e "$XDG_STATE_HOME/spannercg-reindex/unverified-fixture" ] || fail "edit_during_sync retry did not clear unverified marker"
+            "$reindex" || fail "edit_during_sync third run exited non-zero"
+            [ "$(grep -c '^spannercg sync ' "$STUB_LOG")" -eq 1 ] || fail "edit_during_sync expected exactly one sync"
+            [ "$(grep -c '^spannercg drop-repo ' "$STUB_LOG")" -eq 1 ] || fail "edit_during_sync expected exactly one drop-repo"
+            [ "$(grep -c '^spannercg index ' "$STUB_LOG")" -eq 1 ] || fail "edit_during_sync expected exactly one index"
 
             # 10. A wiped backend is indexed from scratch; an unreachable one is an error
             reset_case wiped_backend
@@ -340,7 +376,7 @@ in
             if "$reindex"; then
               fail "unreachable_backend unexpectedly succeeded"
             fi
-            grep -qE '^(scip-python|spannercg (drop-repo|index))' "$STUB_LOG" && fail "unreachable_backend ran mutation"
+            grep -qE '^(scip-python|spannercg (drop-repo|index|sync))' "$STUB_LOG" && fail "unreachable_backend ran mutation"
 
             # 11. A submodule checkout that differs from the recorded commit is not a dirty tree
             reset_case submodule_mismatch
@@ -353,11 +389,59 @@ in
             git -C "$repo/sub" commit --allow-empty -m "two" >/dev/null
             git -C "$repo" diff --quiet && fail "submodule_mismatch fixture has no mismatch"
             sub_sha="$(git -C "$repo" rev-parse HEAD)"
-            write_repos "$STUB_REPOS_JSON" true "$old_sha"
-            write_status "$STUB_PRE_STATUS_JSON" "$old_sha" healthy 100 10
+            write_repos "$STUB_REPOS_JSON" true "$head_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$head_sha" healthy 100 10
             write_status "$STUB_POST_STATUS_JSON" "$sub_sha" healthy 120 15
             "$reindex" || fail "submodule_mismatch exited non-zero"
-            grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "submodule_mismatch skipped the rebuild"
+            grep -q "^spannercg sync $repo --no-local-state --scip " "$STUB_LOG" || fail "submodule_mismatch did not run sync"
+            grep -qE '^spannercg (drop-repo|index)' "$STUB_LOG" && fail "submodule_mismatch unexpectedly ran drop-repo or index"
+
+            # 12. Non-ancestor remote head triggers full rebuild
+            reset_case non_ancestor_rebuilds
+            write_repos "$STUB_REPOS_JSON" true "$diverged_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$diverged_sha" healthy 100 10
+            write_status "$STUB_POST_STATUS_JSON" "$sub_sha" healthy 120 15
+            "$reindex" || fail "non_ancestor_rebuilds exited non-zero"
+            grep -q '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" || fail "non_ancestor_rebuilds did not drop"
+            grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "non_ancestor_rebuilds did not index"
+            grep -q '^spannercg sync' "$STUB_LOG" && fail "non_ancestor_rebuilds unexpectedly ran sync"
+
+            # 13. Unhealthy or SCIP-missing remote graph triggers full rebuild
+            reset_case unhealthy_rebuilds
+            write_repos "$STUB_REPOS_JSON" true "$head_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$head_sha" degraded 100 10
+            write_status "$STUB_POST_STATUS_JSON" "$sub_sha" healthy 120 15
+            "$reindex" || fail "unhealthy_rebuilds exited non-zero"
+            grep -q '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" || fail "unhealthy_rebuilds did not drop"
+            grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "unhealthy_rebuilds did not index"
+            grep -q '^spannercg sync' "$STUB_LOG" && fail "unhealthy_rebuilds unexpectedly ran sync"
+
+            reset_case missing_scip_rebuilds
+            write_repos "$STUB_REPOS_JSON" true "$head_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$head_sha" healthy 100 0
+            write_status "$STUB_POST_STATUS_JSON" "$sub_sha" healthy 120 15
+            "$reindex" || fail "missing_scip_rebuilds exited non-zero"
+            grep -q '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" || fail "missing_scip_rebuilds did not drop"
+            grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "missing_scip_rebuilds did not index"
+            grep -q '^spannercg sync' "$STUB_LOG" && fail "missing_scip_rebuilds unexpectedly ran sync"
+
+            # 14. Failed sync leaves unverified marker so the next run recovers with a rebuild
+            reset_case sync_failure_recovers_with_rebuild
+            write_repos "$STUB_REPOS_JSON" true "$head_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$head_sha" healthy 100 10
+            write_status "$STUB_POST_STATUS_JSON" "$sub_sha" healthy 120 15
+            export STUB_SYNC_FAIL=1
+            if "$reindex"; then
+              fail "sync_failure_recovers_with_rebuild unexpectedly succeeded on failed sync"
+            fi
+            grep -q "^spannercg sync $repo --no-local-state --scip " "$STUB_LOG" || fail "sync_failure_recovers_with_rebuild did not attempt sync"
+            grep -qE '^spannercg (drop-repo|index)' "$STUB_LOG" && fail "sync_failure_recovers_with_rebuild fell back inside same run"
+            [ -e "$XDG_STATE_HOME/spannercg-reindex/unverified-fixture" ] || fail "sync_failure_recovers_with_rebuild did not keep unverified marker"
+            export STUB_SYNC_FAIL=0
+            "$reindex" || fail "sync_failure_recovers_with_rebuild recovery run exited non-zero"
+            grep -q '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" || fail "sync_failure_recovers_with_rebuild recovery did not drop"
+            grep -q "^spannercg index $repo --no-local-state --scip " "$STUB_LOG" || fail "sync_failure_recovers_with_rebuild recovery did not index"
+            [ ! -e "$XDG_STATE_HOME/spannercg-reindex/unverified-fixture" ] || fail "sync_failure_recovers_with_rebuild recovery did not clear unverified marker"
 
             touch "$out"
           '';

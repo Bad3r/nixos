@@ -33,12 +33,13 @@ pkgs.writeShellApplication {
       cat <<'EOF'
     Usage: spannercg-reindex [options]
 
-    Rebuild configured SpannerCG repositories with `drop-repo` + `index --no-local-state`.
-    This avoids upstream spannercg 0.1.19 `sync --no-local-state --scip`, which writes
-    partial `agg_graph_stats` and replaces unchanged SCIP-covered files with partial bundles.
+    Incrementally sync configured SpannerCG repositories with `sync --no-local-state`
+    when the remote graph is healthy and HEAD descends from remote headSha. Fall back
+    to `drop-repo` + `index --no-local-state` for `--force`, new or unhealthy graphs,
+    non-fast-forward history, or recovery after an unverified run.
 
     Options:
-      --force         Rebuild even when remote headSha matches HEAD and the graph is healthy
+      --force         Rebuild with `drop-repo` + `index --no-local-state` even when up to date
       --allow-dirty   Allow indexing repositories with uncommitted tracked changes
       --repo <name>   Process only one configured repository key
       --dry-run       Report planned actions without modifying Spanner
@@ -116,9 +117,9 @@ pkgs.writeShellApplication {
       local repo_path scip_python require_exclude_secrets
       local spanner_cfg repo_id head_sha repos_json repos_err
       local remote_exists remote_head status_json remote_status remote_nodes remote_scip
-      local up_to_date scip_file env_file unverified
+      local remote_healthy up_to_date mode action_past scip_file env_file unverified
       local post_json post_status post_head post_nodes post_scip
-      local -a index_args
+      local -a cmd_args
 
       repo_path="$(jq -er --arg name "$name" '.[$name].path' "$manifest")"
       scip_python="$(jq -r --arg name "$name" '.[$name].scipPython // false' "$manifest")"
@@ -157,7 +158,7 @@ pkgs.writeShellApplication {
       fi
 
       repos_err="$state_dir/repos.err"
-      if ! repos_json="$(spannercg repos --json 2>"$repos_err")"; then
+      if ! repos_json="$(spannercg repos --json </dev/null 2>"$repos_err")"; then
         cat -- "$repos_err" >&2
         # A wiped Spanner Omni has no registry database until `index` creates it.
         if ! grep -q 'NOT_FOUND: Database not found' "$repos_err"; then
@@ -174,7 +175,7 @@ pkgs.writeShellApplication {
       remote_nodes=0
       remote_scip=0
       if [ "$remote_exists" = "true" ]; then
-        if ! status_json="$(spannercg status --repo "$repo_id" --json)"; then
+        if ! status_json="$(spannercg status --repo "$repo_id" --json </dev/null)"; then
           echo "spannercg-reindex: [$name] failed to read status for $repo_id" >&2
           return 1
         fi
@@ -183,18 +184,21 @@ pkgs.writeShellApplication {
         remote_scip="$(scip_edge_count "$status_json")"
       fi
 
+      remote_healthy=0
+      if [ "$remote_exists" = "true" ] &&
+        [ "$remote_status" = "healthy" ] &&
+        [ "$remote_nodes" -gt 0 ]; then
+        if [ "$scip_python" != "true" ] || [ "$remote_scip" -gt 0 ]; then
+          remote_healthy=1
+        fi
+      fi
+
       # Present while the graph may hold content other than its recorded commit.
       unverified="$state_dir/unverified-''${name//\//_}"
 
       up_to_date=0
-      if [ ! -e "$unverified" ] &&
-        [ "$remote_exists" = "true" ] &&
-        [ "$remote_head" = "$head_sha" ] &&
-        [ "$remote_status" = "healthy" ] &&
-        [ "$remote_nodes" -gt 0 ]; then
-        if [ "$scip_python" != "true" ] || [ "$remote_scip" -gt 0 ]; then
-          up_to_date=1
-        fi
+      if [ ! -e "$unverified" ] && [ "$remote_healthy" -eq 1 ] && [ "$remote_head" = "$head_sha" ]; then
+        up_to_date=1
       fi
 
       if [ "$up_to_date" -eq 1 ] && [ "$force" -eq 0 ]; then
@@ -202,15 +206,26 @@ pkgs.writeShellApplication {
         return 0
       fi
 
+      # `spannercg sync` refuses non-descendant commits, and an unverified marker
+      # indicates a prior interrupted or dirty run that needs a clean full rebuild.
+      mode="rebuild"
+      if [ "$force" -eq 0 ] &&
+        [ ! -e "$unverified" ] &&
+        [ "$remote_healthy" -eq 1 ] &&
+        [ -n "$remote_head" ] &&
+        git -C "$repo_path" merge-base --is-ancestor "$remote_head" "$head_sha" 2>/dev/null; then
+        mode="sync"
+      fi
+
       if [ "$dry_run" -eq 1 ]; then
-        echo "spannercg-reindex: [$name] dry-run: would rebuild $repo_id @ ''${head_sha:0:8} (remote_exists=$remote_exists, remote_head=''${remote_head:0:8}, remote_status=''${remote_status:-none}, nodes=$remote_nodes, scip=$remote_scip, scip_python=$scip_python)"
+        echo "spannercg-reindex: [$name] dry-run: would $mode $repo_id @ ''${head_sha:0:8} (remote_exists=$remote_exists, remote_head=''${remote_head:0:8}, remote_status=''${remote_status:-none}, nodes=$remote_nodes, scip=$remote_scip, scip_python=$scip_python)"
         return 0
       fi
 
       work_dir="$(mktemp -d "$work_base/spannercg-reindex.XXXXXX")"
 
-      # Build the SCIP artifact before dropping the existing graph so a SCIP
-      # indexing failure leaves the live index untouched.
+      # Build the SCIP artifact before syncing or dropping the existing graph so a
+      # SCIP indexing failure leaves the live index untouched.
       scip_file=""
       if [ "$scip_python" = "true" ]; then
         env_file="$work_dir/scip-empty-env.json"
@@ -231,36 +246,42 @@ pkgs.writeShellApplication {
         return 1
       fi
 
-      # Upstream spannercg 0.1.19 `sync --no-local-state --scip` corrupts
-      # unchanged SCIP-covered files and writes partial `agg_graph_stats`, so
-      # rebuild cleanly via `drop-repo` followed by `index --no-local-state`.
-      if [ "$remote_exists" = "true" ]; then
-        if ! spannercg drop-repo -y "$repo_id"; then
-          echo "spannercg-reindex: [$name] failed to drop $repo_id" >&2
+      # Keep "$repo_path" before Commander's variadic `--scip <paths...>`.
+      cmd_args=("$repo_path" --no-local-state)
+      if [ -n "$scip_file" ]; then
+        cmd_args+=(--scip "$scip_file")
+      fi
+
+      if [ "$mode" = "sync" ]; then
+        if ! spannercg sync "''${cmd_args[@]}" </dev/null; then
+          echo "spannercg-reindex: [$name] failed to sync $repo_id" >&2
+          cleanup
+          work_dir=""
+          return 1
+        fi
+      else
+        if [ "$remote_exists" = "true" ]; then
+          if ! spannercg drop-repo -y "$repo_id" </dev/null; then
+            echo "spannercg-reindex: [$name] failed to drop $repo_id" >&2
+            cleanup
+            work_dir=""
+            return 1
+          fi
+        fi
+
+        if ! spannercg index "''${cmd_args[@]}" </dev/null; then
+          echo "spannercg-reindex: [$name] failed to index $repo_id" >&2
           cleanup
           work_dir=""
           return 1
         fi
       fi
 
-      # Keep "$repo_path" before Commander's variadic `--scip <paths...>`.
-      index_args=("$repo_path" --no-local-state)
-      if [ -n "$scip_file" ]; then
-        index_args+=(--scip "$scip_file")
-      fi
-
-      if ! spannercg index "''${index_args[@]}"; then
-        echo "spannercg-reindex: [$name] failed to index $repo_id" >&2
-        cleanup
-        work_dir=""
-        return 1
-      fi
-
       cleanup
       work_dir=""
 
-      if ! post_json="$(spannercg status --repo "$repo_id" --json)"; then
-        echo "spannercg-reindex: [$name] post-index status check failed for $repo_id" >&2
+      if ! post_json="$(spannercg status --repo "$repo_id" --json </dev/null)"; then
+        echo "spannercg-reindex: [$name] post-$mode status check failed for $repo_id" >&2
         return 1
       fi
       post_status="$(jq -r '.repo.status // ""' <<<"$post_json")"
@@ -269,11 +290,11 @@ pkgs.writeShellApplication {
       post_scip="$(scip_edge_count "$post_json")"
 
       if [ "$post_status" != "healthy" ] || [ "$post_head" != "$head_sha" ] || [ "$post_nodes" -le 0 ]; then
-        echo "spannercg-reindex: [$name] post-index verification failed for $repo_id (status=$post_status, head=$post_head, expected=$head_sha, nodes=$post_nodes)" >&2
+        echo "spannercg-reindex: [$name] post-$mode verification failed for $repo_id (status=$post_status, head=$post_head, expected=$head_sha, nodes=$post_nodes)" >&2
         return 1
       fi
       if [ "$scip_python" = "true" ] && [ "$post_scip" -le 0 ]; then
-        echo "spannercg-reindex: [$name] post-index verification failed for $repo_id (expected scip edges > 0, got $post_scip)" >&2
+        echo "spannercg-reindex: [$name] post-$mode verification failed for $repo_id (expected scip edges > 0, got $post_scip)" >&2
         return 1
       fi
 
@@ -289,7 +310,11 @@ pkgs.writeShellApplication {
         touch -m -- "$config_file"
       fi
 
-      echo "spannercg-reindex: [$name] rebuilt $repo_id @ ''${head_sha:0:8} (nodes=$post_nodes, scip=$post_scip)"
+      action_past="rebuilt"
+      if [ "$mode" = "sync" ]; then
+        action_past="synced"
+      fi
+      echo "spannercg-reindex: [$name] $action_past $repo_id @ ''${head_sha:0:8} (nodes=$post_nodes, scip=$post_scip)"
       return 0
     }
 
