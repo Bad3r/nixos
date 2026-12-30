@@ -15,7 +15,6 @@
 { config, ... }:
 let
   appEnable = {
-    "antigravity-acp" = true;
     "antigravity-ide" = true;
     mitmproxy = true;
     "cloudflare-warp" = true;
