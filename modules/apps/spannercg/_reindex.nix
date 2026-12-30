@@ -38,8 +38,8 @@ pkgs.writeShellApplication {
     Incrementally sync configured SpannerCG repositories with `sync --no-local-state`
     when the remote graph is healthy and HEAD descends from remote headSha. Fall back
     to `drop-repo` + `index --no-local-state` for `--force`, new or unhealthy graphs,
-    non-fast-forward history, a changed spannercg.json or SpannerCG revision, or
-    recovery after an unverified run.
+    non-fast-forward history, a changed spannercg.json, scipPython setting or SpannerCG
+    revision, or recovery after an unverified run.
 
     Options:
       --force         Rebuild with `drop-repo` + `index --no-local-state` even when up to date
@@ -121,7 +121,7 @@ pkgs.writeShellApplication {
       local spanner_cfg repo_id head_sha repos_json repos_err
       local remote_exists remote_head status_json remote_status remote_nodes remote_scip
       local remote_healthy up_to_date mode action_past scip_file env_file unverified
-      local extractor_record extractor_current
+      local index_inputs inputs_record inputs_current
       local post_json post_status post_head post_nodes post_scip
       local -a cmd_args
 
@@ -199,17 +199,19 @@ pkgs.writeShellApplication {
 
       # Present while the graph may hold content other than its recorded commit.
       unverified="$state_dir/unverified-''${name//\//_}"
-      # SpannerCG revision of the last verified run.
-      extractor_record="$state_dir/extractor-''${name//\//_}"
+      # Settings of the last verified run that shape rows of unchanged files.
+      inputs_record="$state_dir/inputs-''${name//\//_}"
+      index_inputs="$(sha256sum <"$spanner_cfg")"
+      index_inputs="$extractor_rev $scip_python ''${index_inputs%% *}"
 
-      extractor_current=0
-      if [ -f "$extractor_record" ] && [ "$(cat -- "$extractor_record")" = "$extractor_rev" ]; then
-        extractor_current=1
+      inputs_current=0
+      if [ -f "$inputs_record" ] && [ "$(cat -- "$inputs_record")" = "$index_inputs" ]; then
+        inputs_current=1
       fi
 
       up_to_date=0
       if [ ! -e "$unverified" ] && [ "$remote_healthy" -eq 1 ] && [ "$remote_head" = "$head_sha" ] &&
-        [ "$extractor_current" -eq 1 ] && tracked_clean "$repo_path"; then
+        [ "$inputs_current" -eq 1 ] && tracked_clean "$repo_path"; then
         up_to_date=1
       fi
 
@@ -220,16 +222,14 @@ pkgs.writeShellApplication {
 
       # `spannercg sync` refuses non-descendant commits, and an unverified marker
       # indicates a prior interrupted or dirty run that needs a clean full rebuild.
-      # `sync` also keeps the rows of unchanged files, which a new extractor revision or
-      # spannercg.json setting must reach.
+      # `sync` also keeps the rows of unchanged files, which changed inputs must reach.
       mode="rebuild"
       if [ "$force" -eq 0 ] &&
         [ ! -e "$unverified" ] &&
         [ "$remote_healthy" -eq 1 ] &&
         [ -n "$remote_head" ] &&
-        [ "$extractor_current" -eq 1 ] &&
-        git -C "$repo_path" merge-base --is-ancestor "$remote_head" "$head_sha" 2>/dev/null &&
-        git -C "$repo_path" diff --quiet "$remote_head" -- spannercg.json; then
+        [ "$inputs_current" -eq 1 ] &&
+        git -C "$repo_path" merge-base --is-ancestor "$remote_head" "$head_sha" 2>/dev/null; then
         mode="sync"
       fi
 
@@ -315,8 +315,8 @@ pkgs.writeShellApplication {
         return 1
       fi
 
-      if ! printf '%s\n' "$extractor_rev" >"$extractor_record"; then
-        echo "spannercg-reindex: [$name] cannot write $extractor_record" >&2
+      if ! printf '%s\n' "$index_inputs" >"$inputs_record"; then
+        echo "spannercg-reindex: [$name] cannot write $inputs_record" >&2
         return 1
       fi
 

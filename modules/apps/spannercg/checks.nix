@@ -134,7 +134,10 @@ in
       '';
 
       mkReindexTestBin =
-        requireExcludeSecrets:
+        {
+          requireExcludeSecrets ? true,
+          scipPython ? true,
+        }:
         import ./_reindex.nix {
           inherit lib pkgs;
           configFile = "/tmp/spannercg-reindex-fixture/config.json";
@@ -143,8 +146,7 @@ in
           scipPythonPackage = stubScipPython;
           repositories.fixture = {
             path = "/tmp/spannercg-reindex-fixture/repo";
-            scipPython = true;
-            inherit requireExcludeSecrets;
+            inherit requireExcludeSecrets scipPython;
             watchGitHead = true;
           };
         };
@@ -164,8 +166,17 @@ in
           }
           ''
             set -euo pipefail
-            reindex=${lib.getExe (mkReindexTestBin true)}
-            reindex_secrets_optional=${lib.getExe (mkReindexTestBin false)}
+            reindex=${lib.getExe (mkReindexTestBin { })}
+            reindex_secrets_optional=${
+              lib.getExe (mkReindexTestBin {
+                requireExcludeSecrets = false;
+              })
+            }
+            reindex_no_scip=${
+              lib.getExe (mkReindexTestBin {
+                scipPython = false;
+              })
+            }
             export XDG_STATE_HOME="$PWD/state"
             export TMPDIR="$PWD/tmp"
             mkdir -p "$TMPDIR"
@@ -226,6 +237,12 @@ in
               fi
             }
 
+            write_inputs() {
+              local rev="$1" config_hash
+              config_hash="$(sha256sum "$repo/spannercg.json" | cut -d ' ' -f 1)"
+              printf '%s true %s\n' "$rev" "$config_hash" >"$XDG_STATE_HOME/spannercg-reindex/inputs-fixture"
+            }
+
             fail() {
               echo "FAIL: $*" >&2
               if [ -f "''${STUB_LOG:-}" ]; then
@@ -248,7 +265,7 @@ in
               export STUB_EDIT_DURING_INDEX=""
               export STUB_REPOS_ERROR=""
               mkdir -p "$STUB_STATE_DIR" "$XDG_STATE_HOME/spannercg-reindex"
-              printf 'fixture-rev\n' >"$XDG_STATE_HOME/spannercg-reindex/extractor-fixture"
+              write_inputs fixture-rev
               : >"$STUB_LOG"
             }
 
@@ -449,10 +466,9 @@ in
             # 15. A missing or different extractor revision rebuilds once, then syncs again
             for recorded in "" older-rev; do
               reset_case "extractor_changed_''${recorded:-missing}"
-              record="$XDG_STATE_HOME/spannercg-reindex/extractor-fixture"
-              rm -f "$record"
+              rm -f "$XDG_STATE_HOME/spannercg-reindex/inputs-fixture"
               if [ -n "$recorded" ]; then
-                printf '%s\n' "$recorded" >"$record"
+                write_inputs "$recorded"
               fi
               write_repos "$STUB_REPOS_JSON" true "$head_sha"
               write_status "$STUB_PRE_STATUS_JSON" "$head_sha" healthy 100 10
@@ -465,7 +481,7 @@ in
             done
 
             reset_case extractor_changed_same_head
-            printf 'older-rev\n' >"$XDG_STATE_HOME/spannercg-reindex/extractor-fixture"
+            write_inputs older-rev
             write_repos "$STUB_REPOS_JSON" true "$sub_sha"
             write_status "$STUB_PRE_STATUS_JSON" "$sub_sha" healthy 100 10
             write_status "$STUB_POST_STATUS_JSON" "$sub_sha" healthy 120 15
@@ -497,6 +513,32 @@ in
             "$reindex" || fail "config_change_rebuilds exited non-zero"
             grep -q '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" || fail "config_change_rebuilds did not drop"
             grep -q '^spannercg sync' "$STUB_LOG" && fail "config_change_rebuilds unexpectedly ran sync"
+
+            # 18. Turning scipPython off rebuilds once without SCIP data
+            reset_case scip_disabled_rebuilds
+            write_repos "$STUB_REPOS_JSON" true "$sub_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$sub_sha" healthy 100 10
+            write_status "$STUB_POST_STATUS_JSON" "$config_sha" healthy 120 0
+            "$reindex_no_scip" || fail "scip_disabled_rebuilds exited non-zero"
+            grep -q '^spannercg drop-repo -y Bad3r/fixture$' "$STUB_LOG" || fail "scip_disabled_rebuilds did not drop"
+            grep -q "^spannercg index $repo --no-local-state$" "$STUB_LOG" || fail "scip_disabled_rebuilds did not index without SCIP"
+            grep -qE '^(scip-python|spannercg sync)' "$STUB_LOG" && fail "scip_disabled_rebuilds ran scip-python or sync"
+            "$reindex_no_scip" || fail "scip_disabled_rebuilds second run exited non-zero"
+            grep -q "^spannercg sync $repo --no-local-state$" "$STUB_LOG" || fail "scip_disabled_rebuilds did not return to sync"
+
+            # 19. An edit to an untracked spannercg.json rebuilds once
+            git -C "$repo" rm -q --cached spannercg.json
+            git -C "$repo" commit -m "untrack config" >/dev/null
+            untracked_sha="$(git -C "$repo" rev-parse HEAD)"
+            reset_case untracked_config_rebuilds
+            printf '{"repoId":"Bad3r/fixture","storeSource":true,"exclude":["secrets/"]}\n' >"$repo/spannercg.json"
+            write_repos "$STUB_REPOS_JSON" true "$untracked_sha"
+            write_status "$STUB_PRE_STATUS_JSON" "$untracked_sha" healthy 100 10
+            write_status "$STUB_POST_STATUS_JSON" "$untracked_sha" healthy 120 15
+            "$reindex" || fail "untracked_config_rebuilds exited non-zero"
+            "$reindex" || fail "untracked_config_rebuilds second run exited non-zero"
+            [ "$(grep -c '^spannercg index ' "$STUB_LOG")" -eq 1 ] || fail "untracked_config_rebuilds expected exactly one index"
+            grep -q '^spannercg sync' "$STUB_LOG" && fail "untracked_config_rebuilds unexpectedly ran sync"
 
             touch "$out"
           '';
