@@ -476,7 +476,6 @@ let
       sbx.extended.enable = lib.mkOverride 1100 false;
       "sc-controller".extended.enable = lib.mkOverride 1100 false;
       sccache.extended.enable = lib.mkOverride 1100 false;
-      "scip-python".extended.enable = lib.mkOverride 1100 false;
       screenkey.extended.enable = lib.mkOverride 1100 false;
       "searchfox-cli".extended.enable = lib.mkOverride 1100 true;
       seclists.extended.enable = lib.mkOverride 1100 true;
@@ -498,7 +497,6 @@ let
       "source-map-explorer".extended.enable = lib.mkOverride 1100 true;
       "sourcekit-lsp".extended.enable = lib.mkOverride 1100 false;
       sourcemapper.extended.enable = lib.mkOverride 1100 true;
-      spannercg.extended.enable = lib.mkOverride 1100 false;
       "spec-kit".extended.enable = lib.mkOverride 1100 true;
       spectacle.extended.enable = lib.mkOverride 1100 false;
       spwn.extended.enable = lib.mkOverride 1100 true;

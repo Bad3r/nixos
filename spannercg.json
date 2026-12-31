@@ -1,5 +1,0 @@
-{
-	"repoId": "Bad3r/nixos",
-	"storeSource": true,
-	"exclude": ["secrets/"]
-}
