@@ -1195,6 +1195,10 @@ expect_recorded "recorded finding in the index" 'records 1 of the 1 leaks'
 echo "token: ${pat_prefix}_${pat_body/A1b2/Z9y8}" >>"old name.txt"
 run_hook --changed
 expect_finding "new credential next to a recorded one"
+[ "$(grep -c 'not recorded: ' <<<"$hook_out")" -eq 1 ] ||
+	fail "new credential next to a recorded one: expected one named finding"
+grep -q 'not recorded: .* in worktree/old name.txt, line 5$' <<<"$hook_out" ||
+	fail "new credential next to a recorded one: not named"
 git checkout -q HEAD -- "old name.txt"
 git reset -q --hard
 git mv "old name.txt" "new name.txt"
@@ -1210,6 +1214,20 @@ git config diff.sopsdiffer.textconv false
 echo ordinary >>"old name.txt"
 run_hook --changed
 expect_recorded "recorded finding with a configured diff driver" 'records 1 of the 1 leaks'
+
+echo "hook-gitleaks-guards: git quotes some file names"
+new_repo "$work/recorded-quoted"
+cd "$work/recorded-quoted"
+quoted=$'a "b" \\ \t \001 é.txt'
+printf 'token: %s_%s\n' "$pat_prefix" "$pat_body" >"$quoted"
+git add -A
+git commit -qm "commit a credential"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+git add -A
+git commit -qm "record it"
+echo ordinary >>"$quoted"
+run_hook --changed
+expect_recorded "recorded finding in a file whose name git quotes" 'records 1 of the 1 leaks'
 
 echo "hook-gitleaks-guards: a recorded finding does not cover another one on its line"
 new_repo "$work/recorded-pair"

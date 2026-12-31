@@ -79,7 +79,9 @@ scan_files() {
 	gitleaks dir "$@" --exit-code 9 --report-format json --report-path "$snapshot/report.json" "$folder" || found=$?
 	if [ "$found" -eq 9 ] && [ -f "$baseline" ]; then
 		found=0
-		python3 -I "$recorded_script" "$repo" "$baseline" "$snapshot/report.json" "$folder" || found=1
+		# shellcheck disable=SC2094 # The script only prints the name of the baseline.
+		python3 -I "$recorded_script" "$repo" "$baseline" "$folder" \
+			3<"$baseline" 4<"$snapshot/report.json" || found=1
 	fi
 	[ "$found" -eq 0 ]
 }
