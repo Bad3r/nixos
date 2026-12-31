@@ -38,5 +38,5 @@ grep -Fxq -- --setenv=PATH "$test_root/call" || fail 'a detached command does no
 printf 'PASS a detached command gets the PATH of the caller\n'
 
 printf 'PATH=/nowhere\n. %q --help\n' "$test_root/spwn" >"$test_root/help"
-"$BASH" "$test_root/help" | grep -Fq 'Usage:' || fail 'the help needs a command from PATH'
+[[ $("$BASH" "$test_root/help") == *Usage:* ]] || fail 'the help needs a command from PATH'
 printf 'PASS the help needs nothing from PATH\n'
