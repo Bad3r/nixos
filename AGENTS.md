@@ -49,10 +49,12 @@ a goal: remove legacy support instead of carrying both paths.
 - Secrets use sops-nix: encrypt with `sops secrets/<name>.yaml`, declare under
   `sops.secrets."<namespace>/<name>"`, and consume the entry's `.path`.
 - Code in another language that is longer than 15 lines goes in its own file
-  next to the module, read with `builtins.readFile`, so that formatters and
-  linters see it. Nix values are assigned in a few lines in front of it,
-  as in `modules/agents/hooks/scratch-guard.nix`. Tests that belong to a VM
-  test may stay inline.
+  next to the module, so that formatters and linters see it. Shell is read
+  with `builtins.readFile` after a few lines that assign its Nix values, as in
+  `modules/agents/hooks/scratch-guard.nix`. A standalone Python script runs by
+  path and takes them as arguments, as in `modules/agents/hooks/backup-guard.nix`.
+  Package build steps, fragments that Nix generates and VM test scripts stay
+  inline.
 - Identifiers are lowercase and hyphenated.
 
 ## Workflow
