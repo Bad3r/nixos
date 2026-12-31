@@ -108,6 +108,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "antigravity-cli/activation-merge": (
         "modules/agents/antigravity-cli/",
+        "tests/antigravity-cli/activation-merge.sh",
         "modules/agents/_plugins.nix",
         "modules/agents/mcp.nix",
         "modules/agents/mcp/",
@@ -115,16 +116,22 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "antigravity-cli/agentapi-shims": (
         "modules/agents/antigravity-cli/",
+        "tests/antigravity-cli/agentapi-shims.sh",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_rm-shim.sh",
         "packages/rip/",
     ),
     "antigravity-cli/binary-patches": (
         "modules/agents/antigravity-cli/",
+        "tests/antigravity-cli/binary-patches.sh",
+        "tests/antigravity-cli/binary_patches.py",
+        "tests/antigravity-cli/binary_patch_overrides.py",
         "modules/apps/antigravity-hub/",
     ),
     "antigravity-cli/prompt-templates": (
         "modules/agents/antigravity-cli/",
+        "tests/antigravity-cli/fake_gemini.py",
+        "tests/antigravity-cli/prompt-templates.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_rm-shim.sh",
@@ -134,6 +141,9 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "antigravity-cli/proxy-overrides": (
         "modules/agents/antigravity-cli/",
+        "tests/antigravity-cli/proxy-overrides.sh",
+        "tests/antigravity-cli/proxy_overrides_test.py",
+        "tests/antigravity-cli/proxy_startup.py",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_rm-shim.sh",
@@ -142,6 +152,8 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "antigravity-cli/shell-wrapper": (
         "modules/agents/antigravity-cli/",
+        "tests/antigravity-cli/rm-shim-mount-guard.sh",
+        "tests/antigravity-cli/shell-wrapper.sh",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_rm-shim.sh",
         "modules/agents/_session-tmpdir.nix",
@@ -150,6 +162,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "antigravity-cli/shell-wrapper-atuin": (
         "modules/agents/antigravity-cli/",
+        "tests/antigravity-cli/shell-wrapper-atuin.sh",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_rm-shim.sh",
         "modules/agents/_session-tmpdir.nix",
