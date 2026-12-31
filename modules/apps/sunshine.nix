@@ -129,28 +129,19 @@ let
       idleCfg = cfg.idleUnpair;
       # Derive the Mesh CSRF origin from the live interface address so the secret
       # Mesh IP stays out of the Nix store while direct Mesh Web UI requests pass CSRF.
-      sunshineLauncher = pkgs.writeShellScript "sunshine-launcher" ''
-        # Expose /run/opengl-driver/lib (e.g. libnvidia-encode.so.1 for NVENC) to the user service.
-        if [ -d /run/opengl-driver/lib ]; then
-          export LD_LIBRARY_PATH="/run/opengl-driver/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        fi
-        mesh_ip=$(${pkgs.iproute2}/bin/ip -4 -o addr show dev ${lib.escapeShellArg meshInterface} 2>/dev/null \
-          | ${pkgs.gawk}/bin/awk '{ split($4, a, "/"); print a[1]; exit }')
-        origins=${lib.escapeShellArg (config.services.sunshine.settings.csrf_allowed_origins or "")}
-        if [ -n "$mesh_ip" ]; then
-          mesh_origin="https://$mesh_ip:${toString webUiPort}"
-          if [ -n "$origins" ]; then
-            origins="$origins,$mesh_origin"
-          else
-            origins="$mesh_origin"
-          fi
-        fi
-        if [ -n "$origins" ]; then
-          exec ${lib.escapeShellArg sunshineBin} ${lib.escapeShellArg "${configFile}"} "csrf_allowed_origins=$origins"
-        else
-          exec ${lib.escapeShellArg sunshineBin} ${lib.escapeShellArg "${configFile}"}
-        fi
-      '';
+      sunshineLauncher = pkgs.writeShellScript "sunshine-launcher" (
+        ''
+          ip_bin=${pkgs.iproute2}/bin/ip
+          awk_bin=${pkgs.gawk}/bin/awk
+          mesh_interface=${lib.escapeShellArg meshInterface}
+          origins=${lib.escapeShellArg (config.services.sunshine.settings.csrf_allowed_origins or "")}
+          web_ui_port=${toString webUiPort}
+          sunshine_bin=${lib.escapeShellArg sunshineBin}
+          config_file=${lib.escapeShellArg "${configFile}"}
+
+        ''
+        + builtins.readFile ./_sunshine-launcher.sh
+      );
     in
     {
       options.services.sunshine.extended = {
