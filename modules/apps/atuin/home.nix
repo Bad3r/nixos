@@ -22,7 +22,7 @@ _: {
         programs.atuin = {
           enable = true;
           package = lib.attrByPath [ "programs" "atuin" "extended" "package" ] pkgs.atuin osConfig;
-          # The arrows stay on zsh's prefix history search (modules/shell/zsh/keybindings.nix).
+          # The arrows stay on zsh's prefix history search (modules/shell/zsh/_keybindings.zsh).
           flags = [ "--disable-up-arrow" ];
           # Socket-activated systemd user service; output capture stores through it.
           daemon.enable = true;
