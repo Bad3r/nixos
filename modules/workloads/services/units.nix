@@ -54,49 +54,39 @@ let
 
       ensureNetwork =
         name: network:
-        pkgs.writeShellScript "workloads-podman-net-${name}" ''
-          set -euo pipefail
-          export PATH=${
-            lib.makeBinPath [
-              config.virtualisation.podman.package
-              pkgs.iproute2
-              pkgs.util-linux
-            ]
-          }
-          # Network units and container starts run this concurrently.
-          exec 9>/run/lock/workloads-podman-net-${name}.lock
-          flock 9
-          if podman network exists ${name}; then
-            spec=$(podman network inspect --format '{{index .Labels "${ownerLabel}"}}' ${name})
-            if [ -z "$spec" ]; then
-              echo "Podman network ${name} exists without the ${ownerLabel} label; remove or rename it" >&2
-              exit 1
-            fi
-            if [ "$spec" = ${specHash network} ]; then
-              exit 0
-            fi
-            # Fails while a container is attached.
-            podman network rm ${name}
-          elif ip link show dev ${network.bridge} >/dev/null 2>&1; then
-            # netavark would adopt the bridge and skip its route_localnet setup.
-            echo "${network.bridge} exists but no labelled Podman network owns it; remove it first" >&2
-            exit 1
-          fi
-          podman network create ${
-            lib.escapeShellArgs (
-              [
-                "--label=${ownerLabel}=${specHash network}"
-                "--interface-name=${network.bridge}"
-                "--subnet=${network.subnet}"
-                "--gateway=${network.gateway}"
-                "--opt=mtu=${toString network.mtu}"
+        pkgs.writeShellScript "workloads-podman-net-${name}" (
+          ''
+            set -euo pipefail
+            export PATH=${
+              lib.makeBinPath [
+                config.virtualisation.podman.package
+                pkgs.iproute2
+                pkgs.util-linux
               ]
-              ++ map (server: "--dns=${server}") (dnsServers network)
-              ++ lib.optional (network.egress == "none") "--disable-dns"
-              ++ [ name ]
-            )
-          }
-        '';
+            }
+
+            name=${lib.escapeShellArg name}
+            bridge=${lib.escapeShellArg network.bridge}
+            owner_label=${ownerLabel}
+            spec_hash=${specHash network}
+            create_args=(${
+              lib.escapeShellArgs (
+                [
+                  "--label=${ownerLabel}=${specHash network}"
+                  "--interface-name=${network.bridge}"
+                  "--subnet=${network.subnet}"
+                  "--gateway=${network.gateway}"
+                  "--opt=mtu=${toString network.mtu}"
+                ]
+                ++ map (server: "--dns=${server}") (dnsServers network)
+                ++ lib.optional (network.egress == "none") "--disable-dns"
+                ++ [ name ]
+              )
+            })
+
+          ''
+          + builtins.readFile ./_ensure-network.sh
+        );
 
       networkService = name: network: {
         name = networkUnit name;

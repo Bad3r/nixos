@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # _wrapper.nix sets defaultConfigDir, defaultHome, tmpDir, coreutils, findBin, mergePython,
 # mergeScript, nssWrapperLib, controlledBash, cacheWarning and codexBin, and in front of
-# them exports the variables of _env.nix. cacheWarning is empty without the browser cache.
+# them exports the variables of _env.nix and extraEnv. cacheWarning is empty without the
+# browser cache.
 # shellcheck disable=SC2154
 cfgDir="${CODEX_HOME:-$defaultConfigDir}"
 export CODEX_HOME="$cfgDir"
