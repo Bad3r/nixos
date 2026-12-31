@@ -17,18 +17,20 @@ _build_sh_hosts() {
           flake_dir="${words[i+1]}"
         fi
         ;;
-      (--flake-dir=*)
-        flake_dir="${word#--flake-dir=}"
-        ;;
     esac
   done
 
   if [[ -z "${flake_dir}" ]]; then
     flake_dir="."
   fi
-  # words holds the text as typed, with its quotes and tilde.
+  # words holds the text as typed. Only the home directory is expanded: a full
+  # expansion would run a command in the path.
   if [[ "${flake_dir}" == \~(|/*) ]]; then
     flake_dir="${HOME}${(Q)flake_dir#\~}"
+  elif [[ "${flake_dir}" == (\"|)\$(HOME|\{HOME\})(|[/\"]*) ]]; then
+    local quote="${(M)flake_dir#\"}"
+    flake_dir="${quote}${flake_dir#(\"|)\$(HOME|\{HOME\})}"
+    flake_dir="${HOME}${(Q)flake_dir}"
   else
     flake_dir="${(Q)flake_dir}"
   fi
