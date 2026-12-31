@@ -63,8 +63,8 @@ _: {
           ''
             set -o errexit -o nounset -o pipefail
 
-            # Planted before the tree is trusted, the way ../build-time-shell.nix
-            # plants its own fixture: nothing else calls hook-statix without
+            # Planted before the tree is trusted, the way
+            # tests/build-time-shell/run.sh plants its own fixture: nothing else calls hook-statix without
             # arguments (../pre-commit.nix sets pass_filenames), so a clean $out
             # here would otherwise be indistinguishable from a run that walked
             # nothing.

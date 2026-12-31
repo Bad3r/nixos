@@ -58,6 +58,10 @@ def origin(finding: dict[str, Any]) -> tuple[str, str, str, int] | None:
         # end of a file without a final newline, and repeats the first line.
         # Without an end, blame reads through the last line too.
         last = ""
+    elif finding["EndColumn"] == 1 and last > first:
+        # A match in decoded text keeps its final newline, which gitleaks
+        # counts as the first column of the next line.
+        last -= 1
     blame = git(
         "blame",
         # The user's blame.ignoreRevsFile would name an older commit.
