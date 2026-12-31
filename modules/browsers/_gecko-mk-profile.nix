@@ -98,9 +98,8 @@ let
       # The XDG root must be a symlink to the legacy root, but a browser run
       # before the first switch leaves a real profile directory there, and a
       # stale symlink can point elsewhere. Neither blocks activation: the path
-      # is moved aside with a timestamped backup suffix (the same suffix
-      # `home-manager.backupFileExtension` uses for clobbered files), and the
-      # `home.file` entry below then creates the symlink with `force = true`.
+      # is moved aside with a timestamped backup suffix, and the `home.file` entry
+      # below then creates the symlink with `force = true`.
       activation = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
         browser_name=${lib.escapeShellArg browserName}
         xdg_root=${lib.escapeShellArg xdgProfilesRoot}
@@ -108,11 +107,11 @@ let
 
         move_aside() {
           stamp="$(${date} +%Y%m%dT%H%M%S)"
-          backup="$xdg_root.$stamp.''${HOME_MANAGER_BACKUP_EXT:-hm.bk}"
+          backup="$xdg_root.$stamp.hm.bk"
           n=0
           while [ -e "$backup" ] || [ -L "$backup" ]; do
             n=$((n + 1))
-            backup="$xdg_root.$stamp-$n.''${HOME_MANAGER_BACKUP_EXT:-hm.bk}"
+            backup="$xdg_root.$stamp-$n.hm.bk"
           done
           echo "$browser_name XDG profile root $xdg_root: $1; moving it to $backup" >&2
           # -T keeps mv from descending into a backup that already exists.
