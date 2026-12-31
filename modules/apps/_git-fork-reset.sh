@@ -7,7 +7,8 @@ Usage:
   git-fork-reset [OPTIONS]
   git fork-reset [OPTIONS]
 
-Resets the current branch to upstream/<current-branch>. If local
+Resets the current branch to upstream/<current-branch>. Commits that
+upstream does not have are listed before the prompt. If local
 tracked changes, untracked files, or ignored files are present, they
 are first captured with `git stash --all` and the stash is kept for
 recovery. By default, the refreshed branch is pushed to origin with
@@ -27,7 +28,7 @@ Options:
 
 Examples:
   git fork-reset --yes
-  git fork-reset -c /data/projects/igit/fork-nixpkgs --yes
+  git fork-reset -c /path/to/fork
   git fork-reset --no-push
   git fork-reset --upstream NixOS/nixpkgs --yes
   git-fork-reset --dry-run
@@ -261,6 +262,7 @@ else
 	printf 'Push: skipped because --no-push was passed\n'
 fi
 
+origin_ref="refs/remotes/$origin_remote/$branch"
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 stash_message="git-fork-reset backup: $branch $timestamp"
 
@@ -269,6 +271,9 @@ if $dry_run; then
 		print_command git remote add "$upstream_remote" "$upstream_url"
 	fi
 	print_command git fetch "$upstream_remote" "$fetch_ref"
+	if $push; then
+		print_command git fetch "$origin_remote" "+refs/heads/$branch:$origin_ref"
+	fi
 	if $has_local_state; then
 		print_command git stash push --all --message "$stash_message"
 	fi
@@ -279,10 +284,13 @@ if $dry_run; then
 	exit 0
 fi
 
-confirm_reset
-
+# A remote added for a reset that does not happen would make the next run
+# ignore --upstream.
+remote_added=false
+trap 'if $remote_added; then git remote remove "$upstream_remote"; fi' EXIT
 if $upstream_missing; then
 	git remote add "$upstream_remote" "$upstream_url"
+	remote_added=true
 fi
 
 git fetch "$upstream_remote" "$fetch_ref"
@@ -290,14 +298,41 @@ target_commit="$(git rev-parse --short "$target_ref")" ||
 	die "fetched branch was not available at $target_ref"
 printf 'Fetched target: %s (%s)\n' "$target_ref" "$target_commit"
 
-if $has_local_state; then
+# The push may only replace the commits that are listed here.
+dropped_from=(HEAD)
+origin_commit=""
+if $push; then
+	origin_line="$(git ls-remote "$origin_remote" "refs/heads/$branch")"
+	if [[ -n "$origin_line" ]]; then
+		git fetch "$origin_remote" "+refs/heads/$branch:$origin_ref"
+		origin_commit="$(git rev-parse "$origin_ref")"
+		dropped_from+=("$origin_commit")
+	fi
+fi
+dropped_count="$(git rev-list --count "${dropped_from[@]}" --not "$target_ref")"
+if ((dropped_count > 0)); then
+	printf 'Commits that upstream does not have, removed by the reset: %s\n' "$dropped_count"
+	git --no-pager log --oneline --max-count=20 "${dropped_from[@]}" --not "$target_ref"
+	if ((dropped_count > 20)); then
+		printf '... and %s more\n' "$((dropped_count - 20))"
+	fi
+fi
+
+confirm_reset
+remote_added=false
+
+# Again, because files can change during the fetch and the prompt.
+dirty_output="$(git status --porcelain --untracked-files=all --ignored=matching)"
+if [[ -n "$dirty_output" ]]; then
 	stash_before="$(git rev-parse --verify --quiet refs/stash || true)"
 	git stash push --all --message "$stash_message"
 	stash_after="$(git rev-parse --verify --quiet refs/stash || true)"
 	if [[ -n "$stash_after" && "$stash_after" != "$stash_before" ]]; then
 		stash_line="$(git stash list --format='%gd %h %s' -n 1)"
 		printf 'Backup created: %s\n' "$stash_line"
-	else
+	elif [[ -n "$(git status --porcelain --untracked-files=all)" ||
+		-n "$(git -C "$repo_root" ls-files --others)" ]]; then
+		# Git lists empty ignored directories, but cannot stash them.
 		die 'expected to create a backup stash, but refs/stash did not change'
 	fi
 fi
@@ -305,7 +340,7 @@ fi
 git reset --hard "$target_ref"
 
 if $push; then
-	git push --force-with-lease "$origin_remote" "$branch:$branch"
+	git push --force-with-lease="$branch:$origin_commit" "$origin_remote" "$branch:$branch"
 else
 	printf 'Skipped push because --no-push was passed.\n'
 fi

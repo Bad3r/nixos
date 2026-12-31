@@ -314,6 +314,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "scripts/updater_bootstrap.py",
         "scripts/updater/",
     ),
+    "script-tests-git-fork-reset": (
+        "modules/meta/script-tests.nix",
+        "tests/git-fork-reset/",
+        "modules/apps/_git-fork-reset.sh",
+    ),
     "script-tests-restringer-update": (
         "modules/meta/script-tests.nix",
         "tests/restringer-update/",

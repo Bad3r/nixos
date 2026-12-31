@@ -73,6 +73,16 @@ let
       ];
       extraInputs = pkgs: [ pkgs.python3 ];
     };
+    git-fork-reset = {
+      dir = ../../tests/git-fork-reset;
+      subjects = [
+        {
+          src = ../../modules/apps/_git-fork-reset.sh;
+          dest = "modules/apps/_git-fork-reset.sh";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.gnugrep ];
+    };
     rip-expire-trash = {
       dir = ../../tests/rip-expire-trash;
       subjects = [ ];
