@@ -338,10 +338,11 @@ in
 
           # A flow's output is its log, and its working directory holds the pause file.
           # Errors go to the journal: each line of the log counts as traffic.
+          # An ended flow stays loaded, so stopping it works whether or not it still runs.
           def run_logged(name, command):
               machine.succeed(
                   f"mkdir -p /run/flows/{name}",
-                  f"systemd-run --unit=flow-{name} --working-directory=/run/flows/{name}"
+                  f"systemd-run --unit=flow-{name} --remain-after-exit --working-directory=/run/flows/{name}"
                   f" --property=StandardOutput=append:/run/flows/{name}.log"
                   f" --property=StandardError=journal {command}",
               )
