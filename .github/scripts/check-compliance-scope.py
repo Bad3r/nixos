@@ -505,6 +505,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/_rip-expire-trash.py",
         "modules/hosts/songbird/",
     ),
+    "script-tests-spwn": (
+        "modules/meta/script-tests.nix",
+        "tests/spwn/",
+        "modules/apps/_spwn.sh",
+    ),
     "script-tests-update-gecko-userscripts": (
         "modules/meta/script-tests.nix",
         "tests/update-gecko-userscripts/",

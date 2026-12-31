@@ -553,6 +553,16 @@ let
       packages = { config, ... }: [ config.packages.generation-manager ];
       extraInputs = pkgs: [ pkgs.gnugrep ];
     };
+    spwn = {
+      dir = ../../tests/spwn;
+      subjects = [
+        {
+          src = ../../modules/apps/_spwn.sh;
+          dest = "modules/apps/_spwn.sh";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.gnugrep ];
+    };
     secrets-guard = {
       dir = ../../tests/secrets-guard;
       subjects = [
