@@ -24,12 +24,13 @@ bindkey -M vicmd '^X^G' list-expand
 bindkey -M vicmd '^G' edit-command-line
 bindkey -M vicmd v edit-command-line
 
-# Space expands aliases, and globs unless the word holds * or $.
+# Space expands aliases and globs, but no word that holds *, a variable or a command.
 globalias() {
   zle _expand_alias
 
-  local current_word="${LBUFFER##*[[:space:]]}"
-  if [[ $current_word != *[\*\$]* ]]; then
+  # expand-word takes the last shell word, which can hold spaces, and runs the commands in it.
+  local -a shell_words=( ${(z)LBUFFER} )
+  if [[ ${shell_words[-1]} != *([\*\$\`]|[\<\>=]\()* ]]; then
     zle expand-word
   fi
 
@@ -44,7 +45,7 @@ zle -N globalias
 zle -N globalias-expand-all
 bindkey -M emacs ' ' globalias
 bindkey -M viins ' ' globalias
-# ^X Space forces full expansion; ^Space inserts a plain space.
+# ^X Space forces full expansion; ^Space expands only history.
 bindkey -M emacs '^X ' globalias-expand-all
 bindkey -M viins '^X ' globalias-expand-all
 bindkey -M emacs '^ ' magic-space
