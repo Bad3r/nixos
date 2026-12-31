@@ -68,8 +68,9 @@ mp.add_hook("on_preloaded", 10, function()
   end
   local path = mp.get_property("path") or ""
   local name = path
-  if path:find("://", 1, true) then
-    -- A URL can end in a query or a fragment. A local file name may contain ? and #.
+  if path:lower():find("^https?://") then
+    -- A web URL can end in a query or a fragment. The name of a local file,
+    -- also inside an archive:// entry, may contain ? and #.
     name = path:gsub("[?#].*$", "")
   end
   local ext = (name:match("%.([^%.]+)$") or ""):lower()
