@@ -10,10 +10,12 @@ mkdir -p "$settings_dir"
 
 # In the same directory, so that mv renames it. From /tmp it would copy, and a
 # copy that is cut off leaves a damaged file.
+rm -f "$settings_dir"/.settings.json.??????
 settings_tmp="$(mktemp "$settings_dir/.settings.json.XXXXXX")"
 trap 'rm -f "$settings_tmp"' EXIT
 
-if [ -r "$settings_path" ]; then
+# A copy that was cut off can have left an empty file, which jq accepts.
+if [ -r "$settings_path" ] && [ -s "$settings_path" ]; then
 	existing_settings="$settings_path"
 else
 	existing_settings="$empty_settings"

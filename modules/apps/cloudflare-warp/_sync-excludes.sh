@@ -8,6 +8,7 @@ shopt -s inherit_errexit
 # A connecting warp-svc holds traffic outside the tunnel, and its
 # applied list is current only once it is Connected.
 warp_active=false
+check_later=false
 if systemctl is-active --quiet cloudflare-warp.service; then
 	warp_active=true
 	for ((try = 0; ; try++)); do
@@ -15,10 +16,11 @@ if systemctl is-active --quiet cloudflare-warp.service; then
 			if .status == "Disconnected" and any(..; . == "Manual") then "Manual" else .status // empty end
 		') || status=
 		[[ $status == Connected ]] && break
-		# A manual disconnect holds until the next boot, so waiting is no use.
+		# A manual disconnect holds until the next boot, so waiting is no use. The
+		# list goes out now, and a later run checks what the client applies.
 		if [[ $status == Manual ]]; then
-			echo "WARP is disconnected by hand; not checking the list that it applies" >&2
 			warp_active=false
+			check_later=true
 			break
 		fi
 		if ((try == 90)); then
@@ -79,4 +81,10 @@ if $warp_active; then
 		echo "warp-svc applies a different exclude list; restarting it"
 		systemctl try-restart --no-block cloudflare-warp.service
 	fi
+fi
+
+# The failure makes systemd run this again until WARP is connected.
+if $check_later; then
+	echo "WARP is disconnected by hand; the list that it applies gets checked once it is connected" >&2
+	exit 1
 fi
