@@ -81,6 +81,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "agents/hooks/round-report": (
         "modules/agents/hooks/round-report.nix",
+        "tests/round-report/",
         "modules/agents/hooks/round-report.py",
         "modules/agents/hooks.nix",
         "modules/agents/scratch-dir.nix",
