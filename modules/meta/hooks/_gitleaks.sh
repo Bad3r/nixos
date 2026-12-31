@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# gitleaks.nix sets is_binary_script and managed_configs.
+# gitleaks.nix sets git_recorder, is_binary_script, managed_configs and
+# recorded_script.
 # shellcheck disable=SC2154
 set -euo pipefail
 
@@ -70,6 +71,20 @@ git_in_repo() {
 			GIT_INDEX_FILE
 		git -C "$repo" "$@"
 	)
+}
+# Scans plain files, then drops the findings that the baseline records.
+# scan_files REPO BASELINE FOLDER GITLEAKS-OPTIONS...
+scan_files() {
+	local repo=$1 baseline=$2 folder=$3 found=0
+	shift 3
+	gitleaks dir "$@" --exit-code 9 --report-format json --report-path "$snapshot/report.json" "$folder" || found=$?
+	if [ "$found" -eq 9 ] && [ -f "$baseline" ]; then
+		found=0
+		# shellcheck disable=SC2094 # The script only prints the name of the baseline.
+		python3 -I "$recorded_script" "$repo" "$baseline" "$folder" \
+			3<"$baseline" 4<"$snapshot/report.json" || found=1
+	fi
+	[ "$found" -eq 0 ]
 }
 append_submodules() {
 	local repo=$1
@@ -246,7 +261,7 @@ if [ "$changed" -eq 1 ] &&
 	}
 
 	scan_changed . "$snapshot/superproject"
-	gitleaks dir "${common[@]}" --config ".gitleaks/default.toml" "$snapshot/superproject" || status=1
+	scan_files . .gitleaks/baseline.json "$snapshot/superproject" "${common[@]}" --config ".gitleaks/default.toml" || status=1
 	for sm in "${submodules[@]}"; do
 		[ -e "$sm/.git" ] || continue
 		submodule_config=".gitleaks/default.toml"
@@ -257,7 +272,7 @@ if [ "$changed" -eq 1 ] &&
 			fi
 		done
 		scan_changed "$sm" "$snapshot/submodule"
-		gitleaks dir "${common[@]}" --config "$submodule_config" "$snapshot/submodule" || status=1
+		scan_files "$sm" "$sm/.gitleaks-baseline.json" "$snapshot/submodule" "${common[@]}" --config "$submodule_config" || status=1
 		rm -rf -- "$snapshot/submodule"
 	done
 	exit "$status"
@@ -378,6 +393,9 @@ fi
 #     --log-opts "--full-history --all --no-text FLAGS" \
 #     --config .gitleaks/default.toml \
 #     --report-path <gitlink>/.gitleaks-baseline.json ./<gitlink>
+# A finding in a merge of three or more parents needs a second report,
+# added to the baseline by hand: use --diff-merges=separate in FLAGS and
+# put --min-parents=3 --exclude=refs/stash in front of --full-history.
 # Matching is by fingerprint, so a raw baseline would still suppress,
 # but it commits the credential in plaintext. Dropping
 # --ignore-gitleaks-allow instead yields a baseline without the
@@ -404,32 +422,47 @@ log_flags="--diff-merges=remerge --no-textconv --no-ext-diff"
 # Scans the history of SOURCE that SCOPE, a list of revisions, selects:
 # scan_history SOURCE SCOPE FLAGS GITLEAKS-OPTIONS...
 scan_history() {
-	local source=$1 scope=$2 flags=$3 octopus
+	local source=$1 scope=$2 flags=$3 octopus result=0
 	local -a revisions
 	shift 3
-	gitleaks_git "$source" "$scope $flags" "$@" || return 1
+	gitleaks_git "$source" "$scope $flags" "$@" || result=1
 	# Remerge skips merges of three or more parents, so those are compared
 	# with each parent. git stash -u makes such commits too, which would
 	# list every file of the repository as new.
 	read -r -a revisions <<<"--min-parents=3 --exclude=refs/stash $scope"
 	octopus=$(git -C "$source" rev-list --count "${revisions[@]}") || return 1
 	[ "$octopus" -eq 0 ] ||
-		gitleaks_git "$source" "${revisions[*]} ${flags/=remerge/=separate}" "$@"
+		gitleaks_git "$source" "${revisions[*]} ${flags/=remerge/=separate}" "$@" ||
+		result=1
+	return "$result"
 }
-# gitleaks exits 0 when git log fails midway, for example on a damaged
-# object. It logs git's errors with [git] in front, and git's harmless
-# notices without.
+# gitleaks exits 0 when git log stops midway, for example on a damaged
+# object or when memory runs out. The git in git_recorder notes how it
+# ended. Git can also report an error and carry on, which gitleaks logs
+# with [git] in front, unlike git's harmless notices.
+# The status is a pipe because gitleaks can exit before the last git does:
+# cat ends when neither this function nor a recorder has it open.
 gitleaks_git() {
-	local source=$1 log_opts=$2 log result=0
+	local source=$1 log_opts=$2 temp log ended reader hold result=0
 	shift 2
-	log=$(mktemp) || return 1
-	gitleaks git "$@" --log-opts "$log_opts" "$source" 2>"$log" || result=1
-	cat "$log" >&2
-	if [[ $(<"$log") == *"[git]"* ]]; then
+	temp=$(mktemp -d) && mkfifo "$temp/status" || return 1
+	cat "$temp/status" >"$temp/ended" &
+	reader=$!
+	exec {hold}>"$temp/status"
+	log=$(
+		PATH="$git_recorder/bin:$PATH" GITLEAKS_GIT_STATUS="$temp/status" \
+			gitleaks git "$@" --log-opts "$log_opts" "$source" 2>&1
+	) || result=1
+	exec {hold}>&-
+	wait "$reader"
+	printf '%s\n' "$log" >&2
+	# Empty when the disk is full, which is refused as well.
+	ended=$(sort -u "$temp/ended")
+	if [ "$ended" != 0 ] || [[ $log == *"[git]"* ]]; then
 		echo "hook-gitleaks: git could not read all of the history of $source; refusing to report it clean (run 'git -C $source fsck' to see what is damaged)" >&2
 		result=1
 	fi
-	rm -f -- "$log"
+	rm -rf -- "$temp"
 	return "$result"
 }
 # --full-history spelled out: supplying --log-opts replaces
@@ -614,8 +647,8 @@ for sm in "${submodules[@]}"; do
 					done 3<"$snapshot/paths"
 				done <"$snapshot/commits"
 				echo "hook-gitleaks: submodule pass scoped to $sub_log_opts; scanning $count unique changed file versions in $sm without patches" >&2
-				gitleaks dir "${sub_args[@]}" "$snapshot/files"
-				exit "$?"
+				scan_files "$sm" "$sm/.gitleaks-baseline.json" "$snapshot/files" "${sub_args[@]}" || exit 1
+				exit 0
 			fi
 			# Built after the history guard above rather than before it, for
 			# the reason the superproject's announcement moved below its own

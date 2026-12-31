@@ -39,7 +39,7 @@ Scope:
     - administrative control path by design.
     - also grants non-root packet capture through capability-wrapped binaries; `airmon-ng` monitor-mode setup is still outside that wrapper surface.
     - the `tcpdump` wrapper source refuses `-z` for non-root capability-wrapper
-      execution, because `tcpdump.c:3173` `execlp`s the postrotate command with
+      execution, because `compress_savefile()` `execlp`s the postrotate command with
       the ambient capability set intact. Root callers retain the normal
       rotation and compression workflow.
 
