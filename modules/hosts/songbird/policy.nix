@@ -39,7 +39,6 @@ _: {
       default = 0;
       desktop = 1;
       sbx = 2;
-      spanner = 3;
     };
 
     # The win11 guest (modules/hosts/songbird/workloads.nix): memory in MiB,

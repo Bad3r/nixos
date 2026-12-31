@@ -77,17 +77,6 @@ let
             "paperless-ngx/paperless-ngx"
             "run-llama/llama_index"
 
-            # SpannerCG and Spanner Omni
-            "cloudspannerecosystem/spannercg"
-            "GoogleCloudPlatform/spanner-omni" # Deployment configurations and examples
-            "apstndb/spanner-docs-mirror" # Spanner and Spanner Omni documentation
-            "grpc/grpc-node" # SpannerCG's local gRPC transport
-
-            # Code indexing and symbol resolution
-            "nix-community/tree-sitter-nix" # Nix grammar used by SpannerCG
-            "scip-code/scip" # Code intelligence protocol and index tooling
-            "sourcegraph/scip-python" # Python semantic indexing
-
             # Containers
             "podman-container-tools/podman" # Podman, rootless containers and Quadlet
 

@@ -113,8 +113,6 @@ let
     "podman-desktop" = true;
     keybase = true;
     sbx = true;
-    "scip-python" = true;
-    spannercg = true;
     mold = true;
     sccache = true;
     sunshine = true;

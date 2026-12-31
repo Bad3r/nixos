@@ -81,7 +81,6 @@ in
         };
 
       sbxEnabled = agents.skills.sbx.enabledOn osConfig;
-      spannercgEnabled = agents.skills.spannercg.enabledOn osConfig;
       mcpServers = agents.mcp.clients.antigravity.servers { inherit pkgs osConfig; };
       hooks = agents.hooks.clients.antigravity pkgs;
 
@@ -215,7 +214,6 @@ in
         vars = {
           questionTool = "ask_question";
           sbx = sbxEnabled;
-          spannercg = spannercgEnabled;
         };
       };
 

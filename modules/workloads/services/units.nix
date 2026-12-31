@@ -175,45 +175,6 @@ let
           };
         };
 
-      # Only fully qualified references: Podman matches a bare name in every registry.
-      digestPins = lib.filter (pin: pin != null) (
-        map (service: builtins.match "([^/@]*[.:][^/@]*/[^@:]+)@(sha256:[0-9a-f]{64})" service.image) (
-          lib.filter (service: service.imageFile == null) (lib.attrValues services)
-        )
-      );
-      # Repository -> its declared repository@digest references.
-      pinnedImages = lib.mapAttrs (_: map (lib.concatStringsSep "@")) (lib.groupBy lib.head digestPins);
-
-      # `podman image prune --all` would also clear the host's build cache mounts.
-      pruneImages = pkgs.writeShellScript "workloads-podman-image-prune" ''
-        set -euo pipefail
-        export PATH=${lib.makeBinPath [ config.virtualisation.podman.package ]}
-        superseded=()
-        ${lib.concatStrings (
-          lib.mapAttrsToList (repository: pins: ''
-            names=$(podman images --format '{{range .Names}}{{println .}}{{end}}' ${
-              lib.escapeShellArgs (
-                [
-                  "--filter=containers=false"
-                  "--filter=reference=${repository}"
-                ]
-                ++ map (pin: "--filter=reference!=${pin}") pins
-              )
-            })
-            # Names of other repositories stay, and so do tags, which a pull can move meanwhile.
-            while IFS= read -r name; do
-              case $name in
-                ${lib.escapeShellArg repository}@*) superseded+=("$name") ;;
-              esac
-            done <<<"$names"
-          '') pinnedImages
-        )}
-        if [ "''${#superseded[@]}" -gt 0 ]; then
-          # Unforced, so an image that a container took meanwhile fails instead of going away.
-          podman image rm --no-prune "''${superseded[@]}"
-        fi
-      '';
-
       ports = lib.concatMap (
         service: map (port: port // { address = addressOf service; }) service.ports
       ) (lib.attrValues services);
@@ -318,26 +279,6 @@ let
             ];
           };
           users.groups.containers = { };
-        })
-
-        (lib.mkIf (pinnedImages != { }) {
-          systemd.services.workloads-podman-image-prune = {
-            description = "Remove superseded digest-pinned workload images from rootful Podman";
-            serviceConfig = {
-              Type = "oneshot";
-              ExecStart = pruneImages;
-            };
-          };
-
-          systemd.timers.workloads-podman-image-prune = {
-            description = "Remove superseded digest-pinned workload images weekly";
-            wantedBy = [ "timers.target" ];
-            timerConfig = {
-              OnCalendar = "weekly";
-              Persistent = true;
-              RandomizedDelaySec = 1800;
-            };
-          };
         })
 
         (lib.mkIf (ports != [ ]) {
