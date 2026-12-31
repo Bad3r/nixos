@@ -443,12 +443,16 @@ scan_history() {
 # The status is a pipe because gitleaks can exit before the last git does:
 # cat ends when neither this function nor a recorder has it open.
 gitleaks_git() {
-	local source=$1 log_opts=$2 temp log ended reader hold result=0
+	local source=$1 log_opts=$2 temp log ended reader hold feed result=0
 	shift 2
 	temp=$(mktemp -d) && mkfifo "$temp/status" || return 1
-	cat "$temp/status" >"$temp/ended" &
+	# Open both ends before cat starts, so nothing waits for the other side:
+	# not this shell when cat has died, and not cat when gitleaks ends first.
+	exec {hold}<>"$temp/status"
+	exec {feed}<"$temp/status"
+	cat <&"$feed" >"$temp/ended" {hold}>&- &
 	reader=$!
-	exec {hold}>"$temp/status"
+	exec {feed}<&-
 	log=$(
 		PATH="$git_recorder/bin:$PATH" GITLEAKS_GIT_STATUS="$temp/status" \
 			gitleaks git "$@" --log-opts "$log_opts" "$source" 2>&1
@@ -456,10 +460,11 @@ gitleaks_git() {
 	exec {hold}>&-
 	wait "$reader"
 	printf '%s\n' "$log" >&2
-	# Empty when the disk is full, which is refused as well.
+	# Empty when git never started, or when cat died or the disk is full.
 	ended=$(sort -u "$temp/ended")
 	if [ "$ended" != 0 ] || [[ $log == *"[git]"* ]]; then
-		echo "hook-gitleaks: git could not read all of the history of $source; refusing to report it clean (run 'git -C $source fsck' to see what is damaged)" >&2
+		echo "hook-gitleaks: git could not read all of the history of $source; refusing to report it clean (git log ended with: ${ended:-no status})" >&2
+		echo "hook-gitleaks: git may have been stopped, the disk may be full, or an object is damaged, which 'git -C $source fsck' shows" >&2
 		result=1
 	fi
 	rm -rf -- "$temp"

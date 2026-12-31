@@ -29,7 +29,10 @@ run "rip to-projects" || fail "rip refused a link"
 [ ! -L to-projects ] && [ -d data/projects ] || fail "rip followed a link"
 
 for option in -u --unbury --graveyard --graveyard=x --empty-trash -s; do
-	if run "rip $option data/other"; then fail "rip accepted $option"; fi
+	# rip itself also fails on all of these but --graveyard=x, with status 1.
+	status=0
+	run "rip $option data/other" || status=$?
+	[ "$status" -eq 2 ] || fail "rip did not refuse $option (exit status $status)"
 	[ -d data/other ] || fail "rip $option moved the operand"
 done
 
