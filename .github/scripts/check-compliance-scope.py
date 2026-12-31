@@ -150,6 +150,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "apps/build-sh-completion-zsh-parse": (
         "modules/apps/build-sh-completion.nix",
+        "modules/apps/_build-sh-completion.zsh",
         "build.sh",
     ),
     "apps/kagi-search": (
