@@ -9,8 +9,8 @@ has_docs_output() {
 	[ -d "$1" ] && [ -n "$(find "$1" -mindepth 1 -maxdepth 1 -print -quit)" ]
 }
 
-# The published tree stays whatever its date, because failed builds and a clock
-# that stepped back make it look old.
+# The published tree stays whatever its date, because a clock that stepped back
+# makes it look old.
 prune_artifacts() {
 	prune_root="$1"
 	label="$2"
@@ -37,6 +37,16 @@ prune_artifacts() {
 			find "$old_path" -depth -mindepth 1 -delete
 			rmdir "$old_path"
 		done
+}
+
+# Replaces an older tree of the same revision in one step, because it can be published.
+install_tree() {
+	if [ -e "$2" ]; then
+		mv --exchange -T -- "$1" "$2"
+		rm -r -- "$1"
+	else
+		mv -T -- "$1" "$2"
+	fi
 }
 
 # The lock file sits inside the mirror root, so creating its parent here
@@ -105,20 +115,18 @@ if [ "$already_current" = true ]; then
 	exit 0
 fi
 
-# A build that failed or was killed leaves its tree behind.
-published=none
-if [ -n "$current_target" ]; then
-	published=$(basename "$(dirname "$current_target")")
-fi
-prune_artifacts "$output_root/revisions" "revision" "$published"
-prune_artifacts "$output_root/linkcheck" "linkcheck" "$published"
+mkdir -p "$output_root/revisions" "$output_root/linkcheck" "$output_root/state" "$output_root/cache"
 
-mkdir -p "$output_root/revisions" "$output_root/state" "$output_root/cache"
+# A build gets its final name once it is complete. One that failed or was killed
+# leaves its tree behind.
+find "$output_root/revisions" "$output_root/linkcheck" -mindepth 1 -maxdepth 1 -type d -name '.tmp-*' -exec rm -r -- {} +
+tmp_revision="$output_root/revisions/.tmp-$sha"
+tmp_linkcheck="$output_root/linkcheck/.tmp-$sha"
 
 args=(
 	doc
 	--format "$format_name"
-	--outdir "$revision_root"
+	--outdir "$tmp_revision"
 	--no-open
 	--no-serve
 )
@@ -153,7 +161,7 @@ log "building Firefox docs for $sha"
 if [ "$linkcheck" = true ]; then
 	linkcheck_args=(
 		doc
-		--outdir "$linkcheck_root"
+		--outdir "$tmp_linkcheck"
 		--no-open
 		--no-serve
 		--linkcheck
@@ -175,8 +183,8 @@ if [ "$linkcheck" = true ]; then
 	)
 fi
 
-if ! has_docs_output "$savedir"; then
-	log "expected $savedir to contain generated docs"
+if ! has_docs_output "$tmp_revision/$format_name"; then
+	log "expected $tmp_revision/$format_name to contain generated docs"
 	exit 1
 fi
 
@@ -184,6 +192,11 @@ dirty_after=$(git -C "$repo_path" status --porcelain --untracked-files=no)
 if [ -n "$dirty_after" ]; then
 	log "warning: Firefox checkout has tracked edits after building docs; git-mirror will stash them during the next sync"
 	printf '%s\n' "$dirty_after" >&2
+fi
+
+install_tree "$tmp_revision" "$revision_root"
+if [ "$linkcheck" = true ]; then
+	install_tree "$tmp_linkcheck" "$linkcheck_root"
 fi
 
 tmp_link="$output_root/current.tmp"

@@ -103,8 +103,6 @@ if ! sha=$(git -C "$repo_path" rev-parse --verify "origin/$branch^{commit}" 2>/d
 fi
 
 mkdir -p "$output_root/revisions"
-# Left by a run that was killed. The lock keeps other publishers out.
-find "$output_root/revisions" -mindepth 1 -maxdepth 1 -type d -name '.tmp-*' -exec rm -r -- {} +
 
 revision_root="$output_root/revisions/$branch-$sha"
 docs_dir="$revision_root/Doc"
@@ -116,12 +114,14 @@ if [ -r "$marker" ] &&
 	[ "$(cat "$marker")" = "$publish_marker" ] &&
 	[ "$current_target" = "$docs_dir" ] &&
 	has_docs_source "$docs_dir"; then
-	chmod 0755 "$revision_root"
 	touch "$revision_root"
 	prune_revisions "$revision_root"
 	log "skipping; Python docs for $branch at $sha are already current"
 	exit 0
 fi
+
+# Left by a run that was killed. The lock keeps other publishers out.
+find "$output_root/revisions" -mindepth 1 -maxdepth 1 -type d -name '.tmp-*' -exec rm -r -- {} +
 
 if [ -d "$revision_root" ] && ! has_docs_source "$docs_dir"; then
 	log "removing incomplete Python docs revision: $revision_root"

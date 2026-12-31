@@ -132,9 +132,7 @@ if [[ ${rev_count} -ne 3 ]]; then
 	exit 1
 fi
 
-# Already-current fast path must also preserve the active revision, and open
-# one that an older version published for its owner only.
-chmod 0700 "${output}/revisions/3.14-${new_sha}"
+# Already-current fast path must also preserve the active revision.
 mkdir -p "${output}/revisions/3.14-old3/Doc/library"
 : >"${output}/revisions/3.14-old3/Doc/conf.py"
 : >"${output}/revisions/3.14-old3/Doc/contents.rst"
@@ -159,11 +157,6 @@ fi
 rev_count="$(find "${output}/revisions" -mindepth 1 -maxdepth 1 -type d | wc -l)"
 if [[ ${rev_count} -ne 3 ]]; then
 	printf 'expected 3 revisions after already-current prune, got %s\n' "${rev_count}" >&2
-	exit 1
-fi
-
-if [[ $(stat -c %a "${expected_target%/Doc}") != 755 ]]; then
-	printf '%s\n' 'an already current revision stayed private' >&2
 	exit 1
 fi
 
