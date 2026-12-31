@@ -90,8 +90,9 @@ pruning of deleted and malformed records while retaining an unrelated
 literal-tab record. Surviving prune records are streamed through one
 cache-local temporary file before replacement. Further cases cover duration
 parsing, a repeated `-d`, which replaces the earlier range, missing option
-values, an empty `-p`, which is an error, changed videos, duplicate records, the
-error log, and a library too large for the argument limit. The locale assertion uses a
+values, and an empty `-p`, which is an error.
+The last cases cover changed videos, duplicate records, the error log, and a library too large for the argument limit.
+The locale assertion uses a
 one-locale glibc archive rather than realizing the full locale set. It stubs
 `ffprobe` and `mpv` through `callPackage`, so it builds neither, and it is the
 only place CI reaches this package's `writeShellApplication` shellcheck pass.

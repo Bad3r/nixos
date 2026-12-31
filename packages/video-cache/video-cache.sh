@@ -147,10 +147,13 @@ VIDEO_DIR="$(realpath -- "$VIDEO_DIR")"
 CACHE_DIR="$VIDEO_DIR/.cache"
 CACHE_FILE="$CACHE_DIR/video-durations.tsv"
 ERROR_LOG="$CACHE_DIR/video-errors.log"
+# Its time is the start of the last complete scan.
+LAST_SCAN="$CACHE_DIR/.last-scan"
 
 mkdir -p "$CACHE_DIR"
 started=$(date +%s.%N)
 [[ -e "$CACHE_FILE" ]] || : >"$CACHE_FILE"
+[[ -e "$LAST_SCAN" ]] || touch -r "$CACHE_FILE" -- "$LAST_SCAN"
 : >"$ERROR_LOG"
 
 # Force mode: clear cache
@@ -168,8 +171,6 @@ if [[ -s "$CACHE_FILE" ]]; then
 	# in the filepath survive pruning without reformatting the duration.
 	# Redirect once so large cache rewrites do not reopen the cache filesystem
 	# for every surviving record.
-	# -nt reads only the time of the cache.
-	# shellcheck disable=SC2094
 	while IFS= read -r record; do
 		if [[ "$record" != *$'\t'* ]]; then
 			((removed++)) || true
@@ -180,7 +181,7 @@ if [[ -s "$CACHE_FILE" ]]; then
 		if [[ "$filepath" == "${VIDEO_DIR%/}"/* && ! "$filepath" =~ /\.{0,2}/ && -f "$filepath" ]]; then
 			# Probe a file again when it changed since the last scan started, and
 			# on every scan while it has no duration: it may still be recording.
-			[[ "$record" == "N/A"$'\t'* || "$filepath" -nt "$CACHE_FILE" ]] || printf '%s\n' "$record"
+			[[ "$record" == "N/A"$'\t'* || "$filepath" -nt "$LAST_SCAN" ]] || printf '%s\n' "$record"
 		else
 			((removed++)) || true
 		fi
@@ -202,7 +203,7 @@ if [[ -n "$new_files" ]]; then
 	total_new=$(echo "$new_files" | wc -l)
 
 	if [[ "$QUIET" != true ]]; then
-		echo -e "${BLUE}Processing $total_new new video(s)...${NC}"
+		echo -e "${BLUE}Processing $total_new new or changed video(s)...${NC}"
 	fi
 
 	while IFS= read -r file; do
@@ -275,8 +276,7 @@ if [[ -s "$CACHE_FILE" ]]; then
 	trap - EXIT
 fi
 
-# The next scan compares the videos with this time.
-touch -d "@$started" -- "$CACHE_FILE"
+touch -d "@$started" -- "$LAST_SCAN"
 
 # Calculate totals
 total=$(wc -l <"$CACHE_FILE")

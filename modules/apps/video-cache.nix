@@ -468,6 +468,15 @@ in
               exit 1
             fi
 
+            # An interrupted scan leaves a cache that is newer than the change.
+            touch -d '+2 seconds' "$changed_fixture/changed.mp4"
+            touch -d '+3 seconds' "$changed_cache"
+            STUB_DURATION=40 "$subject" --path "$changed_fixture" --quiet >/dev/null
+            if ! grep -Fqx -- "$(printf '40\t%s' "$changed_fixture/changed.mp4")" "$changed_cache"; then
+              echo "an interrupted scan hid a changed video" >&2
+              exit 1
+            fi
+
             # 9. Duplicate records, which two scans at once leave, are dropped.
             touch -d '-1 minute' "$changed_fixture/changed.mp4" "$changed_fixture/same.mp4"
             printf '60\t%s\n' "$changed_fixture/same.mp4" >>"$changed_cache"
