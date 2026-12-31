@@ -79,6 +79,7 @@ in
           pkgs.i3
           pkgs.coreutils
           pkgs.jq
+          pkgs.util-linux
           config.gui.scratchpad.geometryPackage
         ];
         text = builtins.readFile ./_toggle-logseq.sh;

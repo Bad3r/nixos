@@ -1,6 +1,9 @@
 # shellcheck shell=bash
 set -euo pipefail
 
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/toggle-logseq.lock"
+flock -n 9 || exit 0
+
 # Get window geometry from scratchpad-geometry calculator
 eval "$(scratchpad-geometry)"
 
@@ -23,7 +26,8 @@ scratchpad_marked() {
 
 if ! logseq_window_exists; then
 	notify-send "Logseq" "Starting Logseq..." || echo "notify-send failed; starting Logseq anyway" >&2
-	logseq &
+	# Its sandbox dies with its parent, so this script must not be the parent.
+	setsid --fork logseq 9>&-
 
 	for _ in $(seq 1 150); do
 		if logseq_window_exists; then
