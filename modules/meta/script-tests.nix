@@ -1,5 +1,5 @@
-# Runs the shell test suites under tests/ as flake checks, except
-# gitleaks-guards and round-report, which are checks of their own. Without
+# Runs the shell test suites under tests/ as flake checks, except those that
+# the module they test runs in a check of its own. Without
 # this nothing executes them: their whole value is mutation-regression against the scripts
 # they guard, which lapses silently on the first refactor otherwise.
 #

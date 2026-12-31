@@ -16,7 +16,7 @@ if [ "$override_matches" != "true" ]; then
 	exit 1
 fi
 
-python3 "$make_pdf" sample.pdf
+python3 "$make_pdf" >sample.pdf
 "$markitdown"/bin/markitdown sample.pdf >output.txt
 if ! grep -Fxq 'MarkItDown PDF check' output.txt; then
 	echo "PDF extraction output did not match:" >&2

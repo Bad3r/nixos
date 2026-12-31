@@ -1,8 +1,7 @@
 # Copyright (c) 2026 Bad3r
-"""Write a one-page PDF with one line of text: make_pdf.py OUT."""
+"""Write a one-page PDF to stdout, with one line of text."""
 
 import sys
-from pathlib import Path
 
 stream = b"BT /F1 12 Tf 72 720 Td (MarkItDown PDF check) Tj ET\n"
 objects = [
@@ -32,4 +31,4 @@ xref.extend(f"{offset:010d} 00000 n \n".encode("ascii") for offset in offsets)
 trailer = (
     f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n"
 ).encode("ascii")
-Path(sys.argv[1]).write_bytes(b"".join([*parts, *xref, trailer]))
+sys.stdout.buffer.write(b"".join([*parts, *xref, trailer]))
