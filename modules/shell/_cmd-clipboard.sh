@@ -31,6 +31,8 @@ ccp() {
 			printf '$ %s\n' "$_ccp_quoted"
 			"$@"
 		} 2>&1 | {
+			# Ctrl+C ends the command. This side still copies what it printed.
+			trap '' INT
 			# A reader such as head can close the pipe early, which ends tee with 141.
 			tee "$_ccp_out" || [ "$?" -eq 141 ] || {
 				printf 'ccp: capture failed\n' >&2; exit 1

@@ -79,6 +79,13 @@ in
             EOF
             chmod +x bin/emit-and-fail
 
+            cat >bin/emit-and-wait <<'EOF'
+            #!${pkgs.bash}/bin/bash
+            printf 'before the interrupt\n'
+            exec sleep 30
+            EOF
+            chmod +x bin/emit-and-wait
+
             export PATH="$PWD/bin:$PATH"
             export TMPDIR="$PWD/tmp"
 
@@ -126,6 +133,22 @@ in
             XSEL_FAIL=1 ccp exit 42 || rc=\$?
             [ "\$rc" -eq 1 ] || exit 1
             EOF
+
+              # Ctrl+C reaches the whole process group.
+              printf 'source %s\nccp emit-and-wait\n' ${ccpScript} >interrupt.sh
+              set -m
+              "$shell_bin" interrupt.sh >interrupt-$shell_bin.txt &
+              set +m
+              for _ in $(seq 100); do
+                if grep -q 'before the interrupt' interrupt-$shell_bin.txt; then break; fi
+                sleep 0.1
+              done
+              kill -INT -- "-$!"
+              rc=0
+              wait "$!" || rc=$?
+              [ "$rc" -eq 130 ] || { echo "$shell_bin: expected 130 after an interrupt, got $rc" >&2; exit 1; }
+              grep -qxF 'before the interrupt' "$CLIPBOARD_FILE" || { echo "$shell_bin: an interrupt left the clipboard as it was" >&2; exit 1; }
+
               leftovers=("$TMPDIR"/ccp.*)
               [ "''${#leftovers[@]}" -eq 0 ] || {
                 echo "$shell_bin: leaked temp files: ''${leftovers[*]}" >&2
