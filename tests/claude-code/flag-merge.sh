@@ -1,11 +1,14 @@
+# shellcheck shell=bash
+# modules/agents/claude-code/checks.nix sets the paths of what this tests.
+# shellcheck disable=SC2154
 merge() { "$merge_flags" "$1"; }
 check() {
-  local actual
-  actual=$(jq -cS "$1" "$HOME/.claude.json")
-  if [ "$actual" != "$2" ]; then
-    echo "FAIL: $1: expected $2, got $actual" >&2
-    exit 1
-  fi
+	local actual
+	actual=$(jq -cS "$1" "$HOME/.claude.json")
+	if [ "$actual" != "$2" ]; then
+		echo "FAIL: $1: expected $2, got $actual" >&2
+		exit 1
+	fi
 }
 
 export HOME=$PWD/live
@@ -35,25 +38,25 @@ cp "$HOME/.claude/.nix-flag-base.json" before-base.json
 echo '{"features":{}}' >empty.json
 echo '<html>' >html.json
 for bad in empty html; do
-  if merge "$bad.json" 2>/dev/null; then
-    echo "FAIL: accepted $bad.json" >&2
-    exit 1
-  fi
-  cmp before.json "$HOME/.claude.json"
-  cmp before-base.json "$HOME/.claude/.nix-flag-base.json"
+	if merge "$bad.json" 2>/dev/null; then
+		echo "FAIL: accepted $bad.json" >&2
+		exit 1
+	fi
+	cmp before.json "$HOME/.claude.json"
+	cmp before-base.json "$HOME/.claude/.nix-flag-base.json"
 done
 
 # A base record that is not a single JSON object leaves both files alone.
 for bad in '{}{}' '[]' '{'; do
-  printf '%s' "$bad" >"$HOME/.claude/.nix-flag-base.json"
-  cp "$HOME/.claude/.nix-flag-base.json" bad-base.json
-  if merge "$first" 2>bad-base.err; then
-    echo "FAIL: accepted bad base record: $bad" >&2
-    exit 1
-  fi
-  grep -qF 'fix it, or delete it to reseed' bad-base.err
-  cmp before.json "$HOME/.claude.json"
-  cmp bad-base.json "$HOME/.claude/.nix-flag-base.json"
+	printf '%s' "$bad" >"$HOME/.claude/.nix-flag-base.json"
+	cp "$HOME/.claude/.nix-flag-base.json" bad-base.json
+	if merge "$first" 2>bad-base.err; then
+		echo "FAIL: accepted bad base record: $bad" >&2
+		exit 1
+	fi
+	grep -qF 'fix it, or delete it to reseed' bad-base.err
+	cmp before.json "$HOME/.claude.json"
+	cmp bad-base.json "$HOME/.claude/.nix-flag-base.json"
 done
 cp before-base.json "$HOME/.claude/.nix-flag-base.json"
 
@@ -67,8 +70,8 @@ check .cachedGrowthBookFeatures '{"account":false,"config":{"limit":1},"flaky":t
 # before any request.
 printf '\177ELF' >old-claude
 if "$refresh_flags" ./old-claude 2>refresh.err; then
-  echo "FAIL: refresh accepted a binary without the cache switch" >&2
-  exit 1
+	echo "FAIL: refresh accepted a binary without the cache switch" >&2
+	exit 1
 fi
 grep -qF 'no longer reads CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF' refresh.err
 touch "$out"

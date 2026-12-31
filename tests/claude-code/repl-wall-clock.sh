@@ -1,10 +1,13 @@
+# shellcheck shell=bash
+# modules/agents/claude-code/checks.nix sets the paths of what this tests.
+# shellcheck disable=SC2154
 patch() { "$repl_wall_clock_patch" "$1"; }
 
 # binary NAME DEFINE...
 binary() {
-  local name=$1
-  shift
-  $CC -Wl,--build-id=none "$@" "$source_file" -o "$name"
+	local name=$1
+	shift
+	$CC -Wl,--build-id=none "$@" "$source_file" -o "$name"
 }
 
 binary claude
@@ -31,12 +34,12 @@ cmp neighbour neighbour-expected
 
 # refused NAME: the patch fails and leaves the binary alone.
 refused() {
-  cp "$1" before
-  if patch "$1"; then
-    echo "FAIL: $1 was accepted" >&2
-    exit 1
-  fi
-  cmp "$1" before
+	cp "$1" before
+	if patch "$1"; then
+		echo "FAIL: $1 was accepted" >&2
+		exit 1
+	fi
+	cmp "$1" before
 }
 
 # Another maximum, an ambiguous match, and a copy that does not start.

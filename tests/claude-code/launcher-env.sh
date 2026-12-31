@@ -1,10 +1,13 @@
+# shellcheck shell=bash
+# modules/agents/claude-code/checks.nix sets the paths of what this tests.
+# shellcheck disable=SC2016,SC2154
 set -euo pipefail
 assert_env() {
-  local label=$1 expected=$2 actual=$3
-  if [ "$actual" != "$expected" ]; then
-    printf 'FAIL (%s):\nexpected:\n%s\ngot:\n%s\n' "$label" "$expected" "$actual" >&2
-    exit 1
-  fi
+	local label=$1 expected=$2 actual=$3
+	if [ "$actual" != "$expected" ]; then
+		printf 'FAIL (%s):\nexpected:\n%s\ngot:\n%s\n' "$label" "$expected" "$actual" >&2
+		exit 1
+	fi
 }
 
 # Telemetry stays off without the variable that blocks Remote Control.
@@ -42,8 +45,8 @@ assert_env "callerOverridable bare nix wrapped" $'TEAMMATE=<unset>\nNONESS=<unse
 # With only settings.json's env, the shell still gets a session TMPDIR and,
 # after Claude restores a PATH without the shim, the rm function.
 got=$(env -i PATH="$PATH" CLAUDE_CODE_SESSION_ID=0123abcd \
-  TMPDIR="$session_tmpdir" \
-  "$session_shell" -c -l 'PATH=$1; printf "%s %s" "$TMPDIR" "$(type -t rm)"' sh "$coreutils_bin")
+	TMPDIR="$session_tmpdir" \
+	"$session_shell" -c -l 'PATH=$1; printf "%s %s" "$TMPDIR" "$(type -t rm)"' sh "$coreutils_bin")
 assert_env "settings env" "./scratch/sessions/0123abcd function" "$got"
 [ -d ./scratch/sessions/0123abcd ]
 

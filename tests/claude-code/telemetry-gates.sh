@@ -1,3 +1,6 @@
+# shellcheck shell=bash
+# modules/agents/claude-code/checks.nix sets the paths of what this tests.
+# shellcheck disable=SC2154
 patch() { "$telemetry_gates_patch" "$1"; }
 
 # Every gate as 2.1.357 compiles it: the code before the changed bytes,
@@ -15,17 +18,17 @@ patched() { printf '%s' "$1$3$4"; }
 
 # binary NAME EXIT_STATUS CODE...: a script that carries gate bytes.
 binary() {
-  local name=$1 status=$2
-  shift 2
-  printf '#!%s\nexit %s\n' "$runtime_shell" "$status" >"$name"
-  printf '%b' "$@" >>"$name"
-  chmod 755 "$name"
+	local name=$1 status=$2
+	shift 2
+	printf '#!%s\nexit %s\n' "$runtime_shell" "$status" >"$name"
+	printf '%b' "$@" >>"$name"
+	chmod 755 "$name"
 }
 
 all=("$(stock "${eval[@]}")" "$(stock "${saved[@]}")" "$(stock "${remote[@]}")" "$(stock "${plugins[@]}")")
 binary claude 0 "${all[@]}"
 binary expected 0 "$(patched "${eval[@]}")" "$(patched "${saved[@]}")" \
-  "$(patched "${remote[@]}")" "$(patched "${plugins[@]}")"
+	"$(patched "${remote[@]}")" "$(patched "${plugins[@]}")"
 patch claude
 cmp claude expected
 [ -x claude ]
@@ -37,13 +40,13 @@ patch claude
 
 # fails CODE NAME EXPECTED: the patch exits CODE and leaves EXPECTED.
 fails() {
-  local want=$1 name=$2 expected=$3 status=0
-  patch "$name" || status=$?
-  if [ "$status" -ne "$want" ]; then
-    echo "FAIL: $name exited $status, expected $want" >&2
-    exit 1
-  fi
-  cmp "$name" "$expected"
+	local want=$1 name=$2 expected=$3 status=0
+	patch "$name" || status=$?
+	if [ "$status" -ne "$want" ]; then
+		echo "FAIL: $name exited $status, expected $want" >&2
+		exit 1
+	fi
+	cmp "$name" "$expected"
 }
 
 # A gate that is missing or ambiguous stays stock, the others are patched.
@@ -55,7 +58,7 @@ fails 4 missing missing-expected
 [ "$(stat -c %i missing)" = "$inode" ]
 binary double 0 "${all[0]}" "${all[@]}"
 binary double-expected 0 "${all[0]}" "${all[0]}" \
-  "$(patched "${saved[@]}")" "$(patched "${remote[@]}")" "$(patched "${plugins[@]}")"
+	"$(patched "${saved[@]}")" "$(patched "${remote[@]}")" "$(patched "${plugins[@]}")"
 fails 4 double double-expected
 
 # No gate at all, or a copy that does not start, leaves the binary alone.
