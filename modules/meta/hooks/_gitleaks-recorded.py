@@ -47,17 +47,17 @@ def origin(finding: dict[str, Any]) -> tuple[str, str, str, int] | None:
     # The first folder is a commit, or index or worktree for text that is not
     # committed yet, which blame gives a commit of zeros. It follows a rename
     # that is only staged.
-    found = Path(finding["File"])
-    version, *parts = found.relative_to(scanned).parts
+    version, *parts = Path(finding["File"]).relative_to(scanned).parts
     path = str(Path(*parts))
     source = [version]
     if version in ("index", "worktree"):
-        source = ["--contents", str(found.resolve()), "HEAD"]
+        source = ["--contents", finding["File"], "HEAD"]
     first, last = finding["StartLine"], finding["EndLine"]
     if finding["EndColumn"] == 0:
         # gitleaks sets no end for a match over several lines that reaches the
         # end of a file without a final newline, and repeats the first line.
-        last = found.read_bytes().count(b"\n") + 1
+        # Without an end, blame reads through the last line too.
+        last = ""
     blame = git(
         "blame",
         # The user's blame.ignoreRevsFile would name an older commit.
@@ -80,7 +80,7 @@ def origin(finding: dict[str, Any]) -> tuple[str, str, str, int] | None:
     commit, start = added[0][0], int(added[0][1])
     # A match over several lines is the recorded one only if one commit added
     # all of them, in this order.
-    expected = [(commit, str(start + offset)) for offset in range(last - first + 1)]
+    expected = [(commit, str(start + offset)) for offset in range(len(added))]
     if added != expected or len(names) != 1:
         return None
     return commit, names.pop(), finding["RuleID"], start
