@@ -63,7 +63,7 @@ confirm() {
 # Garbage collection deletes the store paths of deleted generations, so their
 # boot entries have to go.
 refresh_boot_menu() {
-	[ -L "$SYSTEM_PROFILE" ] || return 0
+	[ "$GC_PENDING" -eq 1 ] || [ -L "$SYSTEM_PROFILE" ] || return 0
 	if ! run_cmd sudo "$SYSTEM_PROFILE/bin/switch-to-configuration" boot; then
 		warn "Failed to refresh the boot menu, which may still offer deleted generations"
 		return 1
@@ -201,6 +201,10 @@ if [ "$RUN_VERIFY" -eq 1 ]; then
 	# nix store verify only reports: its --repair applies to evaluation and builds.
 	if [ "$DRY_RUN" -eq 1 ]; then
 		run_cmd sudo nix-store --verify --check-contents --repair --option min-free 0
+	elif ! sudo -v; then
+		# Without a repair, damage does not mean that it cannot be repaired.
+		warn "sudo failed, so the store was not verified"
+		VERIFY_RC=1
 	else
 		# min-free would start a garbage collection before the boot menu refresh.
 		sudo nix-store --verify --check-contents --repair --option min-free 0 2>&1 | tee "$VERIFY_LOG" || VERIFY_RC=$?

@@ -11,7 +11,11 @@ mkdir -p "$test_root/bin" "$test_root/home" "$test_root/paths"
 cat >"$test_root/bin/sudo" <<EOF
 #!$(command -v bash)
 if [[ -n \${TRUST_STATUS-} && "\$*" == "nix store verify "* ]]; then exit "\$TRUST_STATUS"; fi
-if [[ "\$1" == -v ]]; then exit "\${SUDO_STATUS-0}"; fi
+if [[ "\$1" == -v ]]; then
+	echo >>"$test_root/prompts"
+	[[ \$(wc -l <"$test_root/prompts") -lt "\${FAILED_PROMPT-99}" ]]
+	exit
+fi
 if [[ -n \${ROOT_REMOTE-} ]]; then export NIX_REMOTE="\$ROOT_REMOTE"; fi
 exec "\$@"
 EOF
@@ -43,6 +47,7 @@ damage() {
 repair() {
 	local expected=$1 status=0
 	shift
+	: >"$test_root/prompts"
 	sss-nix-repair --no-clean "$@" >"$test_root/output" 2>&1 </dev/null || status=$?
 	[[ $status == "$expected" ]] || fail "expected status $expected, got $status: $*"
 }
@@ -213,7 +218,11 @@ fi
 exec $(PATH=${PATH#*:} command -v nix-store) "\$@"
 EOF
 damage "$cached"
-SUDO_STATUS=1 repair 1
+FAILED_PROMPT=1 repair 1 --yes
+grep -Fq 'sudo failed, so the store was not verified' "$test_root/output" || fail 'the failed first sudo was not reported'
+if grep -Fq 'could not be repaired' "$test_root/output"; then fail 'damage was listed without a repair'; fi
+[[ -L $profile-3-link ]] || fail 'a generation was deleted without a repair'
+FAILED_PROMPT=2 repair 1
 if grep -Fxq "  $cached" "$test_root/output"; then fail 'a path that sudo could not repair counted as damaged'; fi
 grep -Fq "$cached: not repaired, because sudo failed" "$test_root/output" || fail 'the failed sudo was not reported'
 if grep -Fq "/system-*-link: " "$test_root/output"; then fail 'a profile without generations was reported'; fi
@@ -238,6 +247,7 @@ grep -Fxq "SYSTEM_PROFILE=$system" "$script" || fail 'the system profile was not
 chmod +x "$script"
 cat >"$test_root/bin/sudo" <<EOF
 #!$(command -v bash)
+if [[ "\$1" == -v ]]; then exit 0; fi
 echo "\$*" >>"$test_root/sudo.log"
 if [[ "\$*" == "$system/bin/switch-to-configuration boot" ]]; then
 	[[ -z \${BOOT_FILE-} || \$(<"\$BOOT_FILE") == boot ]] || exit 1
