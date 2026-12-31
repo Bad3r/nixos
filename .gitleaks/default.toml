@@ -1,5 +1,5 @@
 # Read by the superproject pass and by every gitlink pass outside
-# private_config_gitlinks in modules/meta/hooks/gitleaks.nix; those read
+# private_config_gitlinks in modules/meta/hooks/_gitleaks.sh; those read
 # .gitleaks/secrets.toml.
 # Content-scoped allowlists only: a paths entry makes gitleaks skip the
 # whole file before scanning it.
