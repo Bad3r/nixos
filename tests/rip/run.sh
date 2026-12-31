@@ -70,3 +70,40 @@ rip from-root
 rip -u / <<<0 || fail 'a restore from / was not counted'
 [[ -e from-root ]] || fail 'the file was not restored from /'
 printf 'PASS a restore from / counts\n'
+
+touch inspected
+rip -i -f missing inspected >"$root/output" 2>&1 || fail 'a missing operand stopped -i'
+[[ ! -e inspected ]] || fail 'the file next to a missing operand was not trashed'
+grep -Fq inspected "$root/output" || fail '-i did not show the file'
+if grep -Fq missing "$root/output"; then fail '-f did not silence the missing operand'; fi
+printf 'PASS -i goes on past a missing operand\n'
+
+: >-
+rip - || fail 'a file named - was not accepted'
+[[ ! -e ./- ]] || fail 'a file named - was not trashed'
+printf 'PASS a file named - is trashed\n'
+
+rip -rf >"$root/output" 2>&1 || fail 'rm -rf without operands failed'
+[[ ! -s $root/output ]] || fail 'rm -rf without operands printed something'
+if rip >/dev/null 2>"$root/output"; then fail 'rip without operands succeeded'; fi
+grep -Fq Usage: "$root/output" || fail 'rip without operands did not print the help'
+printf 'PASS only -f allows an empty operand list\n'
+
+touch -- -dashed between
+rip -- -dashed between
+rip -u -- -dashed <<<0 || fail 'a name with a dash was not restored after --'
+rip -u -v between <<<0 || fail 'a flag between -u and the path stopped the restore'
+[[ -e ./-dashed && -e between ]] || fail 'the files were not restored'
+printf 'PASS -u takes its paths from anywhere on the line\n'
+
+touch inspected
+rip inspected
+for mode in --empty-trash -s -u; do
+	if rip -i -f "$mode" >"$root/output" 2>&1 <<<0; then fail "-i was accepted with $mode"; fi
+	grep -Fq 'conflicting modes' "$root/output" || fail "-i with $mode did not name the conflict"
+done
+rip -s | grep -Fq inspected || fail 'a rejected --empty-trash emptied the trash'
+printf 'PASS -i is rejected outside of trashing\n'
+
+rip --help 2>/dev/null | grep -F -- --graveyard >/dev/null || fail 'the help is not on stdout'
+printf 'PASS the help can be piped\n'
