@@ -636,6 +636,10 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 mkdir -p "$outdir/html"
+if [[ -n ${TEST_MACH_FAIL:-} ]]; then
+  printf 'half a page\n' >"$outdir/html/index.html"
+  exit 1
+fi
 printf 'generated documentation\n' >"$outdir/html/index.html"
 MACH
 chmod +x mach
@@ -654,3 +658,43 @@ if "$docs_builder" >docs.log 2>&1; then
 fi
 grep -Fq 'refusing to build from a dirty Firefox checkout' docs.log || fail 'tracked edit refusal missing'
 printf '%s\n' 'ok: Firefox docs allow local instructions and reject tracked edits'
+git checkout -q source.txt
+
+docs_published() {
+	[[ $(readlink current) == *"/$1/html" && $(<current/index.html) == 'generated documentation' ]]
+}
+published="$(git rev-parse HEAD)"
+
+# Without its mark, the published revision is built again.
+mv last-built-revision mark
+if TEST_MACH_FAIL=1 "$docs_builder" >docs.log 2>&1; then
+	fail 'a failed Firefox docs build was accepted'
+fi
+docs_published "$published" || fail 'a failed rebuild changed the published Firefox docs'
+printf '%s\n' 'ok: a failed rebuild of the published revision leaves it alone'
+
+for attempt in 1 2 3; do
+	git commit -q --allow-empty -m "attempt $attempt"
+	if TEST_MACH_FAIL=1 "$docs_builder" >docs.log 2>&1; then
+		fail 'a failed Firefox docs build was accepted'
+	fi
+	docs_published "$published" || fail 'failed builds removed the published Firefox docs'
+	trees="$(find revisions -mindepth 1 -maxdepth 1 | wc -l)"
+	[[ $trees -le 2 ]] || fail "failed Firefox docs builds left $trees trees"
+done
+printf '%s\n' 'ok: failed Firefox docs builds keep the published docs and do not pile up'
+
+# Dates in the future are what a clock that stepped back leaves.
+for old in old1 old2 old3; do
+	mkdir "revisions/$old"
+	touch -d '+1 hour' "revisions/$old"
+done
+git commit -q --allow-empty -m 'good build'
+for run in first repeated rebuilt; do
+	[[ $run != rebuilt ]] || mv last-built-revision mark
+	"$docs_builder" >docs.log 2>&1 || fail "the $run run of a good Firefox docs build failed"
+	docs_published "$(git rev-parse HEAD)" || fail "the $run run removed the new Firefox docs"
+	trees="$(find revisions -mindepth 1 -maxdepth 1 | wc -l)"
+	[[ $trees -eq 3 ]] || fail "the $run run kept $trees Firefox docs trees"
+done
+printf '%s\n' 'ok: Firefox docs with an old date are not pruned while they are published'
