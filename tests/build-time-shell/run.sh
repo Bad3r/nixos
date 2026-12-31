@@ -1,3 +1,6 @@
+# shellcheck shell=bash
+# modules/meta/build-time-shell.nix sets sources, the scanned part of the tree.
+# shellcheck disable=SC2016,SC2154
 set -o errexit -o nounset -o pipefail
 
 # The optional ! keeps the anchoring at a command position while
@@ -7,19 +10,19 @@ set -o errexit -o nounset -o pipefail
 # quoted in this comment, because the scan below reads this file
 # too and a quoted command position is a hit like any other.
 scan() {
-  local status=0
-  grep -rnE \
-    '^[[:space:]]*!?[[:space:]]*compgen\b|[$<>]\(!?[[:space:]]*compgen\b|["=(|;&]`!?[[:space:]]*compgen\b|(if|elif|while|until|then|else|do|;|&&|\|\|?|\{|\(|\))[[:space:]]+!?[[:space:]]*compgen\b' \
-    "$@" || status=$?
-  # 1 is "matched nothing"; 2 and up mean grep could not read a path
-  # it was given, and an empty result from that is indistinguishable
-  # from a clean tree. Reachable without anything being broken:
-  # lib.fileset.toSource materializes a directory only when a file
-  # in it matches, so $sources/tests exists only while tests/ still
-  # holds a .sh file. Returned rather than reported, so the callers
-  # abort: hits=$(scan ...) fails the assignment under errexit, and
-  # the planted count fails through pipefail.
-  [ "$status" -le 1 ] || return "$status"
+	local status=0
+	grep -rnE \
+		'^[[:space:]]*!?[[:space:]]*compgen\b|[$<>]\(!?[[:space:]]*compgen\b|["=(|;&]`!?[[:space:]]*compgen\b|(if|elif|while|until|then|else|do|;|&&|\|\|?|\{|\(|\))[[:space:]]+!?[[:space:]]*compgen\b' \
+		"$@" || status=$?
+	# 1 is "matched nothing"; 2 and up mean grep could not read a path
+	# it was given, and an empty result from that is indistinguishable
+	# from a clean tree. Reachable without anything being broken:
+	# lib.fileset.toSource materializes a directory only when a file
+	# in it matches, so $sources/tests exists only while tests/ still
+	# holds a .sh file. Returned rather than reported, so the callers
+	# abort: hits=$(scan ...) fails the assignment under errexit, and
+	# the planted count fails through pipefail.
+	[ "$status" -le 1 ] || return "$status"
 }
 
 planted="$PWD/planted"
@@ -42,14 +45,14 @@ printf 'x=`%s -A function`\n' compgen >"$planted/backtick.sh"
 printf 'if [ -n "`%s -A function`" ]; then :; fi\n' compgen >"$planted/backtick-quoted.sh"
 planted_hits=$(scan "$planted" | wc -l)
 if [ "$planted_hits" -ne 10 ]; then
-  echo "build-time-shell: the scan reports $planted_hits of 10 planted usages, so the tree scan below would pass regardless" >&2
-  exit 1
+	echo "build-time-shell: the scan reports $planted_hits of 10 planted usages, so the tree scan below would pass regardless" >&2
+	exit 1
 fi
 
 hits=$(scan "$sources"/modules "$sources"/packages "$sources"/scripts "$sources"/tests)
 if [ -n "$hits" ]; then
-  printf '%s\n' "$hits" >&2
-  echo "build-time-shell: compgen needs programmable completion, which the bash a runCommand builder runs is built without; use declare -F or a nullglob array" >&2
-  exit 1
+	printf '%s\n' "$hits" >&2
+	echo "build-time-shell: compgen needs programmable completion, which the bash a runCommand builder runs is built without; use declare -F or a nullglob array" >&2
+	exit 1
 fi
 echo "no programmable-completion builtins in build-time shell text" >"$out"
