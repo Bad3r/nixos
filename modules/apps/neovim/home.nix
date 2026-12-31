@@ -932,15 +932,26 @@ _: {
                     # jq's default mode pretty-prints, which would collapse
                     # JSONL into one document. `-c` keeps each value compact
                     # and on its own line so the file stays valid JSONL.
-                    formatters.jq_jsonl = {
-                      command = lib.getExe pkgs.jq;
-                      args = [
-                        "-c"
-                        "."
+                    formatters = {
+                      jq_jsonl = {
+                        command = lib.getExe pkgs.jq;
+                        args = [
+                          "-c"
+                          "."
+                        ];
+                        stdin = true;
+                      };
+                      biome.append_args = [ "--html-formatter-enabled=true" ];
+                      # The style of modules/meta/treefmt.nix.
+                      stylua.prepend_args = [
+                        "--indent-type"
+                        "Spaces"
+                        "--indent-width"
+                        "2"
+                        "--column-width"
+                        "120"
                       ];
-                      stdin = true;
                     };
-                    formatters.biome.append_args = [ "--html-formatter-enabled=true" ];
                   };
                 };
 
