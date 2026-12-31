@@ -336,6 +336,19 @@ class TestPlanScope(unittest.TestCase):
                 ],
             ),
             (
+                "modules/agents/_rm-shim.sh",
+                [
+                    "antigravity-cli/agentapi-shims",
+                    "antigravity-cli/proxy-overrides",
+                    "antigravity-cli/shell-wrapper",
+                    "antigravity-cli/shell-wrapper-atuin",
+                    "claude-code/launcher-env",
+                    "claude-code/wrapper-target-contract",
+                    "codex/config",
+                ],
+            ),
+            ("modules/agents/_scratch-sweep.sh", ["script-tests-agents-scratch-sweep"]),
+            (
                 "packages/rip/default.nix",
                 [
                     "antigravity-cli/agentapi-shims",

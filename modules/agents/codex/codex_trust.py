@@ -21,7 +21,7 @@ from tomlkit.items import InlineTable
 if TYPE_CHECKING:
     from typing import Any
 
-# _wrapper.nix reads the hash.
+# _wrapper.sh reads the hash.
 HASH = "# codex-wrapper inputs: "
 TRUST = "# codex-wrapper trust: "
 
