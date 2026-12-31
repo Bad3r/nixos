@@ -18,7 +18,7 @@ cpc() {
 
 	# Run the capture inside a subshell so an EXIT trap clears the
 	# temp directory even when the user interrupts the function with
-	# SIGINT, SIGTERM, or SIGHUP. INT/TERM/HUP simply `exit`, which
+	# SIGINT, SIGTERM, or SIGHUP. INT/TERM/HUP simply exit, which
 	# then fires EXIT and removes the directory. The trap is
 	# installed before `mktemp` and guarded with `[ -n "$tmp_dir" ]`
 	# so an early signal cannot leak the directory between mktemp's
@@ -26,7 +26,8 @@ cpc() {
 	(
 		tmp_dir=""
 		trap '[ -n "$tmp_dir" ] && command rm -rf -- "$tmp_dir"' EXIT
-		trap 'exit' INT TERM HUP
+		trap 'exit 130' INT
+		trap 'exit' TERM HUP
 
 		tmp_dir=$(mktemp -d --tmpdir cpc.XXXXXX) || exit 1
 
@@ -38,23 +39,25 @@ cpc() {
 		(
 			"$@" 2>&1
 			printf '%s\n' "$?" >"$tmp_dir/rc"
-		) | tee "$tmp_dir/out"
+		) | (
+			# Ctrl+C ends tee, and the handler keeps this side alive to copy the output.
+			trap 'printf "130\n" >"$tmp_dir/interrupted"' INT
+			tee "$tmp_dir/out"
+
+			{
+				printf '<command>%s</command>\n<output>\n' "$cmd_str"
+				cat "$tmp_dir/out"
+				printf '</output>\n'
+			} | "$_cpc_xsel" --clipboard --input
+			local xsel_rc=$?
+			if [ "$xsel_rc" -ne 0 ]; then
+				printf 'cpc: xsel exited %s; clipboard not updated\n' \
+					"$xsel_rc" >&2
+			fi
+		)
 
 		local rc
-		rc=$(cat "$tmp_dir/rc" 2>/dev/null)
-		: "${rc:=1}"
-
-		{
-			printf '<command>%s</command>\n<output>\n' "$cmd_str"
-			cat "$tmp_dir/out"
-			printf '</output>\n'
-		} | "$_cpc_xsel" --clipboard --input
-		local xsel_rc=$?
-		if [ "$xsel_rc" -ne 0 ]; then
-			printf 'cpc: xsel exited %s; clipboard not updated\n' \
-				"$xsel_rc" >&2
-		fi
-
-		exit "$rc"
+		rc=$(cat "$tmp_dir/rc" "$tmp_dir/interrupted" 2>/dev/null | head -n 1)
+		exit "${rc:-1}"
 	)
 }
