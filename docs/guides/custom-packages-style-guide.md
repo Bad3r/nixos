@@ -14,6 +14,8 @@ The app module that installs one follows the [Apps Module Style Guide](apps-modu
 - The nixpkgs version is outdated or broken, and upstream has not merged a fix.
 - The package needs build flags, patches, or configuration not suitable for upstream.
 
+Before packaging an early-stage tool, apply the spike and maintenance-cost criteria in [Agent tool adoption](../agents/tool-adoption.md).
+
 When nixpkgs gains a package that replaces a custom one, switch the app module to the nixpkgs package and delete `packages/<name>/` together with any `flake.customOverlays.<name>` module written for it.
 A replaced package is deleted, never kept as an underscore-prefixed copy.
 
