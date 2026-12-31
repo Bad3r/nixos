@@ -57,9 +57,9 @@ runCommand "${pname}-${version}"
         install -Dm0644 "$font" "$out/share/fonts/truetype/${pname}/''${font#"$fontRoot/"}"
       done
     ${lib.optionalString (fontWeights != { }) ''
-      ${
-        python3.withPackages (p: [ p.fonttools ])
-      }/bin/python ${fixWeights} ${lib.escapeShellArg (builtins.toJSON fontWeights)} "$out/share/fonts/truetype/${pname}"
+      env -C "$out/share/fonts/truetype/${pname}" \
+        ${python3.withPackages (p: [ p.fonttools ])}/bin/python ${fixWeights} \
+        ${lib.escapeShellArg (builtins.toJSON fontWeights)}
     ''}
     ${lib.optionalString (documentation != [ ]) ''
       mkdir -p "$out/share/doc/${pname}"

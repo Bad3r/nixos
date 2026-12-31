@@ -1,5 +1,8 @@
 # Copyright (c) 2026 Bad3r
-"""Set the weight class of the named fonts and keep their other tables as they are."""
+"""Set the weight class of the named fonts below the current folder.
+
+Their other tables stay as they are.
+"""
 
 # fontTools has no types.
 # pyright: basic
@@ -12,8 +15,12 @@ import sys
 
 from fontTools.ttLib.sfnt import SFNTReader, SFNTWriter
 
-for name, weight in json.loads(sys.argv[1]).items():
-    path = pathlib.Path(sys.argv[2]) / name
+weights = json.loads(sys.argv[1])
+folder = pathlib.Path.cwd()
+for path in sorted(folder.rglob("*")):
+    weight = weights.pop(str(path.relative_to(folder)), None)
+    if weight is None:
+        continue
     with io.BytesIO(path.read_bytes()) as source, io.BytesIO() as output:
         reader = SFNTReader(source)
         writer = SFNTWriter(output, len(reader.tables), sfntVersion=reader.sfntVersion)
@@ -25,3 +32,5 @@ for name, weight in json.loads(sys.argv[1]).items():
             writer[tag] = data
         writer.close()
         path.write_bytes(output.getvalue())
+if weights:
+    sys.exit(f"no such font: {', '.join(weights)}")

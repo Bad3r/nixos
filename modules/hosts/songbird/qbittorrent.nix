@@ -92,9 +92,17 @@ let
       # The generated qBittorrent.conf is in the store, so the password hash
       # goes into the installed copy. Without a password, a random one keeps
       # everyone out and keeps qBittorrent from logging a temporary one.
-      setPassword = pkgs.writers.writePython3 "qbittorrent-set-password" { doCheck = false; } (
+      hashPassword = pkgs.writers.writePython3 "qbittorrent-hash-password" { doCheck = false; } (
         builtins.readFile ./_qbittorrent-set-password.py
       );
+      setPassword = pkgs.writeShellScript "qbittorrent-set-password" ''
+        set -eu
+        cd ${profileDir}/qBittorrent/config
+        if [ -z "''${CREDENTIALS_DIRECTORY-}" ]; then
+          exec ${hashPassword} --random
+        fi
+        exec ${hashPassword} <"$CREDENTIALS_DIRECTORY/webui-password"
+      '';
       # Shared by every unit that runs inside the namespace as an unprivileged,
       # dynamically allocated user with no capabilities of its own.
       hardening = {
@@ -298,7 +306,7 @@ let
                     NetworkNamespacePath = netnsPath;
                     # After the nixpkgs module's own step installs the file.
                     ExecStartPre = lib.mkAfter [
-                      "${setPassword} ${profileDir}/qBittorrent/config/qBittorrent.conf"
+                      "${setPassword}"
                     ];
                     LoadCredential = lib.mkIf passwordReady [
                       "webui-password:${config.sops.secrets.${passwordSecret}.path}"
