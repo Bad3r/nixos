@@ -6,13 +6,15 @@
 # because after a nixpkgs update the cache may really lack the tool.
 set -euo pipefail
 
-installable=$1
+build=(nix build --accept-flake-config --no-link --print-out-paths "$1")
 for attempt in 1 2; do
-	if timeout 240 nix build --accept-flake-config --no-link \
-		--print-out-paths "$installable"; then
-		exit 0
+	status=0
+	timeout 240 "${build[@]}" || status=$?
+	# 124 is a timeout. Any other error would only come back.
+	if [ "$status" -ne 124 ]; then
+		exit "$status"
 	fi
-	echo "::warning::attempt $attempt to build $installable failed or was slow" >&2
+	echo "::warning::attempt $attempt to build $1 took over 4 minutes" >&2
 	sleep 60
 done
-exec nix build --accept-flake-config --no-link --print-out-paths "$installable"
+exec "${build[@]}"
