@@ -349,12 +349,14 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/docs-style/",
         "docs/technical-writing/banned-phrases.txt",
         "modules/meta/hooks/docs-style.nix",
+        "modules/meta/hooks/_docs-style.sh",
     ),
     "script-tests-docs-style-wrapper-inputs": (
         "modules/meta/script-tests.nix",
         "tests/docs-style/",
         "docs/technical-writing/banned-phrases.txt",
         "modules/meta/hooks/docs-style.nix",
+        "modules/meta/hooks/_docs-style.sh",
     ),
     "script-tests-duplicati-r2-generator": (
         "modules/meta/script-tests.nix",
