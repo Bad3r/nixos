@@ -102,7 +102,7 @@
           description = ''
             Scale factor as percentage for final window dimensions.
             100 = no scaling (default).
-            150 = 150% size (for HiDPI or preference).
+            150 = 150% size (for HiDPI or preference), but never larger than the screen.
             75 = 75% size (smaller window).
           '';
           example = 150;
