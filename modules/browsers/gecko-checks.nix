@@ -29,9 +29,11 @@
             ];
           }
           ''
-            set -o errexit -o nounset -o pipefail
+            storage_seed=${darkreaderStorageSeed}
             refresh=${lib.getExe gecko.darkreaderPaletteRefresh}
             palette=${darkreaderPalette}
+
+            set -o errexit -o nounset -o pipefail
             root="$TMPDIR/profiles"
             state="$TMPDIR/state"
             storage() { echo "$root/$1/browser-extension-data/addon@darkreader.org/storage.js"; }
@@ -51,12 +53,12 @@
               .theme += $old[0]
               | .customThemes += [{url: ["example.org"], theme: .theme}]
               | .theme.darkSchemeBackgroundColor = "#123456"
-            ' ${darkreaderStorageSeed} > "$(storage changed)"
+            ' "$storage_seed" > "$(storage changed)"
             mkdir "$state"
             cp old.json "$state/changed.json"
             # No palette record, one edited color, one color missing.
             jq -c '.theme.darkSchemeBackgroundColor = "#123456" | del(.theme.selectionColor)' \
-              ${darkreaderStorageSeed} > "$(storage unrecorded)"
+              "$storage_seed" > "$(storage unrecorded)"
             mkdir before
             cp -a "$root" "$state" before/
 
@@ -69,7 +71,7 @@
             expect changed '.theme.darkSchemeBackgroundColor' "#123456"
             expect changed '.theme.darkSchemeTextColor' "$(jq -r .darkSchemeTextColor "$palette")"
             expect changed '.customThemes[-1].theme.darkSchemeBackgroundColor' "$(jq -r .darkSchemeBackgroundColor "$palette")"
-            [ "$(jq -c '.customThemes[:-1]' "$(storage changed)")" = "$(jq -c .customThemes ${darkreaderStorageSeed})" ] ||
+            [ "$(jq -c '.customThemes[:-1]' "$(storage changed)")" = "$(jq -c .customThemes "$storage_seed")" ] ||
               fail "cssFilter site themes changed"
             expect unrecorded '.theme.darkSchemeBackgroundColor' "#123456"
             expect unrecorded '.theme.selectionColor' "$(jq -r .selectionColor "$palette")"

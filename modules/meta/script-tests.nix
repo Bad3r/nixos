@@ -899,6 +899,8 @@ in
             nativeBuildInputs = [ pkgs.git ];
           }
           ''
+            prune_old_stashes=${config.packages.prune-old-stashes}
+
             export HOME="$PWD/home"
             mkdir -p "$HOME/repo"
             git -C "$HOME/repo" init -q -b main
@@ -916,7 +918,7 @@ in
               TMPDIR="$PWD" \
               XDG_RUNTIME_DIR="$PWD" \
               PATH=/nonexistent \
-              ${config.packages.prune-old-stashes}/bin/prune-old-stashes --age 1d
+              "$prune_old_stashes"/bin/prune-old-stashes --age 1d
             touch "$out"
           '';
 
@@ -926,6 +928,8 @@ in
             nativeBuildInputs = [ pkgs.git ];
           }
           ''
+            cache_coverage=${config.packages.cache-coverage}
+
             export HOME="$PWD/home"
             mkdir -p "$HOME/repo"
             git -C "$HOME/repo" init -q -b main
@@ -968,7 +972,7 @@ in
               HOME="$HOME" \
               TMPDIR="$PWD" \
               PATH=/nonexistent \
-              ${config.packages.cache-coverage}/bin/cache-coverage \
+              "$cache_coverage"/bin/cache-coverage \
               --flake-dir "$HOME/repo" --allow-dirty \
               >stdout.log 2>stderr.log
             rc=$?
@@ -1001,6 +1005,8 @@ in
             nativeBuildInputs = [ pkgs.git ];
           }
           ''
+            docs_style=${config.packages.hook-docs-style}
+
             export HOME="$PWD/home"
             mkdir -p "$HOME/repo/docs/technical-writing"
             git -C "$HOME/repo" init -q -b main
@@ -1018,7 +1024,7 @@ in
               HOME="$HOME" \
               TMPDIR="$HOME" \
               PATH=/nonexistent \
-              ${config.packages.hook-docs-style}/bin/hook-docs-style docs/page.md
+              "$docs_style"/bin/hook-docs-style docs/page.md
 
             # Exit 0 alone cannot tell a full run from an early return through
             # is_exempt or the file check, both ahead of every awk call, so a
@@ -1028,7 +1034,7 @@ in
               HOME="$HOME" \
               TMPDIR="$HOME" \
               PATH=/nonexistent \
-              ${config.packages.hook-docs-style}/bin/hook-docs-style docs/bad.md \
+              "$docs_style"/bin/hook-docs-style docs/bad.md \
               2>stderr.log || rc=$?
             if [ "$rc" -ne 1 ]; then
               echo "expected exit 1 from the dead link, got $rc" >&2
@@ -1062,12 +1068,15 @@ in
             ];
           }
           ''
+            gitignore=${../../.gitignore}
+            secrets_guard=${../../scripts/lib/secrets-guard.sh}
+
             export HOME="$PWD/home"
             mkdir -p "$HOME" repo
             git -C repo init -q -b main
             git -C repo config user.email contract@example.invalid
             git -C repo config user.name "gitignore contract"
-            cp ${../../.gitignore} repo/.gitignore
+            cp "$gitignore" repo/.gitignore
             git -C repo add .gitignore
             git -C repo commit -q -m "the committed .gitignore"
 
@@ -1079,7 +1088,7 @@ in
               repo/id_probe repo/id_probe.pub \
               repo/decrypted_probe.yaml repo/probe.dec.txt
 
-            source ${../../scripts/lib/secrets-guard.sh}
+            source "$secrets_guard"
             rc=0
             secrets_guard_paths repo >hits.bin 2>err.log || rc=$?
             if [ "$rc" -ne 0 ]; then
