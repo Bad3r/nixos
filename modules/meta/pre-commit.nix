@@ -186,10 +186,10 @@ _: {
             build-sh-completion-sync = {
               enable = true;
               name = "build-sh-completion-sync";
-              description = "Ensure modules/apps/build-sh-completion.nix lists the same flags as build.sh.";
+              description = "Ensure modules/apps/_build-sh-completion.zsh lists the same flags as build.sh.";
               entry = "${config.packages.hook-build-sh-completion-sync}/bin/hook-build-sh-completion-sync";
               pass_filenames = false;
-              files = "^(build\\.sh|modules/apps/build-sh-completion\\.nix)$";
+              files = "^(build\\.sh|modules/apps/_build-sh-completion\\.zsh)$";
               stages = [
                 "pre-push"
                 "manual"
