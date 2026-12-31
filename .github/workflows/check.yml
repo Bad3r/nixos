@@ -13,8 +13,8 @@ name: Dendritic Pattern Compliance Check
 concurrency:
   # Most of these jobs install Nix and evaluate the flake, check-compliance
   # only as far as its scope requires, so a superseded run is pure waste.
-  # gitleaks-scan also builds (the hook and its fixture suite), but those are
-  # small and cheap to redo; cache-push.yml opts out because its long builds
+  # format-and-gitleaks also builds (the hook and its fixture suite), but those
+  # are small and cheap to redo; cache-push.yml opts out because its long builds
   # are worth preserving.
   # Pushes to main share a group, where a new run replaces the one that waits
   # and leaves the running one alone. Dispatched runs and re-runs get their own group.
@@ -34,13 +34,16 @@ jobs:
   # share one binary, config and baseline instead of drifting. secrets/ is
   # unavailable to CI and the hook skips each gitlink the index names when its
   # own .git is absent, so this covers the superproject only.
-  gitleaks-scan:
+  #
+  # Formatting shares the job, so that one runner installs Nix for both. A
+  # failed step does not hide the result of the next one.
+  format-and-gitleaks:
     runs-on: ubuntu-latest
-    # Installs Nix and builds the hook from the branch's flake. Nothing on the
-    # runner sets stalled-download-timeout, so a stuck substituter fetch would
-    # otherwise hold a runner, and this workflow's shared concurrency slot, for
-    # the six hour job default.
-    timeout-minutes: 30
+    # Installs Nix and builds the hook from the branch's flake. During a cache
+    # outage Nix compiles the tools, which would otherwise hold a runner, and
+    # this workflow's shared concurrency slot, for the six hour job default.
+    # build-tool.sh can wait for up to 10 minutes before its last attempt.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,6 +51,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install Nix
+        id: nix
         uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
@@ -62,7 +66,18 @@ jobs:
           nix build --accept-flake-config --no-link \
             "path:.#checks.x86_64-linux.hook-gitleaks-guards"
       - name: Scan for credentials
+        if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
         run: nix run --accept-flake-config "path:.#hook-gitleaks"
+      # Last, so that a slow formatter build cannot use up the scan's time.
+      # nix fmt resolves .#formatter through the git fetcher, which would
+      # pull the private secrets submodule; run the formatter from the
+      # path-fetched flake instead.
+      - name: Check formatting
+        if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
+        run: |
+          formatter=$(.github/scripts/build-tool.sh \
+            "path:.#formatter.x86_64-linux")
+          "$formatter/bin/treefmt" --ci
   flake-lock-health:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -97,9 +112,9 @@ jobs:
     name: check-compliance (${{ matrix.job }})
     runs-on: ubuntu-latest
     # Installs Nix and evaluates its check groups unless the scope step selects
-    # skip or targeted mode. Nothing on the runner sets
-    # stalled-download-timeout, so a stuck substituter fetch would otherwise
-    # hold a runner and this concurrency slot for the 6 hour job default.
+    # skip or targeted mode. During a cache outage Nix compiles what it would
+    # have downloaded, which would otherwise hold a runner and this concurrency
+    # slot for the 6 hour job default.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -184,23 +199,6 @@ jobs:
           printf '  %s\n' "${installables[@]}"
           nix build --accept-flake-config --no-link --keep-going \
             --print-build-logs "${installables[@]}"
-  format-check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Nix
-        uses: ./.github/actions/install-nix
-        with:
-          github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
-      # nix fmt resolves .#formatter through the git fetcher, which would
-      # pull the private secrets submodule; run the formatter from the
-      # path-fetched flake instead.
-      - name: Check formatting
-        run: >-
-          nix run --accept-flake-config "path:.#formatter.x86_64-linux" -- --ci
   module-validation:
     runs-on: ubuntu-latest
     timeout-minutes: 10
