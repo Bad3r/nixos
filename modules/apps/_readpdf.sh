@@ -105,27 +105,55 @@ if [[ ! -f "$input" ]]; then
 	exit 1
 fi
 
+if [[ -n "$output" && "$output" != "-" && "$input" -ef "$output" ]]; then
+	echo "readpdf: the output is the input file: $output" >&2
+	exit 2
+fi
+
 # OCRmyPDF reads standard input for -.
 if [[ "$input" == "-" ]]; then
 	input="./-"
 fi
 
-page_args=()
-if [[ -n "$pages" ]]; then
-	page_args=("--pages=$pages")
-fi
-
-sidecar_arg="--sidecar=-"
 if [[ -n "$output" && "$output" != "-" ]]; then
 	mkdir -p -- "$(dirname -- "$output")"
-	sidecar_arg="--sidecar=$output"
 fi
 
-exec ocrmypdf \
-	-q \
-	--force-ocr \
-	"${page_args[@]}" \
-	"$sidecar_arg" \
-	-- \
-	"$input" \
-	/dev/null
+if [[ -z "$pages" ]]; then
+	exec ocrmypdf -q --force-ocr "--sidecar=${output:--}" -- "$input" /dev/null
+fi
+
+# OCRmyPDF writes a placeholder for the pages that --pages leaves out. A form
+# feed separates the pages.
+sidecar="$(mktemp)"
+trap 'rm -f -- "$sidecar"' EXIT
+status=0
+ocrmypdf -q --force-ocr "--pages=$pages" "--sidecar=$sidecar" -- "$input" /dev/null || status=$?
+
+print_pages() {
+	awk '
+		BEGIN { RS = "\f" }
+		!/^\[OCR skipped on page\(s\) [0-9]+(-[0-9]+)?\]$/ {
+			printf "%s%s", separator, $0
+			separator = RS
+		}
+		END {
+			if (separator == "") {
+				print "readpdf: the PDF has none of the chosen pages" >"/dev/stderr"
+				exit 1
+			}
+		}
+	' "$sidecar"
+}
+
+# Without a last form feed, awk leaves out a blank last page. A failure after the
+# OCR leaves complete text, which is printed as without --pages.
+if ((status == 0)) || [[ -s "$sidecar" ]]; then
+	printf '\f' >>"$sidecar"
+	if [[ -n "$output" && "$output" != "-" ]]; then
+		print_pages >"$output"
+	else
+		print_pages
+	fi
+fi
+exit "$status"
