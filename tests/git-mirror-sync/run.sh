@@ -637,6 +637,9 @@ while [[ $# -gt 0 ]]; do
 done
 mkdir -p "$outdir/html"
 printf 'generated documentation\n' >"$outdir/html/index.html"
+if [[ -n ${TEST_MACH_FAIL:-} ]]; then
+  exit 1
+fi
 MACH
 chmod +x mach
 printf 'tracked source\n' >source.txt
@@ -654,3 +657,28 @@ if "$docs_builder" >docs.log 2>&1; then
 fi
 grep -Fq 'refusing to build from a dirty Firefox checkout' docs.log || fail 'tracked edit refusal missing'
 printf '%s\n' 'ok: Firefox docs allow local instructions and reject tracked edits'
+git checkout -q source.txt
+
+# The trees of failed builds are newer than the published one.
+published="$(readlink current)"
+for attempt in 1 2 3 4 5; do
+	git commit -q --allow-empty -m "attempt $attempt"
+	if TEST_MACH_FAIL=1 "$docs_builder" >docs.log 2>&1; then
+		fail 'a failed Firefox docs build was accepted'
+	fi
+	touch -d "+$attempt hour" "revisions/$(git rev-parse HEAD)"
+	[[ $(readlink current) == "$published" && -s current/index.html ]] || fail 'failed builds removed the published Firefox docs'
+done
+trees=(revisions/*)
+[[ ${#trees[@]} -le 4 ]] || fail "failed Firefox docs builds left ${#trees[@]} trees"
+printf '%s\n' 'ok: failed Firefox docs builds keep the published docs and do not pile up'
+
+# Their dates are in the future, as after a clock that stepped back.
+git commit -q --allow-empty -m 'good build'
+for run in first repeated; do
+	"$docs_builder" >docs.log 2>&1 || fail "the $run Firefox docs build after failed ones failed"
+	[[ $(readlink current) == *"/$(git rev-parse HEAD)/html" && -s current/index.html ]] || fail "the $run run removed the new Firefox docs"
+	trees=(revisions/*)
+	[[ ${#trees[@]} -eq 3 ]] || fail "the $run run kept ${#trees[@]} Firefox docs trees"
+done
+printf '%s\n' 'ok: Firefox docs with an old date are not pruned while they are published'

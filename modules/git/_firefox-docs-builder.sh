@@ -9,17 +9,30 @@ has_docs_output() {
 	[ -d "$1" ] && [ -n "$(find "$1" -mindepth 1 -maxdepth 1 -print -quit)" ]
 }
 
+# The published tree stays whatever its date, because failed builds and a clock
+# that stepped back make it look old.
 prune_artifacts() {
 	prune_root="$1"
 	label="$2"
+	keep="$prune_root/$3"
 
 	[ -d "$prune_root" ] || return 0
 
+	kept=0
+	if [ -d "$keep" ]; then
+		kept=1
+	fi
 	find "$prune_root" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\0' |
 		sort -z -nr |
-		tail -z -n +"$((max_revisions + 1))" |
 		while IFS= read -r -d "" entry; do
 			old_path=${entry#* }
+			if [ "$old_path" = "$keep" ]; then
+				continue
+			fi
+			if [ "$kept" -lt "$max_revisions" ]; then
+				kept=$((kept + 1))
+				continue
+			fi
 			log "pruning old Firefox docs $label: $old_path"
 			find "$old_path" -depth -mindepth 1 -delete
 			rmdir "$old_path"
@@ -86,11 +99,19 @@ if [ "$already_current" = true ]; then
 	if [ "$linkcheck" = true ]; then
 		touch "$linkcheck_root"
 	fi
-	prune_artifacts "$output_root/revisions" "revision"
-	prune_artifacts "$output_root/linkcheck" "linkcheck"
+	prune_artifacts "$output_root/revisions" "revision" "$sha"
+	prune_artifacts "$output_root/linkcheck" "linkcheck" "$sha"
 	log "skipping; docs for $sha ($format_name) are already current"
 	exit 0
 fi
+
+# A build that failed or was killed leaves its tree behind.
+published=none
+if [ -n "$current_target" ]; then
+	published=$(basename "$(dirname "$current_target")")
+fi
+prune_artifacts "$output_root/revisions" "revision" "$published"
+prune_artifacts "$output_root/linkcheck" "linkcheck" "$published"
 
 mkdir -p "$output_root/revisions" "$output_root/state" "$output_root/cache"
 
@@ -176,7 +197,7 @@ touch "$revision_root"
 if [ "$linkcheck" = true ]; then
 	touch "$linkcheck_root"
 fi
-prune_artifacts "$output_root/revisions" "revision"
-prune_artifacts "$output_root/linkcheck" "linkcheck"
+prune_artifacts "$output_root/revisions" "revision" "$sha"
+prune_artifacts "$output_root/linkcheck" "linkcheck" "$sha"
 
 log "published $output_root/current"
