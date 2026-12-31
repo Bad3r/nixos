@@ -105,6 +105,11 @@ if [[ ! -f "$input" ]]; then
 	exit 1
 fi
 
+if [[ -n "$output" && "$output" != "-" && "$input" -ef "$output" ]]; then
+	echo "readpdf: the output is the input file: $output" >&2
+	exit 2
+fi
+
 # OCRmyPDF reads standard input for -.
 if [[ "$input" == "-" ]]; then
 	input="./-"
@@ -122,7 +127,8 @@ fi
 # feed separates the pages.
 sidecar="$(mktemp)"
 trap 'rm -f -- "$sidecar"' EXIT
-ocrmypdf -q --force-ocr "--pages=$pages" "--sidecar=$sidecar" -- "$input" /dev/null
+status=0
+ocrmypdf -q --force-ocr "--pages=$pages" "--sidecar=$sidecar" -- "$input" /dev/null || status=$?
 
 print_pages() {
 	awk '
@@ -134,8 +140,14 @@ print_pages() {
 	' "$sidecar"
 }
 
-if [[ -n "$output" && "$output" != "-" ]]; then
-	print_pages >"$output"
-else
-	print_pages
+# Without a last form feed, awk leaves out a blank last page. A failure after the
+# OCR leaves complete text, which is printed as without --pages.
+if [[ -s "$sidecar" ]]; then
+	printf '\f' >>"$sidecar"
+	if [[ -n "$output" && "$output" != "-" ]]; then
+		print_pages >"$output"
+	else
+		print_pages
+	fi
 fi
+exit "$status"

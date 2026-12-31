@@ -79,11 +79,12 @@ in
           for arg in "$@"; do
             case "$arg" in
               --sidecar=/*)
-                # Pages 2, 3 and 5 of 9.
-                printf '[OCR skipped on page(s) 1]\ftwo\n\fthree\n\f[OCR skipped on page(s) 4]\ffive\n\f[OCR skipped on page(s) 6-9]' >"''${arg#--sidecar=}"
+                # Pages 2, 3, 5 and the blank 9 of 9.
+                printf '[OCR skipped on page(s) 1]\ftwo\n\fthree\n\f[OCR skipped on page(s) 4]\ffive\n\f[OCR skipped on page(s) 6-8]\f' >"''${arg#--sidecar=}"
                 ;;
             esac
           done
+          exit "''${OCR_STATUS-0}"
         '';
       };
       subject = pkgs.callPackage readpdfPackage { ocrmypdf = ocrmypdfStub; };
@@ -118,8 +119,18 @@ in
             printf '%s\n' -q --force-ocr --pages=1-2 --sidecar= -- -scan.pdf /dev/null | diff -u - <(sed 's|^--sidecar=/.*|--sidecar=|' ocrmypdf.argv)
 
             # Only the chosen pages, without placeholders for the others.
-            printf 'two\n\fthree\n\ffive\n' | diff -u - ./-out.txt
-            "$readpdf" -p 2,3,5 scan.pdf | diff -u ./-out.txt -
+            printf 'two\n\fthree\n\ffive\n\f' | diff -u - ./-out.txt
+            "$readpdf" -p 2,3,5,9 scan.pdf | diff -u ./-out.txt -
+
+            # A failure after the OCR keeps the text and the status.
+            status=0
+            OCR_STATUS=4 "$readpdf" -p 2,3,5,9 scan.pdf late.txt || status=$?
+            [ "$status" = 4 ]
+            diff -u ./-out.txt late.txt
+
+            echo pdf > source.pdf
+            if "$readpdf" -p 1 source.pdf ./source.pdf; then exit 1; fi
+            [ "$(<source.pdf)" = pdf ]
 
             "$readpdf" -o sub/out.txt scan.pdf
             [ -d sub ]
