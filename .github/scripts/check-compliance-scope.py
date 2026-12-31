@@ -160,7 +160,10 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/browser-fetch.nix",
     ),
     "apps/markitdown-formats": ("modules/apps/markitdown.nix",),
-    "apps/qbittorrent-webui-add-dialog": ("modules/apps/qbittorrent-webui.nix",),
+    "apps/qbittorrent-webui-add-dialog": (
+        "modules/apps/qbittorrent-webui.nix",
+        "modules/apps/_qbittorrent-webui.sh",
+    ),
     "apps/readpdf": ("modules/apps/readpdf.nix",),
     "apps/rclone-proton-drive-sync": ("modules/apps/rclone/",),
     "apps/rclone-protondrive-otp": ("modules/apps/rclone/",),
