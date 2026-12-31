@@ -1,11 +1,9 @@
 # Copyright (c) 2026 Bad3r
 
 import copy
-import errno
 import json
 import os
 import subprocess
-import time
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -211,7 +209,6 @@ managed = fixture / "projects.nix.toml"
 projects = fixture / "trusted-projects.toml"
 overrides = fixture / "overrides.toml"
 output = fixture / "config.toml"
-stamp = fixture / "config.merge.sha256"
 base.write_text("""model_verbosity = "low"
 approvals_reviewer = "user"
 [approval_policy.granular]
@@ -288,7 +285,6 @@ expect_merge("partial granular override preserves siblings and removes old overr
 for path, label in ((projects, "user-managed projects"), (overrides, "user overrides")):
     original = path.read_text()
     previous_output = output.read_bytes()
-    previous_stamp = stamp.read_bytes()
     path.write_text("[\n")
     try:
         result = launch(fixture)
@@ -297,10 +293,6 @@ for path, label in ((projects, "user-managed projects"), (overrides, "user overr
         require(
             condition=output.read_bytes() == previous_output,
             message=f"malformed {label} replaced valid config",
-        )
-        require(
-            condition=stamp.read_bytes() == previous_stamp,
-            message=f"malformed {label} advanced cache stamp",
         )
     finally:
         path.write_text(original)
@@ -323,9 +315,7 @@ def check_merge_edge_cases() -> None:
     ok_result = launch(bad_utf8)
     require(condition=ok_result.returncode == 0, message=exit_report(ok_result))
     out = bad_utf8 / "config.toml"
-    st = bad_utf8 / "config.merge.sha256"
     prev_out = out.read_bytes()
-    prev_st = st.read_bytes()
     (bad_utf8 / "overrides.toml").write_bytes(b"\xff\xfe\n")
     utf8_result = launch(bad_utf8)
     require(condition=utf8_result.returncode != 0, message="accepted invalid UTF-8 overrides.toml")
@@ -334,8 +324,8 @@ def check_merge_edge_cases() -> None:
         message=f"unexpected UTF-8 failure: {exit_report(utf8_result)}",
     )
     require(
-        condition=out.read_bytes() == prev_out and st.read_bytes() == prev_st,
-        message="invalid UTF-8 overrides.toml changed valid config or stamp",
+        condition=out.read_bytes() == prev_out,
+        message="invalid UTF-8 overrides.toml changed valid config",
     )
 
     non_table = Path.cwd() / "merge-non-table"
@@ -344,9 +334,7 @@ def check_merge_edge_cases() -> None:
     ok_result = launch(non_table)
     require(condition=ok_result.returncode == 0, message=exit_report(ok_result))
     nt_out = non_table / "config.toml"
-    nt_st = non_table / "config.merge.sha256"
     nt_prev_out = nt_out.read_bytes()
-    nt_prev_st = nt_st.read_bytes()
     nt_overrides = non_table / "overrides.toml"
     for key in ("marketplaces", "plugins", "mcp_servers"):
         nt_overrides.write_text(f"{key} = false\n")
@@ -365,8 +353,8 @@ def check_merge_edge_cases() -> None:
             message=f"unexpected non-table {key} failure: {exit_report(nt_result)}",
         )
         require(
-            condition=nt_out.read_bytes() == nt_prev_out and nt_st.read_bytes() == nt_prev_st,
-            message=f"non-table {key} override changed valid config or stamp",
+            condition=nt_out.read_bytes() == nt_prev_out,
+            message=f"non-table {key} override changed valid config",
         )
 
     bare_key = Path.cwd() / "merge-bare-key"
@@ -457,9 +445,8 @@ def start_thread(home: Path, folder: Path) -> None:
 
 def check_saved_trust() -> None:
     trust = TrustHome("trust")
-    # A stamp from before it recorded trust: the first launch must keep what Codex saved.
+    # A file from before it recorded trust: the first launch must keep what Codex saved.
     trust.out.write_text('[projects."/fixture/old"]\ntrust_level = "trusted"\n')
-    (trust.home / "config.merge.sha256").write_text("0\n")
     wanted = {"/fixture/managed": "trusted", "/fixture/old": "trusted"}
     trust.switch("trust saved before the upgrade", wanted)
     require(
@@ -471,7 +458,10 @@ def check_saved_trust() -> None:
     # Codex saves no trust for a folder without a project marker.
     (folder / ".git").mkdir(parents=True)
     (folder / ".git/HEAD").write_text("ref: refs/heads/main\n")
+    records = [line for line in trust.out.read_text().splitlines() if line.startswith("# codex")]
     start_thread(trust.home, folder)
+    kept = [line for line in trust.out.read_text().splitlines() if line.startswith("# codex")]
+    require(condition=bool(kept) and kept == records, message=f"Codex changed {records!r}")
     wanted[str(folder)] = "trusted"
     require(
         condition=trust.levels() == wanted,
@@ -519,39 +509,28 @@ def check_edited_trust() -> None:
     print("Edits to the trusted projects win, and revoked trust stays revoked.")
 
 
-def check_overlapping_launches() -> None:
-    """Install another launch's result while this one is about to read config.toml."""
-    trust = TrustHome("trust-overlap")
+def check_stale_write() -> None:
+    """Let a running Codex write back the config.toml it read before trust was revoked."""
+    trust = TrustHome("trust-stale-write")
     trust.switch("first launch", {"/fixture/managed": "trusted"})
-    stamp = trust.home / "config.merge.sha256"
-    previous = trust.out.read_text()
+    read_before = trust.out.read_text()
     trust.managed.unlink()
-    trust.out.unlink()
-    os.mkfifo(trust.out)
-    with subprocess.Popen(
-        ["timeout", "30", wrapper, "app-server", "--stdio"],
-        env=dict(os.environ, CODEX_HOME=str(trust.home)),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-    ) as launcher:
-        while True:
-            try:
-                # Fails until the launcher opens the pipe to read it.
-                pipe = os.open(trust.out, os.O_WRONLY | os.O_NONBLOCK)
-                break
-            except OSError as exc:
-                if exc.errno != errno.ENXIO or launcher.poll() is not None:
-                    raise
-                time.sleep(0.01)
-        stamp.write_text("0\n{}\n")
-        with os.fdopen(pipe, "w") as config_toml:
-            config_toml.write(previous)
-    require(condition=launcher.returncode == 0, message=f"overlap: {launcher.returncode}")
-    require(condition=trust.levels() == {}, message=f"overlap restored {trust.levels()!r}")
-    require(condition=trust.user.read_text() == TRUST_SEED, message="overlap saved revoked trust")
-    print("Overlapping launches do not restore revoked trust.")
+    trust.switch("revoked trust", {})
+    trust.out.write_text(read_before)
+    trust.codex_saves("/fixture/late", "trusted")
+    result = launch(trust.home)
+    require(condition=result.returncode == 0, message=exit_report(result))
+    require(
+        condition=trust.levels() == {"/fixture/late": "trusted"},
+        message=f"stale write left {trust.levels()!r}",
+    )
+    require(
+        condition="/fixture/managed" not in trust.user.read_text(),
+        message="stale write saved revoked trust",
+    )
+    print("A stale write by a running Codex does not restore revoked trust.")
 
 
 check_saved_trust()
 check_edited_trust()
-check_overlapping_launches()
+check_stale_write()

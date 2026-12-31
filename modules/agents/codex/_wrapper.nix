@@ -45,15 +45,14 @@ let
 
     sys.path.insert(0, "${mergeLib}")
     from codex_merge import merged_config
-    from codex_trust import record_trust, save_trust
+    from codex_trust import record, save_trust
 
     base = Path(sys.argv[1])
     merged = merged_config(base, base.parent)
     if sys.argv[2:] == ["--save-trust"]:
         save_trust(base.parent, merged)
     else:
-        sys.stdout.write(tomlkit.dumps(merged))
-        record_trust(Path(sys.argv[2]), merged)
+        sys.stdout.write(tomlkit.dumps(merged) + record(sys.argv[2], merged))
   '';
 
   cacheWarning = "Codex browser cache check failed at activation. Restart ChatGPT desktop while signed in to refresh bundled plugins, then restart Codex.";
@@ -79,13 +78,11 @@ let
     userProjects="$cfgDir/trusted-projects.toml"
     userOverrides="$cfgDir/overrides.toml"
     out="$cfgDir/config.toml"
-    mergeStamp="$cfgDir/config.merge.sha256"
     nssDir="$cfgDir/runtime/nss"
     passwdFile="$nssDir/passwd"
     groupFile="$nssDir/group"
     tmpDir=${lib.escapeShellArg (import ../_harness-tmp.nix scratchDir)}
     tmpOut=""
-    tmpStamp=""
     tmpPasswd=""
     tmpGroup=""
 
@@ -100,8 +97,7 @@ let
     for staleDir in "$cfgDir" "$nssDir"; do
       [ -d "$staleDir" ] || continue
       ${findutilsFind} "$staleDir" -maxdepth 1 -type f \
-        \( -name 'codex-config.????????.toml' -o -name 'codex-config-stamp.????????' \
-          -o -name 'trusted-projects.toml.????????' \
+        \( -name 'codex-config.????????.toml' -o -name 'trusted-projects.toml.????????' \
           -o -name 'passwd.????????' -o -name 'group.????????' \) \
         -mmin +1 -delete \
         || echo "codex-wrapper: WARNING: failed to remove stale temp files in $staleDir" >&2
@@ -110,9 +106,6 @@ let
     cleanupMergeArtifacts() {
       if [ -n "$tmpOut" ] && [ -e "$tmpOut" ]; then
         ${coreutilsRm} -f -- "$tmpOut"
-      fi
-      if [ -n "$tmpStamp" ] && [ -e "$tmpStamp" ]; then
-        ${coreutilsRm} -f -- "$tmpStamp"
       fi
     }
 
@@ -195,8 +188,8 @@ let
     if [ -f "$base" ]; then
       inputHash="$(hashInputs)"
       cachedHash=""
-      if [ -f "$mergeStamp" ]; then
-        read -r cachedHash < "$mergeStamp" || cachedHash=""
+      if [ -s "$out" ]; then
+        cachedHash="$(awk '/^# codex-wrapper inputs: / {print $4}' "$out")" || cachedHash=""
       fi
 
       if [ ! -s "$out" ] || [ "$cachedHash" != "$inputHash" ]; then
@@ -205,27 +198,17 @@ let
           exit 1
         }
         trap cleanupMergeArtifacts EXIT INT TERM
-        tmpStamp="$(${coreutilsMktemp} "$cfgDir/codex-config-stamp.XXXXXXXX")" || {
-          echo "codex-wrapper: ERROR: failed to create temporary stamp file in $cfgDir" >&2
-          exit 1
-        }
 
         # Saving trust can change an input, so hash the inputs again before merging them.
         if ${tomlMergePython}/bin/python ${tomlMergeScript} "$base" --save-trust \
           && inputHash="$(hashInputs)" \
-          && printf '%s\n' "$inputHash" > "$tmpStamp" \
-          && ${tomlMergePython}/bin/python ${tomlMergeScript} "$base" "$tmpStamp" > "$tmpOut"; then
+          && ${tomlMergePython}/bin/python ${tomlMergeScript} "$base" "$inputHash" > "$tmpOut"; then
           if [ -s "$tmpOut" ]; then
             ${coreutilsMv} -f -- "$tmpOut" "$out" || {
               echo "codex-wrapper: ERROR: failed to install merged config at $out" >&2
               exit 1
             }
             tmpOut=""
-            ${coreutilsMv} -f -- "$tmpStamp" "$mergeStamp" || {
-              echo "codex-wrapper: ERROR: failed to install merge stamp at $mergeStamp" >&2
-              exit 1
-            }
-            tmpStamp=""
             trap - EXIT INT TERM
           else
             echo "codex-wrapper: ERROR: merged config is empty or missing at $tmpOut" >&2

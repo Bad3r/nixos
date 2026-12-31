@@ -21,6 +21,10 @@ from tomlkit.items import InlineTable
 if TYPE_CHECKING:
     from typing import Any
 
+# _wrapper.nix reads the hash.
+HASH = "# codex-wrapper inputs: "
+TRUST = "# codex-wrapper trust: "
+
 
 def _levels(config: dict[str, Any]) -> dict[str, str]:
     projects = config.get("projects")
@@ -33,20 +37,24 @@ def _levels(config: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def record_trust(stamp: Path, merged: dict[str, Any]) -> None:
-    """Add the trust that the launcher writes to the merge stamp, below the input hash."""
-    with stamp.open("a", encoding="utf-8") as lines:
-        lines.write(json.dumps(_levels(merged), sort_keys=True) + "\n")
+def record(input_hash: str, merged: dict[str, Any]) -> str:
+    """Return the comments that end config.toml: its input hash and the trust in it.
+
+    Codex keeps comments when it edits the file. They belong in the file itself so
+    that they always describe the version Codex or a concurrent launch wrote last.
+    """
+    # TOML allows no DEL in a comment, and JSON leaves it as is.
+    trust = json.dumps(_levels(merged), sort_keys=True).replace("\x7f", "\\u007f")
+    return f"\n{HASH}{input_hash}\n{TRUST}{trust}\n"
 
 
-def _last_written(stamp: Path) -> dict[str, str]:
-    try:
-        lines = stamp.read_text(encoding="utf-8").splitlines()
-        known = json.loads(lines[1])
-    except OSError, ValueError, IndexError:
-        # No stamp, or one from before it held trust: every entry the inputs lack is Codex's.
-        return {}
-    return known if isinstance(known, dict) else {}
+def _recorded(text: str) -> dict[str, str]:
+    for line in text.splitlines():
+        if line.startswith(TRUST):
+            known = json.loads(line.removeprefix(TRUST))
+            return known if isinstance(known, dict) else {}
+    # A file from before it held the record: every entry the inputs lack is Codex's.
+    return {}
 
 
 def _replace(path: Path, text: str) -> None:
@@ -102,11 +110,10 @@ def save_trust(home: Path, merged: dict[str, Any]) -> None:
     launcher wrote itself is not copied, so removing it from an input still
     revokes it.
     """
-    # The launcher installs config.toml before the stamp. Reading them the other way round
-    # keeps a concurrent launch from making trust that an input just revoked look like Codex's.
-    known = _last_written(home / "config.merge.sha256")
     try:
-        saved = _levels(tomllib.loads((home / "config.toml").read_text(encoding="utf-8")))
+        text = (home / "config.toml").read_text(encoding="utf-8")
+        saved = _levels(tomllib.loads(text))
+        known = _recorded(text)
     except FileNotFoundError:
         return
     except (OSError, ValueError) as exc:
