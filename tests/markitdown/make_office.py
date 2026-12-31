@@ -1,4 +1,9 @@
-import docx, openpyxl, pptx
+# Copyright (c) 2026 Bad3r
+"""Write sample.docx, sample.pptx and sample.xlsx with one line of text each."""
+
+import docx
+import openpyxl
+import pptx
 
 document = docx.Document()
 document.add_paragraph("MarkItDown docx check")
