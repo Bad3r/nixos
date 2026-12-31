@@ -1,5 +1,6 @@
+# shellcheck shell=bash
 usage() {
-  cat <<'EOF'
+	cat <<'EOF'
 git-fork-reset - reset a fork branch to the matching upstream branch
 
 Usage:
@@ -38,73 +39,73 @@ EOF
 }
 
 die() {
-  printf 'git fork-reset: %s\n' "$*" >&2
-  exit 1
+	printf 'git fork-reset: %s\n' "$*" >&2
+	exit 1
 }
 
 print_command() {
-  printf '+'
-  printf ' %q' "$@"
-  printf '\n'
+	printf '+'
+	printf ' %q' "$@"
+	printf '\n'
 }
 
 confirm_reset() {
-  if $assume_yes; then
-    return 0
-  fi
+	if $assume_yes; then
+		return 0
+	fi
 
-  if [[ ! -t 0 ]]; then
-    die 'refusing to prompt with non-tty stdin; pass --yes to confirm'
-  fi
+	if [[ ! -t 0 ]]; then
+		die 'refusing to prompt with non-tty stdin; pass --yes to confirm'
+	fi
 
-  local reply
-  read -r -p 'Reset this branch and discard the working tree? [y/N] ' reply
-  case "${reply,,}" in
-    y|yes) ;;
-    *) die 'aborted' ;;
-  esac
+	local reply
+	read -r -p 'Reset this branch and discard the working tree? [y/N] ' reply
+	case "${reply,,}" in
+	y | yes) ;;
+	*) die 'aborted' ;;
+	esac
 }
 
 normalize_upstream_url() {
-  local input="$1"
-  input="${input%/}"
+	local input="$1"
+	input="${input%/}"
 
-  if [[ -z "$input" ]]; then
-    return 1
-  fi
+	if [[ -z "$input" ]]; then
+		return 1
+	fi
 
-  case "$input" in
-    https://github.com/*.git|git@github.com:*.git)
-      printf '%s\n' "$input"
-      ;;
-    https://github.com/*|git@github.com:*)
-      printf '%s.git\n' "$input"
-      ;;
-    github.com/*)
-      printf 'https://%s.git\n' "${input%.git}"
-      ;;
-    *://*|*@*:*)
-      printf '%s\n' "$input"
-      ;;
-    [!./]*/[!./]*)
-      if [[ "$input" == */*/* ]]; then
-        return 1
-      fi
-      printf 'https://github.com/%s.git\n' "${input%.git}"
-      ;;
-    *)
-      return 1
-      ;;
-  esac
+	case "$input" in
+	https://github.com/*.git | git@github.com:*.git)
+		printf '%s\n' "$input"
+		;;
+	https://github.com/* | git@github.com:*)
+		printf '%s.git\n' "$input"
+		;;
+	github.com/*)
+		printf 'https://%s.git\n' "${input%.git}"
+		;;
+	*://* | *@*:*)
+		printf '%s\n' "$input"
+		;;
+	[!./]*/[!./]*)
+		if [[ "$input" == */*/* ]]; then
+			return 1
+		fi
+		printf 'https://github.com/%s.git\n' "${input%.git}"
+		;;
+	*)
+		return 1
+		;;
+	esac
 }
 
 validate_remote_name() {
-  local label="$1"
-  local name="$2"
+	local label="$1"
+	local name="$2"
 
-  if [[ -z "$name" || "$name" == -* || "$name" == *[[:space:]]* ]]; then
-    die "invalid $label remote name: $name"
-  fi
+	if [[ -z "$name" || "$name" == -* || "$name" == *[[:space:]]* ]]; then
+		die "invalid $label remote name: $name"
+	fi
 }
 
 push=true
@@ -116,86 +117,86 @@ upstream_remote="upstream"
 origin_remote="origin"
 
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --no-push)
-      push=false
-      shift
-      ;;
-    -c)
-      if [[ -z "${2:-}" ]]; then
-        die '-c requires a repo path'
-      fi
-      repo_path="$2"
-      shift 2
-      ;;
-    -y|--yes)
-      assume_yes=true
-      shift
-      ;;
-    --dry-run)
-      dry_run=true
-      shift
-      ;;
-    --upstream)
-      if [[ -z "${2:-}" ]]; then
-        die '--upstream requires an argument'
-      fi
-      upstream_input="$2"
-      shift 2
-      ;;
-    --upstream=*)
-      upstream_input="${1#*=}"
-      if [[ -z "$upstream_input" ]]; then
-        die '--upstream= requires a non-empty argument'
-      fi
-      shift
-      ;;
-    --upstream-remote)
-      if [[ -z "${2:-}" ]]; then
-        die '--upstream-remote requires an argument'
-      fi
-      upstream_remote="$2"
-      shift 2
-      ;;
-    --upstream-remote=*)
-      upstream_remote="${1#*=}"
-      if [[ -z "$upstream_remote" ]]; then
-        die '--upstream-remote= requires a non-empty argument'
-      fi
-      shift
-      ;;
-    --origin-remote)
-      if [[ -z "${2:-}" ]]; then
-        die '--origin-remote requires an argument'
-      fi
-      origin_remote="$2"
-      shift 2
-      ;;
-    --origin-remote=*)
-      origin_remote="${1#*=}"
-      if [[ -z "$origin_remote" ]]; then
-        die '--origin-remote= requires a non-empty argument'
-      fi
-      shift
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    --)
-      shift
-      if [[ $# -gt 0 ]]; then
-        die 'unexpected positional arguments'
-      fi
-      break
-      ;;
-    -*)
-      die "unknown option: $1"
-      ;;
-    *)
-      die "unexpected argument: $1"
-      ;;
-  esac
+	case "$1" in
+	--no-push)
+		push=false
+		shift
+		;;
+	-c)
+		if [[ -z "${2:-}" ]]; then
+			die '-c requires a repo path'
+		fi
+		repo_path="$2"
+		shift 2
+		;;
+	-y | --yes)
+		assume_yes=true
+		shift
+		;;
+	--dry-run)
+		dry_run=true
+		shift
+		;;
+	--upstream)
+		if [[ -z "${2:-}" ]]; then
+			die '--upstream requires an argument'
+		fi
+		upstream_input="$2"
+		shift 2
+		;;
+	--upstream=*)
+		upstream_input="${1#*=}"
+		if [[ -z "$upstream_input" ]]; then
+			die '--upstream= requires a non-empty argument'
+		fi
+		shift
+		;;
+	--upstream-remote)
+		if [[ -z "${2:-}" ]]; then
+			die '--upstream-remote requires an argument'
+		fi
+		upstream_remote="$2"
+		shift 2
+		;;
+	--upstream-remote=*)
+		upstream_remote="${1#*=}"
+		if [[ -z "$upstream_remote" ]]; then
+			die '--upstream-remote= requires a non-empty argument'
+		fi
+		shift
+		;;
+	--origin-remote)
+		if [[ -z "${2:-}" ]]; then
+			die '--origin-remote requires an argument'
+		fi
+		origin_remote="$2"
+		shift 2
+		;;
+	--origin-remote=*)
+		origin_remote="${1#*=}"
+		if [[ -z "$origin_remote" ]]; then
+			die '--origin-remote= requires a non-empty argument'
+		fi
+		shift
+		;;
+	-h | --help)
+		usage
+		exit 0
+		;;
+	--)
+		shift
+		if [[ $# -gt 0 ]]; then
+			die 'unexpected positional arguments'
+		fi
+		break
+		;;
+	-*)
+		die "unknown option: $1"
+		;;
+	*)
+		die "unexpected argument: $1"
+		;;
+	esac
 done
 
 validate_remote_name upstream "$upstream_remote"
@@ -203,108 +204,108 @@ validate_remote_name origin "$origin_remote"
 
 cd -- "$repo_path" || die "cannot access repo path: $repo_path"
 
-repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" \
-  || die 'not inside a Git worktree'
-branch="$(git symbolic-ref --quiet --short HEAD)" \
-  || die 'not on a branch; refusing to reset detached HEAD'
+repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" ||
+	die 'not inside a Git worktree'
+branch="$(git symbolic-ref --quiet --short HEAD)" ||
+	die 'not on a branch; refusing to reset detached HEAD'
 
 upstream_missing=false
 upstream_url=""
 if ! git remote get-url "$upstream_remote" >/dev/null 2>&1; then
-  upstream_missing=true
-  if [[ -z "$upstream_input" ]]; then
-    if [[ ! -t 0 ]]; then
-      die "no $upstream_remote remote found; pass --upstream"
-    fi
-    printf 'No %s remote found.\n' "$upstream_remote"
-    printf 'Enter upstream repo, e.g. NixOS/nixpkgs or https://github.com/NixOS/nixpkgs.git: '
-    IFS= read -r upstream_input
-  fi
+	upstream_missing=true
+	if [[ -z "$upstream_input" ]]; then
+		if [[ ! -t 0 ]]; then
+			die "no $upstream_remote remote found; pass --upstream"
+		fi
+		printf 'No %s remote found.\n' "$upstream_remote"
+		printf 'Enter upstream repo, e.g. NixOS/nixpkgs or https://github.com/NixOS/nixpkgs.git: '
+		IFS= read -r upstream_input
+	fi
 
-  upstream_url="$(normalize_upstream_url "$upstream_input")" \
-    || die "invalid upstream repo: $upstream_input"
+	upstream_url="$(normalize_upstream_url "$upstream_input")" ||
+		die "invalid upstream repo: $upstream_input"
 elif [[ -n "$upstream_input" ]]; then
-  printf 'git fork-reset: %s remote already exists; ignoring --upstream\n' "$upstream_remote" >&2
+	printf 'git fork-reset: %s remote already exists; ignoring --upstream\n' "$upstream_remote" >&2
 fi
 
 if $push && ! git remote get-url "$origin_remote" >/dev/null 2>&1; then
-  die "no $origin_remote remote found"
+	die "no $origin_remote remote found"
 fi
 
 fetch_ref="+refs/heads/$branch:refs/remotes/$upstream_remote/$branch"
 target_ref="refs/remotes/$upstream_remote/$branch"
 
 if git rev-parse --verify --quiet "$target_ref^{commit}" >/dev/null; then
-  target_commit="$(git rev-parse --short "$target_ref")"
+	target_commit="$(git rev-parse --short "$target_ref")"
 else
-  target_commit='unknown until fetch'
+	target_commit='unknown until fetch'
 fi
 
 dirty_output="$(git status --porcelain --untracked-files=all --ignored=matching)"
 has_local_state=false
 if [[ -n "$dirty_output" ]]; then
-  has_local_state=true
+	has_local_state=true
 fi
 
 printf 'Repository: %s\n' "$repo_root"
 printf 'Branch: %s\n' "$branch"
 printf 'Reset target: %s (%s)\n' "$target_ref" "$target_commit"
 if $has_local_state; then
-  printf 'Local state: will be backed up with git stash --all before reset\n'
+	printf 'Local state: will be backed up with git stash --all before reset\n'
 else
-  printf 'Local state: clean\n'
+	printf 'Local state: clean\n'
 fi
 if $push; then
-  printf 'Push: %s %s:%s with --force-with-lease\n' "$origin_remote" "$branch" "$branch"
+	printf 'Push: %s %s:%s with --force-with-lease\n' "$origin_remote" "$branch" "$branch"
 else
-  printf 'Push: skipped because --no-push was passed\n'
+	printf 'Push: skipped because --no-push was passed\n'
 fi
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 stash_message="git-fork-reset backup: $branch $timestamp"
 
 if $dry_run; then
-  if $upstream_missing; then
-    print_command git remote add "$upstream_remote" "$upstream_url"
-  fi
-  print_command git fetch "$upstream_remote" "$fetch_ref"
-  if $has_local_state; then
-    print_command git stash push --all --message "$stash_message"
-  fi
-  print_command git reset --hard "$target_ref"
-  if $push; then
-    print_command git push --force-with-lease "$origin_remote" "$branch:$branch"
-  fi
-  exit 0
+	if $upstream_missing; then
+		print_command git remote add "$upstream_remote" "$upstream_url"
+	fi
+	print_command git fetch "$upstream_remote" "$fetch_ref"
+	if $has_local_state; then
+		print_command git stash push --all --message "$stash_message"
+	fi
+	print_command git reset --hard "$target_ref"
+	if $push; then
+		print_command git push --force-with-lease "$origin_remote" "$branch:$branch"
+	fi
+	exit 0
 fi
 
 confirm_reset
 
 if $upstream_missing; then
-  git remote add "$upstream_remote" "$upstream_url"
+	git remote add "$upstream_remote" "$upstream_url"
 fi
 
 git fetch "$upstream_remote" "$fetch_ref"
-target_commit="$(git rev-parse --short "$target_ref")" \
-  || die "fetched branch was not available at $target_ref"
+target_commit="$(git rev-parse --short "$target_ref")" ||
+	die "fetched branch was not available at $target_ref"
 printf 'Fetched target: %s (%s)\n' "$target_ref" "$target_commit"
 
 if $has_local_state; then
-  stash_before="$(git rev-parse --verify --quiet refs/stash || true)"
-  git stash push --all --message "$stash_message"
-  stash_after="$(git rev-parse --verify --quiet refs/stash || true)"
-  if [[ -n "$stash_after" && "$stash_after" != "$stash_before" ]]; then
-    stash_line="$(git stash list --format='%gd %h %s' -n 1)"
-    printf 'Backup created: %s\n' "$stash_line"
-  else
-    die 'expected to create a backup stash, but refs/stash did not change'
-  fi
+	stash_before="$(git rev-parse --verify --quiet refs/stash || true)"
+	git stash push --all --message "$stash_message"
+	stash_after="$(git rev-parse --verify --quiet refs/stash || true)"
+	if [[ -n "$stash_after" && "$stash_after" != "$stash_before" ]]; then
+		stash_line="$(git stash list --format='%gd %h %s' -n 1)"
+		printf 'Backup created: %s\n' "$stash_line"
+	else
+		die 'expected to create a backup stash, but refs/stash did not change'
+	fi
 fi
 
 git reset --hard "$target_ref"
 
 if $push; then
-  git push --force-with-lease "$origin_remote" "$branch:$branch"
+	git push --force-with-lease "$origin_remote" "$branch:$branch"
 else
-  printf 'Skipped push because --no-push was passed.\n'
+	printf 'Skipped push because --no-push was passed.\n'
 fi
