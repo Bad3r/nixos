@@ -68,83 +68,19 @@ let
 
   # Claude runs its shell tool through this via CLAUDE_CODE_SHELL, which requires
   # the path to contain "bash" or "zsh", hence the `bash` name.
-  claudeBashWrapper = pkgs.writeShellScriptBin "bash" ''
-    set -euo pipefail
+  claudeBashWrapper = pkgs.writeShellScriptBin "bash" (
+    ''
+      set -euo pipefail
 
-    direnvBin=${lib.getExe pkgs.direnv}
-    realBash=${lib.getExe pkgs.bashInteractive}
-    rmShimPath=${rmShim}/bin/rm
+      direnvBin=${lib.getExe pkgs.direnv}
+      realBash=${lib.getExe pkgs.bashInteractive}
+      rmShimDir=${rmShim}/bin
 
-    # Only `rm` lives in this dir, so prepending shadows nothing else; on PATH so
-    # bare `rm` is shimmed for every shell invocation form, not just -c below.
-    export PATH=${rmShim}/bin''${PATH:+:$PATH}
-
-    ${restoreCallerEnv}
-    ${sessionTmpdir "CLAUDE_CODE_SESSION_ID"}
-    # settings.json names the harness temp dir even while its volume is not mounted.
-    if [ ! -d "''${TMPDIR:-/tmp}" ] || [ ! -w "''${TMPDIR:-/tmp}" ]; then
-      export TMPDIR=/tmp
-    fi
-
-    # Claude Code runs its shell tool as `bash [OPTS] <command> [ARG...]`. OPTS is
-    # any order/mix of short flags (-c, -l, -i, or bundles like -lc) and long
-    # flags; newer Claude Code passes login as a separate flag, e.g.
-    # `-c -l <command>`, so the command is not always $2. Scan past every option
-    # word to find the first operand. A short flag bundle containing `c` selects
-    # command mode; long flags (--login, --norc) never do, even when they contain
-    # a "c". Non-command invocations (interactive/login shell, no `-c`) are exec'd
-    # through untouched.
-    originalArgs=("$@")
-    options=()
-    haveCommand=0
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        --)
-          options+=("$1")
-          shift
-          break
-          ;;
-        --*)
-          options+=("$1")
-          shift
-          ;;
-        -*c*)
-          haveCommand=1
-          options+=("$1")
-          shift
-          ;;
-        -?*)
-          options+=("$1")
-          shift
-          ;;
-        *)
-          break
-          ;;
-      esac
-    done
-
-    if [ "$haveCommand" -eq 1 ] && [ "$#" -ge 1 ]; then
-      export CLAUDE_WRAPPED_COMMAND="$1"
-      shift
-
-      exec "$realBash" "''${options[@]}" '
-        # Load direnv as an interactive shell would.
-        if direnvExports="$("'"$direnvBin"'" export bash 2>/dev/null)"; then
-          eval "$direnvExports"
-        fi
-        # direnv (e.g. nix-direnv use-flake) can prepend dev-shell bins and
-        # push the shim down PATH; re-prepend it so command rm, find -exec rm,
-        # xargs rm, and nested shells resolve the shim, not coreutils rm.
-        export PATH=${rmShim}/bin''${PATH:+:$PATH}
-        rm() {
-          "'"$rmShimPath"'" "$@"
-        }
-        eval "$CLAUDE_WRAPPED_COMMAND"
-      ' "$@"
-    fi
-
-    exec "$realBash" "''${originalArgs[@]}"
-  '';
+      ${restoreCallerEnv}
+      ${sessionTmpdir "CLAUDE_CODE_SESSION_ID"}
+    ''
+    + builtins.readFile ./_bash-wrapper.sh
+  );
 
   # Also written to settings.json `env`, which reaches sessions that skip this
   # launcher, such as the desktop app's, which run its own Claude binary. Claude
@@ -176,34 +112,6 @@ let
 
     ${envExports}
 
-    # Leading launcher-only flags for per-session observer control. Stop
-    # at the first non-matching argument so `--` and Claude Code option values
-    # pass through untouched.
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        --observer)
-          export CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=1
-          shift
-          ;;
-        --no-observer)
-          export CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS=0
-          shift
-          ;;
-        *)
-          break
-          ;;
-      esac
-    done
-
-    export TMPDIR=${lib.escapeShellArg sessionEnv.TMPDIR}
-    mkdir -p "$TMPDIR"
-
-    # Covers Claude itself and any fallback shell (if CLAUDE_CODE_SHELL is
-    # rejected); the controlled bash re-asserts the same prepend.
-    export PATH=${rmShim}/bin''${PATH:+:$PATH}
-
-    export CLAUDE_CODE_SHELL=${lib.escapeShellArg sessionEnv.CLAUDE_CODE_SHELL}
-
     ${saveCallerEnv}
     ${lib.concatStringsSep "\n" (
       lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}") filterEnv
@@ -215,21 +123,13 @@ let
       fi
     ''}
 
-    # tmux and iTerm2 teammates start through this launcher instead of the bare
-    # binary, which would skip everything above. A manual override is kept.
-    if [ -z "''${CLAUDE_CODE_TEAMMATE_COMMAND-}" ]; then
-      export CLAUDE_CODE_TEAMMATE_COMMAND=${lib.escapeShellArg "${launcherDir}/claude"}
-    fi
-
+    harnessTmp=${lib.escapeShellArg sessionEnv.TMPDIR}
+    rmShimDir=${rmShim}/bin
+    controlledBash=${lib.escapeShellArg sessionEnv.CLAUDE_CODE_SHELL}
+    launcher=${lib.escapeShellArg "${launcherDir}/claude"}
     ${targetScript}
-
-    if [ ! -x "$target" ]; then
-      echo "claude-wrapper: ERROR: Claude Code binary not found or not executable at $target" >&2
-      exit 127
-    fi
-
-    exec "$target" "$@"
-  '';
+  ''
+  + builtins.readFile ./_launcher.sh;
 
   claudeWrapped = pkgs.writeShellScriptBin "claude" wrapperBody;
 in
