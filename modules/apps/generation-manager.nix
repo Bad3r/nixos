@@ -9,7 +9,7 @@
 
   Options:
     list: List all system generations.
-    clean [N]: Keep only N most recent generations.
+    clean [N]: Delete all but the current generation, the N-1 before it and any newer ones.
     switch <host>: Switch to a host configuration.
     rollback [N]: Roll back N generations.
     diff <g1> <g2>: Compare two generations.

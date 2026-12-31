@@ -99,11 +99,12 @@ nix eval ".#nixosConfigurations.<host>.config.system.build.toplevel"
 
 Available after `nix develop`:
 
-| Command             | Purpose                            |
-| ------------------- | ---------------------------------- |
-| `gh-actions-list`   | List available GitHub Actions jobs |
-| `gh-actions-run`    | Run GitHub Actions locally via act |
-| `gh-actions-run -n` | Dry-run GitHub Actions             |
+| Command              | Purpose                                              |
+| -------------------- | ---------------------------------------------------- |
+| `generation-manager` | List, clean, compare and roll back NixOS generations |
+| `gh-actions-list`    | List available GitHub Actions jobs                   |
+| `gh-actions-run`     | Run GitHub Actions locally via act                   |
+| `gh-actions-run -n`  | Dry-run GitHub Actions                               |
 
 ## Glossary
 
