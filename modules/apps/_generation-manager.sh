@@ -4,6 +4,15 @@ export LC_ALL=C
 
 # Dry run support
 DRY_RUN="${DRY_RUN:-false}"
+case "$DRY_RUN" in
+true | false) ;;
+*)
+	echo "Error: DRY_RUN must be true or false: $DRY_RUN" >&2
+	exit 1
+	;;
+esac
+
+PROFILE=/nix/var/nix/profiles/system
 
 # Color codes for output
 RED=$'\033[0;31m'
@@ -25,7 +34,7 @@ execute_cmd() {
 # Any garbage collection, also one that min-free starts, deletes the
 # store paths of deleted generations, so drop their boot entries.
 refresh_boot_menu() {
-	execute_cmd sudo /nix/var/nix/profiles/system/bin/switch-to-configuration boot
+	execute_cmd sudo "$PROFILE/bin/switch-to-configuration" boot
 }
 
 print_help() {
@@ -36,7 +45,8 @@ Usage: generation-manager <command> [args]
 
 Commands:
   ${GREEN}list${NC}              List all system generations
-  ${GREEN}clean [N]${NC}         Keep only N most recent generations (default: 5)
+  ${GREEN}clean [N]${NC}         Delete all but the current generation, the N-1 before it
+                    and any newer ones (default: 5)
   ${GREEN}switch <host>${NC}     Switch to configuration for host
   ${GREEN}rollback [N]${NC}      Rollback N generations (default: 1)
   ${GREEN}diff <g1> <g2>${NC}    Compare two generations
@@ -53,27 +63,27 @@ case "${1:-help}" in
 list)
 	echo -e "${BLUE}System generations:${NC}"
 	# Listing takes the profile lock, which only root can open.
-	sudo nix-env --list-generations -p /nix/var/nix/profiles/system
+	sudo nix-env --list-generations -p "$PROFILE"
 	;;
 
 current)
 	echo -e "${BLUE}Current generation:${NC}"
-	current_path=$(readlink /nix/var/nix/profiles/system)
+	current_path=$(readlink "$PROFILE")
 	current_gen="${current_path%-link}"
 	current_gen="${current_gen##*-}"
 	echo "Generation: $current_gen"
 	echo "Profile: $current_path"
-	echo "Date: $(stat -c %y /nix/var/nix/profiles/system | cut -d' ' -f1,2)"
+	echo "Date: $(stat -c %y "$(dirname "$PROFILE")/$current_path" | cut -d' ' -f1,2)"
 	;;
 
 info)
 	if [ -z "${2:-}" ]; then
-		echo -e "${RED}Error: Generation number required${NC}"
+		echo -e "${RED}Error: Generation number required${NC}" >&2
 		exit 1
 	fi
-	gen_path="/nix/var/nix/profiles/system-$2-link"
+	gen_path="$PROFILE-$2-link"
 	if [ ! -e "$gen_path" ]; then
-		echo -e "${RED}Error: Generation $2 does not exist${NC}"
+		echo -e "${RED}Error: Generation $2 does not exist${NC}" >&2
 		exit 1
 	fi
 	echo -e "${BLUE}Generation $2 Information:${NC}"
@@ -85,8 +95,8 @@ info)
 
 clean)
 	keep="${2:-5}"
-	echo -e "${YELLOW}Keeping $keep most recent generations...${NC}"
-	execute_cmd sudo nix-env --delete-generations "+$keep" -p /nix/var/nix/profiles/system
+	echo -e "${YELLOW}Keeping $keep generations up to the current one, and any newer ones...${NC}"
+	execute_cmd sudo nix-env --delete-generations "+$keep" -p "$PROFILE"
 	refresh_boot_menu
 	;;
 
@@ -98,7 +108,7 @@ gc)
 
 switch)
 	if [ -z "${2:-}" ]; then
-		echo -e "${RED}Error: Host name required${NC}"
+		echo -e "${RED}Error: Host name required${NC}" >&2
 		exit 1
 	fi
 	echo -e "${YELLOW}Switching to configuration for host: $2${NC}"
@@ -111,26 +121,43 @@ rollback)
 		echo "Error: rollback count must be a positive integer: $gens" >&2
 		exit 1
 	fi
+	gens=$((10#$gens))
+	current=$(readlink "$PROFILE")
+	current=${current%-link}
+	current=${current##*-}
+	mapfile -t older < <(
+		for link in "$PROFILE"-*-link; do
+			number=${link%-link}
+			number=${number##*-}
+			if [[ $number =~ ^[0-9]+$ ]] && ((number < current)); then echo "$number"; fi
+		done | sort -rn
+	)
+	if ((gens > ${#older[@]})); then
+		echo "Error: only ${#older[@]} generation(s) are older than the current one" >&2
+		exit 1
+	fi
 	echo -e "${YELLOW}Rolling back $gens generation(s)...${NC}"
-	for ((remaining = 10#$gens; remaining > 0; remaining--)); do
-		execute_cmd sudo nixos-rebuild switch --rollback
-	done
+	# Moves the profile first, so that no generation in between is activated.
+	if ((gens > 1)); then
+		execute_cmd sudo nix-env --switch-generation "${older[gens - 2]}" -p "$PROFILE"
+	fi
+	execute_cmd sudo nixos-rebuild switch --rollback
 	;;
 
 diff)
 	if [ -z "${2:-}" ] || [ -z "${3:-}" ]; then
-		echo -e "${RED}Usage: generation-manager diff <gen1> <gen2>${NC}"
+		echo -e "${RED}Usage: generation-manager diff <gen1> <gen2>${NC}" >&2
 		exit 1
 	fi
-	gen1="/nix/var/nix/profiles/system-$2-link"
-	gen2="/nix/var/nix/profiles/system-$3-link"
+	gen1="$PROFILE-$2-link"
+	gen2="$PROFILE-$3-link"
 
 	if [ ! -e "$gen1" ]; then
-		echo -e "${RED}Error: Generation $2 does not exist${NC}"
+		echo -e "${RED}Error: Generation $2 does not exist${NC}" >&2
 		exit 1
 	fi
 	if [ ! -e "$gen2" ]; then
-		echo -e "${RED}Error: Generation $3 does not exist${NC}"
+		echo -e "${RED}Error: Generation $3 does not exist${NC}" >&2
 		exit 1
 	fi
 
@@ -148,8 +175,8 @@ help | --help | -h)
 	;;
 
 *)
-	echo -e "${RED}Unknown command: $1${NC}"
-	print_help
+	echo -e "${RED}Unknown command: $1${NC}" >&2
+	print_help >&2
 	exit 1
 	;;
 esac
