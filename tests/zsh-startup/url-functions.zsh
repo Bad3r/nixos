@@ -1,3 +1,4 @@
+# Run by run.sh with HOME and NIX_PROFILES set: urldecode and urlencode of the zsh configuration.
 set -eu
 fpath=("$NIX_PROFILES/share/zsh/site-functions" $fpath)
 autoload -Uz urldecode

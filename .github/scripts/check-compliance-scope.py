@@ -262,9 +262,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "shell/cmd-clipboard": (
         "modules/shell/_cmd-clipboard.sh",
         "modules/shell/cmd-clipboard.nix",
+        "tests/cmd-clipboard/",
     ),
     "shell/zsh-startup": (
         "modules/shell/zsh/",
+        "tests/zsh-startup/",
         "packages/cp-progress/",
         "modules/apps/kitty/home.nix",
         "modules/apps/lazygit/home.nix",

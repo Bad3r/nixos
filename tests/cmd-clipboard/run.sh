@@ -1,3 +1,6 @@
+# shellcheck shell=bash
+# modules/shell/cmd-clipboard.nix sets ccp_script, the shell function under test.
+# shellcheck disable=SC2154
 set -euo pipefail
 shopt -s nullglob
 
@@ -51,12 +54,12 @@ export PATH="$PWD/bin:$PATH"
 export TMPDIR="$PWD/tmp"
 
 for shell_bin in bash zsh; do
-  export CLIPBOARD_FILE="$PWD/clip-$shell_bin.txt"
-  extra_init=""
-  if [ "$shell_bin" = zsh ]; then
-    extra_init="setopt NO_CLOBBER"
-  fi
-  "$shell_bin" <<EOF
+	export CLIPBOARD_FILE="$PWD/clip-$shell_bin.txt"
+	extra_init=""
+	if [ "$shell_bin" = zsh ]; then
+		extra_init="setopt NO_CLOBBER"
+	fi
+	"$shell_bin" <<EOF
 set -u
 $extra_init
 # Zsh puts aliases into the text of a trap.
@@ -97,39 +100,47 @@ XSEL_FAIL=1 ccp exit 42 || rc=\$?
 [ "\$rc" -eq 1 ] || exit 1
 EOF
 
-  for run in emit-and-wait emit-on-interrupt emit-and-leave; do
-    printf 'source %s\nccp %s\n' "$ccp_script" "$run" >interrupt.sh
-    : >"$CLIPBOARD_FILE"
-    : >interrupt.txt
-    set -m
-    "$shell_bin" interrupt.sh >interrupt.txt &
-    set +m
-    for _ in $(seq 100); do
-      # tee writes to the terminal first, so look at its file.
-      if grep -qs 'before the interrupt' "$TMPDIR"/ccp.* /dev/null; then break; fi
-      sleep 0.1
-    done
-    SECONDS=0
-    # Ctrl+C reaches the whole process group.
-    kill -INT -- "-$!"
-    while [ -n "$(jobs -r)" ] && [ "$SECONDS" -lt 20 ]; do
-      sleep 1
-      # Only this one takes another Ctrl+C. It can end before that.
-      [ "$run" != emit-and-leave ] || kill -INT -- "-$!" 2>/dev/null || :
-    done
-    rc=0
-    wait "$!" || rc=$?
-    [ "$SECONDS" -lt 20 ] || { echo "$shell_bin: an interrupt did not end $run" >&2; exit 1; }
-    [ "$rc" -eq 130 ] || [ "$run" = emit-and-leave ] || { echo "$shell_bin: expected 130 after an interrupt, got $rc" >&2; exit 1; }
-    grep -qxF 'before the interrupt' "$CLIPBOARD_FILE" || { echo "$shell_bin: an interrupt of $run left the clipboard as it was" >&2; exit 1; }
-    [ "$run" != emit-on-interrupt ] || grep -qxF 'after the interrupt' "$CLIPBOARD_FILE" || { echo "$shell_bin: the output after an interrupt is not in the clipboard" >&2; exit 1; }
-  done
+	for run in emit-and-wait emit-on-interrupt emit-and-leave; do
+		printf 'source %s\nccp %s\n' "$ccp_script" "$run" >interrupt.sh
+		: >"$CLIPBOARD_FILE"
+		: >interrupt.txt
+		set -m
+		"$shell_bin" interrupt.sh >interrupt.txt &
+		set +m
+		for _ in $(seq 100); do
+			# tee writes to the terminal first, so look at its file.
+			if grep -qs 'before the interrupt' "$TMPDIR"/ccp.* /dev/null; then break; fi
+			sleep 0.1
+		done
+		SECONDS=0
+		# Ctrl+C reaches the whole process group.
+		kill -INT -- "-$!"
+		while [ -n "$(jobs -r)" ] && [ "$SECONDS" -lt 20 ]; do
+			sleep 1
+			# Only this one takes another Ctrl+C. It can end before that.
+			[ "$run" != emit-and-leave ] || kill -INT -- "-$!" 2>/dev/null || :
+		done
+		rc=0
+		wait "$!" || rc=$?
+		[ "$SECONDS" -lt 20 ] || {
+			echo "$shell_bin: an interrupt did not end $run" >&2; exit 1
+		}
+		[ "$rc" -eq 130 ] || [ "$run" = emit-and-leave ] || {
+			echo "$shell_bin: expected 130 after an interrupt, got $rc" >&2; exit 1
+		}
+		grep -qxF 'before the interrupt' "$CLIPBOARD_FILE" || {
+			echo "$shell_bin: an interrupt of $run left the clipboard as it was" >&2; exit 1
+		}
+		[ "$run" != emit-on-interrupt ] || grep -qxF 'after the interrupt' "$CLIPBOARD_FILE" || {
+			echo "$shell_bin: the output after an interrupt is not in the clipboard" >&2; exit 1
+		}
+	done
 
-  leftovers=("$TMPDIR"/ccp.*)
-  [ "${#leftovers[@]}" -eq 0 ] || {
-    echo "$shell_bin: leaked temp files: ${leftovers[*]}" >&2
-    exit 1
-  }
+	leftovers=("$TMPDIR"/ccp.*)
+	[ "${#leftovers[@]}" -eq 0 ] || {
+		echo "$shell_bin: leaked temp files: ${leftovers[*]}" >&2
+		exit 1
+	}
 done
 
 touch "$out"
