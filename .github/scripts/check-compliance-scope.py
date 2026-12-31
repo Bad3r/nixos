@@ -50,6 +50,7 @@ EVAL_EXEMPT_PATHS: frozenset[str] = frozenset(
 CODEX_EXEC_POLICY_INPUTS = (
     "modules/agents/codex/",
     "modules/agents/_rm-shim.nix",
+    "modules/agents/_rm-shim.sh",
     "modules/agents/_session-tmpdir.nix",
 )
 CODEX_CONFIG_INPUTS = (
@@ -59,6 +60,7 @@ CODEX_CONFIG_INPUTS = (
     "modules/agents/_plugin-options.nix",
     "modules/agents/_plugins.nix",
     "modules/agents/_rm-shim.nix",
+    "modules/agents/_rm-shim.sh",
     "modules/agents/_session-tmpdir.nix",
     "modules/agents/claude-code/_env.nix",
     "modules/agents/mcp.nix",
@@ -108,11 +110,13 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/antigravity-cli/",
         "modules/agents/_plugins.nix",
         "modules/agents/mcp.nix",
+        "modules/agents/mcp/",
         "modules/agents/hooks/",
     ),
     "antigravity-cli/agentapi-shims": (
         "modules/agents/antigravity-cli/",
         "modules/agents/_rm-shim.nix",
+        "modules/agents/_rm-shim.sh",
         "packages/rip/",
     ),
     "antigravity-cli/binary-patches": (
@@ -123,6 +127,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/antigravity-cli/",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
+        "modules/agents/_rm-shim.sh",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
         "packages/rip/",
@@ -131,12 +136,14 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/agents/antigravity-cli/",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
+        "modules/agents/_rm-shim.sh",
         "modules/agents/_session-tmpdir.nix",
         "packages/rip/",
     ),
     "antigravity-cli/shell-wrapper": (
         "modules/agents/antigravity-cli/",
         "modules/agents/_rm-shim.nix",
+        "modules/agents/_rm-shim.sh",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
         "packages/rip/",
@@ -144,6 +151,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "antigravity-cli/shell-wrapper-atuin": (
         "modules/agents/antigravity-cli/",
         "modules/agents/_rm-shim.nix",
+        "modules/agents/_rm-shim.sh",
         "modules/agents/_session-tmpdir.nix",
         "modules/shell/",
         "packages/rip/",
@@ -209,6 +217,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/claude-code/activation-merge.sh",
         "modules/agents/_plugins.nix",
         "modules/agents/mcp.nix",
+        "modules/agents/mcp/",
         "modules/agents/hooks/",
     ),
     "claude-code/launcher-env": (
@@ -216,6 +225,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/claude-code/launcher-env.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
+        "modules/agents/_rm-shim.sh",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
         "packages/rip/",
@@ -232,6 +242,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/claude-code/wrapper-target.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
+        "modules/agents/_rm-shim.sh",
         "modules/agents/_session-tmpdir.nix",
         "modules/agents/scratch-dir.nix",
         "packages/rip/",
@@ -322,6 +333,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/agents-scratch-sweep/",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/scratch-dir.nix",
+        "modules/agents/_scratch-sweep.sh",
     ),
     "script-tests-codex-git-placeholder": (
         "modules/meta/script-tests.nix",
