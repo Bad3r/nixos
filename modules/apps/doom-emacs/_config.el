@@ -35,11 +35,7 @@
              typescript-mode typescript-ts-mode tsx-ts-mode
              web-mode))
   (set-formatter! 'ruff :modes '(python-mode python-ts-mode))
-  (set-formatter! 'jq-jsonl '("jq" "-c" ".")
-    :modes '((json-mode (and buffer-file-name
-                              (string-match-p "\\.\\(jsonl\\|ndjson\\)\\'" buffer-file-name)))
-             (json-ts-mode (and buffer-file-name
-                                 (string-match-p "\\.\\(jsonl\\|ndjson\\)\\'" buffer-file-name)))))
+  (set-formatter! 'jq-jsonl '("jq" "-c" "."))
   (set-formatter! 'lsp :modes '(yaml-mode yaml-ts-mode))
   (setq apheleia-mode-alist
         (cl-remove-if
@@ -48,6 +44,8 @@
              (and (symbolp formatter)
                   (string-prefix-p "prettier" (symbol-name formatter)))))
          apheleia-mode-alist))
+  ;; Apheleia takes the first match, so this comes before the JSON modes.
+  (add-to-list 'apheleia-mode-alist '("\\.\\(jsonl\\|ndjson\\)\\'" . jq-jsonl))
   (setq apheleia-formatters
         (cl-remove-if
          (lambda (entry)

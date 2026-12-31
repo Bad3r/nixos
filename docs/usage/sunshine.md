@@ -122,7 +122,7 @@ warp-cli --accept-tos status
 sudo nft list ruleset | grep 47989
 ```
 
-Fix: reconnect WARP on both devices, or allow the host's Mesh address and Sunshine client ports in Cloudflare Zero Trust Gateway ahead of any catch-all Mesh block rule.
+Fix: reconnect WARP on both devices. If the host's WARP was disconnected when Sunshine started, also restart Sunshine with `systemctl --user restart sunshine.service`, or its Web UI rejects changes at the Mesh address, such as a pairing PIN. With a Gateway rule, allow the host's Mesh address and Sunshine client ports in Cloudflare Zero Trust Gateway ahead of any catch-all Mesh block rule.
 
 ### Hardware encoding falls back or fails
 
