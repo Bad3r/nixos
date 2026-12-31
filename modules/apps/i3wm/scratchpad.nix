@@ -46,20 +46,20 @@
         ];
 
         text = /* bash */ ''
-          set -euo pipefail
-
-          # Source monitor detection library (from overlay: pkgs.monitor-query)
-          # shellcheck source=/dev/null
-          . "${appRows.package "monitor-query"}"
-
-          # Nix-injected configuration (build-time constants)
-          # All values are integers for pure bash arithmetic
+          # All numbers are integers for pure bash arithmetic
+          monitor_query=${appRows.package "monitor-query"}
           TOP_OFFSET=${toString cfg.topOffset}
           BOTTOM_OFFSET=${toString cfg.bottomOffset}
           SIDE_OFFSET=${toString cfg.sideOffset}
           WIDTH_PERCENT=${toString cfg.widthPercent}
           SCALE_PERCENT=${toString cfg.scale}
-          POSITION="${cfg.position}"
+          POSITION=${cfg.position}
+
+          set -euo pipefail
+
+          # Source monitor detection library (from overlay: pkgs.monitor-query)
+          # shellcheck source=/dev/null
+          . "$monitor_query"
 
           # Query primary monitor (sets SCRATCHPAD_MONITOR_* variables)
           query_primary_monitor

@@ -223,6 +223,8 @@ in
           pkgs.util-linux
         ];
         text = /* bash */ ''
+          delay_ms=${toString (builtins.floor (config.gui.i3.calendarAutocloseSeconds * 1000))}
+
           set -euo pipefail
 
           exec 9>"''${XDG_RUNTIME_DIR:-/tmp}/gsimplecal-dropdown.lock"
@@ -289,7 +291,6 @@ in
           done
           [ -n "$con_id" ] || exit 0
 
-          delay_ms=${toString (builtins.floor (config.gui.i3.calendarAutocloseSeconds * 1000))}
           if [ "$delay_ms" -gt 0 ]; then
             watch_calendar "$con_id" "$delay_ms" 9>&- &
           fi
@@ -316,6 +317,11 @@ in
           rofiPackage
         ];
         text = ''
+          icon_power_saver=${rofiIcon "moon"}
+          icon_balanced=${rofiIcon "meter"}
+          icon_performance=${rofiIcon "zap"}
+          performance_profile=${enforcedPowerProfile}
+
           set -euo pipefail
 
           # Highlight the active profile.
@@ -327,7 +333,7 @@ in
           esac
 
           chosen=$(printf 'Power Saver\0icon\x1f%s\nBalanced\0icon\x1f%s\nPerformance\0icon\x1f%s\n' \
-            ${rofiIcon "moon"} ${rofiIcon "meter"} ${rofiIcon "zap"} |
+            "$icon_power_saver" "$icon_balanced" "$icon_performance" |
             rofi -dmenu -i "''${active[@]}" \
               -config "$HOME/.config/rofi/power-profiles.rasi" || true)
 
@@ -345,7 +351,7 @@ in
               notify-send -i battery "Power Profile" "Switched to Balanced mode"
               ;;
             *Performance*)
-              powerprofilesctl set ${enforcedPowerProfile}
+              powerprofilesctl set "$performance_profile"
               notify-send -i battery "Power Profile" "Switched to Performance mode"
               ;;
           esac
@@ -361,16 +367,24 @@ in
           pkgs.systemd
         ];
         text = ''
+          icon_lock=${rofiIcon "lock"}
+          icon_logout=${rofiIcon "sign-out"}
+          icon_suspend=${rofiIcon "moon"}
+          icon_hibernate=${rofiIcon "archive"}
+          icon_reboot=${rofiIcon "sync"}
+          icon_shutdown=${powerIcon}
+          icon_cancel=${rofiIcon "x-circle"}
+
           set -euo pipefail
 
           chosen=$(printf '%s\0icon\x1f%s\n' \
-            Lock ${rofiIcon "lock"} \
-            Logout ${rofiIcon "sign-out"} \
-            Suspend ${rofiIcon "moon"} \
-            Hibernate ${rofiIcon "archive"} \
-            Reboot ${rofiIcon "sync"} \
-            Shutdown ${powerIcon} \
-            Cancel ${rofiIcon "x-circle"} |
+            Lock "$icon_lock" \
+            Logout "$icon_logout" \
+            Suspend "$icon_suspend" \
+            Hibernate "$icon_hibernate" \
+            Reboot "$icon_reboot" \
+            Shutdown "$icon_shutdown" \
+            Cancel "$icon_cancel" |
             rofi -dmenu -i -config "$HOME/.config/rofi/powermenu.rasi" || true)
 
           case "$chosen" in
