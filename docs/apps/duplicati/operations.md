@@ -107,6 +107,7 @@ filter='.targets["<target>"].enable = false'
 ```
 
 The next activation removes the target's backup and verify units.
+A run that is in progress goes on. `sudo systemctl stop duplicati-r2-{backup,verify}-<slug>.service` ends it.
 Its remote data and its manifest entry stay, and `enable = true` brings the units back.
 
 ## Manual operations

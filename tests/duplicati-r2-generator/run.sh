@@ -16,6 +16,13 @@ printf '#!%s\n' "$(command -v bash)" >"$test_root/bin/systemctl"
 cat >>"$test_root/bin/systemctl" <<'EOF'
 set -euo pipefail
 printf '%s\n' "$*" >> "${DUPLICATI_R2_TEST_SYSTEMCTL_LOG:?}"
+if [[ $1 == show ]]; then
+	if [[ "${*: -1}" == "${DUPLICATI_R2_TEST_RUNNING:-}" ]]; then echo 42; else echo 0; fi
+fi
+# A reload must find the file of a service that is running.
+if [[ $1 == daemon-reload || $1 == disable && $* != *--no-reload* ]] && [[ -n ${DUPLICATI_R2_TEST_RUNNING:-} ]]; then
+	[[ -e $DUPLICATI_R2_TEST_UNIT_DIR/$DUPLICATI_R2_TEST_RUNNING ]] || echo missing >>"$DUPLICATI_R2_TEST_SYSTEMCTL_LOG"
+fi
 [[ $* != "${DUPLICATI_R2_TEST_SYSTEMCTL_FAIL:-}" ]]
 EOF
 chmod +x "$test_root/bin/systemctl"
@@ -27,6 +34,7 @@ run_case() {
 	mkdir -p "$case_dir/units"
 	: >"$case_dir/units/duplicati-r2-backup-stale.timer"
 	: >"$case_dir/units/duplicati-r2-backup-stale.service"
+	printf '[Service]\nRestart=on-failure\nRestartSec=10m\n' >"$case_dir/units/duplicati-r2-backup-active.service"
 	: >"$case_dir/systemctl.log"
 	if [[ $manifest != missing ]]; then
 		printf '%s' "$manifest" >"$case_dir/manifest.json"
@@ -51,10 +59,6 @@ run_case() {
 	[[ ! -e $case_dir/units/duplicati-r2-backup-stale.timer ]]
 	[[ ! -e $case_dir/units/duplicati-r2-backup-stale.service ]]
 	grep -Fxq 'stop duplicati-r2-backup-stale.timer' "$case_dir/systemctl.log"
-	if grep -Eq '^stop .*\.service$' "$case_dir/systemctl.log"; then
-		printf '%s: stopped a service that may be running\n' "$name" >&2
-		exit 1
-	fi
 	grep -Fxq 'daemon-reload' "$case_dir/systemctl.log"
 	if [[ -n $diagnostic ]]; then
 		grep -Fq "$diagnostic" "$case_dir/stderr"
@@ -80,6 +84,25 @@ run_case mixed-without-schedule '{"targets":{"paused":{"enable":false},"active":
 run_case enabled '{"targets":{"active":{"enable":true,"onCalendar":"daily"}}}' 0 1 ''
 run_case implicit-enabled '{"targets":{"active":{"onCalendar":"daily"}}}' 0 1 ''
 run_case mixed '{"targets":{"paused":{"enable":false},"active":{"onCalendar":"daily"}}}' 0 1 ''
+
+# A running backup keeps going, whether its target stays, is disabled, or the manifest is wrong.
+export DUPLICATI_R2_TEST_RUNNING=duplicati-r2-backup-active.service
+run_case running-kept '{"targets":{"active":{"onCalendar":"daily"}}}' 0 1 ''
+grep -q '^ExecStart=' "$test_root/running-kept/units/$DUPLICATI_R2_TEST_RUNNING"
+run_case running-disabled '{"targets":{"active":{"enable":false}}}' 0 0 'is running and can finish'
+run_case running-newline '{"targets":{"active":{"onCalendar":"a\nb"}}}' 1 0 'contains a newline'
+for name in running-disabled running-newline; do
+	[[ $(<"$test_root/$name/units/$DUPLICATI_R2_TEST_RUNNING") == $'[Service]\nRestartSec=10m' ]]
+done
+for name in running-kept running-disabled running-newline; do
+	if grep -Fxq -e missing -e "stop $DUPLICATI_R2_TEST_RUNNING" "$test_root/$name/systemctl.log"; then
+		printf '%s: the running backup was stopped or lost its file\n' "$name" >&2
+		exit 1
+	fi
+done
+unset DUPLICATI_R2_TEST_RUNNING
+[[ ! -e $test_root/all-disabled/units/duplicati-r2-backup-active.service ]]
+printf 'PASS running backups can finish\n'
 
 # systemd refuses a timer with an invalid date. The others still start.
 DUPLICATI_R2_TEST_SYSTEMCTL_FAIL='start duplicati-r2-backup-a-bad.timer' run_case one-bad-timer \
