@@ -96,7 +96,7 @@ jobs:
             groups: vms-sandbox vms-workloads
     name: check-compliance (${{ matrix.job }})
     runs-on: ubuntu-latest
-    # Installs Nix and evaluates the whole flake unless the scope step selects
+    # Installs Nix and evaluates its check groups unless the scope step selects
     # skip or targeted mode. Nothing on the runner sets
     # stalled-download-timeout, so a stuck substituter fetch would otherwise
     # hold a runner and this concurrency slot for the 6 hour job default.
