@@ -37,6 +37,8 @@ let
         # The check reports the OS and version; Nix manages updates.
         runtimeEnv.ACT_DISABLE_VERSION_CHECK = "1";
         text = ''
+          act=${act}
+
           prev=""
           for arg in "$@"; do
             name="''${arg^^}"
@@ -45,7 +47,7 @@ let
             esac
             case "$name" in
               --SECRET-FILE | --SECRET-FILE=* | --SECRET=GITHUB_TOKEN | --SECRET=GITHUB_TOKEN=* | -SGITHUB_TOKEN | -SGITHUB_TOKEN=* | -S=GITHUB_TOKEN | -S=GITHUB_TOKEN=*)
-                exec ${act} "$@"
+                exec "$act" "$@"
                 ;;
             esac
             prev="$arg"
@@ -55,7 +57,7 @@ let
             echo "act: no GitHub token from 'gh auth token'; run 'gh auth login', or pass -s GITHUB_TOKEN or --secret-file" >&2
             exit 1
           fi
-          exec ${act} "$@"
+          exec "$act" "$@"
         '';
       };
     in

@@ -39,14 +39,15 @@ let
     pkgs.runCommand "jupyter-all-kernelspecs"
       {
         nativeBuildInputs = [ pkgs.jq ];
+        inherit package;
       }
       ''
-        wrapperData=$(${package}/bin/jupyter --paths --json | jq -r '.data[0]')
+        wrapperData=$("$package/bin/jupyter" --paths --json | jq -r '.data[0]')
 
         # jupyter_path() lists JUPYTER_PATH ahead of sys.prefix, so data[0]
         # landing on the environment itself means the injected entry is gone
         # and the copy below would take ipykernel's kernels directory instead.
-        if [ "$wrapperData" = "${package}/share/jupyter" ]; then
+        if [ "$wrapperData" = "$package/share/jupyter" ]; then
           echo "jupyter --paths resolved data[0] to the environment ($wrapperData), not the wrapper kernel dir" >&2
           exit 1
         fi
@@ -64,7 +65,7 @@ let
         for spec in "$out"/share/jupyter/kernels/*/kernel.json; do
           argv0=$(jq -r '.argv[0]' "$spec")
           case "$argv0" in
-            ${builtins.storeDir}/*) ;;
+            "$NIX_STORE"/*) ;;
             *)
               echo "$spec has argv[0] '$argv0', not a store path: it would resolve through PATH outside the wrapper" >&2
               exit 1

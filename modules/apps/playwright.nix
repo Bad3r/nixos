@@ -43,10 +43,13 @@ let
           pkgs.util-linux
           cfg.package
         ];
-        text = /* bash */ ''
-          set -euo pipefail
+        text = ''
+          playwright_bin=${lib.getExe cfg.package}
+          browser_executable=${browserExecutable}
+          use_dedicated_profile=${lib.boolToString cfg.useDedicatedProfile}
+          profile_directory=${lib.escapeShellArg cfg.profileDirectory}
 
-          playwright_bin="${lib.getExe cfg.package}"
+          set -euo pipefail
 
           command_name=""
           if [ "$#" -gt 0 ]; then
@@ -74,11 +77,11 @@ let
               # that names one goes without them. --device names one too.
               if ! has_flag "--browser" && ! has_flag "-b" && ! has_flag "--channel" && ! has_flag "--device"; then
                 extra_args+=("--browser=chromium")
-                export PWTEST_CLI_EXECUTABLE_PATH="${browserExecutable}"
+                export PWTEST_CLI_EXECUTABLE_PATH="$browser_executable"
 
-                ${lib.optionalString cfg.useDedicatedProfile ''
+                if [ "$use_dedicated_profile" = true ]; then
                   if ! has_flag "--user-data-dir"; then
-                    profile_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/${cfg.profileDirectory}"
+                    profile_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/$profile_directory"
                     mkdir -p "$profile_dir"
                     # Playwright keeps the lock until it exits.
                     exec 9<"$profile_dir"
@@ -88,7 +91,7 @@ let
                       echo "playwright: the profile is in use, so this session starts with an empty one" >&2
                     fi
                   fi
-                ''}
+                fi
               fi
               ;;
           esac
