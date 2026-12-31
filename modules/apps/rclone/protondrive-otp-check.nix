@@ -199,12 +199,16 @@
             ];
           }
           ''
-            set -o errexit -o nounset -o pipefail
-
             check_root=${lib.escapeShellArg root}
             rendered=${lib.escapeShellArg "${root}/config/rclone/rclone.conf"}
             seed=${lib.escapeShellArg seed}
             sops_env=${lib.escapeShellArg sopsEnv}
+            activation=${pkgs.writeText "activation.sh" activation}
+            mailbox_activation=${pkgs.writeText "activation-mailbox.sh" mailboxActivation}
+            sops_activation=${pkgs.writeText "activation-sops.sh" sopsActivation}
+            no_otp_activation=${pkgs.writeText "activation-no-otp.sh" noOtpActivation}
+
+            set -o errexit -o nounset -o pipefail
 
             # Every path here is fixed at eval time, so without the sandbox's
             # private /tmp another user could plant the root and have the
@@ -220,29 +224,13 @@
             export HOME="$check_root/home"
             mkdir -p "$HOME"
 
-            cat > "$check_root/activation.sh" <<'ACTIVATION_EOF'
-            ${activation}
-            ACTIVATION_EOF
-
-            cat > "$check_root/activation-mailbox.sh" <<'MAILBOX_ACTIVATION_EOF'
-            ${mailboxActivation}
-            MAILBOX_ACTIVATION_EOF
-
-            cat > "$check_root/activation-sops.sh" <<'SOPS_ACTIVATION_EOF'
-            ${sopsActivation}
-            SOPS_ACTIVATION_EOF
-
-            cat > "$check_root/activation-no-otp.sh" <<'NO_OTP_ACTIVATION_EOF'
-            ${noOtpActivation}
-            NO_OTP_ACTIVATION_EOF
-
             # writeShellApplication lints the sync script, but an activation
             # entry is a raw string that nothing lints, which is how this branch
             # grew to its current size unchecked. SC1090 is excluded because
             # both env files it names are resolved at run time by design.
             shellcheck --shell=bash --severity=warning --exclude=SC1090 \
-              "$check_root/activation.sh" "$check_root/activation-mailbox.sh" \
-              "$check_root/activation-sops.sh" "$check_root/activation-no-otp.sh"
+              "$activation" "$mailbox_activation" \
+              "$sops_activation" "$no_otp_activation"
 
             fail() {
               echo "apps/rclone-protondrive-otp: $1" >&2
@@ -255,7 +243,7 @@
               rc=0
               (
                 run() { "$@"; }
-                . "$check_root/activation.sh"
+                . "$activation"
               ) > "$check_root/stdout" 2> "$check_root/stderr" || rc=$?
               printf '%s' "$rc"
             }
@@ -271,7 +259,7 @@
               rc=0
               (
                 run() { echo "DRY: $*"; }
-                . "$check_root/activation.sh"
+                . "$activation"
               ) > "$check_root/stdout" 2> "$check_root/stderr" || rc=$?
               printf '%s' "$rc"
             }
@@ -281,7 +269,7 @@
               rc=0
               (
                 run() { "$@"; }
-                . "$check_root/activation-no-otp.sh"
+                . "$no_otp_activation"
               ) > "$check_root/stdout" 2> "$check_root/stderr" || rc=$?
               printf '%s' "$rc"
             }
@@ -291,7 +279,7 @@
               rc=0
               (
                 run() { "$@"; }
-                . "$check_root/activation-mailbox.sh"
+                . "$mailbox_activation"
               ) > "$check_root/stdout" 2> "$check_root/stderr" || rc=$?
               printf '%s' "$rc"
             }
@@ -300,7 +288,7 @@
               rc=0
               (
                 run() { "$@"; }
-                . "$check_root/activation-sops.sh"
+                . "$sops_activation"
               ) > "$check_root/stdout" 2> "$check_root/stderr" || rc=$?
               printf '%s' "$rc"
             }

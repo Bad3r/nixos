@@ -334,12 +334,15 @@
                 ];
               }
               ''
-                set -o errexit -o nounset -o pipefail
-
                 check_root=${lib.escapeShellArg root}
                 state=${lib.escapeShellArg stateDir}
                 local_path=${lib.escapeShellArg localPath}
                 sync=${lib.getExe syncScript}
+                owned=(${lib.escapeShellArgs ownedFlagTokens})
+                rejected=${lib.escapeShellArg (lib.concatStringsSep " " hm.config.services.protonDriveSync.rejectedExtraArgs)}
+                tunable=${lib.escapeShellArg (lib.concatStringsSep " " tunableFlags)}
+
+                set -o errexit -o nounset -o pipefail
 
                 # Every path below is a fixed /tmp path, so without the sandbox's
                 # private /tmp another user could plant the root and have the
@@ -352,7 +355,7 @@
                 fi
                 trap 'rm -rf -- "$check_root"' EXIT
 
-                export HOME=${lib.escapeShellArg "${root}/home"}
+                export HOME="$check_root/home"
                 mkdir -p "$local_path"
                 : > "$local_path/seed"
                 PROTON_DRIVE_STUB_CALLS="$TMPDIR/rclone-calls"
@@ -411,7 +414,7 @@
                 # every other case here green. This is the first run that
                 # reaches rclone by the normal bisync path.
                 last_call=$(tail -n1 "$PROTON_DRIVE_STUB_CALLS")
-                for flag in ${lib.escapeShellArgs ownedFlagTokens}; do
+                for flag in "''${owned[@]}"; do
                   case "$last_call" in
                     *"$flag"*) ;;
                     *) fail "a normal bisync run must pass $flag" ;;
@@ -517,8 +520,6 @@
                 # makes this cover a flag missing from both: that is how
                 # --create-empty-src-dirs sat outside them while four rounds
                 # patched the flags beside it.
-                rejected=${lib.escapeShellArg (lib.concatStringsSep " " hm.config.services.protonDriveSync.rejectedExtraArgs)}
-                tunable=${lib.escapeShellArg (lib.concatStringsSep " " tunableFlags)}
                 while read -r flag; do
                   case " $rejected $tunable " in
                     *" $flag "*) ;;
