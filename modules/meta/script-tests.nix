@@ -366,6 +366,16 @@ let
       ];
       extraInputs = pkgs: [ pkgs.python3 ];
     };
+    pre-commit-config-sync = {
+      dir = ../../tests/pre-commit-config-sync;
+      subjects = [
+        {
+          src = ./hooks/_pre-commit-config-sync.sh;
+          dest = "modules/meta/hooks/_pre-commit-config-sync.sh";
+        }
+      ];
+      extraInputs = pkgs: [ pkgs.gnugrep ];
+    };
     sync-pre-commit-hooks = {
       dir = ../../tests/sync-pre-commit-hooks;
       subjects = [
