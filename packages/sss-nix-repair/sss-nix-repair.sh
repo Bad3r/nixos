@@ -60,6 +60,15 @@ confirm() {
 	esac
 }
 
+# Garbage collection deletes the store paths of deleted generations, so their
+# boot entries have to go.
+refresh_boot_menu() {
+	if ! run_cmd sudo "$SYSTEM_PROFILE/bin/switch-to-configuration" boot; then
+		warn "Failed to refresh the boot menu, which may still offer deleted generations"
+		return 1
+	fi
+}
+
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 	--keep-since)
@@ -97,6 +106,31 @@ while [ "$#" -gt 0 ]; do
 	esac
 	shift
 done
+
+collect_garbage() {
+	GC_PENDING=0
+	log ":: Running nix store gc"
+	if ! run_cmd sudo nix store gc; then
+		warn "nix store gc failed"
+		OVERALL_RC=1
+	fi
+}
+
+# Prints the paths that a generation uses. The generation's own path is checked
+# anyway, so an answer that it is not valid needs no report.
+list_closure() {
+	local answer
+	for _ in 1 2; do
+		if answer="$(nix-store -qR "$1" 2>&1)"; then
+			grep '^/nix/store/' <<<"$answer" || true
+			return
+		fi
+		if [[ $answer == *"is not valid"* ]]; then
+			return
+		fi
+	done
+	printf '%s: %s\n' "$1" "$answer" >>"$UNCHECKED"
+}
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sss-nix-repair.XXXXXX")" || {
 	warn "Failed to create temporary directory"
@@ -137,16 +171,23 @@ SYSTEM_PROFILE=/nix/var/nix/profiles/system
 OVERALL_RC=0
 VERIFY_RC=0
 TRUST_RC=0
-DELETED_ANY=0
+DISK_ERROR=0
+GC_PENDING=0
 
 if [ "$RUN_CLEAN" -eq 1 ]; then
 	log ":: Running nh clean"
-	if run_cmd nh clean all --keep-since "$KEEP_SINCE" --keep "$KEEP_COUNT"; then
+	if run_cmd nh clean all --no-gc --keep-since "$KEEP_SINCE" --keep "$KEEP_COUNT"; then
 		:
 	else
 		CLEAN_RC=$?
 		warn "nh clean failed with exit code $CLEAN_RC"
 		OVERALL_RC=$CLEAN_RC
+	fi
+	# Damage can break this refresh, so a failure only delays the garbage
+	# collection until after the repair.
+	GC_PENDING=1
+	if refresh_boot_menu; then
+		collect_garbage
 	fi
 else
 	log ":: Skipping nh clean (--no-clean)"
@@ -159,6 +200,11 @@ if [ "$RUN_VERIFY" -eq 1 ]; then
 		run_cmd sudo nix-store --verify --check-contents --repair
 	else
 		sudo nix-store --verify --check-contents --repair 2>&1 | tee "$VERIFY_LOG" || VERIFY_RC=$?
+		# A disk error names no path, and in /nix/store/.links it stops Nix before
+		# it checks or repairs any. So do both for all that the generations use.
+		if grep -qE ': (Input/output error|Structure needs cleaning|Bad message)' "$VERIFY_LOG"; then
+			DISK_ERROR=1
+		fi
 		# Nix reports neither a failed rebuild nor its exit status, so check
 		# every path that it found damaged again.
 		# Nix reports a path that it drops from its database only once, so
@@ -168,6 +214,11 @@ if [ "$RUN_VERIFY" -eq 1 ]; then
 			for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
 				readlink "$link" || true
 			done
+			if [ "$DISK_ERROR" -eq 1 ]; then
+				for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
+					list_closure "$link"
+				done
+			fi
 		} | sort -u |
 			while IFS= read -r damaged; do
 				# Without sudo: a failed password prompt must not count as damage.
@@ -176,18 +227,24 @@ if [ "$RUN_VERIFY" -eq 1 ]; then
 				# answer that names the damage counts. A failed read is one: Nix
 				# often leaves the path out of it, but reads nothing else here.
 				# The last two are what ext4 answers for its own damaged blocks.
-				for attempt in 1 2; do
-					if answer="$(nix-store --verify-path "$damaged" </dev/null 2>&1)"; then
-						break
-					fi
+				attempts=0
+				repair_left=$DISK_ERROR
+				until answer="$(nix-store --verify-path "$damaged" </dev/null 2>&1)"; do
 					case "$answer" in
 					*"path '$damaged' was modified!"* | *"path '$damaged' is not valid"* | *"$damaged\": No such file or directory"* | *": Input/output error"* | *": Structure needs cleaning"* | *": Bad message"*)
+						if [ "$repair_left" -eq 1 ]; then
+							repair_left=0
+							sudo nix-store --repair-path "$damaged" </dev/null >&2 || true
+							continue
+						fi
 						printf '%s\n' "$damaged"
 						break
 						;;
 					esac
-					if [ "$attempt" -eq 2 ]; then
+					attempts=$((attempts + 1))
+					if [ "$attempts" -eq 2 ]; then
 						printf '%s: %s\n' "$damaged" "$answer" >>"$UNCHECKED"
+						break
 					fi
 				done
 			done >"$BAD_PATHS"
@@ -231,13 +288,13 @@ if [ -s "$BAD_PATHS" ]; then
 
 		if [ -s "$ROOTS_TMP" ]; then
 			while IFS= read -r root; do
+				printf '    root: %s\n' "$root"
 				case "$root" in
 				"$USER_PROFILE"-[0-9]*-link\ *) gens_file="$USER_GENS" gen="${root#"$USER_PROFILE"-}" ;;
 				"$SYSTEM_PROFILE"-[0-9]*-link\ *) gens_file="$SYSTEM_GENS" gen="${root#"$SYSTEM_PROFILE"-}" ;;
 				*) continue ;;
 				esac
 				printf '%s\n' "${gen%%-*}" >>"$gens_file"
-				printf '    root: %s\n' "$root"
 			done <"$ROOTS_TMP"
 		elif [ "$roots_known" -eq 1 ]; then
 			warn "No roots found for $store_path"
@@ -264,7 +321,7 @@ fi
 
 log ":: System profile generations"
 # shellcheck disable=SC2024
-if sudo nix-env -p /nix/var/nix/profiles/system --list-generations >"$ALL_SYSTEM_GENS" 2>/dev/null; then
+if sudo nix-env -p "$SYSTEM_PROFILE" --list-generations >"$ALL_SYSTEM_GENS" 2>/dev/null; then
 	cat "$ALL_SYSTEM_GENS"
 else
 	warn "Failed to list system generations (sudo may be required)"
@@ -290,7 +347,7 @@ if [ -s "$USER_GENS" ]; then
 			while IFS= read -r delete_gen; do
 				[ -n "$delete_gen" ] || continue
 				if run_cmd nix-env -p "$USER_PROFILE" --delete-generations "$delete_gen"; then
-					DELETED_ANY=1
+					GC_PENDING=1
 				else
 					warn "Failed deleting user generation $delete_gen"
 					OVERALL_RC=1
@@ -318,8 +375,8 @@ if [ -s "$SYSTEM_GENS" ]; then
 		if confirm "Delete corrupted non-current system generations?"; then
 			while IFS= read -r delete_gen; do
 				[ -n "$delete_gen" ] || continue
-				if run_cmd sudo nix-env -p /nix/var/nix/profiles/system --delete-generations "$delete_gen"; then
-					DELETED_ANY=1
+				if run_cmd sudo nix-env -p "$SYSTEM_PROFILE" --delete-generations "$delete_gen"; then
+					GC_PENDING=1
 				else
 					warn "Failed deleting system generation $delete_gen"
 					OVERALL_RC=1
@@ -329,11 +386,16 @@ if [ -s "$SYSTEM_GENS" ]; then
 	fi
 fi
 
-if [ "$DELETED_ANY" -eq 1 ]; then
-	log ":: Running nix store gc"
-	if ! run_cmd sudo nix store gc; then
-		warn "nix store gc failed"
+# The first refresh leaves out a generation whose boot files were missing until
+# the repair.
+if [ "$GC_PENDING" -eq 1 ] || [ "$RUN_CLEAN$RUN_VERIFY" = 11 ]; then
+	if ! refresh_boot_menu; then
 		OVERALL_RC=1
+		if [ "$GC_PENDING" -eq 1 ]; then
+			warn "Skipping nix store gc"
+		fi
+	elif [ "$GC_PENDING" -eq 1 ]; then
+		collect_garbage
 	fi
 fi
 
