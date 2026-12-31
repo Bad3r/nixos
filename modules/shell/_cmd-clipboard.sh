@@ -31,23 +31,32 @@ ccp() {
 			printf '$ %s\n' "$_ccp_quoted"
 			"$@"
 		} 2>&1 | (
-			# Ctrl+C ends the first tee, and the handler keeps this side alive. The second
-			# tee takes what the command still prints, until another Ctrl+C.
 			# In { }, an interactive zsh would stop here after Ctrl+C.
+			# tee ignores Ctrl+C, so that it takes what the command still prints. Another
+			# Ctrl+C ends it, for a process in the background that keeps the pipe open.
 			_ccp_interrupted=false
-			trap '_ccp_interrupted=true' INT
+			trap 'if [ "$_ccp_interrupted" = true ]; then kill "$_ccp_tee" 2>/dev/null; fi; _ccp_interrupted=true' INT
+			exec 3<&0
+			tee -i "$_ccp_out" <&3 &
+			_ccp_tee=$!
+			# Ctrl+C also ends wait, while tee goes on.
+			while :; do
+				_ccp_rc=0
+				wait "$_ccp_tee" || _ccp_rc=$?
+				kill -0 "$_ccp_tee" 2>/dev/null || break
+			done
 			# A reader such as head can close the pipe early, which ends tee with 141.
-			tee "$_ccp_out" || case $? in
-			130 | 141) ;;
+			case $_ccp_rc in
+			0 | 130 | 141 | 143) ;;
 			*)
 				printf 'ccp: capture failed\n' >&2
 				exit 1
 				;;
 			esac
-			if [ "$_ccp_interrupted" = true ]; then tee -a "$_ccp_out" || :; fi
-			# The output is complete, so another Ctrl+C must not stop the copy.
+			# The output is complete, so another Ctrl+C must not stop the copy. The limit
+			# is for an X server that does not answer.
 			trap '' INT
-			xsel -ib <"$_ccp_out" >/dev/null || {
+			timeout 10 xsel -ib <"$_ccp_out" >/dev/null || {
 				printf 'ccp: clipboard write failed\n' >&2; exit 1
 			}
 		)

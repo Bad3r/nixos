@@ -40,19 +40,26 @@ cpc() {
 			"$@" 2>&1
 			printf '%s\n' "$?" >"$tmp_dir/rc"
 		) | (
-			# Ctrl+C ends the first tee, and the handler keeps this side alive. The second
-			# tee takes what the command still prints, until another Ctrl+C.
-			trap ': >|"$tmp_dir/interrupted"' INT
-			tee "$tmp_dir/out" || :
-			if [ -e "$tmp_dir/interrupted" ]; then tee -a "$tmp_dir/out" || :; fi
-			# The output is complete, so another Ctrl+C must not stop the copy.
+			# tee ignores Ctrl+C, so that it takes what the command still prints. Another
+			# Ctrl+C ends it, for a process in the background that keeps the pipe open.
+			trap 'if [ -e "$tmp_dir/interrupted" ]; then kill "$tee_pid" 2>/dev/null; fi; : >|"$tmp_dir/interrupted"' INT
+			exec 3<&0
+			tee -i "$tmp_dir/out" <&3 &
+			tee_pid=$!
+			# Ctrl+C also ends wait, while tee goes on.
+			while :; do
+				wait "$tee_pid" || :
+				kill -0 "$tee_pid" 2>/dev/null || break
+			done
+			# The output is complete, so another Ctrl+C must not stop the copy. The limit
+			# is for an X server that does not answer.
 			trap '' INT
 
 			{
 				printf '<command>%s</command>\n<output>\n' "$cmd_str"
 				cat "$tmp_dir/out"
 				printf '</output>\n'
-			} | "$_cpc_xsel" --clipboard --input
+			} | timeout 10 "$_cpc_xsel" --clipboard --input
 			local xsel_rc=$?
 			if [ "$xsel_rc" -ne 0 ]; then
 				printf 'cpc: xsel exited %s; clipboard not updated\n' \

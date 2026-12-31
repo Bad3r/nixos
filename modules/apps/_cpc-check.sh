@@ -55,7 +55,7 @@ for shell in bash zsh; do
 		rc=0
 		wait "$!" || rc=$?
 		[ "$rc" -ne 0 ] || fail 'an interrupt returned 0'
-		if grep 'file exists' shown; then fail 'another Ctrl+C prints an error'; fi
+		if grep -e 'file exists' -e 'cannot overwrite' shown; then fail 'another Ctrl+C prints an error'; fi
 		grep -qxF 'before the interrupt' "$CLIPBOARD_FILE" || fail 'an interrupt left the clipboard as it was'
 		grep -qxF 'last line' "$CLIPBOARD_FILE" || fail 'the output after an interrupt is not in the clipboard'
 	done
