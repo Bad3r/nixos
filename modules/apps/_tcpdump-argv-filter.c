@@ -1,3 +1,4 @@
+/* tcpdump.nix defines PROGRAM. */
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
