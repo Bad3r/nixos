@@ -414,8 +414,8 @@ done
 [[ $(<"$mirror/added") == $'added\r' ]] || fail 'the broken update wrote no file'
 git config --global --remove-section filter.broken
 [[ $(git -C "$mirror" stash list | wc -l) == 2 ]] || fail 'failing updates were stashed'
-[[ $(git -C "$mirror" show stash@{0}:source.txt) == 'later edit' ]] || fail 'an edit made between failing updates was lost'
-[[ $(git -C "$mirror" show stash@{1}:source.txt) == 'tracked edit' ]] || fail 'failing updates pushed out a tracked edit'
+[[ $(git -C "$mirror" show 'stash@{0}:source.txt') == 'later edit' ]] || fail 'an edit made between failing updates was lost'
+[[ $(git -C "$mirror" show 'stash@{1}:source.txt') == 'tracked edit' ]] || fail 'failing updates pushed out a tracked edit'
 [[ $(git -C "$mirror" for-each-ref 'refs/heads/git-mirror/backup-*' | wc -l) == 1 ]] || fail 'failing updates repeated the backup branch'
 sync_ok
 [[ -z $(git -C "$mirror" status --porcelain) ]] || fail 'the mirror is incomplete after failing updates'
