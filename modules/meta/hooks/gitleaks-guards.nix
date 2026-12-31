@@ -21,14 +21,16 @@
       ...
     }:
     let
-      managedConfigNames = map (n: ".gitleaks/${n}") (
-        lib.filter (lib.hasSuffix ".toml") (lib.attrNames (builtins.readDir (rootPath + "/.gitleaks")))
-      );
+      configs = lib.fileset.toSource {
+        root = rootPath + "/.gitleaks";
+        fileset = lib.fileset.fileFilter (file: file.hasExt "toml") (rootPath + "/.gitleaks");
+      };
     in
     {
       checks.hook-gitleaks-guards =
         pkgs.runCommandLocal "hook-gitleaks-guards"
           {
+            inherit configs;
             nativeBuildInputs = [
               pkgs.git
               # Recording a baseline fixture needs gitleaks directly; the hook's
@@ -48,6 +50,7 @@
             export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@invalid
             export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@invalid
 
+            hook=$(command -v hook-gitleaks)
             work="$PWD/work"
             mkdir -p "$work"
 
@@ -118,10 +121,11 @@
             # reach a --config branch or it would read as reviewed while
             # governing no scan.
             hook_selections=$(
-              grep -v '^[[:space:]]*#' ${config.packages.hook-gitleaks}/bin/hook-gitleaks \
+              grep -v '^[[:space:]]*#' "$hook" \
                 | grep -E -- '--config|_config=' || true
             )
-            for cfg in ${lib.escapeShellArgs managedConfigNames}; do
+            for cfg in "$configs"/*.toml; do
+              cfg=.gitleaks/''${cfg##*/}
               printf '%s\n' "$hook_selections" | grep -qF -- "$cfg" \
                 || fail "managed config $cfg is in the tree but never reaches a --config branch"
             done
@@ -146,7 +150,7 @@
             # [ =]+ requirement would miss it the same way the unquoted case
             # was missed above.
             hook_config_args=$(
-              grep -v '^[[:space:]]*#' ${config.packages.hook-gitleaks}/bin/hook-gitleaks \
+              grep -v '^[[:space:]]*#' "$hook" \
                 | grep -oE -- '(^|[[:space:]("])(--config[ =]+|-c[ =]*)("[^"]*"|[^[:space:];&|)]+)' \
                 | sed -E 's/^[[:space:]("]*(--config|-c)[ =]*//' | sort -u || true
             )
@@ -177,7 +181,7 @@
             # in $hook_config_values` this replaces was also subject to glob
             # expansion against the build directory's own files.
             hook_config_values=$(
-              grep -v '^[[:space:]]*#' ${config.packages.hook-gitleaks}/bin/hook-gitleaks \
+              grep -v '^[[:space:]]*#' "$hook" \
                 | grep -oE -- '[A-Za-z_]*_config=[^[:space:];&|)]+' \
                 | sed -E 's/^[A-Za-z_]*_config=//' | tr -d '"' | sort -u || true
             )
@@ -210,7 +214,7 @@
             # branch noticing, since nothing else reads this array. Widening
             # it is a deliberate edit to this check.
             hook_private=$(
-              grep -v '^[[:space:]]*#' ${config.packages.hook-gitleaks}/bin/hook-gitleaks \
+              grep -v '^[[:space:]]*#' "$hook" \
                 | grep -oE 'private_config_gitlinks[^ ]*=[^;&|]*' || true
             )
             [ "$hook_private" = "private_config_gitlinks=(secrets)" ] \
@@ -222,7 +226,7 @@
             # script names the array on exactly three lines: the assignment
             # and the changed-file and history loops that read it.
             hook_private_mentions=$(
-              grep -v '^[[:space:]]*#' ${config.packages.hook-gitleaks}/bin/hook-gitleaks \
+              grep -v '^[[:space:]]*#' "$hook" \
                 | grep -c 'private_config_gitlinks' || true
             )
             [ "$hook_private_mentions" -eq 3 ] \
@@ -237,9 +241,7 @@
             # nothing.
             write_config() {
               mkdir -p "$1/.gitleaks"
-              ${lib.concatMapStringsSep "\n              " (
-                n: "printf '%s' ${lib.escapeShellArg (builtins.readFile (rootPath + "/${n}"))} > \"$1/${n}\""
-              ) managedConfigNames}
+              install -m 644 "$configs"/*.toml "$1/.gitleaks/"
             }
 
             # A repository the hook reports clean: config committed, one ordinary
@@ -1109,7 +1111,7 @@
               || fail "transient push did not scan exactly its changed text content"
 
             echo "hook-gitleaks-guards: all history, push and changed-file fixtures passed"
-            touch $out
+            touch "$out"
           '';
     };
 }
