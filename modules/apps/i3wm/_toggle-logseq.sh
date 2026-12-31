@@ -26,10 +26,13 @@ scratchpad_marked() {
 
 if ! logseq_window_exists; then
 	notify-send "Logseq" "Starting Logseq..." || echo "notify-send failed; starting Logseq anyway" >&2
-	# Its sandbox dies with its parent, so this script must not be the parent.
-	setsid --fork logseq 9>&-
+	# Its sandbox dies with its parent, so setsid stays as the parent when this script exits.
+	setsid --fork --wait logseq 9>&- &
+	launch_pid=$!
 
 	for _ in $(seq 1 150); do
+		# A launcher that hands over to an existing instance exits with 0.
+		kill -0 "${launch_pid}" 2>/dev/null || wait "${launch_pid}" || break
 		if logseq_window_exists; then
 			break
 		fi

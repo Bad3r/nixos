@@ -110,32 +110,37 @@ local arabic_options = {
   sidescrolloff = 0,
 }
 
--- vim.wo[0][0] sets only the local value, as :setlocal does.
+-- vim.wo[0][0] sets only the local value, as :setlocal does. It belongs to one
+-- buffer in this window, and so does the state.
 local function set_arabic_view(enabled)
-  if enabled == vim.wo.rightleft then
-    return
-  end
+  local key = "arabic_view_state_" .. vim.api.nvim_get_current_buf()
+  local state = vim.w[key]
 
-  -- A split has the options of its first window, but not this state.
-  local state = not enabled and vim.w.arabic_view_state or {}
-  for name, value in pairs(arabic_options) do
-    if enabled then
-      state[name] = vim.wo[name]
+  if enabled then
+    -- A split has the options of its first window already, so it saves nothing.
+    if not state and not vim.wo.rightleft then
+      state = {}
+      for name in pairs(arabic_options) do
+        state[name] = vim.wo[name]
+      end
+      vim.w[key] = state
+    end
+    for name, value in pairs(arabic_options) do
       vim.wo[0][0][name] = value
-    elseif state[name] ~= nil then
-      vim.wo[0][0][name] = state[name]
-    else
+    end
+    vim.go.arabicshape = true
+  elseif state then
+    for name, value in pairs(state) do
+      vim.wo[0][0][name] = value
+    end
+    vim.w[key] = nil
+  elseif vim.wo.rightleft then
+    for name in pairs(arabic_options) do
       vim.cmd("setlocal " .. name .. "<")
     end
   end
 
   vim.wo[0][0].rightleft = enabled
-  if enabled then
-    vim.w.arabic_view_state = state
-    vim.go.arabicshape = true
-  else
-    vim.w.arabic_view_state = nil
-  end
 end
 
 vim.api.nvim_create_user_command("ArabicView", function(opts)

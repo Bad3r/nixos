@@ -75,8 +75,12 @@ in
           shfmt.enable = true;
           ruff-format.enable = true;
 
-          # The style is in stylua.toml, which editors read too.
-          stylua.enable = true;
+          # Editors read stylua.toml too. As settings, a new style also
+          # invalidates the cache of treefmt.
+          stylua = {
+            enable = true;
+            settings = lib.importTOML ../../stylua.toml;
+          };
 
           biome = {
             enable = true;
