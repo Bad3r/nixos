@@ -75,14 +75,8 @@ in
           shfmt.enable = true;
           ruff-format.enable = true;
 
-          stylua = {
-            enable = true;
-            settings = {
-              indent_type = "Spaces";
-              indent_width = 2;
-              column_width = 120;
-            };
-          };
+          # The style is in stylua.toml, which editors read too.
+          stylua.enable = true;
 
           biome = {
             enable = true;
