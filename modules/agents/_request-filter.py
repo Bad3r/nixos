@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Bad3r
 """mitmproxy addon that answers some requests itself and passes the rest on.
 
-_request-filter.nix puts answers.json beside it: pairs of a status and the path patterns that get it.
+_request-filter.nix puts answers.json beside it: pairs of a status and the paths that get it.
 """
 
 import json
