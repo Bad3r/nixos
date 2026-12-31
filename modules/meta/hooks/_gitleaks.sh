@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# gitleaks.nix sets is_binary_script, managed_configs and recorded_script.
+# gitleaks.nix sets git_recorder, is_binary_script, managed_configs and
+# recorded_script.
 # shellcheck disable=SC2154
 set -euo pipefail
 
@@ -390,6 +391,9 @@ fi
 #     --log-opts "--full-history --all --no-text FLAGS" \
 #     --config .gitleaks/default.toml \
 #     --report-path <gitlink>/.gitleaks-baseline.json ./<gitlink>
+# A finding in a merge of three or more parents needs a second report,
+# added to the baseline by hand: use --diff-merges=separate in FLAGS and
+# put --min-parents=3 --exclude=refs/stash in front of --full-history.
 # Matching is by fingerprint, so a raw baseline would still suppress,
 # but it commits the credential in plaintext. Dropping
 # --ignore-gitleaks-allow instead yields a baseline without the
@@ -416,32 +420,47 @@ log_flags="--diff-merges=remerge --no-textconv --no-ext-diff"
 # Scans the history of SOURCE that SCOPE, a list of revisions, selects:
 # scan_history SOURCE SCOPE FLAGS GITLEAKS-OPTIONS...
 scan_history() {
-	local source=$1 scope=$2 flags=$3 octopus
+	local source=$1 scope=$2 flags=$3 octopus result=0
 	local -a revisions
 	shift 3
-	gitleaks_git "$source" "$scope $flags" "$@" || return 1
+	gitleaks_git "$source" "$scope $flags" "$@" || result=1
 	# Remerge skips merges of three or more parents, so those are compared
 	# with each parent. git stash -u makes such commits too, which would
 	# list every file of the repository as new.
 	read -r -a revisions <<<"--min-parents=3 --exclude=refs/stash $scope"
 	octopus=$(git -C "$source" rev-list --count "${revisions[@]}") || return 1
 	[ "$octopus" -eq 0 ] ||
-		gitleaks_git "$source" "${revisions[*]} ${flags/=remerge/=separate}" "$@"
+		gitleaks_git "$source" "${revisions[*]} ${flags/=remerge/=separate}" "$@" ||
+		result=1
+	return "$result"
 }
-# gitleaks exits 0 when git log fails midway, for example on a damaged
-# object. It logs git's errors with [git] in front, and git's harmless
-# notices without.
+# gitleaks exits 0 when git log stops midway, for example on a damaged
+# object or when memory runs out. The git in git_recorder notes how it
+# ended. Git can also report an error and carry on, which gitleaks logs
+# with [git] in front, unlike git's harmless notices.
+# The status is a pipe because gitleaks can exit before the last git does:
+# cat ends when neither this function nor a recorder has it open.
 gitleaks_git() {
-	local source=$1 log_opts=$2 log result=0
+	local source=$1 log_opts=$2 temp log ended reader hold result=0
 	shift 2
-	log=$(mktemp) || return 1
-	gitleaks git "$@" --log-opts "$log_opts" "$source" 2>"$log" || result=1
-	cat "$log" >&2
-	if [[ $(<"$log") == *"[git]"* ]]; then
+	temp=$(mktemp -d) && mkfifo "$temp/status" || return 1
+	cat "$temp/status" >"$temp/ended" &
+	reader=$!
+	exec {hold}>"$temp/status"
+	log=$(
+		PATH="$git_recorder/bin:$PATH" GITLEAKS_GIT_STATUS="$temp/status" \
+			gitleaks git "$@" --log-opts "$log_opts" "$source" 2>&1
+	) || result=1
+	exec {hold}>&-
+	wait "$reader"
+	printf '%s\n' "$log" >&2
+	# Empty when the disk is full, which is refused as well.
+	ended=$(sort -u "$temp/ended")
+	if [ "$ended" != 0 ] || [[ $log == *"[git]"* ]]; then
 		echo "hook-gitleaks: git could not read all of the history of $source; refusing to report it clean (run 'git -C $source fsck' to see what is damaged)" >&2
 		result=1
 	fi
-	rm -f -- "$log"
+	rm -rf -- "$temp"
 	return "$result"
 }
 # --full-history spelled out: supplying --log-opts replaces

@@ -1139,6 +1139,29 @@ run_hook
 [ "$rc" -eq 1 ] || fail "missing object: expected exit 1, got $rc"
 printf '%s' "$hook_out" | grep -q 'git could not read all of the history of \.;' || fail "missing object: no line about the history"
 
+# Git reads the mailmap before it prints the first commit, so a pipe in its
+# place holds git log until it is killed.
+echo "hook-gitleaks-guards: a history scan that is killed is refused"
+new_repo "$work/killed"
+cd "$work/killed"
+mkfifo "$work/mailmap"
+git config mailmap.file "$work/mailmap"
+(
+	exec 9>"$work/mailmap"
+	for process in /proc/[0-9]*; do
+		if [ "$(readlink "$process/cwd")" = "$work/killed" ] &&
+			tr '\0' ' ' <"$process/cmdline" | grep -q '^[^ ]*/git .*log -p'; then
+			kill -KILL "${process#/proc/}"
+		fi
+	done
+) &
+run_hook
+# Lets the background process go on if git never read the mailmap.
+: <>"$work/mailmap"
+wait "$!"
+[ "$rc" -eq 1 ] || fail "killed scan: expected exit 1, got $rc"
+printf '%s' "$hook_out" | grep -q 'git could not read all of the history of \.;' || fail "killed scan: no line about the history"
+
 # A driver that fails makes git log stop, and gitleaks reports what it read
 # until then as clean.
 echo "hook-gitleaks-guards: a configured diff driver is not run"
