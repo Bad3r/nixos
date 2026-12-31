@@ -20,6 +20,9 @@ def lea_target(buf: bytes, off: int, va: int, prefix: bytes) -> int:
     return va + 7 + struct.unpack_from("<i", buf, off + 3)[0]
 
 
+# static_prompts routes every listed pure-static PromptSection.Content through
+# TemplateSource{}, hooks loadEmbeddedTemplate into the cave, and script_guard replaces
+# CheckScriptGuard.
 sp = m["discovered"]["static_prompts"]
 template_source_itab = int(sp["template_source_itab"], 16)
 template_source_zero = int(sp["template_source_zero"], 16)
