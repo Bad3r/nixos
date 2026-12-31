@@ -425,7 +425,7 @@ gitleaks_git() {
 	log=$(mktemp) || return 1
 	gitleaks git "$@" --log-opts "$log_opts" "$source" 2>"$log" || result=1
 	cat "$log" >&2
-	if grep -qF '[git]' "$log"; then
+	if [[ $(<"$log") == *"[git]"* ]]; then
 		echo "hook-gitleaks: git could not read all of the history of $source; refusing to report it clean (run 'git -C $source fsck' to see what is damaged)" >&2
 		result=1
 	fi
