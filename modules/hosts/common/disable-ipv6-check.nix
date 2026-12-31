@@ -69,7 +69,7 @@ in
           peer.wait_for_unit("ipv6-test-peer.service")
           # Check listening sockets via ss instead of connecting so the peer server
           # remains the sole writer to /run/peer-v6-conns.
-          peer.wait_until_succeeds("ss -ltn | grep -q '0.0.0.0:18080'")
+          peer.wait_until_succeeds("ss -ltn | grep -q '192.168.1.2:18080'")
           peer.wait_until_succeeds("ss -ltn | grep -q '\\[fd00:db8::2\\]:18080'")
 
           with subtest("kernel command line omits ipv6.disable=1 and AF_INET6 is registered"):

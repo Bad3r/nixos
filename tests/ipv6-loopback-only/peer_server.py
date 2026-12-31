@@ -42,7 +42,7 @@ v6_log = Path("/run/peer-v6-conns")
 v6_log.write_text("0\n")
 # Bind both sockets before starting threads so a tentative-address bind error
 # exits the process and triggers systemd Restart=on-failure.
-s4 = listen(socket.AF_INET, "0.0.0.0")  # noqa: S104 -- the client connects to the VLAN address.
+s4 = listen(socket.AF_INET, "192.168.1.2")
 s6 = listen(socket.AF_INET6, "fd00:db8::2")
 threads = [
     threading.Thread(target=serve_v4, args=(s4,), daemon=True),
