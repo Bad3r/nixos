@@ -11,6 +11,7 @@ mkdir -p "$test_root/bin" "$test_root/home" "$test_root/paths"
 cat >"$test_root/bin/sudo" <<EOF
 #!$(command -v bash)
 if [[ -n \${TRUST_STATUS-} && "\$*" == "nix store verify "* ]]; then exit "\$TRUST_STATUS"; fi
+if [[ "\$1" == -v ]]; then exit "\${SUDO_STATUS-0}"; fi
 if [[ -n \${ROOT_REMOTE-} ]]; then export NIX_REMOTE="\$ROOT_REMOTE"; fi
 exec "\$@"
 EOF
@@ -205,13 +206,17 @@ ln -s "$user" "$profile-3-link"
 ln -s "$profile-3-link" "$test_root/root/nix/var/nix/gcroots/auto/generation"
 cat >"$test_root/bin/nix-store" <<EOF
 #!$(command -v bash)
-if [[ "\$*" == "--verify --check-contents --repair" || "\$*" == "--verify-path $part" ]]; then
+if [[ "\$*" == "--verify --check-contents --repair "* || "\$*" == "--verify-path $part" ]]; then
 	echo 'error: pread of 6 bytes at offset 0: Input/output error' >&2
 	exit 1
 fi
 exec $(PATH=${PATH#*:} command -v nix-store) "\$@"
 EOF
 damage "$cached"
+SUDO_STATUS=1 repair 1
+if grep -Fxq "  $cached" "$test_root/output"; then fail 'a path that sudo could not repair counted as damaged'; fi
+grep -Fq "$cached: not repaired, because sudo failed" "$test_root/output" || fail 'the failed sudo was not reported'
+if grep -Fq "/system-*-link: " "$test_root/output"; then fail 'a profile without generations was reported'; fi
 repair 1
 [[ $(<"$test_root/root$cached") == cached ]] || fail 'a damaged path was not repaired after a disk error'
 if grep -Fxq "  $cached" "$test_root/output"; then fail 'a repaired path was listed after a disk error'; fi
@@ -276,9 +281,18 @@ for state in damaged healthy; do
 		echo 'nh clean all --no-gc --keep-since 14d --keep 3'
 		echo "$system/bin/switch-to-configuration boot"
 		if [[ $state == healthy ]]; then echo 'nix store gc'; fi
-		echo 'nix-store --verify --check-contents --repair'
-		echo "$system/bin/switch-to-configuration boot"
-		if [[ $state == damaged ]]; then echo 'nix store gc'; fi
+		echo 'nix-store --verify --check-contents --repair --option min-free 0'
+		if [[ $state == damaged ]]; then
+			echo "$system/bin/switch-to-configuration boot"
+			echo 'nix store gc'
+		fi
 	} | diff - <(grep -v list-generations "$test_root/sudo.log") || fail "wrong steps with $state boot files"
 done
 printf 'PASS after nh clean, the garbage collection waits for a boot menu refresh\n'
+
+damage "$boot"
+: >"$test_root/sudo.log"
+"$script" --yes --no-clean >"$test_root/output" 2>&1 </dev/null || fail 'the repair without nh clean failed'
+printf '%s\n' 'nix-store --verify --check-contents --repair --option min-free 0' "$system/bin/switch-to-configuration boot" |
+	diff - <(grep -v list-generations "$test_root/sudo.log") || fail 'wrong steps without nh clean'
+printf 'PASS a repair without nh clean refreshes the boot menu\n'

@@ -63,6 +63,7 @@ confirm() {
 # Garbage collection deletes the store paths of deleted generations, so their
 # boot entries have to go.
 refresh_boot_menu() {
+	[ -L "$SYSTEM_PROFILE" ] || return 0
 	if ! run_cmd sudo "$SYSTEM_PROFILE/bin/switch-to-configuration" boot; then
 		warn "Failed to refresh the boot menu, which may still offer deleted generations"
 		return 1
@@ -120,6 +121,7 @@ collect_garbage() {
 # anyway, so an answer that it is not valid needs no report.
 list_closure() {
 	local answer
+	[ -L "$1" ] || return 0
 	for _ in 1 2; do
 		if answer="$(nix-store -qR "$1" 2>&1)"; then
 			grep '^/nix/store/' <<<"$answer" || true
@@ -172,6 +174,7 @@ OVERALL_RC=0
 VERIFY_RC=0
 TRUST_RC=0
 DISK_ERROR=0
+REPAIRED=0
 GC_PENDING=0
 
 if [ "$RUN_CLEAN" -eq 1 ]; then
@@ -197,13 +200,17 @@ if [ "$RUN_VERIFY" -eq 1 ]; then
 	log ":: Verifying and repairing the Nix store"
 	# nix store verify only reports: its --repair applies to evaluation and builds.
 	if [ "$DRY_RUN" -eq 1 ]; then
-		run_cmd sudo nix-store --verify --check-contents --repair
+		run_cmd sudo nix-store --verify --check-contents --repair --option min-free 0
 	else
-		sudo nix-store --verify --check-contents --repair 2>&1 | tee "$VERIFY_LOG" || VERIFY_RC=$?
+		# min-free would start a garbage collection before the boot menu refresh.
+		sudo nix-store --verify --check-contents --repair --option min-free 0 2>&1 | tee "$VERIFY_LOG" || VERIFY_RC=$?
 		# A disk error names no path, and in /nix/store/.links it stops Nix before
 		# it checks or repairs any. So do both for all that the generations use.
 		if grep -qE ': (Input/output error|Structure needs cleaning|Bad message)' "$VERIFY_LOG"; then
 			DISK_ERROR=1
+			REPAIRED=1
+		elif grep -qE "path '[^']*' (was modified|disappeared)" "$VERIFY_LOG"; then
+			REPAIRED=1
 		fi
 		# Nix reports neither a failed rebuild nor its exit status, so check
 		# every path that it found damaged again.
@@ -234,7 +241,11 @@ if [ "$RUN_VERIFY" -eq 1 ]; then
 					*"path '$damaged' was modified!"* | *"path '$damaged' is not valid"* | *"$damaged\": No such file or directory"* | *": Input/output error"* | *": Structure needs cleaning"* | *": Bad message"*)
 						if [ "$repair_left" -eq 1 ]; then
 							repair_left=0
-							sudo nix-store --repair-path "$damaged" </dev/null >&2 || true
+							if ! sudo -v; then
+								printf '%s: not repaired, because sudo failed\n' "$damaged" >>"$UNCHECKED"
+								break
+							fi
+							sudo nix-store --repair-path "$damaged" --option min-free 0 </dev/null >&2 || true
 							continue
 						fi
 						printf '%s\n' "$damaged"
@@ -388,7 +399,7 @@ fi
 
 # The first refresh leaves out a generation whose boot files were missing until
 # the repair.
-if [ "$GC_PENDING" -eq 1 ] || [ "$RUN_CLEAN$RUN_VERIFY" = 11 ]; then
+if [ "$GC_PENDING" -eq 1 ] || [ "$REPAIRED" -eq 1 ]; then
 	if ! refresh_boot_menu; then
 		OVERALL_RC=1
 		if [ "$GC_PENDING" -eq 1 ]; then
