@@ -39,11 +39,15 @@ prune_artifacts() {
 		done
 }
 
+remove_tmp_trees() {
+	find "$output_root/revisions" "$output_root/linkcheck" -mindepth 1 -maxdepth 1 -type d -name '.tmp-*' -exec rm -r -- {} +
+}
+
 # Replaces an older tree of the same revision in one step, because it can be published.
+# The older one keeps the temporary name until "current" points to the new one.
 install_tree() {
 	if [ -e "$2" ]; then
 		mv --exchange -T -- "$1" "$2"
-		rm -r -- "$1"
 	else
 		mv -T -- "$1" "$2"
 	fi
@@ -119,7 +123,7 @@ mkdir -p "$output_root/revisions" "$output_root/linkcheck" "$output_root/state" 
 
 # A build gets its final name once it is complete. One that failed or was killed
 # leaves its tree behind.
-find "$output_root/revisions" "$output_root/linkcheck" -mindepth 1 -maxdepth 1 -type d -name '.tmp-*' -exec rm -r -- {} +
+remove_tmp_trees
 tmp_revision="$output_root/revisions/.tmp-$sha"
 tmp_linkcheck="$output_root/linkcheck/.tmp-$sha"
 
@@ -205,6 +209,7 @@ mv -Tf "$tmp_link" "$output_root/current"
 
 printf '%s\n' "$build_marker" >"$marker.tmp"
 mv -Tf "$marker.tmp" "$marker"
+remove_tmp_trees
 
 touch "$revision_root"
 if [ "$linkcheck" = true ]; then
