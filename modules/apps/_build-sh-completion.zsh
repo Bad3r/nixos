@@ -26,6 +26,12 @@ _build_sh_hosts() {
   if [[ -z "${flake_dir}" ]]; then
     flake_dir="."
   fi
+  # words holds the text as typed, with its quotes and tilde.
+  if [[ "${flake_dir}" == \~(|/*) ]]; then
+    flake_dir="${HOME}${(Q)flake_dir#\~}"
+  else
+    flake_dir="${(Q)flake_dir}"
+  fi
   # Absolute before it reaches Nix, as build.sh resolves -p and
   # scripts/cache-coverage.sh resolves --flake-dir. Nix reads a
   # relative value with no slash as an indirect flakeref: `-p nixos`
@@ -56,7 +62,7 @@ _build_sh_hosts() {
 }
 
 _build_sh() {
-  _arguments -s -S \
+  _arguments -S \
     '(-p --flake-dir)'{-p,--flake-dir}'[set configuration directory]:directory:_files -/' \
     '(-t --host)'{-t,--host}'[specify target hostname]:hostname:_build_sh_hosts' \
     '(-o --offline)'{-o,--offline}'[build in offline mode]' \
