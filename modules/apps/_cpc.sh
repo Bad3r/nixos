@@ -46,6 +46,8 @@ cpc() {
 			exec 3<&0
 			tee -i "$tmp_dir/out" <&3 &
 			tee_pid=$!
+			# xsel stays in the background, so it must not keep the pipe open.
+			exec 3<&-
 			# Ctrl+C also ends wait, while tee goes on.
 			while :; do
 				wait "$tee_pid" || :

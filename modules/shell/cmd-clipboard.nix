@@ -68,6 +68,8 @@ in
               exit 1
             fi
             cat >"$CLIPBOARD_FILE"
+            # The real xsel also stays in the background, without its first three files.
+            sleep 30 </dev/null >/dev/null 2>&1 &
             EOF
             chmod +x bin/xsel
 
@@ -131,7 +133,9 @@ in
             grep -qxF 'stdout-line' "$CLIPBOARD_FILE" || { echo "$shell_bin: missing stdout in clipboard" >&2; exit 1; }
             grep -qxF 'stderr-line' "$CLIPBOARD_FILE" || { echo "$shell_bin: missing stderr in clipboard" >&2; exit 1; }
 
+            SECONDS=0
             ccp seq 200000 | head -n 1 >/dev/null
+            [ "\$SECONDS" -lt 20 ] || { echo "$shell_bin: ccp hangs when its reader stops early" >&2; exit 1; }
             grep -qxF '$ seq 200000' "$CLIPBOARD_FILE" || { echo "$shell_bin: a closed reader left the clipboard as it was" >&2; exit 1; }
 
             XSEL_FAIL=1 ccp true 2>xsel-$shell_bin.err

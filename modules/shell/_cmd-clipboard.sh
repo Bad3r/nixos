@@ -39,6 +39,8 @@ ccp() {
 			exec 3<&0
 			tee -i "$_ccp_out" <&3 &
 			_ccp_tee=$!
+			# xsel stays in the background, so it must not keep the pipe open.
+			exec 3<&-
 			# Ctrl+C also ends wait, while tee goes on.
 			while :; do
 				_ccp_rc=0

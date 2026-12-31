@@ -9,6 +9,8 @@ mkdir -p "$TMPDIR"
 	printf '#!%s\n' "$BASH"
 	# shellcheck disable=SC2016
 	printf 'cat >"$CLIPBOARD_FILE"\n'
+	# The real xsel also stays in the background, without its first three files.
+	printf 'sleep 30 </dev/null >/dev/null 2>&1 &\n'
 } >xsel
 chmod +x xsel
 
@@ -28,6 +30,11 @@ for shell in bash zsh; do
 
 	printf 'set -e -o pipefail\nsource ./init.sh\ncpc true\necho reached\n' >strict.sh
 	[ "$("$shell" strict.sh)" = reached ] || fail 'cpc fails with errexit and pipefail'
+
+	printf 'source ./init.sh\ncpc seq 200000 | head -n 1\n' >closed.sh
+	SECONDS=0
+	"$shell" closed.sh >/dev/null || fail 'cpc fails when its reader stops early'
+	[ "$SECONDS" -lt 20 ] || fail 'cpc hangs when its reader stops early'
 
 	# The first command prints its last line after Ctrl+C. The second leaves a
 	# process that holds the pipe open, which takes another Ctrl+C.
