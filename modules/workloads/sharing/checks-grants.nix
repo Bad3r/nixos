@@ -337,11 +337,13 @@ in
           flows = "${flows}"
 
           # A flow's output is its log, and its working directory holds the pause file.
+          # Errors go to the journal: each line of the log counts as traffic.
           def run_logged(name, command):
               machine.succeed(
                   f"mkdir -p /run/flows/{name}",
                   f"systemd-run --unit=flow-{name} --working-directory=/run/flows/{name}"
-                  f" --property=StandardOutput=append:/run/flows/{name}.log {command}",
+                  f" --property=StandardOutput=append:/run/flows/{name}.log"
+                  f" --property=StandardError=journal {command}",
               )
 
           def flow(name, ns, role, endpoint):
