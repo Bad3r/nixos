@@ -7,7 +7,14 @@ extend-ignore-re = [
   "\"sig\": \"[0-9a-f]{8,}\"", # the same signatures in tracker golden JSON
   "(?i)@[0-9a-f]{40}",         # full commit SHAs in URLs or notes
   "sha-[0-9a-f]{8}",           # code-review eval case names (short commit SHAs)
+  "\\[Uu\\]nknown",            # patterns in modules/agents/hooks/round-report.py
+  "\\(\\?:ba\\|da\\|z\\)",     # shell names there
+  "caf(\\\\u00e9|%C3%A9)",     # encoded accents in the kagi-search tests
+  "\\bxn--[a-z0-9-]+",         # Punycode
 ]
+
+[default.extend-identifiers]
+max_connec = "max_connec" # qBittorrent preference
 
 [default.extend-words]
 # General terms
