@@ -67,7 +67,12 @@ mp.add_hook("on_preloaded", 10, function()
     return
   end
   local path = mp.get_property("path") or ""
-  local ext = (path:match("%.([^%.]+)$") or ""):lower()
+  local name = path
+  if path:find("://", 1, true) then
+    -- A URL can end in a query or a fragment. A local file name may contain ? and #.
+    name = path:gsub("[?#].*$", "")
+  end
+  local ext = (name:match("%.([^%.]+)$") or ""):lower()
   local is_image = image_extensions[ext] == true
   if mode == MODE_BLOCK_IMAGES and is_image then
     mp.msg.info("playlist_filter: Skipping Image: " .. path)
