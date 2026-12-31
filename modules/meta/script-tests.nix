@@ -181,13 +181,10 @@ let
       subjects = [ ];
       packages =
         { pkgs, ... }:
-        let
-          mkStampGuard = import ../../modules/git/_mirror-root-stamp-guard.nix;
-        in
         [
-          (import ../../modules/git/_mirror-sync-repo.nix { inherit pkgs mkStampGuard; })
+          (import ../../modules/git/_mirror-sync-repo.nix { inherit pkgs; })
           (import ../../modules/git/_firefox-docs-builder.nix {
-            inherit pkgs mkStampGuard;
+            inherit pkgs;
             inherit (pkgs) lib;
             mirrorRoot = ".";
             stampName = ".test-root-stamp";
@@ -720,12 +717,6 @@ let
             };
             mirrorRoot = ".";
             stampName = ".test-root-stamp";
-            mkStampGuard =
-              { rootRef, stampRef }:
-              ''
-                [ -n "${rootRef}" ]
-                [ -n "${stampRef}" ]
-              '';
           })
         ];
       extraInputs = _: [ ];

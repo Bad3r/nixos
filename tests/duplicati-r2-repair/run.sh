@@ -52,12 +52,11 @@ fi
 CLI
 chmod +x "$test_root/bin/duplicati-cli"
 
-# The generated producer hardcodes its CLI store path. Redirect just that call,
+# The generated producer hardcodes its CLI store path. Redirect just that path,
 # preserving its destination/database construction and runtime PATH verbatim.
-producer_call='/[^ ]*/bin/duplicati-cli "\$@" \|\| rc=\$\?'
-[[ $(grep -Ec "^$producer_call$" "$producer") == 1 ]] || fail 'producer CLI call changed'
-sed -E "s#^$producer_call\$#\"\${DUPLICATI_R2_TEST_CLI:?}\" \"\$@\" || rc=\$?#" \
-	"$producer" >"$test_root/backup.sh"
+[[ $(grep -c '^duplicati_cli=/[^ ]*/bin/duplicati-cli$' "$producer") == 1 ]] || fail 'producer CLI path changed'
+[[ $(grep -c /bin/duplicati-cli "$producer") == 1 ]] || fail 'producer calls another CLI path'
+sed "s#^duplicati_cli=.*#duplicati_cli=\${DUPLICATI_R2_TEST_CLI:?}#" "$producer" >"$test_root/backup.sh"
 
 write_env() {
 	cat >"$test_root/credentials" <<'ENV'
