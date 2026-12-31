@@ -57,12 +57,14 @@ in
             ];
           }
           ''
+            ccp_script=${ccpScript}
+
             set -euo pipefail
             shopt -s nullglob
 
             mkdir -p bin tmp
             cat >bin/xsel <<'EOF'
-            #!${pkgs.bash}/bin/bash
+            #!/usr/bin/env bash
             set -euo pipefail
             if [ "''${XSEL_FAIL:-0}" = 1 ]; then
               exit 1
@@ -74,7 +76,7 @@ in
             chmod +x bin/xsel
 
             cat >bin/emit-and-fail <<'EOF'
-            #!${pkgs.bash}/bin/bash
+            #!/usr/bin/env bash
             printf 'stdout-line\n'
             printf 'stderr-line\n' >&2
             exit 42
@@ -82,14 +84,14 @@ in
             chmod +x bin/emit-and-fail
 
             cat >bin/emit-and-wait <<'EOF'
-            #!${pkgs.bash}/bin/bash
+            #!/usr/bin/env bash
             printf 'before the interrupt\n'
             exec sleep 30
             EOF
             chmod +x bin/emit-and-wait
 
             cat >bin/emit-on-interrupt <<'EOF'
-            #!${pkgs.bash}/bin/bash
+            #!/usr/bin/env bash
             trap 'echo after the interrupt; exit 130' INT
             printf 'before the interrupt\n'
             while :; do sleep 0.1; done
@@ -99,12 +101,13 @@ in
             # The background process keeps the pipe open and ignores Ctrl+C,
             # so that it takes another one.
             cat >bin/emit-and-leave <<'EOF'
-            #!${pkgs.bash}/bin/bash
+            #!/usr/bin/env bash
             sleep 30 &
             printf 'before the interrupt\n'
             EOF
             chmod +x bin/emit-and-leave
 
+            patchShebangs bin
             export PATH="$PWD/bin:$PATH"
             export TMPDIR="$PWD/tmp"
 
@@ -119,7 +122,7 @@ in
             $extra_init
             # Zsh puts aliases into the text of a trap.
             alias rm=false
-            source ${ccpScript}
+            source $ccp_script
 
             ccp printf 'ok\n' >out-$shell_bin.txt
             rc=\$?
@@ -156,7 +159,7 @@ in
             EOF
 
               for run in emit-and-wait emit-on-interrupt emit-and-leave; do
-                printf 'source %s\nccp %s\n' ${ccpScript} "$run" >interrupt.sh
+                printf 'source %s\nccp %s\n' "$ccp_script" "$run" >interrupt.sh
                 : >"$CLIPBOARD_FILE"
                 : >interrupt.txt
                 set -m
