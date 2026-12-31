@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# round-report.nix sets roundReport and the tools on PATH.
+# round-report.nix sets roundReport, repoPathTest and the tools on PATH.
 # The payloads are data for jq and hold unexpanded code, and "done" is a reply of the agent.
 # shellcheck disable=SC1010,SC2016,SC2154
 set -euo pipefail
@@ -265,7 +265,7 @@ payload '{}' | hook round-start
 rm "$repo/u100"
 got=$(stop done)
 echo "$got" | jq -e '.systemMessage | contains("Files changed this round (1)") and contains("u100")' >/dev/null
-echo "$got" | jq -e '.reason | contains("u100") and (contains("u600") | not)' >/dev/null
+echo "$got" | jq -e '.reason | split("\n") | map(select(startswith("    "))) == ["    u100"]' >/dev/null
 stop done true >/dev/null
 rm -f "$repo"/u*
 
@@ -753,29 +753,5 @@ fi
 grep -q 'round-report round-end hook failed' agy-err
 
 # repo_path refuses paths that escape the repository root.
-python3 -c '
-import importlib.util, sys
-from pathlib import Path
-spec = importlib.util.spec_from_file_location("round_report", sys.argv[2])
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
-top = Path(sys.argv[1])
-assert mod.repo_path(top, "a/b.txt") == top / "a/b.txt"
-assert mod.repo_path(top, "nested-bad/") == top / "nested-bad"
-assert mod.repo_path(Path("/"), "a/b.txt") == Path("/a/b.txt")
-for bad in ("../escape", f"../{top.name}-evil/x", "/etc/passwd", ".", "..", ""):
-    try:
-        mod.repo_path(top, bad)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError(f"accepted {bad!r}")
-for bad in (".", "..", ""):
-    try:
-        mod.repo_path(Path("/"), bad)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError(f"root accepted {bad!r}")
-' "$repo" "$roundReport"
+REPO=$repo ROUND_REPORT=$roundReport python3 -I "$repoPathTest"
 touch "$out"

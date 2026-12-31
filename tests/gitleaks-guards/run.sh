@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# Runs as the check hook-gitleaks-guards, not through script-tests.nix:
 # gitleaks-guards.nix sets configs and puts the hook on PATH.
 # shellcheck disable=SC2154
 set -euo pipefail
@@ -394,10 +395,9 @@ lines=$(printf '%s\n' "$hook_out" | grep -c 'leaks found:' || true)
 [ "$lines" -eq 2 ] || fail "both passes: expected 2 result lines, got $lines"
 
 # Fixture 1 covers the config file being absent; nothing covered the
-# --config flag being absent. write_config emits only
-# `[extend] useDefault = true`, which behaves exactly like the
-# built-in defaults, so dropping the flag leaves every fixture above
-# green while both passes scan unreviewed.
+# --config flag being absent. The configs only add
+# allowlists that no fixture above needs, so dropping the flag leaves them
+# all green while both passes scan unreviewed.
 #
 # Without --config gitleaks reads only <source>/.gitleaks.toml, which
 # neither the repository root nor secrets/ holds, so either pass
@@ -1014,7 +1014,7 @@ echo ordinary >secrets/new-token.txt
 run_hook --changed
 expect_clean "unchanged submodule history excluded"
 
-echo "hook-gitleaks-guards: manual scans refuse incomplete push environments"
+echo "hook-gitleaks-guards: a push without a range still scans the full history"
 cd "$work/changed"
 PRE_COMMIT_REMOTE_NAME=origin run_hook --changed
 expect_finding "root push still scans committed history"
@@ -1069,6 +1069,100 @@ run_hook_range "$binary_tip" "$transient_tip"
 expect_finding "transient submodule text credential"
 printf '%s' "$hook_out" | grep -q 'scanning 1 unique changed file versions in secrets without patches' ||
 	fail "transient push did not scan exactly its changed text content"
+
+echo "hook-gitleaks-guards: a credential added while resolving a merge is reported"
+new_repo "$work/merge-leak"
+cd "$work/merge-leak"
+git switch -qc side
+echo side >file.txt
+git commit -qam side
+git switch -q main
+echo main >file.txt
+git commit -qam main
+merge_base=$(git rev-parse HEAD)
+git merge -q side >/dev/null 2>&1 && fail "merge credential: the merge did not conflict"
+printf '%s_%s\n' "$pat_prefix" "$pat_body" >file.txt
+git commit -qam "merge side"
+run_hook
+expect_finding "merge credential, full history"
+run_hook_range "$merge_base" "$(git rev-parse HEAD)"
+expect_finding "merge credential, pushed range"
+new_repo "$work/merge-leak-super"
+cd "$work/merge-leak-super"
+git -c protocol.file.allow=always submodule add -q "file://$work/merge-leak" secrets
+git commit -qm "add submodule"
+run_hook
+expect_finding "merge credential, submodule"
+
+echo "hook-gitleaks-guards: a credential added in a merge of three branches is reported"
+new_repo "$work/octopus-leak"
+cd "$work/octopus-leak"
+for side in one two; do
+	git switch -qc "$side" main
+	echo "$side" >"$side.txt"
+	git add -A
+	git commit -qm "$side"
+done
+git switch -q main
+echo main >file.txt
+git commit -qam main
+echo untracked >new.txt
+echo changed >file.txt
+git stash -qu
+run_hook
+[ "$rc" -eq 0 ] || fail "stash with untracked files: expected exit 0, got $rc"
+octopus_base=$(git rev-parse HEAD)
+git merge -q --no-commit one two >/dev/null 2>&1
+printf '%s_%s\n' "$pat_prefix" "$pat_body" >file.txt
+git commit -qam "merge both"
+[ "$(git rev-list --count --min-parents=3 HEAD)" -eq 1 ] || fail "octopus merge: no such merge in the fixture"
+run_hook
+expect_finding "octopus merge, full history"
+run_hook_range "$octopus_base" "$(git rev-parse HEAD)"
+expect_finding "octopus merge, pushed range"
+new_repo "$work/octopus-super"
+cd "$work/octopus-super"
+git -c protocol.file.allow=always submodule add -q "file://$work/octopus-leak" secrets
+git commit -qm "add submodule"
+run_hook
+expect_finding "octopus merge, submodule"
+
+echo "hook-gitleaks-guards: a history with a missing object is refused"
+new_repo "$work/missing-object"
+cd "$work/missing-object"
+echo lost >lost.txt
+git add -A
+git commit -qm "add a file"
+lost=$(git rev-parse HEAD:lost.txt)
+rm -f ".git/objects/${lost:0:2}/${lost:2}"
+run_hook
+[ "$rc" -eq 1 ] || fail "missing object: expected exit 1, got $rc"
+printf '%s' "$hook_out" | grep -q 'git could not read all of the history of \.;' || fail "missing object: no line about the history"
+
+# A driver that fails makes git log stop, and gitleaks reports what it read
+# until then as clean.
+echo "hook-gitleaks-guards: a configured diff driver is not run"
+new_repo "$work/textconv"
+cd "$work/textconv"
+echo '*.yaml diff=sopsdiffer' >.gitattributes
+printf 'token: %s_%s\n' "$pat_prefix" "$pat_body" >token.yaml
+git add -A
+git commit -qm "commit a credential"
+textconv_base=$(git rev-parse HEAD~)
+git config diff.sopsdiffer.textconv false
+run_hook
+expect_finding "diff driver, full history"
+run_hook_range "$textconv_base" "$(git rev-parse HEAD)"
+expect_finding "diff driver, pushed range"
+
+echo "hook-gitleaks-guards: a submodule whose history cannot be read is refused"
+new_repo "$work/broken-sub"
+cd "$work/broken-sub"
+git -c protocol.file.allow=always submodule add -q "file://$work/subup-clean" secrets
+git commit -qm "add submodule"
+printf '%040d\n' 1 >"$(git -C secrets rev-parse --absolute-git-dir)/refs/heads/broken"
+run_hook
+expect_refusal_after_superproject "unreadable submodule history" 'cannot read the history of secrets/'
 
 echo "hook-gitleaks-guards: all history, push and changed-file fixtures passed"
 touch "$out"

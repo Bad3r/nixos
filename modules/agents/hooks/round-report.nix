@@ -96,6 +96,7 @@ in
       checks."agents/hooks/round-report" = pkgs.runCommandLocal "agent-hook-round-report-check" {
         passthru.runtimeCheck = true;
         roundReport = ./round-report.py;
+        repoPathTest = ../../../tests/round-report/test_repo_path.py;
         nativeBuildInputs = [
           pkgs.git
           pkgs.jq

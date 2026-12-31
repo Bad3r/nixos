@@ -1,5 +1,6 @@
-# Runs the shell test suites under tests/ as flake checks. Without this nothing
-# executes them: their whole value is mutation-regression against the scripts
+# Runs the shell test suites under tests/ as flake checks, except
+# gitleaks-guards and round-report, which are checks of their own. Without
+# this nothing executes them: their whole value is mutation-regression against the scripts
 # they guard, which lapses silently on the first refactor otherwise.
 #
 # Registering here is necessary but not sufficient: `nix flake check --no-build`
