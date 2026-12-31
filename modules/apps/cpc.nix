@@ -24,6 +24,8 @@ let
       xselBin = lib.getExe' cfg.package "xsel";
 
       cpcFunction = ''
+        _cpc_xsel=${xselBin}
+
         # cpc: run a command, tee output to the terminal, and copy a tagged
         # <command>/<output> record to the X CLIPBOARD selection via xsel.
         cpc() {
@@ -68,7 +70,7 @@ let
               printf '<command>%s</command>\n<output>\n' "$cmd_str"
               cat "$tmp_dir/out"
               printf '</output>\n'
-            } | ${xselBin} --clipboard --input
+            } | "$_cpc_xsel" --clipboard --input
             local xsel_rc=$?
             if [ "$xsel_rc" -ne 0 ]; then
               printf 'cpc: xsel exited %s; clipboard not updated\n' \
