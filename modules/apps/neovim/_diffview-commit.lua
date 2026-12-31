@@ -14,9 +14,10 @@ return function()
           vim.notify("Committed", vim.log.levels.INFO)
           vim.cmd("DiffviewRefresh")
         else
-          -- Git gives some reasons, such as nothing staged, on stdout.
-          local reason = out.stderr ~= "" and out.stderr or out.stdout
-          vim.notify("git commit failed: " .. (reason or ""), vim.log.levels.ERROR)
+          -- Git gives some reasons, such as nothing staged, on stdout, and the
+          -- output of a pre-commit hook on stderr.
+          local reason = vim.trim((out.stderr or "") .. "\n" .. (out.stdout or ""))
+          vim.notify("git commit failed: " .. reason, vim.log.levels.ERROR)
         end
       end)
     )
