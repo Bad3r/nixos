@@ -1,11 +1,11 @@
 /*
   Hook: statix
 
-  Also exposed as a flake check over the whole tree. The pre-commit hook only
-  ever sees staged files, and nothing in .github/workflows/check.yml runs
-  statix, so a lint in a file nobody stages again was reachable on main
-  indefinitely. The check runs the hook's own binary rather than a second
-  invocation of its own, so CI and pre-commit cannot drift apart.
+  Also exposed as a flake check over the whole tree, because a commit runs the
+  hook on staged files only. The check covers `nix flake check`, without the dev
+  shell; check.yml also runs the hook on every file. The check runs the hook's
+  own binary rather than a second invocation of its own, so they cannot drift
+  apart.
 */
 _: {
   perSystem =

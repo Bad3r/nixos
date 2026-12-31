@@ -1,10 +1,11 @@
 /*
   Check: ShellCheck over every shell file in the tree.
 
-  The pre-commit hook only sees staged files and does not run in CI, so a
-  finding in a file nobody stages again could stay on main. The check runs the
-  hook's own binary. SC1091 can still differ: ShellCheck follows a sourced file
-  only when that file is also an argument, and the hook passes staged files.
+  A commit runs the hook on staged files only. This check covers the whole tree
+  in `nix flake check`, without the dev shell; check.yml also runs the hook on
+  every file. The check runs the hook's own binary. SC1091 can still differ at a
+  commit: ShellCheck follows a sourced file only when that file is also an
+  argument.
 */
 _: {
   perSystem =
