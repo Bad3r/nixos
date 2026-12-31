@@ -21,11 +21,27 @@ _rip_files() {
   _files -F tmp_words
 }
 
+# Sets REPLY to the path that the shell makes of a word as it was typed, with a
+# leading ~, $HOME or ${HOME}. The other variables stay as they are.
+_rip_unquote() {
+  setopt localoptions extendedglob
+  local quote=""
+  if [[ $1 == \~(|/*) ]]; then
+    REPLY="$HOME${(Q)1#\~}"
+  elif [[ $1 == (\"|)\$(HOME|\{HOME\})(|[/\"]*) ]]; then
+    [[ $1 != \"* ]] || quote='"'
+    REPLY="$quote${1#(\"|)\$(HOME|\{HOME\})}"
+    REPLY="$HOME${(Q)REPLY}"
+  else
+    REPLY="${(Q)1}"
+  fi
+}
+
 # Offers the original paths of what is in the trash, in the form that the word has so far.
 _rip_trashed() {
   setopt localoptions extendedglob
   local -a graveyard trashed typed expl
-  local value="${opt_args[--graveyard]}" directory
+  local value="${opt_args[--graveyard]}" directory REPLY
   local -i i
   # Behind --unbury, _arguments takes every word for a path.
   for (( i = 1; i < CURRENT; i++ )); do
@@ -41,25 +57,25 @@ _rip_trashed() {
     esac
   done
   if [[ -n $value ]]; then
-    value="${value/#(\~|\$HOME|\$\{HOME\})(#e)/$HOME}"
-    value="${value/#(\~|\$HOME|\$\{HOME\})\//$HOME/}"
+    _rip_unquote "$value"
     # Absolute, because the command below runs in /.
-    graveyard=( "--graveyard=${${(Q)value}:a}" )
+    graveyard=( "--graveyard=${REPLY:a}" )
   fi
   # From /, --seance lists everything. Each line is a date, a time and a path.
   trashed=( ${(f)"$(builtin cd -q / && command rip --seance $graveyard 2>/dev/null)"} )
   trashed=( ${${(M)trashed:#????-??-?? ??:??:?? /*}#* * } )
 
-  typed=( "${words[@]}" )
-  typed[CURRENT]=()
-  typed=( ${${(Q)${typed/#\~\//$HOME/}}:A} )
+  for (( i = 1; i <= ${#words}; i++ )); do
+    (( i != CURRENT )) || continue
+    _rip_unquote "${words[i]}"
+    typed+=( "${REPLY:A}" )
+  done
   trashed=( ${(u)trashed:|typed} )
 
   if [[ $PREFIX == */* ]]; then
     # The trash records resolved paths; the folder stays in the word as it was typed.
-    directory="${PREFIX%/*}/"
-    directory="${directory/#(\~|\$HOME|\$\{HOME\})\//$HOME/}"
-    directory="${${${(Q)directory}:A}%/}/"
+    _rip_unquote "${PREFIX%/*}/"
+    directory="${${REPLY:A}%/}/"
     compset -P '*/'
     trashed=( ${${(M)trashed:#${directory}*}#${directory}} )
   else
