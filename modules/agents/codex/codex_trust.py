@@ -102,6 +102,9 @@ def save_trust(home: Path, merged: dict[str, Any]) -> None:
     launcher wrote itself is not copied, so removing it from an input still
     revokes it.
     """
+    # The launcher installs config.toml before the stamp. Reading them the other way round
+    # keeps a concurrent launch from making trust that an input just revoked look like Codex's.
+    known = _last_written(home / "config.merge.sha256")
     try:
         saved = _levels(tomllib.loads((home / "config.toml").read_text(encoding="utf-8")))
     except FileNotFoundError:
@@ -110,7 +113,6 @@ def save_trust(home: Path, merged: dict[str, Any]) -> None:
         print(f"codex-wrapper: WARNING: no project trust kept: {exc}", file=sys.stderr)
         return
 
-    known = _last_written(home / "config.merge.sha256")
     inputs = _levels(merged)
     try:
         _add_trust(home / "trusted-projects.toml", saved, known, inputs)

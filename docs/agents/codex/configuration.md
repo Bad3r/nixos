@@ -84,7 +84,7 @@ The [launcher](../../../modules/agents/codex/_wrapper.nix) merges these files in
 
 When you trust a folder in Codex, it saves the entry to the generated `config.toml`.
 Before a rebuild of that file, the launcher copies new entries to `trusted-projects.toml`, so they survive a switch.
-To revoke trust, remove the entry from `trusted-projects.toml` and launch Codex again.
+To revoke trust, set the folder's `trust_level` to `"untrusted"` in `trusted-projects.toml`, adding the entry if it is missing.
 Changes to that input take effect on the next launch.
 Configuring the shell tool's environment uses `shell_environment_policy`; launch environment values affect the Codex process itself.
 

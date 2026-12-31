@@ -1,9 +1,11 @@
 # Copyright (c) 2026 Bad3r
 
 import copy
+import errno
 import json
 import os
 import subprocess
+import time
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -517,5 +519,39 @@ def check_edited_trust() -> None:
     print("Edits to the trusted projects win, and revoked trust stays revoked.")
 
 
+def check_overlapping_launches() -> None:
+    """Install another launch's result while this one is about to read config.toml."""
+    trust = TrustHome("trust-overlap")
+    trust.switch("first launch", {"/fixture/managed": "trusted"})
+    stamp = trust.home / "config.merge.sha256"
+    previous = trust.out.read_text()
+    trust.managed.unlink()
+    trust.out.unlink()
+    os.mkfifo(trust.out)
+    with subprocess.Popen(
+        ["timeout", "30", wrapper, "app-server", "--stdio"],
+        env=dict(os.environ, CODEX_HOME=str(trust.home)),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+    ) as launcher:
+        while True:
+            try:
+                # Fails until the launcher opens the pipe to read it.
+                pipe = os.open(trust.out, os.O_WRONLY | os.O_NONBLOCK)
+                break
+            except OSError as exc:
+                if exc.errno != errno.ENXIO or launcher.poll() is not None:
+                    raise
+                time.sleep(0.01)
+        stamp.write_text("0\n{}\n")
+        with os.fdopen(pipe, "w") as config_toml:
+            config_toml.write(previous)
+    require(condition=launcher.returncode == 0, message=f"overlap: {launcher.returncode}")
+    require(condition=trust.levels() == {}, message=f"overlap restored {trust.levels()!r}")
+    require(condition=trust.user.read_text() == TRUST_SEED, message="overlap saved revoked trust")
+    print("Overlapping launches do not restore revoked trust.")
+
+
 check_saved_trust()
 check_edited_trust()
+check_overlapping_launches()
