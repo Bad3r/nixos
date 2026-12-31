@@ -10,55 +10,57 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 _, repo, baseline, report, scanned = sys.argv
+HEADER = re.compile(r"([0-9a-f]{40,64}) (\d+) \d+")
 env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+
+def git(*args: str) -> subprocess.CompletedProcess[str]:
+    """Run git in the scanned repository. Lines of a file can hold any bytes."""
+    return subprocess.run(
+        ["git", "-C", repo, "-c", "core.quotePath=false", *args],
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+        env=env,
+        errors="replace",
+    )
 
 
 def origin(finding: dict[str, Any]) -> tuple[str, str, str, int] | None:
     """Return the finding as commit, file, rule and line of the history."""
     # The first folder is a commit, or index or worktree for text that is not
-    # committed yet, which blame gives a commit of zeros.
+    # committed yet, which blame gives a commit of zeros. It follows a rename
+    # that is only staged.
     found = Path(finding["File"])
     version, *parts = found.relative_to(scanned).parts
-    source = (
-        ["--contents", str(found.resolve()), "HEAD"]
-        if version in ("index", "worktree")
-        else [version]
-    )
-    line = finding["StartLine"]
-    blame = subprocess.run(
-        [
-            "git",
-            "-C",
-            repo,
-            "blame",
-            "--no-textconv",
-            "--porcelain",
-            f"-L{line},{line}",
-            *source,
-            "--",
-            str(Path(*parts)),
-        ],
-        capture_output=True,
-        check=False,
-        env=env,
-        text=True,
+    path = str(Path(*parts))
+    source = [version]
+    if version in ("index", "worktree"):
+        source = ["--contents", str(found.resolve()), "HEAD"]
+    first, last = finding["StartLine"], finding["EndLine"]
+    blame = git(
+        "blame", "--no-textconv", "--line-porcelain", f"-L{first},{last}", *source, "--", path
     )
     if blame.returncode != 0:
         # A file that no commit has, so no baseline can record it either.
         return None
-    commit, original_line = blame.stdout.split()[:2]
-    name = next(
-        text.removeprefix("filename ")
-        for text in blame.stdout.splitlines()
-        if text.startswith("filename ")
-    )
-    return commit, name, finding["RuleID"], int(original_line)
+    lines = blame.stdout.split("\n")
+    names = {line.removeprefix("filename ") for line in lines if line.startswith("filename ")}
+    added = [match.groups() for line in lines if (match := HEADER.match(line))]
+    commit, start = added[0][0], int(added[0][1])
+    # A match over several lines is the recorded one only if one commit added
+    # all of them, in this order.
+    expected = [(commit, str(start + offset)) for offset in range(last - first + 1)]
+    if added != expected or len(names) != 1:
+        return None
+    return commit, names.pop(), finding["RuleID"], start
 
 
 recorded = {

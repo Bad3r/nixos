@@ -1151,6 +1151,11 @@ echo "token: ${pat_prefix}_${pat_body/A1b2/Z9y8}" >>"old name.txt"
 run_hook --changed
 expect_finding "new credential next to a recorded one"
 git checkout -q HEAD -- "old name.txt"
+git reset -q --hard
+git mv "old name.txt" "new name.txt"
+run_hook --changed
+expect_recorded "recorded finding in a file that is renamed but not committed" 'records 1 of the 1 leaks'
+git reset -q --hard
 printf '%s_%s\n' "$pat_prefix" "$pat_body" >copy.txt
 run_hook --changed
 expect_finding "recorded credential in a new file"
@@ -1160,6 +1165,24 @@ git config diff.sopsdiffer.textconv false
 echo ordinary >>"old name.txt"
 run_hook --changed
 expect_recorded "recorded finding with a configured diff driver" 'records 1 of the 1 leaks'
+
+echo "hook-gitleaks-guards: a recorded finding over two lines counts only as a whole"
+new_repo "$work/recorded-lines"
+cd "$work/recorded-lines"
+# The byte after ordinary is not UTF-8.
+printf 'ordinary \351\napi_key = "\n%s"\n' "$pat_body" >é.txt
+git add -A
+git commit -qm "commit a credential over two lines"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+git add -A
+git commit -qm "record it"
+printf 'zero \351\n' >top
+cat top é.txt >both && mv both é.txt
+run_hook --changed
+expect_recorded "recorded finding over two lines" 'records 1 of the 1 leaks'
+sed -i "s/^$pat_body/${pat_body/A1b2/Z9y8}/" é.txt
+run_hook --changed
+expect_finding "new second line below a recorded first one"
 
 echo "hook-gitleaks-guards: a submodule push keeps its recorded findings"
 git init -q --initial-branch=main "$work/recorded-up"
