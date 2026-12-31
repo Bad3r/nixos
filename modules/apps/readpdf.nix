@@ -22,6 +22,7 @@ let
     {
       writeShellApplication,
       coreutils,
+      gawk,
       ocrmypdf,
     }:
     writeShellApplication {
@@ -29,6 +30,7 @@ let
       runtimeInputs = [
         ocrmypdf
         coreutils
+        gawk
       ];
       text = builtins.readFile ./_readpdf.sh;
     };
@@ -74,6 +76,14 @@ in
         name = "ocrmypdf";
         text = ''
           printf '%s\n' "$@" >ocrmypdf.argv
+          for arg in "$@"; do
+            case "$arg" in
+              --sidecar=/*)
+                # Pages 2, 3 and 5 of 9.
+                printf '[OCR skipped on page(s) 1]\ftwo\n\fthree\n\f[OCR skipped on page(s) 4]\ffive\n\f[OCR skipped on page(s) 6-9]' >"''${arg#--sidecar=}"
+                ;;
+            esac
+          done
         '';
       };
       subject = pkgs.callPackage readpdfPackage { ocrmypdf = ocrmypdfStub; };
@@ -105,7 +115,11 @@ in
             printf '%s\n' -q --force-ocr --sidecar=-out.txt -- -scan.pdf /dev/null | diff -u - ocrmypdf.argv
 
             "$readpdf" -p 1-2 -- -scan.pdf -out.txt
-            printf '%s\n' -q --force-ocr --pages=1-2 --sidecar=-out.txt -- -scan.pdf /dev/null | diff -u - ocrmypdf.argv
+            printf '%s\n' -q --force-ocr --pages=1-2 --sidecar= -- -scan.pdf /dev/null | diff -u - <(sed 's|^--sidecar=/.*|--sidecar=|' ocrmypdf.argv)
+
+            # Only the chosen pages, without placeholders for the others.
+            printf 'two\n\fthree\n\ffive\n' | diff -u - ./-out.txt
+            "$readpdf" -p 2,3,5 scan.pdf | diff -u ./-out.txt -
 
             "$readpdf" -o sub/out.txt scan.pdf
             [ -d sub ]

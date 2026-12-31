@@ -110,22 +110,32 @@ if [[ "$input" == "-" ]]; then
 	input="./-"
 fi
 
-page_args=()
-if [[ -n "$pages" ]]; then
-	page_args=("--pages=$pages")
-fi
-
-sidecar_arg="--sidecar=-"
 if [[ -n "$output" && "$output" != "-" ]]; then
 	mkdir -p -- "$(dirname -- "$output")"
-	sidecar_arg="--sidecar=$output"
 fi
 
-exec ocrmypdf \
-	-q \
-	--force-ocr \
-	"${page_args[@]}" \
-	"$sidecar_arg" \
-	-- \
-	"$input" \
-	/dev/null
+if [[ -z "$pages" ]]; then
+	exec ocrmypdf -q --force-ocr "--sidecar=${output:--}" -- "$input" /dev/null
+fi
+
+# OCRmyPDF writes a placeholder for the pages that --pages leaves out. A form
+# feed separates the pages.
+sidecar="$(mktemp)"
+trap 'rm -f -- "$sidecar"' EXIT
+ocrmypdf -q --force-ocr "--pages=$pages" "--sidecar=$sidecar" -- "$input" /dev/null
+
+print_pages() {
+	awk '
+		BEGIN { RS = "\f" }
+		!/^\[OCR skipped on page\(s\) [0-9]+(-[0-9]+)?\]$/ {
+			printf "%s%s", separator, $0
+			separator = RS
+		}
+	' "$sidecar"
+}
+
+if [[ -n "$output" && "$output" != "-" ]]; then
+	print_pages >"$output"
+else
+	print_pages
+fi
