@@ -1,4 +1,4 @@
-{ pkgs, mkStampGuard }:
+{ pkgs }:
 pkgs.writeShellApplication {
   name = "git-mirror-sync-repo";
   runtimeInputs = with pkgs; [
@@ -11,6 +11,12 @@ pkgs.writeShellApplication {
     python3
   ];
   text = ''
+    recover_update=${./_mirror-recover-update.py}
+    check_local_files=${./_mirror-check-local-files.py}
+
+  ''
+  + builtins.readFile ./_mirror-root-guard.sh
+  + ''
     set -eu
     spec="$1"
     max_backups="$GIT_MIRROR_MAX_BACKUPS"
@@ -141,11 +147,7 @@ pkgs.writeShellApplication {
     # volume. No mode bit can stand in for it: the tmpfiles rule this
     # replaced wrote 2775 onto the stray root it left on /, setgid
     # included, and any mkdir plus chmod g+s reproduces that.
-    ${mkStampGuard {
-      rootRef = "$GIT_MIRROR_ROOT";
-      stampRef = "$GIT_MIRROR_STAMP_NAME";
-      logPrefix = "$spec: ";
-    }}
+    require_mirror_root "$GIT_MIRROR_ROOT" "$GIT_MIRROR_STAMP_NAME" "$spec: "
 
     if [ "''${GIT_MIRROR_FIREFOX_DOCS_REPO_SPEC:-}" = "$spec" ] && [ -n "''${GIT_MIRROR_FIREFOX_DOCS_LOCK_PATH:-}" ]; then
       lock_file="$GIT_MIRROR_FIREFOX_DOCS_LOCK_PATH"
@@ -225,7 +227,7 @@ pkgs.writeShellApplication {
       # A mark of an older version names only the target.
       read -r target started_from < "$update_mark" || true
       if git -C "$dir" cat-file -e "$target^{commit}"; then
-        env -C "$dir" python3 ${./_mirror-recover-update.py} "$target" "$started_from" || { log "$spec: cannot recover an unfinished update"; exit 1; }
+        env -C "$dir" python3 "$recover_update" "$target" "$started_from" || { log "$spec: cannot recover an unfinished update"; exit 1; }
         local_sha=$(git -C "$dir" rev-parse HEAD)
       fi
     fi
@@ -234,7 +236,7 @@ pkgs.writeShellApplication {
 
     # Refuse before the stash or reset touches the worktree.
     if [ -n "$dirty" ] || [ "$local_sha" != "$remote_sha" ]; then
-      python3 ${./_mirror-check-local-files.py} "$dir" "$remote_sha" || { log "$spec: local file check failed; refusing update"; exit 1; }
+      python3 "$check_local_files" "$dir" "$remote_sha" || { log "$spec: local file check failed; refusing update"; exit 1; }
     fi
 
     if [ -n "$dirty" ]; then

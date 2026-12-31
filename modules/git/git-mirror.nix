@@ -63,21 +63,12 @@
       pythonDocsLockPath = "${pythonDocs.outputRoot}.git-mirror.lock";
       reposFile = pkgs.writeText "repos.txt" (lib.concatStringsSep "\n" cfg.repos);
 
-      # Single import site: the two docs helpers below receive this function as
-      # an argument and render it against their own variables, instead of
-      # importing this file themselves or having their variable names spelled here.
-      mirrorRootStampGuard = import ./_mirror-root-stamp-guard.nix;
-
-      syncRepoScript = import ./_mirror-sync-repo.nix {
-        inherit pkgs;
-        mkStampGuard = mirrorRootStampGuard;
-      };
+      syncRepoScript = import ./_mirror-sync-repo.nix { inherit pkgs; };
 
       firefoxDocsScript = import ./_firefox-docs-builder.nix {
         inherit lib pkgs;
         mirrorRoot = cfg.root;
         inherit (cfg) stampName;
-        mkStampGuard = mirrorRootStampGuard;
         firefoxDocs = firefoxDocs // {
           lockPath = firefoxDocsLockPath;
         };
@@ -87,7 +78,6 @@
         inherit lib pkgs;
         mirrorRoot = cfg.root;
         inherit (cfg) stampName;
-        mkStampGuard = mirrorRootStampGuard;
         pythonDocs = pythonDocs // {
           lockPath = pythonDocsLockPath;
         };
@@ -103,15 +93,32 @@
           syncRepoScript
           util-linux
         ];
-        text = ''
-          set -eu
-          umask 002
+        runtimeEnv = {
           # A run started by hand must not hold the lock at a credential prompt.
           # The empty value keeps git from the SSH_ASKPASS dialog.
-          export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=
-          export GIT_MIRROR_ROOT="${cfg.root}"
-          export GIT_MIRROR_STAMP_NAME=${lib.escapeShellArg cfg.stampName}
-          export GIT_MIRROR_MAX_BACKUPS=${toString cfg.maxBackups}
+          GIT_TERMINAL_PROMPT = 0;
+          GIT_ASKPASS = "";
+          GIT_MIRROR_ROOT = cfg.root;
+          GIT_MIRROR_STAMP_NAME = cfg.stampName;
+          GIT_MIRROR_MAX_BACKUPS = cfg.maxBackups;
+        }
+        // lib.optionalAttrs firefoxDocs.enable {
+          GIT_MIRROR_FIREFOX_DOCS_REPO_SPEC = firefoxDocs.repoSpec;
+          GIT_MIRROR_FIREFOX_DOCS_LOCK_PATH = firefoxDocsLockPath;
+        }
+        // lib.optionalAttrs pythonDocs.enable {
+          GIT_MIRROR_PYTHON_DOCS_REPO_SPEC = pythonDocs.repoSpec;
+          GIT_MIRROR_PYTHON_DOCS_LOCK_PATH = pythonDocsLockPath;
+        };
+        text = ''
+          repos_file=${reposFile}
+          jobs=${toString cfg.jobs}
+
+        ''
+        + builtins.readFile ./_mirror-root-guard.sh
+        + ''
+          set -eu
+          umask 002
 
           # Same two conditions the workers check, once, so an unusable root is
           # one line instead of one per spec. Wording matches the per-spec
@@ -124,10 +131,7 @@
             exit 1
           fi
 
-          ${mirrorRootStampGuard {
-            rootRef = "$GIT_MIRROR_ROOT";
-            stampRef = "$GIT_MIRROR_STAMP_NAME";
-          }}
+          require_mirror_root "$GIT_MIRROR_ROOT" "$GIT_MIRROR_STAMP_NAME"
 
           # A worker resumes or deletes the partial clone it finds, so runs must not overlap.
           exec 9<"$GIT_MIRROR_ROOT"
@@ -136,16 +140,8 @@
             flock 9
           fi
 
-          ${lib.optionalString firefoxDocs.enable ''
-            export GIT_MIRROR_FIREFOX_DOCS_REPO_SPEC=${lib.escapeShellArg firefoxDocs.repoSpec}
-            export GIT_MIRROR_FIREFOX_DOCS_LOCK_PATH=${lib.escapeShellArg firefoxDocsLockPath}
-          ''}
-          ${lib.optionalString pythonDocs.enable ''
-            export GIT_MIRROR_PYTHON_DOCS_REPO_SPEC=${lib.escapeShellArg pythonDocs.repoSpec}
-            export GIT_MIRROR_PYTHON_DOCS_LOCK_PATH=${lib.escapeShellArg pythonDocsLockPath}
-          ''}
-          grep -vE '^[[:space:]]*(#|$)' "${reposFile}" | \
-            parallel --line-buffer -j${toString cfg.jobs} ${syncRepoScript}/bin/git-mirror-sync-repo
+          grep -vE '^[[:space:]]*(#|$)' "$repos_file" | \
+            parallel --line-buffer -j"$jobs" git-mirror-sync-repo
         '';
       };
     in

@@ -4,7 +4,6 @@
   pythonDocs,
   mirrorRoot,
   stampName,
-  mkStampGuard,
 }:
 
 pkgs.writeShellApplication {
@@ -20,9 +19,6 @@ pkgs.writeShellApplication {
     util-linux
   ];
   text = ''
-    set -euo pipefail
-    export LC_ALL=C
-
     repo_path=${lib.escapeShellArg pythonDocs.repoPath}
     output_root=${lib.escapeShellArg pythonDocs.outputRoot}
     version_url=${lib.escapeShellArg pythonDocs.versionUrl}
@@ -30,6 +26,13 @@ pkgs.writeShellApplication {
     lock_file=${lib.escapeShellArg pythonDocs.lockPath}
     mirror_root=${lib.escapeShellArg mirrorRoot}
     stamp_name=${lib.escapeShellArg stampName}
+
+  ''
+  + builtins.readFile ./_mirror-root-guard.sh
+  + ''
+    set -euo pipefail
+    export LC_ALL=C
+
     tmp_revision=
 
     log() { printf '%s python-docs: %s\n' "$(date -Is)" "$*" >&2; }
@@ -95,13 +98,8 @@ pkgs.writeShellApplication {
 
     # The lock file sits inside the mirror root, so creating its parent here
     # would put the root back on the root filesystem whenever the volume holding
-    # it is absent. local-mirrors-root.service writes the stamp only while that
-    # volume is mounted, so the stamp is the one thing a stray root of the same
-    # name cannot have; its mode can be identical.
-    ${mkStampGuard {
-      rootRef = "$mirror_root";
-      stampRef = "$stamp_name";
-    }}
+    # it is absent.
+    require_mirror_root "$mirror_root" "$stamp_name"
 
     # Below the guard, so it can only create paths under a root the stamp
     # proves is on the mounted volume. Still needed: repoPath and outputRoot

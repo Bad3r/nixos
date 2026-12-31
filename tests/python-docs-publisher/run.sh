@@ -30,6 +30,8 @@ git -C "${repo}" add Doc
 git -C "${repo}" commit -q -m 'add Python docs fixture'
 git -C "${repo}" update-ref refs/remotes/origin/3.14 HEAD
 
+: >"${output}/.test-root-stamp"
+
 cd "${output}"
 if PYTHON_DOCS_CURL_MODE=truncated "${publisher}" >stdout.log 2>stderr.log; then
 	printf '%s\n' 'publisher accepted a truncated versions page' >&2
