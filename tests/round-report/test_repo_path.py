@@ -2,7 +2,8 @@
 # ruff: noqa: PT009, PT027 -- unittest also checks these assertions under python -O.
 """Check that repo_path in round-report.py refuses paths that escape the repository root.
 
-ROUND_REPORT is the script and REPO the repository; run.sh sets both.
+ROUND_REPORT is the script, REPO the repository and ROUND_REPORT_SCRATCH the hook's
+scratch folder; run.sh sets all three.
 """
 
 import importlib.util
