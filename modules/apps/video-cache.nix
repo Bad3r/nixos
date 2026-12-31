@@ -114,12 +114,14 @@ in
             ];
           }
           ''
+            subject=${videoCache}/bin/video-cache
+            locale_archive=${checkLocales}/lib/locale/locale-archive
+
             set -o errexit -o nounset -o pipefail
 
             export HOME="$PWD/home"
             mkdir -p "$HOME"
 
-            subject=${videoCache}/bin/video-cache
             fixture="$PWD/fixture"
             mkdir -p "$fixture/Show A/extras" "$fixture/The Office" "$fixture/clips"
 
@@ -178,7 +180,7 @@ in
             # The ordering is pinned inside the package, not just by this
             # sandbox's unset locale environment.
             (
-              export LOCALE_ARCHIVE=${checkLocales}/lib/locale/locale-archive
+              export LOCALE_ARCHIVE="$locale_archive"
               export LC_ALL=en_US.UTF-8
               if [[ "$(locale charmap)" != UTF-8 ]]; then
                 echo "en_US.UTF-8 locale is unavailable in the check environment" >&2
@@ -392,7 +394,7 @@ in
               fi
             done
             (
-              export LOCALE_ARCHIVE=${checkLocales}/lib/locale/locale-archive
+              export LOCALE_ARCHIVE="$locale_archive"
               export LC_ALL=en_US.UTF-8
               for bad_dur in '٠٨m' '²'; do
                 if duration_playlist -d "$bad_dur" \
