@@ -683,6 +683,12 @@ def plan_scope(changed_paths: Sequence[str]) -> ScopePlan:
             }
         targeted.update(checks)
 
+    # The tree-wide shell checks are added only once every path is known to be
+    # exempt, so they never count as path coverage. ShellCheck comes before the
+    # skip below, because docs/ is inert but has a script too.
+    if any(path.endswith(".sh") for path in files):
+        targeted.add(SHELLCHECK_TREE_CHECK)
+
     if not targeted:
         return {
             "mode": "skip",
@@ -691,11 +697,8 @@ def plan_scope(changed_paths: Sequence[str]) -> ScopePlan:
             "targeted_checks": [],
         }
 
-    # Added only once the mode is settled, so they never count as path coverage.
     if any(path.startswith("tests/") and path.endswith(".sh") for path in files):
         targeted.add(BUILD_TIME_SHELL_CHECK)
-    if any(path.endswith(".sh") for path in files):
-        targeted.add(SHELLCHECK_TREE_CHECK)
 
     return {
         "mode": "targeted",

@@ -3,7 +3,8 @@
 
   The pre-commit hook only sees staged files and does not run in CI, so a
   finding in a file nobody stages again could stay on main. The check runs the
-  hook's own binary, so CI and pre-commit cannot drift apart.
+  hook's own binary. SC1091 can still differ: ShellCheck follows a sourced file
+  only when that file is also an argument, and the hook passes staged files.
 */
 _: {
   perSystem =

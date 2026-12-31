@@ -216,6 +216,7 @@ class TestPlanScope(unittest.TestCase):
         """Any targeted .sh file builds shellcheck-tree, also outside tests/."""
         for changed, expected in (
             (".github/scripts/upstream-tracker.sh", True),
+            ("docs/hardware/keyboards/fc660c/firmware/flash-fc660c.sh", True),
             ("tests/secrets-guard/run.sh", True),
             ("tests/ci-check-compliance-scope/test_scope.py", False),
         ):
