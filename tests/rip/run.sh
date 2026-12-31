@@ -107,3 +107,11 @@ printf 'PASS -i is rejected outside of trashing\n'
 
 rip --help 2>/dev/null | grep -F -- --graveyard >/dev/null || fail 'the help is not on stdout'
 printf 'PASS the help can be piped\n'
+
+touch elsewhere
+rip "--graveyard=~/other-trash" elsewhere
+[[ ! -e '~' ]] || fail '--graveyard=~/ made a directory named ~'
+[[ -e $HOME/other-trash/files/elsewhere ]] || fail '--graveyard=~/ is not below the home directory'
+rip "--graveyard=~/other-trash" -u elsewhere <<<0
+[[ -e elsewhere ]] || fail 'the file was not restored from ~/other-trash'
+printf 'PASS --graveyard= accepts ~\n'
