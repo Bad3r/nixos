@@ -75,13 +75,21 @@
           pkgs.runCommandLocal "claude-code-wrapper-target-contract"
             {
               passthru.runtimeCheck = true;
-              nativeBuildInputs = [ pkgs.makeWrapper ];
+              nativeBuildInputs = [
+                pkgs.makeWrapper
+                pkgs.nodejs
+              ];
             }
             ''
+              hello=${lib.getExe pkgs.hello}
+              shell_wrapper_patch=${../../../packages/tweakcc/shell-wrapper.patch}
+              wrapper_paths=${lib.escapeShellArg (builtins.toJSON wrapperPaths)}
+              wrapper_test=${../../../tests/claude-code/wrapper-target.mjs}
+
               mkdir -p probe/bin
               # Reproduce wrapping an existing shell launcher beside its hidden
               # binary, which creates both shell hops and the collision suffix.
-              install -m 0755 ${lib.getExe pkgs.hello} probe/bin/.hello-wrapped
+              install -m 0755 "$hello" probe/bin/.hello-wrapped
               makeShellWrapper "$PWD/probe/bin/.hello-wrapped" "$PWD/probe/bin/hello" \
                 --inherit-argv0 --set CLAUDE_CODE_WRAPPER_PROBE 1
               wrapProgram "$PWD/probe/bin/hello" --set CLAUDE_CODE_WRAPPER_PROBE 1
@@ -96,128 +104,18 @@
                   exit 1
                 fi
               done
-              makeWrapper ${lib.getExe pkgs.hello} "$PWD/probe/bin/interpreter" \
+              makeWrapper "$hello" "$PWD/probe/bin/interpreter" \
                 --add-flags "$PWD/probe/bin/cli.js"
-              PATCH_FILE=${../../../packages/tweakcc/shell-wrapper.patch} \
+              PATCH_FILE="$shell_wrapper_patch" \
+                WRAPPER_PATHS="$wrapper_paths" \
                 PROBE_FILE="$PROBE_OUTER" \
                 PROBE_WRAPPED="$PROBE_INNER" \
                 PROBE_INNER="$PROBE_INNER" \
                 PROBE_TARGET="$PROBE_TARGET" \
                 PROBE_NO_ARG="$PWD/probe/bin/no-argv0" \
                 PROBE_INTERPRETER="$PWD/probe/bin/interpreter" \
-                ${lib.getExe pkgs.nodejs} --input-type=module <<'NODE'
-              import { readFileSync } from "node:fs";
-
-              const patch = readFileSync(process.env.PATCH_FILE, "utf8");
-              const wrapperPaths = ${builtins.toJSON wrapperPaths};
-              const regexLiterals = patch
-                .split("\n")
-                .flatMap((line) => {
-                  const match =
-                    line.match(/^\+\s+(\/.*\/[a-z]*)$/) ??
-                    line.match(/^\+\s+if \((\/.*\/[a-z]*)\.test\(/);
-                  return match ? [match[1]] : [];
-                });
-              const regexFromLiteral = (literal) => {
-                const closingSlash = literal.lastIndexOf("/");
-                return new RegExp(
-                  literal.slice(1, closingSlash),
-                  literal.slice(closingSlash + 1)
-                );
-              };
-              const regexes = regexLiterals.map(regexFromLiteral);
-              const pick = (label, needle) => {
-                const found = regexes.filter((regex) => regex.source.includes(needle));
-                if (found.length !== 1) {
-                  throw new Error(
-                    "shell-wrapper.patch must expose exactly one " +
-                      label +
-                      " regex, found " +
-                      found.length
-                  );
-                }
-                return found[0];
-              };
-              const shebangPattern = pick("shebang", "bash|dash");
-              const targetPattern = pick("target", "target=");
-              const execPattern = pick("exec", "exec");
-              for (const [name, path] of Object.entries(wrapperPaths)) {
-                const wrapper = readFileSync(path, "utf8");
-                if (!shebangPattern.test(wrapper.split("\n")[0])) {
-                  throw new Error(
-                    "claude-code " +
-                      name +
-                      " wrapper shebang is not classified as a shell launcher"
-                  );
-                }
-                const matches = wrapper.split("\n").flatMap((line) => {
-                  const match = line.match(targetPattern);
-                  return match ? [match[1] ?? match[2] ?? match[3]] : [];
-                });
-                if (matches.length !== 1) {
-                  throw new Error(
-                    "claude-code " +
-                      name +
-                      " wrapper must have exactly one target assignment, found " +
-                      matches.length
-                  );
-                }
-                if (!matches[0].startsWith("/")) {
-                  throw new Error(
-                    "claude-code " + name + " wrapper target is not absolute: " + matches[0]
-                  );
-                }
-              }
-              const probe = readFileSync(process.env.PROBE_FILE, "utf8");
-              if (!shebangPattern.test(probe.split("\n")[0])) {
-                throw new Error(
-                    "makeWrapper no longer emits a shebang classified as a shell launcher"
-                );
-              }
-              const execMatch = probe.match(execPattern);
-              if (!execMatch) {
-                throw new Error(
-                  "makeWrapper no longer emits the exec form consumed by shell-wrapper.patch"
-                );
-              }
-              if (execMatch[2] !== process.env.PROBE_WRAPPED) {
-                throw new Error(
-                  "makeWrapper exec target capture is " +
-                    execMatch[2] +
-                    ", expected " +
-                    process.env.PROBE_WRAPPED
-                );
-              }
-              const innerProbe = readFileSync(process.env.PROBE_INNER, "utf8");
-              if (!shebangPattern.test(innerProbe.split("\n")[0])) {
-                throw new Error(
-                  "makeWrapper --inherit-argv0 no longer emits a shell-classified wrapper"
-                );
-              }
-              const innerMatch = innerProbe.match(execPattern);
-              if (!innerMatch || innerMatch[2] !== process.env.PROBE_TARGET) {
-                throw new Error(
-                  "makeWrapper --inherit-argv0 exec form is not consumed by shell-wrapper.patch"
-                );
-              }
-              const noArgProbe = readFileSync(process.env.PROBE_NO_ARG, "utf8");
-              const noArgMatch = noArgProbe.match(execPattern);
-              if (!noArgMatch || noArgMatch[2] !== process.env.PROBE_TARGET) {
-                throw new Error(
-                  "makeShellWrapper no-argv0 exec form is not consumed by shell-wrapper.patch"
-                );
-              }
-              if (/\bexec\s+-a\b/.test(noArgProbe)) {
-                throw new Error("makeShellWrapper no-argv0 probe unexpectedly sets argv0");
-              }
-              const interpreterProbe = readFileSync(process.env.PROBE_INTERPRETER, "utf8");
-              if (execPattern.test(interpreterProbe)) {
-                throw new Error(
-                  "exec grammar resolves a generic makeWrapper interpreter wrapper"
-                );
-              }
-              NODE
-              echo "ok: Claude wrapper and shell-wrapper.patch contracts" > $out
+                node "$wrapper_test"
+              echo "ok: Claude wrapper and shell-wrapper.patch contracts" > "$out"
             '';
 
         "claude-code/launcher-env" =
@@ -263,10 +161,14 @@
             };
           in
           pkgs.runCommandLocal "claude-code-launcher-env-check" { passthru.runtimeCheck = true; } ''
-            set -euo pipefail
             claudeBin=${lib.getExe launcher.claudeWrapped}
             nixWrappedClaudeBin=${lib.getExe nixWrappedLauncher.claudeWrapped}
             bareNixWrappedBin=${lib.getExe' probePackageWrapped "claude"}
+            session_shell=${launcher.sessionEnv.CLAUDE_CODE_SHELL}
+            session_tmpdir=${lib.escapeShellArg launcher.sessionEnv.TMPDIR}
+            coreutils_bin=${pkgs.coreutils}/bin
+
+            set -euo pipefail
             assert_env() {
               local label=$1 expected=$2 actual=$3
               if [ "$actual" != "$expected" ]; then
@@ -310,13 +212,13 @@
             # With only settings.json's env, the shell still gets a session TMPDIR and,
             # after Claude restores a PATH without the shim, the rm function.
             got=$(env -i PATH="$PATH" CLAUDE_CODE_SESSION_ID=0123abcd \
-              TMPDIR=${launcher.sessionEnv.TMPDIR} \
-              ${launcher.sessionEnv.CLAUDE_CODE_SHELL} -c -l 'PATH=${pkgs.coreutils}/bin; printf "%s %s" "$TMPDIR" "$(type -t rm)"')
+              TMPDIR="$session_tmpdir" \
+              "$session_shell" -c -l 'PATH=$1; printf "%s %s" "$TMPDIR" "$(type -t rm)"' sh "$coreutils_bin")
             assert_env "settings env" "./scratch/sessions/0123abcd function" "$got"
             [ -d ./scratch/sessions/0123abcd ]
 
             # Without a session ID nothing creates the root, so the shell falls back.
-            got=$(env -i PATH="$PATH" TMPDIR=./unmounted ${launcher.sessionEnv.CLAUDE_CODE_SHELL} -c -l 'echo "$TMPDIR"')
+            got=$(env -i PATH="$PATH" TMPDIR=./unmounted "$session_shell" -c -l 'echo "$TMPDIR"')
             assert_env "missing scratch root" /tmp "$got"
 
             # Flag parsing stops at the first non-matching argument.
@@ -390,7 +292,13 @@
               nativeBuildInputs = [ pkgs.jq ];
             }
             ''
-              merge() { ${lib.getExe mergeFlags} "$1"; }
+              merge_flags=${lib.getExe mergeFlags}
+              refresh_flags=${lib.getExe refreshFlags}
+              live=${live}
+              first=${first}
+              second=${second}
+
+              merge() { "$merge_flags" "$1"; }
               check() {
                 local actual
                 actual=$(jq -cS "$1" "$HOME/.claude.json")
@@ -402,10 +310,10 @@
 
               export HOME=$PWD/live
               mkdir -p "$HOME"
-              install -m 600 ${live} "$HOME/.claude.json"
+              install -m 600 "$live" "$HOME/.claude.json"
 
               # The first refresh adds flags and overrides none.
-              merge ${first}
+              merge "$first"
               check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":1},"flaky":false,"fresh":true,"localOnly":"x"}'
               check .numStartups 7
               check '.cachedFeatureFlags == .cachedGrowthBookFeatures' true
@@ -413,12 +321,12 @@
 
               # Later refreshes apply upstream changes, and keep the account value
               # of a flag whose anonymous value did not move or was not served.
-              merge ${second}
+              merge "$second"
               check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":2},"flaky":false,"fresh":false,"localOnly":"x","nullable":null}'
               [ "$(stat -c %a "$HOME/.claude.json")" = 600 ]
 
               # A flag served again after an omission keeps its account value too.
-              merge ${first}
+              merge "$first"
               check .cachedGrowthBookFeatures '{"account":true,"config":{"limit":1},"flaky":false,"fresh":true,"localOnly":"x","nullable":null}'
 
               # Empty and non-flag answers leave both files alone.
@@ -439,7 +347,7 @@
               for bad in '{}{}' '[]' '{'; do
                 printf '%s' "$bad" >"$HOME/.claude/.nix-flag-base.json"
                 cp "$HOME/.claude/.nix-flag-base.json" bad-base.json
-                if merge ${first} 2>bad-base.err; then
+                if merge "$first" 2>bad-base.err; then
                   echo "FAIL: accepted bad base record: $bad" >&2
                   exit 1
                 fi
@@ -452,18 +360,18 @@
               # A machine without a cache takes the served flags as they are.
               export HOME=$PWD/fresh
               mkdir -p "$HOME"
-              merge ${first}
+              merge "$first"
               check .cachedGrowthBookFeatures '{"account":false,"config":{"limit":1},"flaky":true,"fresh":true}'
 
               # A native binary that no longer reads the cache switch is refused
               # before any request.
               printf '\177ELF' >old-claude
-              if ${lib.getExe refreshFlags} ./old-claude 2>refresh.err; then
+              if "$refresh_flags" ./old-claude 2>refresh.err; then
                 echo "FAIL: refresh accepted a binary without the cache switch" >&2
                 exit 1
               fi
               grep -qF 'no longer reads CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF' refresh.err
-              touch $out
+              touch "$out"
             '';
 
         "claude-code/repl-wall-clock" =
@@ -521,13 +429,17 @@
             '';
           in
           pkgs.runCommandCC "claude-code-repl-wall-clock-check" { passthru.runtimeCheck = true; } ''
-            patch() { ${lib.getExe replWallClockPatch} "$1"; }
+            repl_wall_clock_patch=${lib.getExe replWallClockPatch}
+            source_file=${source}
+            runtime_shell=${pkgs.runtimeShell}
+
+            patch() { "$repl_wall_clock_patch" "$1"; }
 
             # binary NAME DEFINE...
             binary() {
               local name=$1
               shift
-              $CC -Wl,--build-id=none "$@" ${source} -o "$name"
+              $CC -Wl,--build-id=none "$@" "$source_file" -o "$name"
             }
 
             binary claude
@@ -569,11 +481,11 @@
             refused double
             binary broken -DSTATUS=1
             refused broken
-            printf '#!%s\n' ${pkgs.runtimeShell} >script
+            printf '#!%s\n' "$runtime_shell" >script
             chmod 755 script
             refused script
             [ -z "$(find . -name '*.repl-wall-clock-*')" ]
-            touch $out
+            touch "$out"
           '';
 
         "claude-code/telemetry-gates" =
@@ -591,7 +503,10 @@
               ;
           in
           pkgs.runCommandLocal "claude-code-telemetry-gates-check" { passthru.runtimeCheck = true; } ''
-            patch() { ${lib.getExe telemetryGatesPatch} "$1"; }
+            telemetry_gates_patch=${lib.getExe telemetryGatesPatch}
+            runtime_shell=${pkgs.runtimeShell}
+
+            patch() { "$telemetry_gates_patch" "$1"; }
 
             # Every gate as 2.1.357 compiles it: the code before the changed bytes,
             # those bytes stock and patched, and the code after them.
@@ -610,7 +525,7 @@
             binary() {
               local name=$1 status=$2
               shift 2
-              printf '#!%s\nexit %s\n' ${pkgs.runtimeShell} "$status" >"$name"
+              printf '#!%s\nexit %s\n' "$runtime_shell" "$status" >"$name"
               printf '%b' "$@" >>"$name"
               chmod 755 "$name"
             }
@@ -659,7 +574,7 @@
             cp broken broken-expected
             fails 1 broken broken-expected
             [ -z "$(find . -name '*.telemetry-gates-*')" ]
-            touch $out
+            touch "$out"
           '';
 
         # Runs the real claude-code-apply-config against a fake HOME. This opts
@@ -753,8 +668,16 @@
               nativeBuildInputs = [ pkgs.jq ];
             }
             ''
+              apply_config=${lib.getExe applyConfig}
+              settings_template=${settingsTemplate}
+              claude_json_template=${claudeJsonTemplate}
+              state_template=${stateTemplate}
+              live_settings=${liveSettings}
+              live_claude_json=${liveClaudeJson}
+              previous_state=${previousState}
+
               apply() {
-                ${lib.getExe applyConfig} ${settingsTemplate} ${claudeJsonTemplate} ${stateTemplate}
+                "$apply_config" "$settings_template" "$claude_json_template" "$state_template"
               }
               check() {
                 local file=$1 query=$2 expected=$3 actual
@@ -774,9 +697,9 @@
 
               # A record from the previous switch.
               seed recorded
-              put ${liveSettings} "$HOME/.claude/settings.json"
-              put ${liveClaudeJson} "$HOME/.claude.json"
-              put ${previousState} "$HOME/.claude/.nix-managed.json"
+              put "$live_settings" "$HOME/.claude/settings.json"
+              put "$live_claude_json" "$HOME/.claude.json"
+              put "$previous_state" "$HOME/.claude/.nix-managed.json"
               apply
               s=$HOME/.claude/settings.json
               c=$HOME/.claude.json
@@ -791,7 +714,7 @@
               check "$c" '.mcpServers.ctx7' '{"type":"http","url":"https://example.invalid/mcp"}'
               check "$c" '.mcpServers | has("oldNix")' false
               check "$c" '.mcpServers.mine' '{"command":"keep-me"}'
-              cmp ${stateTemplate} "$HOME/.claude/.nix-managed.json"
+              cmp "$state_template" "$HOME/.claude/.nix-managed.json"
 
               # A second run changes nothing.
               cp "$s" settings.first
@@ -802,13 +725,13 @@
 
               # Without a record nothing is deleted, and the record is seeded.
               seed first-run
-              put ${liveSettings} "$HOME/.claude/settings.json"
-              put ${liveClaudeJson} "$HOME/.claude.json"
+              put "$live_settings" "$HOME/.claude/settings.json"
+              put "$live_claude_json" "$HOME/.claude.json"
               apply
               check "$HOME/.claude/settings.json" 'has("staleKey")' true
               check "$HOME/.claude/settings.json" '.model' '"nix-model"'
               check "$HOME/.claude.json" '.mcpServers | has("oldNix")' true
-              cmp ${stateTemplate} "$HOME/.claude/.nix-managed.json"
+              cmp "$state_template" "$HOME/.claude/.nix-managed.json"
 
               # An empty settings.json and a missing ~/.claude.json read as {}.
               seed empty
@@ -822,13 +745,13 @@
               for record in 'not json' "" '{"version":2,"settings":[],"claudeJson":[],"mcpServers":[]}'; do
                 n=$((n + 1))
                 seed "corrupt-$n"
-                put ${liveSettings} "$HOME/.claude/settings.json"
+                put "$live_settings" "$HOME/.claude/settings.json"
                 printf '%s' "$record" >"$HOME/.claude/.nix-managed.json"
                 if apply; then
                   echo "FAIL: record accepted: $record" >&2
                   exit 1
                 fi
-                cmp ${liveSettings} "$HOME/.claude/settings.json"
+                cmp "$live_settings" "$HOME/.claude/settings.json"
                 [ ! -e "$HOME/.claude.json" ]
               done
 
@@ -846,20 +769,20 @@
               for bad in '[]' '{"mcpServers":[]}'; do
                 n=$((n + 1))
                 seed "bad-claude-json-$n"
-                put ${liveSettings} "$HOME/.claude/settings.json"
-                put ${previousState} "$HOME/.claude/.nix-managed.json"
+                put "$live_settings" "$HOME/.claude/settings.json"
+                put "$previous_state" "$HOME/.claude/.nix-managed.json"
                 printf '%s' "$bad" >"$HOME/.claude.json"
                 if apply; then
                   echo "FAIL: bad ~/.claude.json accepted: $bad" >&2
                   exit 1
                 fi
-                cmp ${liveSettings} "$HOME/.claude/settings.json"
-                cmp ${previousState} "$HOME/.claude/.nix-managed.json"
+                cmp "$live_settings" "$HOME/.claude/settings.json"
+                cmp "$previous_state" "$HOME/.claude/.nix-managed.json"
                 [ "$(cat "$HOME/.claude.json")" = "$bad" ]
                 [ -z "$(find "$HOME" -name '*.nix-??????')" ]
               done
 
-              echo "ok: claude-code-apply-config contract" >$out
+              echo "ok: claude-code-apply-config contract" >"$out"
             '';
 
         "claude-code/websearch-check" =
@@ -884,6 +807,10 @@
               nativeBuildInputs = [ pkgs.makeWrapper ];
             }
             ''
+              websearch_check=${lib.getExe websearchCheck}
+              literals=(${lib.escapeShellArgs literals})
+              runtime_shell=${pkgs.runtimeShell}
+
               set -euo pipefail
               export HOME=$PWD/home
               export XDG_STATE_HOME=$PWD/state
@@ -896,7 +823,7 @@
                 shift
                 mkdir -p "$dir/bin"
                 {
-                  printf '#!%s\n' ${pkgs.runtimeShell}
+                  printf '#!%s\n' "$runtime_shell"
                   printf '# %s\n' "$@"
                   printf 'exit 0\n'
                 } >"$dir/bin/.claude-wrapped"
@@ -906,9 +833,9 @@
               }
 
               # 1. All literals in hop 2: passes and clears a stale report.
-              mk_chain chained ${lib.escapeShellArgs literals}
+              mk_chain chained "''${literals[@]}"
               echo "stale" >"$report"
-              ${lib.getExe websearchCheck} "$PWD/chained/bin/claude"
+              "$websearch_check" "$PWD/chained/bin/claude"
               if [ -e "$report" ]; then
                 echo "FAIL: chained wrapper failed or kept stale report:" >&2
                 cat "$report" >&2
@@ -916,9 +843,9 @@
               fi
 
               # 2. Missing literal in hop 2: leaves a report naming it.
-              mk_chain missing ${lib.escapeShellArgs (lib.init literals)}
-              ${lib.getExe websearchCheck} "$PWD/missing/bin/claude" 2>/dev/null
-              if [ ! -f "$report" ] || [ "$(grep -F 'no longer contains:' "$report")" != ${lib.escapeShellArg "no longer contains: ${lib.last literals}"} ]; then
+              mk_chain missing "''${literals[@]:0:2}"
+              "$websearch_check" "$PWD/missing/bin/claude" 2>/dev/null
+              if [ ! -f "$report" ] || [ "$(grep -F 'no longer contains:' "$report")" != "no longer contains: ''${literals[2]}" ]; then
                 echo "FAIL: missing literal in hop 2 was not reported as expected:" >&2
                 cat "$report" >&2 || true
                 exit 1
@@ -927,21 +854,21 @@
               # 3. Cyclic #! wrapper pair: terminates without hanging.
               mkdir -p cyclic/bin
               cat >cyclic/bin/a <<EOF
-              #!${pkgs.runtimeShell}
+              #!$runtime_shell
               # $PWD/cyclic/bin/b
-              # ${lib.escapeShellArg (builtins.elemAt literals 0)}
+              # ''${literals[0]}
               exit 0
               EOF
               cat >cyclic/bin/b <<EOF
-              #!${pkgs.runtimeShell}
+              #!$runtime_shell
               # $PWD/cyclic/bin/a
-              # ${lib.escapeShellArg (builtins.elemAt literals 1)}
-              # ${lib.escapeShellArg (builtins.elemAt literals 2)}
+              # ''${literals[1]}
+              # ''${literals[2]}
               exit 0
               EOF
               chmod 755 cyclic/bin/a cyclic/bin/b
               rm -f -- "$report"
-              timeout 10 ${lib.getExe websearchCheck} "$PWD/cyclic/bin/a"
+              timeout 10 "$websearch_check" "$PWD/cyclic/bin/a"
               if [ -e "$report" ]; then
                 echo "FAIL: cyclic wrappers failed or left a report:" >&2
                 cat "$report" >&2
@@ -949,19 +876,19 @@
               fi
 
               # 4. The user's settings.json does not reach the plugin tests.
-              mk_chain settings ${lib.escapeShellArgs literals}
-              cat >settings/bin/.claude-wrapped <<'EOF'
-              #!${pkgs.runtimeShell}
+              mk_chain settings "''${literals[@]}"
+              printf '#!%s\n' "$runtime_shell" >settings/bin/.claude-wrapped
+              cat >>settings/bin/.claude-wrapped <<'EOF'
               if [ -e "''${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" ]; then
                 echo "read the user's settings.json"
                 exit 1
               fi
               EOF
-              printf '# %s\n' ${lib.escapeShellArgs literals} >>settings/bin/.claude-wrapped
+              printf '# %s\n' "''${literals[@]}" >>settings/bin/.claude-wrapped
               mkdir -p "$HOME/.claude"
               echo '{}' >"$HOME/.claude/settings.json"
               rm -f -- "$report"
-              ${lib.getExe websearchCheck} "$PWD/settings/bin/claude"
+              "$websearch_check" "$PWD/settings/bin/claude"
               if [ -e "$report" ]; then
                 echo "FAIL: the user's settings reached the plugin tests:" >&2
                 cat "$report" >&2
