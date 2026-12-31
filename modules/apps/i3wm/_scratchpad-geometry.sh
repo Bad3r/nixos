@@ -34,7 +34,7 @@ center)
 	target_x=$((screen_x + (screen_width - target_width) / 2))
 	;;
 right | *)
-	target_x=$((screen_x + screen_width - target_width))
+	target_x=$((screen_x + screen_width - target_width - SIDE_OFFSET))
 	;;
 esac
 
