@@ -1211,6 +1211,41 @@ echo ordinary >>"old name.txt"
 run_hook --changed
 expect_recorded "recorded finding with a configured diff driver" 'records 1 of the 1 leaks'
 
+echo "hook-gitleaks-guards: a recorded finding does not cover another one on its line"
+new_repo "$work/recorded-pair"
+cd "$work/recorded-pair"
+printf '%s_%s %s_%s\n' "$pat_prefix" "$pat_body" "$pat_prefix" "${pat_body/A1b2/Z9y8}" >pair.txt
+git add -A
+git commit -qm "commit two credentials"
+record . .gitleaks/default.toml "$work/pair.json"
+[ "$(jq length "$work/pair.json")" -eq 2 ] || fail "recorded pair: expected two findings in the fixture"
+jq '.[:1]' "$work/pair.json" >.gitleaks/baseline.json
+git add -A
+git commit -qm "record one"
+echo ordinary >>pair.txt
+run_hook --changed
+expect_finding "unrecorded credential on the line of a recorded one"
+cp "$work/pair.json" .gitleaks/baseline.json
+run_hook --changed
+expect_recorded "both credentials of a line recorded" 'records 2 of the 2 leaks'
+
+echo "hook-gitleaks-guards: a replaced credential is new even when blame skips its commit"
+new_repo "$work/recorded-ignored"
+cd "$work/recorded-ignored"
+printf 'token: %s_%s\n' "$pat_prefix" "$pat_body" >token.txt
+git add -A
+git commit -qm "commit a credential"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+git add -A
+git commit -qm "record it"
+printf 'token: %s_%s\n' "$pat_prefix" "${pat_body/A1b2/Z9y8}" >token.txt
+git commit -qam "replace it"
+git rev-parse HEAD >"$work/ignored-revs"
+git config blame.ignoreRevsFile "$work/ignored-revs"
+echo ordinary >>token.txt
+run_hook --changed
+expect_finding "replaced credential in a commit that blame skips"
+
 echo "hook-gitleaks-guards: a recorded finding over two lines counts only as a whole"
 new_repo "$work/recorded-lines"
 cd "$work/recorded-lines"

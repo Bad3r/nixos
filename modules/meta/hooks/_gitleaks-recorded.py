@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +47,15 @@ def origin(finding: dict[str, Any]) -> tuple[str, str, str, int] | None:
         source = ["--contents", str(found.resolve()), "HEAD"]
     first, last = finding["StartLine"], finding["EndLine"]
     blame = git(
-        "blame", "--no-textconv", "--line-porcelain", f"-L{first},{last}", *source, "--", path
+        "blame",
+        # The user's blame.ignoreRevsFile would name an older commit.
+        "--ignore-revs-file=",
+        "--no-textconv",
+        "--line-porcelain",
+        f"-L{first},{last}",
+        *source,
+        "--",
+        path,
     )
     if blame.returncode != 0:
         # A file that no commit has, so no baseline can record it either.
@@ -63,15 +72,17 @@ def origin(finding: dict[str, Any]) -> tuple[str, str, str, int] | None:
     return commit, names.pop(), finding["RuleID"], start
 
 
-recorded = {
+recorded = Counter(
     (entry["Commit"], entry["File"], entry["RuleID"], entry["StartLine"])
     for entry in json.loads(Path(baseline).read_text(encoding="utf-8"))
-}
+)
 findings = json.loads(Path(report).read_text(encoding="utf-8"))
-new = [finding for finding in findings if origin(finding) not in recorded]
-known = len(findings) - len(new)
+# A line can hold several credentials of one rule, so each scanned file may
+# have as many findings of a kind as the baseline records, and no more.
+found = Counter((finding["File"], origin(finding)) for finding in findings)
+known = sum(count for (_file, key), count in found.items() if key and count <= recorded[key])
 print(
     f"hook-gitleaks: {baseline} records {known} of the {len(findings)} leaks found above",
     file=sys.stderr,
 )
-sys.exit(1 if new else 0)
+sys.exit(0 if known == len(findings) else 1)
