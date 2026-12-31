@@ -48,10 +48,14 @@ def _git(repo: Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
-def _make_checks_data(*extra: str) -> dict[str, dict[str, str]]:
+def _make_checks_data(*extra: str) -> dict[str, Any]:
     """Build runtimeChecks covering all mapped rule keys plus any extra names."""
     names = [*scope.RUNTIME_CHECK_RULES, *extra]
-    return {"runtimeChecks": {name: f"/nix/store/{name}.drv^out" for name in names}}
+    return {
+        "allNames": names,
+        "checks": {name: f"/nix/store/{name}.drv" for name in names},
+        "runtimeChecks": {name: f"/nix/store/{name}.drv^out" for name in names},
+    }
 
 
 class TestPlanScope(unittest.TestCase):
@@ -485,8 +489,8 @@ class TestCliAndGit(unittest.TestCase):
                 ],
             )
 
-    def test_select_full_rejects_empty_runtime_checks(self) -> None:
-        """Full mode exits non-zero when checks JSON has no runtimeChecks."""
+    def test_select_full_rejects_empty_checks(self) -> None:
+        """Full mode exits non-zero when checks JSON has no checks."""
         with tempfile.TemporaryDirectory() as tmp:
             scope_path = Path(tmp) / "scope.json"
             checks_path = Path(tmp) / "checks.json"
@@ -515,12 +519,12 @@ class TestCliAndGit(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc, 1)
-            self.assertIn("no runtimeChecks", stderr.getvalue())
+            self.assertIn("no checks", stderr.getvalue())
 
     def test_select_rejects_stale_rule_key(self) -> None:
         """Select exits non-zero when RUNTIME_CHECK_RULES names a check missing from the flake."""
         checks_data = _make_checks_data()
-        del checks_data["runtimeChecks"]["font-packages"]
+        checks_data["allNames"].remove("font-packages")
         with tempfile.TemporaryDirectory() as tmp:
             scope_path = Path(tmp) / "scope.json"
             checks_path = Path(tmp) / "checks.json"
@@ -549,6 +553,23 @@ class TestCliAndGit(unittest.TestCase):
                 )
             self.assertEqual(rc, 1)
             self.assertIn("font-packages", stderr.getvalue())
+
+    def test_select_covers_only_the_evaluated_groups(self) -> None:
+        """A mapped check that another job evaluates is neither stale nor selected."""
+        checks_data = _make_checks_data()
+        plan = scope.plan_scope(["flake.lock"])
+        everything = scope.select_installables(plan, checks_data)
+        target = checks_data["runtimeChecks"].pop("font-packages")
+        del checks_data["checks"]["font-packages"]
+        selected = scope.select_installables(plan, checks_data)
+        self.assertEqual(sorted([*selected, target]), sorted(everything))
+
+    def test_select_rejects_mapped_check_that_is_not_runtime(self) -> None:
+        """A mapped check that lost its runtime flag would silently stop running."""
+        checks_data = _make_checks_data()
+        del checks_data["runtimeChecks"]["font-packages"]
+        with self.assertRaisesRegex(ValueError, "non-runtime checks: font-packages"):
+            scope.select_installables(scope.plan_scope(["flake.lock"]), checks_data)
 
     def test_find_dead_rule_paths_checks_existence_and_kind(self) -> None:
         """Directory rules require directories and exact rules require files."""
