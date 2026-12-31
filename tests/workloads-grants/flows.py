@@ -11,6 +11,7 @@ import socketserver
 import sys
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 
 PAUSE = Path("pause")
@@ -32,11 +33,12 @@ def log(text: str) -> None:
 
 
 def send(stream: socket.socket) -> None:
-    """Keep sending lines that nobody asked for."""
-    while True:
-        if not PAUSE.exists():
-            stream.sendall(b"x\n")
-        time.sleep(0.2)
+    """Keep sending lines that nobody asked for, until the connection is cut."""
+    with suppress(OSError):
+        while True:
+            if not PAUSE.exists():
+                stream.sendall(b"x\n")
+            time.sleep(0.2)
 
 
 if role == "echo-server":
@@ -50,8 +52,11 @@ elif role in ("stream-server", "stream-client"):
         stream = socket.create_connection((host, port), timeout=2)
         stream.settimeout(None)
     threading.Thread(target=send, args=(stream,), daemon=True).start()
-    for _ in stream.makefile("rb"):
-        log("ok")
+    # The test cuts these connections, also during a switch, which fails if a
+    # unit fails meanwhile. So a cut is a normal end.
+    with suppress(OSError):
+        for _ in stream.makefile("rb"):
+            log("ok")
 elif role == "echo-client":
     lines = socket.create_connection((host, port), timeout=2).makefile("rwb")
     while True:
