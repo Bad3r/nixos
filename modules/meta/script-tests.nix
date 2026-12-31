@@ -551,7 +551,10 @@ let
       dir = ../../tests/generation-manager;
       subjects = [ ];
       packages = { config, ... }: [ config.packages.generation-manager ];
-      extraInputs = pkgs: [ pkgs.gnugrep ];
+      extraInputs = pkgs: [
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
     };
     secrets-guard = {
       dir = ../../tests/secrets-guard;

@@ -33,12 +33,13 @@ done
 planned() {
 	"$sut" "$@" | sed -n 's/.*Would execute: //p'
 }
-activate='sudo nixos-rebuild switch --rollback'
-[[ $(planned rollback) == "$activate" ]]
-[[ $(planned rollback 1) == "$activate" ]]
-# nixos-rebuild then goes one further back, to 5 and to 3.
-[[ $(planned rollback 2) == "sudo nix-env --switch-generation 8 -p $profile"$'\n'"$activate" ]]
-[[ $(planned rollback 03) == "sudo nix-env --switch-generation 5 -p $profile"$'\n'"$activate" ]]
+steps() {
+	printf '%s\n' "sudo nix-env --switch-generation $1 -p $profile" "sudo $profile/bin/switch-to-configuration switch"
+}
+[[ $(planned rollback) == "$(steps 8)" ]]
+[[ $(planned rollback 1) == "$(steps 8)" ]]
+[[ $(planned rollback 2) == "$(steps 5)" ]]
+[[ $(planned rollback 03) == "$(steps 3)" ]]
 printf 'generation-manager: rollback counts passed\n'
 
 for value in 1 yes TRUE; do

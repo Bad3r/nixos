@@ -137,11 +137,10 @@ rollback)
 		exit 1
 	fi
 	echo -e "${YELLOW}Rolling back $gens generation(s)...${NC}"
-	# Moves the profile first, so that no generation in between is activated.
-	if ((gens > 1)); then
-		execute_cmd sudo nix-env --switch-generation "${older[gens - 2]}" -p "$PROFILE"
-	fi
-	execute_cmd sudo nixos-rebuild switch --rollback
+	# nixos-rebuild --rollback goes only one back, and first tries to build itself,
+	# which fails without a nixos-config.
+	execute_cmd sudo nix-env --switch-generation "${older[gens - 1]}" -p "$PROFILE"
+	execute_cmd sudo "$PROFILE/bin/switch-to-configuration" switch
 	;;
 
 diff)
