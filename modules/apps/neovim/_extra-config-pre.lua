@@ -1,3 +1,4 @@
+-- luacheck: globals vim, ignore 212/self
 -- Configure before nixvim runs `:colorscheme dark-2026`.
 require("dark-2026").setup({
   on_highlights = function(hl, p)
@@ -57,13 +58,7 @@ package.preload["nixvim.cmdline_history_source"] = function()
 
     for index = latest, floor, -1 do
       local command = vim.fn.histget(":", index)
-      if
-        command ~= nil
-        and command ~= ""
-        and command ~= line
-        and starts_with(command, line)
-        and not seen[command]
-      then
+      if command ~= nil and command ~= "" and command ~= line and starts_with(command, line) and not seen[command] then
         seen[command] = true
         items[#items + 1] = {
           label = command,

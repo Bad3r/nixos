@@ -1,3 +1,4 @@
+-- luacheck: globals vim, read_globals OtterConfig
 -- Scratch buffer auto-naming: assign timestamped names to unnamed buffers
 -- so swap files become identifiable and recoverable after crashes.
 -- On first save, the filename is enriched with a slug from the buffer content.
@@ -10,11 +11,21 @@ vim.fn.mkdir(swap_dir, "p")
 vim.opt.directory = swap_dir .. "//"
 
 local function assign_scratch_name(buf)
-  if vim.api.nvim_buf_get_name(buf) ~= "" then return end
-  if vim.bo[buf].buftype ~= "" then return end
-  if not vim.bo[buf].modifiable then return end
-  if not vim.bo[buf].buflisted then return end
-  if vim.b[buf].scratch_named then return end
+  if vim.api.nvim_buf_get_name(buf) ~= "" then
+    return
+  end
+  if vim.bo[buf].buftype ~= "" then
+    return
+  end
+  if not vim.bo[buf].modifiable then
+    return
+  end
+  if not vim.bo[buf].buflisted then
+    return
+  end
+  if vim.b[buf].scratch_named then
+    return
+  end
 
   local stamp = os.date("%Y-%m-%d-%H%M%S")
   local rand = string.format("%04x", vim.uv.hrtime() % 0x10000)
@@ -37,14 +48,22 @@ vim.api.nvim_create_autocmd("BufEnter", {
 vim.api.nvim_create_autocmd("BufWritePost", {
   group = scratch_augroup,
   callback = function(args)
-    if not vim.b[args.buf].scratch_named then return end
-    if vim.b[args.buf].scratch_slugified then return end
+    if not vim.b[args.buf].scratch_named then
+      return
+    end
+    if vim.b[args.buf].scratch_slugified then
+      return
+    end
 
     local name = vim.api.nvim_buf_get_name(args.buf)
     -- `:w copy.txt` leaves the scratch file as it is.
-    if args.match ~= name then return end
+    if args.match ~= name then
+      return
+    end
     local basename = vim.fn.fnamemodify(name, ":t")
-    if not basename:match("^scratch%-%d%d%d%d%-%d%d%-%d%d%-%d%d%d%d%d%d%-%x%x%x%x%.md$") then return end
+    if not basename:match("^scratch%-%d%d%d%d%-%d%d%-%d%d%-%d%d%d%d%d%d%-%x%x%x%x%.md$") then
+      return
+    end
 
     local lines = vim.api.nvim_buf_get_lines(args.buf, 0, 20, false)
     local first = ""
@@ -54,26 +73,31 @@ vim.api.nvim_create_autocmd("BufWritePost", {
         break
       end
     end
-    if first == "" then return end
+    if first == "" then
+      return
+    end
 
-    local slug = first:lower()
-      :gsub("[^%w]+", "-")
-      :gsub("^-+", "")
-      :gsub("-+$", "")
-      :sub(1, 40)
-      :gsub("-+$", "")
-    if slug == "" then return end
+    local slug = first:lower():gsub("[^%w]+", "-"):gsub("^-+", ""):gsub("-+$", ""):sub(1, 40):gsub("-+$", "")
+    if slug == "" then
+      return
+    end
 
     local old_path = name
     local new_path = name:gsub("%.md$", "-" .. slug .. ".md")
-    if new_path == old_path then return end
+    if new_path == old_path then
+      return
+    end
 
     local ok = vim.uv.fs_rename(old_path, new_path)
-    if not ok then return end
+    if not ok then
+      return
+    end
     vim.api.nvim_buf_set_name(args.buf, new_path)
     vim.b[args.buf].scratch_slugified = true
     -- Vim refuses a plain :w to a file the buffer has not written under its new name.
-    vim.api.nvim_buf_call(args.buf, function() vim.cmd("silent write!") end)
+    vim.api.nvim_buf_call(args.buf, function()
+      vim.cmd("silent write!")
+    end)
   end,
 })
 
