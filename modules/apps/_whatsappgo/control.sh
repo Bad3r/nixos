@@ -7,9 +7,13 @@
 # send whose text is "-" or missing. Other commands must leave it alone: it may
 # never end, or belong to the loop that calls this script.
 reads_input() {
-	local command text=
+	local command text= file=
 	while [[ ${1:-} == -?* ]]; do
 		case $1 in
+		--)
+			shift
+			break
+			;;
 		-pretty | --pretty | *=*) shift ;;
 		*) shift 2 || return 1 ;;
 		esac
@@ -26,7 +30,14 @@ reads_input() {
 				shift
 				break
 				;;
-			-file | --file | -file=* | --file=*) return 1 ;;
+			-file=* | --file=*)
+				file=${1#*=}
+				shift
+				;;
+			-file | --file)
+				file=${2:-}
+				shift 2 || return 1
+				;;
 			-text=* | --text=*)
 				text=${1#*=}
 				shift
@@ -40,7 +51,7 @@ reads_input() {
 			esac
 		done
 		text+=$*
-		[[ -z $text || $text == - ]]
+		[[ -z $file && (-z $text || $text == -) ]]
 		;;
 	*) return 1 ;;
 	esac
