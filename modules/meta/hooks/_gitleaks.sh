@@ -448,7 +448,8 @@ gitleaks_git() {
 	temp=$(mktemp -d) && mkfifo "$temp/status" || return 1
 	# Open both ends before cat starts, so nothing waits for the other side:
 	# not this shell when cat has died, and not cat when gitleaks ends first.
-	exec {hold}<>"$temp/status" {feed}<"$temp/status"
+	exec {hold}<>"$temp/status"
+	exec {feed}<"$temp/status"
 	cat <&"$feed" >"$temp/ended" {hold}>&- &
 	reader=$!
 	exec {feed}<&-
