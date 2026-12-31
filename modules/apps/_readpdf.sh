@@ -137,12 +137,18 @@ print_pages() {
 			printf "%s%s", separator, $0
 			separator = RS
 		}
+		END {
+			if (separator == "") {
+				print "readpdf: the PDF has none of the chosen pages" >"/dev/stderr"
+				exit 1
+			}
+		}
 	' "$sidecar"
 }
 
 # Without a last form feed, awk leaves out a blank last page. A failure after the
 # OCR leaves complete text, which is printed as without --pages.
-if [[ -s "$sidecar" ]]; then
+if ((status == 0)) || [[ -s "$sidecar" ]]; then
 	printf '\f' >>"$sidecar"
 	if [[ -n "$output" && "$output" != "-" ]]; then
 		print_pages >"$output"

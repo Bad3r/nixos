@@ -80,7 +80,7 @@ in
             case "$arg" in
               --sidecar=/*)
                 # Pages 2, 3, 5 and the blank 9 of 9.
-                printf '[OCR skipped on page(s) 1]\ftwo\n\fthree\n\f[OCR skipped on page(s) 4]\ffive\n\f[OCR skipped on page(s) 6-8]\f' >"''${arg#--sidecar=}"
+                printf '%b' "''${OCR_TEXT-[OCR skipped on page(s) 1]\ftwo\n\fthree\n\f[OCR skipped on page(s) 4]\ffive\n\f[OCR skipped on page(s) 6-8]\f}" >"''${arg#--sidecar=}"
                 ;;
             esac
           done
@@ -127,6 +127,12 @@ in
             OCR_STATUS=4 "$readpdf" -p 2,3,5,9 scan.pdf late.txt || status=$?
             [ "$status" = 4 ]
             diff -u ./-out.txt late.txt
+
+            # A blank page replaces old text, a missing page is an error.
+            echo old > blank.txt
+            OCR_TEXT= "$readpdf" -p 1 scan.pdf blank.txt
+            [ ! -s blank.txt ]
+            if OCR_TEXT='[OCR skipped on page(s) 1-3]' "$readpdf" -p 99 scan.pdf; then exit 1; fi
 
             echo pdf > source.pdf
             if "$readpdf" -p 1 source.pdf ./source.pdf; then exit 1; fi
