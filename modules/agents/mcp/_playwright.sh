@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # mcp.nix sets the shell options, npx and package.
 # shellcheck disable=SC2154
+
 browser_executable=""
 browser_flag=""
 

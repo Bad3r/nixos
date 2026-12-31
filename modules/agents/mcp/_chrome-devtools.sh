@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # mcp.nix sets the shell options, npx and package.
 # shellcheck disable=SC2154
+
 export CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS=1
 export CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS=1
 export NPM_CONFIG_UPDATE_NOTIFIER=false
@@ -23,7 +24,7 @@ done
 
 if [ -z "$browser_executable" ]; then
 	echo "chrome-devtools MCP: no supported browser in PATH (google-chrome-stable, google-chrome, chromium, chromium-browser)." >&2
-	echo "chrome-devtools MCP: install one of those browsers or use --browserUrl/--wsEndpoint to attach to an existing debug session." >&2
+	echo "chrome-devtools MCP: install one of those browsers." >&2
 	exit 1
 fi
 

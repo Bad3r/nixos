@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # scratch-dir.nix sets scratch, harness and owner_home.
 # shellcheck disable=SC2154
+
 sessions="$scratch/sessions"
 
 # Sandboxed agents can replace these, and the globs below would follow a link.

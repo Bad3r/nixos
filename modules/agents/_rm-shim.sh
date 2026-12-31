@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # _rm-shim.nix sets the shell options, rip, realpath and the array keep.
 # shellcheck disable=SC2154
+
 force=0
 verbose=0
 one_file_system=0

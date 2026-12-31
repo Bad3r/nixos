@@ -441,25 +441,18 @@ let
                   geckodriver.finalPackage or geckodriver.package
                 else
                   throw "Agent MCP server '${name}' needs the geckodriver app row on";
-              wrapper = pkgs.writeShellScriptBin "firefox-mcp-wrapper" ''
-                set -euo pipefail
+              wrapper = pkgs.writeShellScriptBin "firefox-mcp-wrapper" (
+                ''
+                  set -euo pipefail
 
-                # The privileged, prefs, and bidi modules need this in Firefox's own environment.
-                export MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1
-                export MOZ_CRASHREPORTER_DISABLE=1
-                export SE_AVOID_STATS=true
-                export DO_NOT_TRACK=1
-                export NPM_CONFIG_UPDATE_NOTIFIER=false
+                  npx=${lib.getExe' pkgs.nodejs "npx"}
+                  package=${lib.escapeShellArg meta.package}
+                  geckodriver=${lib.makeBinPath [ driver ]}
+                  browser=${browser}
 
-                # The server searches PATH for geckodriver before it downloads a binary.
-                export PATH=${lib.makeBinPath [ driver ]}:"$PATH"
-
-                exec ${lib.getExe' pkgs.nodejs "npx"} \
-                  -y \
-                  ${meta.package} \
-                  "--firefox-path=${browser}" \
-                  "$@"
-              '';
+                ''
+                + builtins.readFile ./mcp/_firefox.sh
+              );
             in
             {
               command = "${wrapper}/bin/firefox-mcp-wrapper";
