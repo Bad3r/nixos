@@ -21,7 +21,7 @@ writeShellApplication {
     gnugrep
   ];
 
-  text = /* bash */ builtins.readFile ./video-cache.sh;
+  text = builtins.readFile ./video-cache.sh;
 
   meta = {
     description = "Build and maintain a cache of video file durations";
