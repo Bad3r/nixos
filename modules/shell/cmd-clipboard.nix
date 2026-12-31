@@ -86,6 +86,14 @@ in
             EOF
             chmod +x bin/emit-and-wait
 
+            # The background process keeps the pipe open and ignores Ctrl+C.
+            cat >bin/emit-and-leave <<'EOF'
+            #!${pkgs.bash}/bin/bash
+            sleep 30 &
+            printf 'before the interrupt\n'
+            EOF
+            chmod +x bin/emit-and-leave
+
             export PATH="$PWD/bin:$PATH"
             export TMPDIR="$PWD/tmp"
 
@@ -134,20 +142,25 @@ in
             [ "\$rc" -eq 1 ] || exit 1
             EOF
 
-              # Ctrl+C reaches the whole process group.
-              printf 'source %s\nccp emit-and-wait\n' ${ccpScript} >interrupt.sh
-              set -m
-              "$shell_bin" interrupt.sh >interrupt-$shell_bin.txt &
-              set +m
-              for _ in $(seq 100); do
-                if grep -q 'before the interrupt' interrupt-$shell_bin.txt; then break; fi
-                sleep 0.1
+              for run in emit-and-wait emit-and-leave; do
+                printf 'source %s\nccp %s\n' ${ccpScript} "$run" >interrupt.sh
+                : >"$CLIPBOARD_FILE"
+                set -m
+                "$shell_bin" interrupt.sh >interrupt.txt &
+                set +m
+                for _ in $(seq 100); do
+                  if grep -q 'before the interrupt' interrupt.txt; then break; fi
+                  sleep 0.1
+                done
+                # Ctrl+C reaches the whole process group.
+                kill -INT -- "-$!"
+                rc=0
+                SECONDS=0
+                wait "$!" || rc=$?
+                [ "$SECONDS" -lt 20 ] || { echo "$shell_bin: an interrupt did not end $run" >&2; exit 1; }
+                [ "$rc" -eq 130 ] || [ "$run" = emit-and-leave ] || { echo "$shell_bin: expected 130 after an interrupt, got $rc" >&2; exit 1; }
+                grep -qxF 'before the interrupt' "$CLIPBOARD_FILE" || { echo "$shell_bin: an interrupt of $run left the clipboard as it was" >&2; exit 1; }
               done
-              kill -INT -- "-$!"
-              rc=0
-              wait "$!" || rc=$?
-              [ "$rc" -eq 130 ] || { echo "$shell_bin: expected 130 after an interrupt, got $rc" >&2; exit 1; }
-              grep -qxF 'before the interrupt' "$CLIPBOARD_FILE" || { echo "$shell_bin: an interrupt left the clipboard as it was" >&2; exit 1; }
 
               leftovers=("$TMPDIR"/ccp.*)
               [ "''${#leftovers[@]}" -eq 0 ] || {
