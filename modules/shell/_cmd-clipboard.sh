@@ -30,14 +30,21 @@ ccp() {
 			if [ "$_ccp_had_pipefail" = false ]; then set +o pipefail; fi
 			printf '$ %s\n' "$_ccp_quoted"
 			"$@"
-		} 2>&1 | {
+		} 2>&1 | (
+			# Ctrl+C ends tee, and the handler keeps this side alive to copy the output.
+			# In { }, an interactive zsh would stop here after Ctrl+C.
+			trap : INT
 			# A reader such as head can close the pipe early, which ends tee with 141.
-			tee "$_ccp_out" || [ "$?" -eq 141 ] || {
-				printf 'ccp: capture failed\n' >&2; exit 1
-			}
+			tee "$_ccp_out" || case $? in
+			130 | 141) ;;
+			*)
+				printf 'ccp: capture failed\n' >&2
+				exit 1
+				;;
+			esac
 			xsel -ib <"$_ccp_out" >/dev/null || {
 				printf 'ccp: clipboard write failed\n' >&2; exit 1
 			}
-		}
+		)
 	)
 }
