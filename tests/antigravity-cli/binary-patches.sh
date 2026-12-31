@@ -30,8 +30,7 @@ expected=$(jq '[.edits[] | . as $e | [range(0; $e.orig | length; 2) | select($e.
 actual=$(cmp -l "$unpatched_elf" "$patched_elf" | wc -l || true)
 [ "$actual" -eq "$expected" ] || fail "$actual bytes differ, manifest edits change $expected"
 
-# static_prompts routes every listed pure-static PromptSection.Content through
-# TemplateSource{}, hooks loadEmbeddedTemplate into the cave, and script_guard replaces CheckScriptGuard.
+# The Python checks read these fixed names, not paths from arguments.
 mkdir check check-overrides
 ln -s "$manifest" check/manifest.json
 ln -s "$unpatched_elf" check/unpatched
