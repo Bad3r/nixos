@@ -46,6 +46,10 @@ def origin(finding: dict[str, Any]) -> tuple[str, str, str, int] | None:
     if version in ("index", "worktree"):
         source = ["--contents", str(found.resolve()), "HEAD"]
     first, last = finding["StartLine"], finding["EndLine"]
+    if finding["EndColumn"] == 0:
+        # gitleaks sets no end for a match over several lines that reaches the
+        # end of a file without a final newline, and repeats the first line.
+        last = found.read_bytes().count(b"\n") + 1
     blame = git(
         "blame",
         # The user's blame.ignoreRevsFile would name an older commit.
