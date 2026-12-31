@@ -173,9 +173,22 @@ down)
 	rm -f -- "$aborted"
 	;;
 bisync)
+	# Wait for rclone to finish when systemd stops the unit. Without the trap this
+	# script ends first, and systemd then sends the signal that kills rclone.
+	trap : TERM
 	if [ "$resync" -eq 1 ]; then
 		echo "proton-drive-sync: building bisync baseline (--resync; local side wins conflicts)" >&2
+		# --recover would let the next run continue an interrupted resync from
+		# the listings before it, and delete what it had not restored yet.
+		rm -f -- "$marker"
 		rclone bisync "$local_path" "$remote" --resync "${bisync_common[@]}" "${bisync_force[@]}" "${common[@]}" "${extra[@]}"
+		# --recover goes back to the -old listings. rclone writes them at the
+		# next sync only, and until then they are missing or older than the resync.
+		for listing in "$state_dir"/bisync/*.lst; do
+			if [ -e "$listing" ]; then
+				cp -- "$listing" "$listing-old"
+			fi
+		done
 		touch "$marker"
 		rm -f -- "$aborted"
 	elif [ ! -e "$marker" ]; then

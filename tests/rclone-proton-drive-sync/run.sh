@@ -173,6 +173,20 @@ PROTON_DRIVE_DIRECTION=down PROTON_DRIVE_STUB_EXIT=0 "$sync" || rc=$?
 [ "$(marker_count 'initialized-*')" -eq 3 ] ||
 	fail "a refused down run must leave every baseline marker in place"
 
+# An interrupted --resync leaves the listings from before it, and a later run
+# would delete what the resync had not restored yet.
+mkdir -p "$state/bisync"
+echo new >"$state/bisync/x.lst"
+echo old >"$state/bisync/x.lst-old"
+rc=0
+PROTON_DRIVE_STUB_EXIT=5 "$sync" --resync || rc=$?
+[ "$rc" -eq 5 ] || fail "an interrupted --resync must fail the run"
+[ "$(marker_count 'initialized-*')" -eq 2 ] || fail "an interrupted --resync must clear the baseline marker"
+grep -qxF old "$state/bisync/x.lst-old" || fail "an interrupted --resync must not replace the backup listings"
+PROTON_DRIVE_STUB_EXIT=0 "$sync" --resync
+[ "$(marker_count 'initialized-*')" -eq 3 ] || fail "a completed --resync must write the marker again"
+grep -qxF new "$state/bisync/x.lst-old" || fail "a completed --resync must replace the backup listings"
+
 # Every flag any invocation above actually passed must be one
 # extraArgs cannot replace, or one deliberately left tunable.
 # Reading the recorded argv rather than a hand-kept list is what

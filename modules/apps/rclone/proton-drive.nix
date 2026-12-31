@@ -367,11 +367,12 @@ _: {
             Arguments that override a safety flag, the sync mode, or the state
             the tuple key does not cover (`--config`, `--conflict-loser`,
             `--conflict-resolve`, `--create-empty-src-dirs`, `--dry-run`,
-            `--force`, `--ignore-errors`, `--max-delete`,
-            `--protondrive-enable-caching`, `--resilient`, `--resync`,
-            `--resync-mode`, `--workdir`): each defeats the deletion cap, the
+            `--force`, `--ignore-errors`, `--max-delete`, `--max-lock`,
+            `--protondrive-enable-caching`, `--recover`, `--resilient`,
+            `--resync`, `--resync-mode`, `--workdir`): each defeats the deletion cap, the
             withholding of deletes from an errored run, the bisync safety
             checks, the conflict winner, the retry the unit relies on, the
+            release of a lock that a killed run left behind, the
             caching-off the Beta backend requires, the mirroring of empty
             directories, or the correspondence between the tuple marker and the
             account and listings it stands for. `--transfers`, `--checkers` and
