@@ -23,6 +23,10 @@ Two kinds of finding stay `important` however unlikely the trigger is:
 - An interrupted or failed step that leaves state behind which breaks later
   runs until someone repairs it by hand.
 
+Report as a `nit` when a change adds more than 15 lines of another language
+inside a Nix string, except in a VM test. In a change that only moves such code
+to its own file, mark a bug that was already there as pre-existing.
+
 Before you finish, check what the change relies on against the rest of the
 repository. For each path, service, domain, option or setting that it adds or
 depends on, search for other modules, docs and comments that mention the same
