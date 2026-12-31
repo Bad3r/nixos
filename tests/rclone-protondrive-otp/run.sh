@@ -31,15 +31,26 @@ fail() {
 	exit 1
 }
 
-# Home Manager defines run for its activation scripts; nothing here
-# exercises its dry-run behaviour, so pass the command through.
-run_activation_keeping_config() {
-	rc=0
+# Runs an activation entry as Home Manager does, with errexit on and a run
+# that executes or, for a dry run, prints. Nothing here may use || or if on
+# the subshell: Bash would then ignore errexit inside it.
+activate() {
+	local entry=$1 prefix=${2:-}
+	set +e
 	(
-		run() { "$@"; }
-		. "$activation"
-	) >"$check_root/stdout" 2>"$check_root/stderr" || rc=$?
+		set -e
+		run() {
+			if [ -n "$prefix" ]; then echo "$prefix $*"; else "$@"; fi
+		}
+		. "$entry"
+	) >"$check_root/stdout" 2>"$check_root/stderr"
+	rc=$?
+	set -e
 	printf '%s' "$rc"
+}
+
+run_activation_keeping_config() {
+	activate "$activation"
 }
 
 run_activation() {
@@ -50,41 +61,21 @@ run_activation() {
 # Home Manager's run echoes instead of executing under --dry-run,
 # so anything the entry writes outside run survives a dry run.
 run_dry_activation() {
-	rc=0
-	(
-		run() { echo "DRY: $*"; }
-		. "$activation"
-	) >"$check_root/stdout" 2>"$check_root/stderr" || rc=$?
-	printf '%s' "$rc"
+	activate "$activation" DRY:
 }
 
 run_no_otp_activation() {
 	rm -rf -- "$check_root/config"
-	rc=0
-	(
-		run() { "$@"; }
-		. "$no_otp_activation"
-	) >"$check_root/stdout" 2>"$check_root/stderr" || rc=$?
-	printf '%s' "$rc"
+	activate "$no_otp_activation"
 }
 
 run_mailbox_activation() {
 	rm -rf -- "$check_root/config"
-	rc=0
-	(
-		run() { "$@"; }
-		. "$mailbox_activation"
-	) >"$check_root/stdout" 2>"$check_root/stderr" || rc=$?
-	printf '%s' "$rc"
+	activate "$mailbox_activation"
 }
 
 run_sops_activation_keeping_config() {
-	rc=0
-	(
-		run() { "$@"; }
-		. "$sops_activation"
-	) >"$check_root/stdout" 2>"$check_root/stderr" || rc=$?
-	printf '%s' "$rc"
+	activate "$sops_activation"
 }
 
 run_sops_activation() {
