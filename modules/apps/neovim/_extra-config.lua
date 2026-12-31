@@ -102,13 +102,39 @@ vim.api.nvim_create_autocmd("BufWritePost", {
 })
 
 -- Window-local Arabic viewing helpers for mixed RTL/LTR content.
+local arabic_options = {
+  wrap = true,
+  linebreak = true,
+  breakindent = true,
+  rightleftcmd = "search",
+  sidescrolloff = 0,
+}
+
+-- vim.wo[0][0] sets only the local value, as :setlocal does.
 local function set_arabic_view(enabled)
+  if enabled == vim.wo.rightleft then
+    return
+  end
+
+  -- A split has the options of its first window, but not this state.
+  local state = not enabled and vim.w.arabic_view_state or {}
+  for name, value in pairs(arabic_options) do
+    if enabled then
+      state[name] = vim.wo[name]
+      vim.wo[0][0][name] = value
+    elseif state[name] ~= nil then
+      vim.wo[0][0][name] = state[name]
+    else
+      vim.cmd("setlocal " .. name .. "<")
+    end
+  end
+
+  vim.wo[0][0].rightleft = enabled
   if enabled then
+    vim.w.arabic_view_state = state
     vim.go.arabicshape = true
-    vim.cmd("setlocal rightleft rightleftcmd=search wrap linebreak breakindent sidescrolloff=0")
   else
-    -- `option<` goes back to the global value.
-    vim.cmd("setlocal norightleft rightleftcmd< wrap< linebreak< breakindent< sidescrolloff<")
+    vim.w.arabic_view_state = nil
   end
 end
 
