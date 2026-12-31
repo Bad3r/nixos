@@ -68,7 +68,7 @@ if [[ ! -f "$file" ]]; then
 fi
 
 # Determine editor (respect $EDITOR, fallback to nvim)
-editor="${EDITOR:-nvim}"
+read -ra editor <<<"${EDITOR:-nvim}"
 
 # Open in editor at line (most editors support +N syntax)
-exec "$editor" "+$line" "$file"
+exec "${editor[@]}" "+$line" "$file"
