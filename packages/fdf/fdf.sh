@@ -13,7 +13,7 @@ printf -v SEARCH_DIR '%q' "$SEARCH_DIR"
 # Ripgrep command template for fzf reload
 # {q} is replaced by fzf with the current query
 # NUL separates the fields, because a path can hold a colon
-RG_PREFIX="rg --column --line-number --no-heading --color=always --smart-case --field-match-separator '\\x00'"
+RG_PREFIX="rg --with-filename --column --line-number --no-heading --color=always --smart-case --field-match-separator '\\x00'"
 
 # Run fzf in live-reload mode; mapfile keeps the NULs that a variable drops
 mapfile -d "" -t selected < <(
