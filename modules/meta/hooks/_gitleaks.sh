@@ -372,11 +372,14 @@ fi
 # metadata in a public one. Inside the submodule it is also reviewed
 # in the repository whose history it describes, and only present when
 # the submodule is checked out, which is already the pass's guard.
-# Record a new entry with the same flags this hook uses:
+# Record a new entry with the same flags this hook uses, where FLAGS is
+# the value of log_flags below:
 #   gitleaks git --no-banner --redact --ignore-gitleaks-allow \
+#     --log-opts "--full-history --all FLAGS" \
 #     --config .gitleaks/default.toml \
 #     --report-path .gitleaks/baseline.json .
 #   gitleaks git --no-banner --redact --ignore-gitleaks-allow \
+#     --log-opts "--full-history --all --no-text FLAGS" \
 #     --config .gitleaks/secrets.toml \
 #     --report-path secrets/.gitleaks-baseline.json ./secrets
 # Any gitlink outside private_config_gitlinks is scanned with
@@ -384,6 +387,7 @@ fi
 # .gitleaks/secrets.toml suppresses the KV note the default pass
 # reports, and the resulting baseline would lack that fingerprint.
 #   gitleaks git --no-banner --redact --ignore-gitleaks-allow \
+#     --log-opts "--full-history --all --no-text FLAGS" \
 #     --config .gitleaks/default.toml \
 #     --report-path <gitlink>/.gitleaks-baseline.json ./<gitlink>
 # Matching is by fingerprint, so a raw baseline would still suppress,
@@ -405,7 +409,41 @@ git_args=("${common[@]}" --config ".gitleaks/default.toml")
 # merge itself changed. The other two keep a configured diff driver,
 # such as the sops one .gitattributes names, from running: when it fails,
 # git log stops and gitleaks still exits 0.
+# A credential in a conflicted file is found, but gitleaks can report it
+# under the name b/FILE or without its commit: remerge prints a line about
+# the conflict that the diff parser does not know.
 log_flags="--diff-merges=remerge --no-textconv --no-ext-diff"
+# Scans the history of SOURCE that SCOPE, a list of revisions, selects:
+# scan_history SOURCE SCOPE FLAGS GITLEAKS-OPTIONS...
+scan_history() {
+	local source=$1 scope=$2 flags=$3 octopus
+	local -a revisions
+	shift 3
+	gitleaks_git "$source" "$scope $flags" "$@" || return 1
+	# Remerge skips merges of three or more parents, so those are compared
+	# with each parent. git stash -u makes such commits too, which would
+	# list every file of the repository as new.
+	read -r -a revisions <<<"--min-parents=3 --exclude=refs/stash $scope"
+	octopus=$(git -C "$source" rev-list --count "${revisions[@]}") || return 1
+	[ "$octopus" -eq 0 ] ||
+		gitleaks_git "$source" "${revisions[*]} ${flags/=remerge/=separate}" "$@"
+}
+# gitleaks exits 0 when git log fails midway, for example on a damaged
+# object. It logs git's errors with [git] in front, and git's harmless
+# notices without.
+gitleaks_git() {
+	local source=$1 log_opts=$2 log result=0
+	shift 2
+	log=$(mktemp) || return 1
+	gitleaks git "$@" --log-opts "$log_opts" "$source" 2>"$log" || result=1
+	cat "$log" >&2
+	if grep -qF '[git]' "$log"; then
+		echo "hook-gitleaks: git could not read all of the history of $source; refusing to report it clean (run 'git -C $source fsck' to see what is damaged)" >&2
+		result=1
+	fi
+	rm -f -- "$log"
+	return "$result"
+}
 # --full-history spelled out: supplying --log-opts replaces
 # gitleaks' whole default argument list, `--full-history --all`
 # included, rather than appending to it.
@@ -414,10 +452,10 @@ if [ -n "$range_to" ]; then
 	# a scoped pass prints the same "no leaks found" as one that read
 	# every commit, and here that verdict covers only what this push
 	# adds.
-	git_args+=(--log-opts "--full-history $log_flags $push_scope")
+	super_scope="--full-history $push_scope"
 	echo "hook-gitleaks: superproject pass scoped to --full-history $push_scope, the commits this push can publish; the full history is swept by check.yml's format-and-gitleaks" >&2
 else
-	git_args+=(--log-opts "--full-history --all $log_flags")
+	super_scope="--full-history --all"
 fi
 if [ -f ".gitleaks/baseline.json" ]; then
 	git_args+=(--baseline-path ".gitleaks/baseline.json")
@@ -434,7 +472,7 @@ fi
 	unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
 		GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
 		GIT_INDEX_FILE
-	gitleaks git "${git_args[@]}" .
+	scan_history . "$super_scope" "$log_flags" "${git_args[@]}"
 ) || status=1
 
 # Submodule history: the superproject pass sees only the gitlink, so
@@ -591,7 +629,6 @@ for sm in "${submodules[@]}"; do
 				scan_files "$sm" "$sm/.gitleaks-baseline.json" "$snapshot/files" "${sub_args[@]}" || exit 1
 				exit 0
 			fi
-			sub_args+=(--log-opts "--full-history --all --no-text $log_flags")
 			# Built after the history guard above rather than before it, for
 			# the reason the superproject's announcement moved below its own
 			# guards: a shallow gitlink can still carry a committed
@@ -608,7 +645,7 @@ for sm in "${submodules[@]}"; do
 			# gitlink named e.g. "-v" would parse as a flag, leave the
 			# command with no source, and silently rescan the superproject
 			# this pass already covers instead of $sm.
-			gitleaks git "${sub_args[@]}" "./$sm"
+			scan_history "./$sm" "--full-history --all" "--no-text $log_flags" "${sub_args[@]}"
 		) || status=1
 	else
 		# Say so rather than let a partial run read as full coverage: the
