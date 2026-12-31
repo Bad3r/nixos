@@ -71,6 +71,7 @@ CODEX_CONFIG_INPUTS = (
 RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "agents/hooks/antigravity-notify": (
         "modules/agents/hooks/antigravity-notify.nix",
+        "tests/antigravity-notify/",
         "modules/agents/_notify.jq",
         "modules/agents/hooks.nix",
     ),
@@ -81,6 +82,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "agents/hooks/round-report": (
         "modules/agents/hooks/round-report.nix",
+        "tests/round-report/",
         "modules/agents/hooks/round-report.py",
         "modules/agents/hooks.nix",
         "modules/agents/scratch-dir.nix",
@@ -165,16 +167,24 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/kagi-search.nix",
         "modules/apps/browser-fetch.nix",
     ),
-    "apps/markitdown-formats": ("modules/apps/markitdown.nix",),
+    "apps/markitdown-formats": ("modules/apps/markitdown.nix", "tests/markitdown/"),
     "apps/qbittorrent-webui-add-dialog": (
         "modules/apps/qbittorrent-webui.nix",
         "modules/apps/_qbittorrent-webui.sh",
+        "tests/qbittorrent-webui/",
     ),
     "apps/readpdf": ("modules/apps/readpdf.nix", "modules/apps/_readpdf.sh"),
-    "apps/rclone-proton-drive-sync": ("modules/apps/rclone/",),
-    "apps/rclone-protondrive-otp": ("modules/apps/rclone/",),
+    "apps/rclone-proton-drive-sync": (
+        "modules/apps/rclone/",
+        "tests/rclone-proton-drive-sync/",
+    ),
+    "apps/rclone-protondrive-otp": (
+        "modules/apps/rclone/",
+        "tests/rclone-protondrive-otp/",
+    ),
     "apps/video-cache-tree-order": (
         "modules/apps/video-cache.nix",
+        "tests/video-cache/",
         "packages/video-cache/",
     ),
     "apps/warp-devices": (
@@ -183,16 +193,19 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "browsers/darkreader-palette-refresh": (
         "modules/browsers/",
+        "tests/darkreader-palette-refresh/",
         "modules/stylix/",
     ),
     "claude-code/activation-merge": (
         "modules/agents/claude-code/",
+        "tests/claude-code/activation-merge.sh",
         "modules/agents/_plugins.nix",
         "modules/agents/mcp.nix",
         "modules/agents/hooks/",
     ),
     "claude-code/launcher-env": (
         "modules/agents/claude-code/",
+        "tests/claude-code/launcher-env.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
@@ -207,6 +220,8 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/wrapper-target-contract": (
         "modules/agents/claude-code/",
+        "tests/claude-code/wrapper-target.mjs",
+        "tests/claude-code/wrapper-target.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
@@ -247,23 +262,28 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "portal-gnome-keyring-interface-parity": (
         "modules/hosts/common/checks.nix",
+        "tests/portal-interface-parity/",
         "modules/hosts/common/gsettings.nix",
         "modules/hosts/common/gnome-keyring.nix",
     ),
     "portal-gtk-interface-parity": (
         "modules/hosts/common/checks.nix",
+        "tests/portal-interface-parity/",
         "modules/hosts/common/gsettings.nix",
     ),
     "portal-gtk-policy-parity": (
         "modules/hosts/common/checks.nix",
+        "tests/portal-interface-parity/",
         "modules/hosts/common/gsettings.nix",
     ),
     "shell/cmd-clipboard": (
         "modules/shell/_cmd-clipboard.sh",
         "modules/shell/cmd-clipboard.nix",
+        "tests/cmd-clipboard/",
     ),
     "shell/zsh-startup": (
         "modules/shell/zsh/",
+        "tests/zsh-startup/",
         "packages/cp-progress/",
         "modules/apps/kitty/home.nix",
         "modules/apps/lazygit/home.nix",
@@ -310,6 +330,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "script-tests-cache-coverage-wrapper-inputs": (
         "modules/meta/script-tests.nix",
+        "tests/cache-coverage/wrapper-inputs.sh",
         "scripts/cache-coverage.sh",
         "scripts/lib/secrets-guard.sh",
         "scripts/lib/flake-ref.sh",
@@ -547,6 +568,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "script-tests-secrets-guard-gitignore-contract": (
         "modules/meta/script-tests.nix",
+        "tests/secrets-guard/gitignore-contract.sh",
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
     ),
