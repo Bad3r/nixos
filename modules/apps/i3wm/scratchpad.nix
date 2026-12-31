@@ -45,18 +45,19 @@
           pkgs.xrandr
         ];
 
-        text = /* bash */ ''
-          # All numbers are integers for pure bash arithmetic
-          monitor_query=${appRows.package "monitor-query"}
-          TOP_OFFSET=${toString cfg.topOffset}
-          BOTTOM_OFFSET=${toString cfg.bottomOffset}
-          SIDE_OFFSET=${toString cfg.sideOffset}
-          WIDTH_PERCENT=${toString cfg.widthPercent}
-          SCALE_PERCENT=${toString cfg.scale}
-          POSITION=${cfg.position}
+        text =
+          /* bash */ ''
+            # All numbers are integers for pure bash arithmetic
+            monitor_query=${appRows.package "monitor-query"}
+            TOP_OFFSET=${toString cfg.topOffset}
+            BOTTOM_OFFSET=${toString cfg.bottomOffset}
+            SIDE_OFFSET=${toString cfg.sideOffset}
+            WIDTH_PERCENT=${toString cfg.widthPercent}
+            SCALE_PERCENT=${toString cfg.scale}
+            POSITION=${cfg.position}
 
-        ''
-        + builtins.readFile ./_scratchpad-geometry.sh;
+          ''
+          + builtins.readFile ./_scratchpad-geometry.sh;
       };
     in
     {

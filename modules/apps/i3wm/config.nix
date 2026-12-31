@@ -127,11 +127,12 @@ in
           pkgs.coreutils
           pkgs.util-linux
         ];
-        text = /* bash */ ''
-          delay_ms=${toString (builtins.floor (config.gui.i3.calendarAutocloseSeconds * 1000))}
+        text =
+          /* bash */ ''
+            delay_ms=${toString (builtins.floor (config.gui.i3.calendarAutocloseSeconds * 1000))}
 
-        ''
-        + builtins.readFile ./_gsimplecal-dropdown.sh;
+          ''
+          + builtins.readFile ./_gsimplecal-dropdown.sh;
       };
 
       # Menu row icons in the status text color, rendered from the Stylix palette.
