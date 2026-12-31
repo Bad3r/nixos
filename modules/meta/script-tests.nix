@@ -898,103 +898,26 @@ in
           {
             nativeBuildInputs = [ pkgs.git ];
           }
-          ''
-            prune_old_stashes=${config.packages.prune-old-stashes}
+          (
+            ''
+              prune_old_stashes=${config.packages.prune-old-stashes}
 
-            export HOME="$PWD/home"
-            mkdir -p "$HOME/repo"
-            git -C "$HOME/repo" init -q -b main
-            git -C "$HOME/repo" config user.email inputs@example.invalid
-            git -C "$HOME/repo" config user.name "wrapper inputs check"
-            : >"$HOME/repo/f"
-            git -C "$HOME/repo" add f
-            git -C "$HOME/repo" commit -q -m "initial commit"
-
-            # A dry run reaches git, date and flock, which is the whole of
-            # runtimeInputs. PATH is scrubbed so only the wrapper supplies them.
-            cd "$HOME/repo"
-            env -i \
-              HOME="$HOME" \
-              TMPDIR="$PWD" \
-              XDG_RUNTIME_DIR="$PWD" \
-              PATH=/nonexistent \
-              "$prune_old_stashes"/bin/prune-old-stashes --age 1d
-            touch "$out"
-          '';
+            ''
+            + builtins.readFile ../../tests/prune-old-stashes/wrapper-inputs.sh
+          );
 
       cacheCoverageWrapperInputsCheck =
         pkgs.runCommand "script-tests-cache-coverage-wrapper-inputs"
           {
             nativeBuildInputs = [ pkgs.git ];
           }
-          ''
-            cache_coverage=${config.packages.cache-coverage}
+          (
+            ''
+              cache_coverage=${config.packages.cache-coverage}
 
-            export HOME="$PWD/home"
-            mkdir -p "$HOME/repo"
-            git -C "$HOME/repo" init -q -b main
-            git -C "$HOME/repo" config user.email inputs@example.invalid
-            git -C "$HOME/repo" config user.name "wrapper inputs check"
-
-            # The ten patterns secrets_guard_paths requires under the heading,
-            # not the rest of the committed .gitignore: the parser fails
-            # closed on a thinned block, so a shorter fixture would test that
-            # branch instead of the scan.
-            printf '%s\n' \
-              '# Secrets safety (defense-in-depth)' \
-              '*.agekey' '*.key' '*.pem' '*.p12' '*.pfx' \
-              '.env' '.env.*' 'id_*' 'decrypted_*' '*.dec.*' \
-              >"$HOME/repo/.gitignore"
-            : >"$HOME/repo/flake.nix"
-            : >"$HOME/repo/flake.lock"
-            git -C "$HOME/repo" add .gitignore flake.nix flake.lock
-            git -C "$HOME/repo" commit -q -m "initial commit"
-            # Untracked and matched by id_*, so the scan has something to find.
-            : >"$HOME/repo/id_ed25519"
-
-            # --allow-dirty selects the path: ref, and the guard aborts before
-            # the script reads flake.lock or calls nix, so this reaches grep,
-            # awk and mktemp with no evaluation and no network. flake.nix and
-            # flake.lock only have to exist to clear the checks ahead of it.
-            #
-            # PATH is scrubbed because writeShellApplication exports
-            # "<runtimeInputs>:$PATH" rather than replacing it, so an ordinary
-            # run resolves a dropped tool from whatever the caller carried. grep
-            # went missing exactly that way until 0c10b942 caught it by hand,
-            # and it is the worst one to lose: the guard used to skip its
-            # discriminator silently rather than fail.
-            #
-            # Both a hit and an inoperative guard exit 2 here, since neither is
-            # a coverage result, so the exit code alone cannot tell them apart;
-            # stderr does.
-            set +e
-            env -i \
-              HOME="$HOME" \
-              TMPDIR="$PWD" \
-              PATH=/nonexistent \
-              "$cache_coverage"/bin/cache-coverage \
-              --flake-dir "$HOME/repo" --allow-dirty \
-              >stdout.log 2>stderr.log
-            rc=$?
-            set -e
-
-            if [ "$rc" -ne 2 ]; then
-              echo "expected exit 2 from the guard abort, got $rc" >&2
-              cat stderr.log >&2
-              exit 1
-            fi
-            if ! grep -q 'id_ed25519' stderr.log; then
-              echo "the guard did not name the untracked probe, so the scan did not run to completion" >&2
-              cat stderr.log >&2
-              exit 1
-            fi
-            if grep -q 'the secrets guard cannot run' stderr.log; then
-              echo "the guard reported itself inoperative instead of scanning" >&2
-              cat stderr.log >&2
-              exit 1
-            fi
-            touch "$out"
-          '';
+            ''
+            + builtins.readFile ../../tests/cache-coverage/wrapper-inputs.sh
+          );
       # The docs-style suite runs the wrapper, but on a PATH that already
       # carries bash, coreutils, git and stdenv's gawk and grep, so an entry
       # dropped from its runtimeInputs leaves every case green while the hook
@@ -1004,50 +927,13 @@ in
           {
             nativeBuildInputs = [ pkgs.git ];
           }
-          ''
-            docs_style=${config.packages.hook-docs-style}
+          (
+            ''
+              docs_style=${config.packages.hook-docs-style}
 
-            export HOME="$PWD/home"
-            mkdir -p "$HOME/repo/docs/technical-writing"
-            git -C "$HOME/repo" init -q -b main
-            printf '%s\n' '\bfixture-phrase\b' >"$HOME/repo/docs/technical-writing/banned-phrases.txt"
-            : >"$HOME/repo/docs/other.md"
-            # A link and a backticked path reach realpath and the index
-            # snapshot; the prose reaches every awk parser and the grep scan.
-            printf '%s\n' '# Page' "" 'A [link](other.md) and `docs/other.md`.' >"$HOME/repo/docs/page.md"
-            printf '%s\n' '# Bad' "" 'A [dead link](gone.md).' >"$HOME/repo/docs/bad.md"
-            git -C "$HOME/repo" add docs
-
-            # PATH is scrubbed so only the wrapper supplies its tools.
-            cd "$HOME/repo"
-            env -i \
-              HOME="$HOME" \
-              TMPDIR="$HOME" \
-              PATH=/nonexistent \
-              "$docs_style"/bin/hook-docs-style docs/page.md
-
-            # Exit 0 alone cannot tell a full run from an early return through
-            # is_exempt or the file check, both ahead of every awk call, so a
-            # second run has to reach the parsers and report through them.
-            rc=0
-            env -i \
-              HOME="$HOME" \
-              TMPDIR="$HOME" \
-              PATH=/nonexistent \
-              "$docs_style"/bin/hook-docs-style docs/bad.md \
-              2>stderr.log || rc=$?
-            if [ "$rc" -ne 1 ]; then
-              echo "expected exit 1 from the dead link, got $rc" >&2
-              cat stderr.log >&2
-              exit 1
-            fi
-            if ! grep -q 'docs/bad.md:3: relative link target does not resolve: gone.md' stderr.log; then
-              echo "the hook exited 1 without reporting through its parsers" >&2
-              cat stderr.log >&2
-              exit 1
-            fi
-            touch "$out"
-          '';
+            ''
+            + builtins.readFile ../../tests/docs-style/wrapper-inputs.sh
+          );
 
       # The minimum set named in secrets_guard_paths is the guard's coupling to
       # the committed .gitignore, and every other fixture that reaches the
@@ -1067,50 +953,14 @@ in
               gawk
             ];
           }
-          ''
-            gitignore=${../../.gitignore}
-            secrets_guard=${../../scripts/lib/secrets-guard.sh}
+          (
+            ''
+              gitignore=${../../.gitignore}
+              secrets_guard=${../../scripts/lib/secrets-guard.sh}
 
-            export HOME="$PWD/home"
-            mkdir -p "$HOME" repo
-            git -C repo init -q -b main
-            git -C repo config user.email contract@example.invalid
-            git -C repo config user.name "gitignore contract"
-            cp "$gitignore" repo/.gitignore
-            git -C repo add .gitignore
-            git -C repo commit -q -m "the committed .gitignore"
-
-            # One untracked probe per required pattern, plus the public key the
-            # block negates: presence in the deny list is what the parser
-            # asserts, and these assert the patterns still match something.
-            touch repo/probe.agekey repo/probe.key repo/probe.pem \
-              repo/probe.p12 repo/probe.pfx repo/.env repo/.env.local \
-              repo/id_probe repo/id_probe.pub \
-              repo/decrypted_probe.yaml repo/probe.dec.txt
-
-            source "$secrets_guard"
-            rc=0
-            secrets_guard_paths repo >hits.bin 2>err.log || rc=$?
-            if [ "$rc" -ne 0 ]; then
-              echo "the guard could not parse the committed .gitignore (rc $rc); its minimum set and that file have diverged" >&2
-              cat err.log >&2
-              exit 1
-            fi
-            tr '\0' '\n' <hits.bin >hits.txt
-            for probe in probe.agekey probe.key probe.pem probe.p12 probe.pfx \
-              .env .env.local id_probe decrypted_probe.yaml probe.dec.txt; do
-              if ! grep -qxF "$probe" hits.txt; then
-                echo "the block no longer matches $probe, so a pattern the guard requires has changed meaning" >&2
-                cat hits.txt >&2
-                exit 1
-              fi
-            done
-            if grep -qxF id_probe.pub hits.txt; then
-              echo "the block's !id_*.pub negation no longer applies" >&2
-              exit 1
-            fi
-            touch "$out"
-          '';
+            ''
+            + builtins.readFile ../../tests/secrets-guard/gitignore-contract.sh
+          );
     in
     {
       # The suites run the scripts directly with inputs supplied by this module,
