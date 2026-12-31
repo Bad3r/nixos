@@ -4,8 +4,8 @@ set -euo pipefail
 # Resets a clone with an origin and an upstream repository, with the real Git.
 script=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/modules/apps/_git-fork-reset.sh
 test_root=$(mktemp -d)
-trap 'rm -r "$test_root"' EXIT
-export HOME=$test_root GIT_CONFIG_NOSYSTEM=1
+trap 'chmod -R u+w "$test_root"; rm -r "$test_root"' EXIT
+export HOME=$test_root GIT_CONFIG_GLOBAL=$test_root/gitconfig GIT_CONFIG_NOSYSTEM=1
 git config --global user.name test
 git config --global user.email test@example.invalid
 git config --global init.defaultBranch main
