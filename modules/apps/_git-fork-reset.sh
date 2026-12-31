@@ -30,7 +30,7 @@ Examples:
   git fork-reset --yes
   git fork-reset -c /path/to/fork
   git fork-reset --no-push
-  git fork-reset --upstream NixOS/nixpkgs --yes
+  git fork-reset --upstream owner/repo
   git-fork-reset --dry-run
 
 Note:
@@ -272,6 +272,7 @@ if $dry_run; then
 	fi
 	print_command git fetch "$upstream_remote" "$fetch_ref"
 	if $push; then
+		printf 'If %s has the branch:\n' "$origin_remote"
 		print_command git fetch "$origin_remote" "+refs/heads/$branch:$origin_ref"
 	fi
 	if $has_local_state; then
@@ -279,7 +280,7 @@ if $dry_run; then
 	fi
 	print_command git reset --hard "$target_ref"
 	if $push; then
-		print_command git push --force-with-lease "$origin_remote" "$branch:$branch"
+		print_command git push --force-with-lease="$branch:FETCHED_COMMIT" "$origin_remote" "$branch:$branch"
 	fi
 	exit 0
 fi
@@ -299,7 +300,8 @@ target_commit="$(git rev-parse --short "$target_ref")" ||
 printf 'Fetched target: %s (%s)\n' "$target_ref" "$target_commit"
 
 # The push may only replace the commits that are listed here.
-dropped_from=(HEAD)
+head_commit="$(git rev-parse HEAD)"
+dropped_from=("$head_commit")
 origin_commit=""
 if $push; then
 	origin_line="$(git ls-remote "$origin_remote" "refs/heads/$branch")"
@@ -309,19 +311,22 @@ if $push; then
 		dropped_from+=("$origin_commit")
 	fi
 fi
-dropped_count="$(git rev-list --count "${dropped_from[@]}" --not "$target_ref")"
+# Without the merges of the sync workflow, which would hide the own commits.
+dropped_count="$(git rev-list --count --no-merges "${dropped_from[@]}" --not "$target_ref")"
 if ((dropped_count > 0)); then
 	printf 'Commits that upstream does not have, removed by the reset: %s\n' "$dropped_count"
-	git --no-pager log --oneline --max-count=20 "${dropped_from[@]}" --not "$target_ref"
-	if ((dropped_count > 20)); then
-		printf '... and %s more\n' "$((dropped_count - 20))"
+	git --no-pager log --oneline --no-merges --max-count=50 "${dropped_from[@]}" --not "$target_ref"
+	if ((dropped_count > 50)); then
+		printf '... and %s more\n' "$((dropped_count - 50))"
 	fi
 fi
 
 confirm_reset
-remote_added=false
 
-# Again, because files can change during the fetch and the prompt.
+# Commits and files can change during the fetch and the prompt.
+if [[ "$(git symbolic-ref --quiet --short HEAD)" != "$branch" || "$(git rev-parse HEAD)" != "$head_commit" ]]; then
+	die 'the branch changed in the meantime; run it again'
+fi
 dirty_output="$(git status --porcelain --untracked-files=all --ignored=matching)"
 if [[ -n "$dirty_output" ]]; then
 	stash_before="$(git rev-parse --verify --quiet refs/stash || true)"
@@ -338,6 +343,7 @@ if [[ -n "$dirty_output" ]]; then
 fi
 
 git reset --hard "$target_ref"
+remote_added=false
 
 if $push; then
 	git push --force-with-lease="$branch:$origin_commit" "$origin_remote" "$branch:$branch"

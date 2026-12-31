@@ -78,6 +78,15 @@ printf 'PASS a moved origin is listed and replaced\n'
 
 setup
 git remote add upstream ../upstream.git
+git fetch -q upstream
+git merge -q --no-edit upstream/main
+reset 1
+grep -Fq 'removed by the reset: 1' "$test_root/output" || fail 'a merge counted as an own commit'
+grep -Fq 'own commit' "$test_root/output" || fail 'the own commit below a merge was not listed'
+printf 'PASS merges are not listed as own commits\n'
+
+setup
+git remote add upstream ../upstream.git
 git -C ../origin.git update-ref -d refs/heads/main
 reset 0 --yes
 [[ $(git -C ../origin.git rev-parse main) == $(git rev-parse HEAD) ]] || fail 'the missing origin branch was not created'
@@ -92,6 +101,24 @@ reset 0 --yes --no-push
 rm .git/hooks/reference-transaction
 [[ $(git show 'stash@{0}:file') == edited ]] || fail 'an edit during the fetch was not stashed'
 printf 'PASS an edit during the fetch is stashed\n'
+
+# The same way, a commit appears during the fetch of origin.
+setup
+git remote add upstream ../upstream.git
+cat >.git/hooks/reference-transaction <<EOF
+#!$(command -v bash)
+if [[ \$1 == committed && ! -e "$test_root/work/late" ]] && grep -q refs/remotes/origin/ ; then
+	touch "$test_root/work/late"
+	git commit -q --allow-empty -m late
+fi
+EOF
+chmod +x .git/hooks/reference-transaction
+commit ../other 'commit from the workflow'
+git -C ../other push -q origin main
+reset 1 --yes
+rm .git/hooks/reference-transaction
+[[ $(git log -1 --format=%s) == late ]] || fail 'a commit made during the run was removed'
+printf 'PASS a commit made during the run stops the reset\n'
 
 setup
 git remote add upstream ../upstream.git
