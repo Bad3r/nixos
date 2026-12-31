@@ -1,10 +1,11 @@
+# shellcheck shell=bash
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
 if [ "$#" -eq 0 ]; then
-  exit 0
+	exit 0
 fi
 
 pattern_source="docs/technical-writing/banned-phrases.txt"
@@ -17,20 +18,20 @@ grep_status=0
 # Runs grep, records its exit status in grep_status (0 match, 1 no match)
 # and aborts the hook on any other status, a real grep failure.
 run_grep() {
-  grep_status=0
-  grep "$@" || grep_status=$?
-  if [ "$grep_status" -gt 1 ]; then
-    echo "docs-style: grep failed (exit $grep_status): grep $*" >&2
-    exit "$grep_status"
-  fi
-  return 0
+	grep_status=0
+	grep "$@" || grep_status=$?
+	if [ "$grep_status" -gt 1 ]; then
+		echo "docs-style: grep failed (exit $grep_status): grep $*" >&2
+		exit "$grep_status"
+	fi
+	return 0
 }
 
 trim() {
-  local s=$1
-  s=${s#"${s%%[![:space:]]*}"}
-  s=${s%"${s##*[![:space:]]}"}
-  printf '%s' "$s"
+	local s=$1
+	s=${s#"${s%%[![:space:]]*}"}
+	s=${s%"${s##*[![:space:]]}"}
+	printf '%s' "$s"
 }
 
 # Blanks lines inside ``` or ~~~ fences (any indentation, inside a
@@ -39,7 +40,7 @@ trim() {
 # opening run, so a longer fence can safely wrap a shorter one
 # shown as an example.
 blank_fenced_blocks() {
-  awk '
+	awk '
     BEGIN { in_fence = 0; fence_char = ""; fence_len = 0; fence_depth = 0 }
     {
       stripped = $0
@@ -79,7 +80,7 @@ blank_fenced_blocks() {
 # A span opens on a run of backticks and closes only on the next run
 # of the same length (CommonMark); an unmatched run is literal text.
 strip_inline_code() {
-  awk '
+	awk '
     {
       line = $0
       len = length(line)
@@ -120,7 +121,7 @@ strip_inline_code() {
 # with `^` is a footnote definition, not a link reference, and
 # is left alone.
 strip_link_targets() {
-  awk '
+	awk '
     {
       line = $0
       out = ""
@@ -144,7 +145,7 @@ strip_link_targets() {
 # label starting with `^` is a footnote definition, not a link
 # reference, and is skipped.
 extract_link_targets() {
-  awk '
+	awk '
     {
       line = $0
       while (match(line, /\]\([^)]*\)/)) {
@@ -166,7 +167,7 @@ extract_link_targets() {
 # span, matching closing runs to the opening run length like
 # strip_inline_code.
 extract_code_spans() {
-  awk '
+	awk '
     {
       line = $0
       len = length(line)
@@ -198,31 +199,31 @@ extract_code_spans() {
 }
 
 check_line_cap() {
-  local path=$1
-  local input=$2
-  local lines
-  # wc -l counts newlines, undercounting a file whose last line
-  # has none; awk's NR counts the final unterminated line too.
-  lines=$(awk 'END { print NR }' "$input")
-  if [ "$lines" -gt 150 ]; then
-    echo "$path: $lines lines exceeds the 150 line cap" >&2
-    violations=$((violations + 1))
-  fi
+	local path=$1
+	local input=$2
+	local lines
+	# wc -l counts newlines, undercounting a file whose last line
+	# has none; awk's NR counts the final unterminated line too.
+	lines=$(awk 'END { print NR }' "$input")
+	if [ "$lines" -gt 150 ]; then
+		echo "$path: $lines lines exceeds the 150 line cap" >&2
+		violations=$((violations + 1))
+	fi
 }
 
 check_banned_phrases() {
-  local path=$1
-  local text=$2
-  local input=$3
-  local hits="$tmpdir/phrase-hits"
-  run_grep -E -i -n -f "$tmpdir/patterns" "$text" >"$hits"
-  # The matched text has code spans and link destinations removed,
-  # so the report prints the source line the number points at, in
-  # one pass over the hits and the page rather than a fork and a
-  # re-read per hit. The -s guard matters: on an empty hits file
-  # NR == FNR would hold for the page and read every line as a hit.
-  if [ -s "$hits" ]; then
-    awk -F: -v path="$path" '
+	local path=$1
+	local text=$2
+	local input=$3
+	local hits="$tmpdir/phrase-hits"
+	run_grep -E -i -n -f "$tmpdir/patterns" "$text" >"$hits"
+	# The matched text has code spans and link destinations removed,
+	# so the report prints the source line the number points at, in
+	# one pass over the hits and the page rather than a fork and a
+	# re-read per hit. The -s guard matters: on an empty hits file
+	# NR == FNR would hold for the page and read every line as a hit.
+	if [ -s "$hits" ]; then
+		awk -F: -v path="$path" '
       NR == FNR { want[$1 + 0] = 1; next }
       (FNR in want) {
         line = $0
@@ -231,8 +232,8 @@ check_banned_phrases() {
         print path ":" FNR ": " line
       }
     ' "$hits" "$input" >&2
-    violations=$((violations + $(wc -l <"$hits")))
-  fi
+		violations=$((violations + $(wc -l <"$hits")))
+	fi
 }
 
 # Trims the padding CommonMark allows inside the parentheses, strips
@@ -240,23 +241,23 @@ check_banned_phrases() {
 # before the wrapper: a bracketed target followed by a title does not
 # itself end in `>`, so stripping brackets first would miss it.
 normalize_link_target() {
-  local target
-  target=$(trim "$1")
-  target=${target%%[[:space:]][\"\']*}
-  case "$target" in
-  "<"*">") target=${target#<} target=${target%>} ;;
-  esac
-  printf '%s' "$target"
+	local target
+	target=$(trim "$1")
+	target=${target%%[[:space:]][\"\']*}
+	case "$target" in
+	"<"*">") target=${target#<} target=${target%>} ;;
+	esac
+	printf '%s' "$target"
 }
 
 # RFC 3986 section 4.2: a leading path segment holding a colon reads
 # as a scheme, so no relative reference starts with `<scheme>:`;
 # the section 3.1 grammar covers every scheme without a list.
 is_skippable_target() {
-  case "$1" in
-  //* | \#*) return 0 ;;
-  esac
-  [[ $1 =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]]
+	case "$1" in
+	//* | \#*) return 0 ;;
+	esac
+	[[ $1 =~ ^[A-Za-z][A-Za-z0-9+.-]*: ]]
 }
 
 # pre-commit stashes unstaged changes to tracked files only, so an
@@ -273,21 +274,21 @@ is_skippable_target() {
 declare -A tracked_paths=()
 index_read=0
 read_index() {
-  [ "$index_read" -eq 0 ] || return 0
-  index_read=1
-  local entry
-  if ! git ls-files -z >"$tmpdir/index"; then
-    echo "docs-style: git ls-files failed" >&2
-    exit 2
-  fi
-  while IFS= read -r -d "" entry; do
-    while [ -n "$entry" ]; do
-      tracked_paths["$entry"]=1
-      [ "${entry%/*}" != "$entry" ] || break
-      entry=${entry%/*}
-    done
-  done <"$tmpdir/index"
-  [ "${#tracked_paths[@]}" -eq 0 ] || tracked_paths["."]=1
+	[ "$index_read" -eq 0 ] || return 0
+	index_read=1
+	local entry
+	if ! git ls-files -z >"$tmpdir/index"; then
+		echo "docs-style: git ls-files failed" >&2
+		exit 2
+	fi
+	while IFS= read -r -d "" entry; do
+		while [ -n "$entry" ]; do
+			tracked_paths["$entry"]=1
+			[ "${entry%/*}" != "$entry" ] || break
+			entry=${entry%/*}
+		done
+	done <"$tmpdir/index"
+	[ "${#tracked_paths[@]}" -eq 0 ] || tracked_paths["."]=1
 }
 
 # Every key in tracked_paths is a clean git-relative path (no . or
@@ -296,17 +297,17 @@ read_index() {
 # falls through to today's realpath call unchanged. -s keeps a
 # symlinked component as written.
 is_tracked() {
-  read_index
-  local rel=${1#"$root/"}
-  # An empty rel means $1 was exactly "$root/" (the root link
-  # target normalizes to this): tracked_paths has no "" key, and
-  # bash treats that subscript itself as an error under set -e,
-  # so it is never attempted.
-  if [ -n "$rel" ] && [ -n "${tracked_paths["$rel"]:-}" ]; then
-    return 0
-  fi
-  rel=$(realpath -ms --relative-to="$root" -- "$1")
-  [ -n "${tracked_paths["$rel"]:-}" ]
+	read_index
+	local rel=${1#"$root/"}
+	# An empty rel means $1 was exactly "$root/" (the root link
+	# target normalizes to this): tracked_paths has no "" key, and
+	# bash treats that subscript itself as an error under set -e,
+	# so it is never attempted.
+	if [ -n "$rel" ] && [ -n "${tracked_paths["$rel"]:-}" ]; then
+		return 0
+	fi
+	rel=$(realpath -ms --relative-to="$root" -- "$1")
+	[ -n "${tracked_paths["$rel"]:-}" ]
 }
 
 # Distinguishes a target that is on disk but unstaged from one that
@@ -315,85 +316,85 @@ is_tracked() {
 # is named separately instead of pointing at a git add that cannot
 # work.
 report_unresolved() {
-  local path=$1 lineno=$2 what=$3 absent=$4 resolved=$5 target=$6
-  case "$(realpath -ms --relative-to="$root" -- "$resolved")" in
-  .. | ../*)
-    echo "$path:$lineno: $what is outside the repository: $target" >&2
-    ;;
-  *)
-    if [ -e "$resolved" ]; then
-      echo "$path:$lineno: $what is not tracked by git: $target" >&2
-    else
-      echo "$path:$lineno: $what $absent: $target" >&2
-    fi
-    ;;
-  esac
-  violations=$((violations + 1))
+	local path=$1 lineno=$2 what=$3 absent=$4 resolved=$5 target=$6
+	case "$(realpath -ms --relative-to="$root" -- "$resolved")" in
+	.. | ../*)
+		echo "$path:$lineno: $what is outside the repository: $target" >&2
+		;;
+	*)
+		if [ -e "$resolved" ]; then
+			echo "$path:$lineno: $what is not tracked by git: $target" >&2
+		else
+			echo "$path:$lineno: $what $absent: $target" >&2
+		fi
+		;;
+	esac
+	violations=$((violations + 1))
 }
 
 check_relative_links() {
-  local path=$1
-  local text=$2
-  local dir
-  dir=$(dirname -- "$path")
-  local hits="$tmpdir/link-hits"
-  extract_link_targets "$text" >"$hits"
-  while IFS=$'\t' read -r lineno raw_target; do
-    [ -z "$lineno" ] && continue
-    local target
-    target=$(normalize_link_target "$raw_target")
-    if is_skippable_target "$target"; then
-      continue
-    fi
-    target=${target%%#*}
-    [ -z "$target" ] && continue
-    local resolved
-    if [ "${target#/}" != "$target" ]; then
-      resolved="$root$target"
-    else
-      resolved="$dir/$target"
-    fi
-    if ! is_tracked "$resolved"; then
-      report_unresolved "$path" "$lineno" "relative link target" "does not resolve" "$resolved" "$target"
-    fi
-  done <"$hits"
+	local path=$1
+	local text=$2
+	local dir
+	dir=$(dirname -- "$path")
+	local hits="$tmpdir/link-hits"
+	extract_link_targets "$text" >"$hits"
+	while IFS=$'\t' read -r lineno raw_target; do
+		[ -z "$lineno" ] && continue
+		local target
+		target=$(normalize_link_target "$raw_target")
+		if is_skippable_target "$target"; then
+			continue
+		fi
+		target=${target%%#*}
+		[ -z "$target" ] && continue
+		local resolved
+		if [ "${target#/}" != "$target" ]; then
+			resolved="$root$target"
+		else
+			resolved="$dir/$target"
+		fi
+		if ! is_tracked "$resolved"; then
+			report_unresolved "$path" "$lineno" "relative link target" "does not resolve" "$resolved" "$target"
+		fi
+	done <"$hits"
 }
 
 has_excluded_chars() {
-  case "$1" in
-  *"*"* | *"<"* | *">"* | *"{"* | *"}"* | *'$'* | *"?"* | *[[:space:]]*) return 0 ;;
-  esac
-  return 1
+	case "$1" in
+	*"*"* | *"<"* | *">"* | *"{"* | *"}"* | *'$'* | *"?"* | *[[:space:]]*) return 0 ;;
+	esac
+	return 1
 }
 
 # Skips spans with a glob character, angle brackets, braces, a dollar
 # sign, a question mark, or whitespace: templated prose, not a path.
 check_backticked_paths() {
-  local path=$1
-  local text=$2
-  local hits="$tmpdir/span-hits"
-  extract_code_spans "$text" >"$hits"
-  while IFS=$'\t' read -r lineno span; do
-    [ -z "$lineno" ] && continue
-    # The suffixes come off before the match, since flake.nix and
-    # build.sh are exact arms that `flake.nix#nixConfig` or a
-    # `build.sh:42:5` location would otherwise slip past; the
-    # trailing slash comes off after it so `docs/` still meets docs/*.
-    local target=$span
-    target=${target%%#*}
-    target=${target%%:[0-9]*}
-    case "$target" in
-    modules/* | docs/* | scripts/* | packages/* | tests/* | .github/* | flake.nix | build.sh) ;;
-    *) continue ;;
-    esac
-    if has_excluded_chars "$target"; then
-      continue
-    fi
-    target=${target%/}
-    if ! is_tracked "$root/$target"; then
-      report_unresolved "$path" "$lineno" "backticked path" "does not exist" "$root/$target" "$target"
-    fi
-  done <"$hits"
+	local path=$1
+	local text=$2
+	local hits="$tmpdir/span-hits"
+	extract_code_spans "$text" >"$hits"
+	while IFS=$'\t' read -r lineno span; do
+		[ -z "$lineno" ] && continue
+		# The suffixes come off before the match, since flake.nix and
+		# build.sh are exact arms that `flake.nix#nixConfig` or a
+		# `build.sh:42:5` location would otherwise slip past; the
+		# trailing slash comes off after it so `docs/` still meets docs/*.
+		local target=$span
+		target=${target%%#*}
+		target=${target%%:[0-9]*}
+		case "$target" in
+		modules/* | docs/* | scripts/* | packages/* | tests/* | .github/* | flake.nix | build.sh) ;;
+		*) continue ;;
+		esac
+		if has_excluded_chars "$target"; then
+			continue
+		fi
+		target=${target%/}
+		if ! is_tracked "$root/$target"; then
+			report_unresolved "$path" "$lineno" "backticked path" "does not exist" "$root/$target" "$target"
+		fi
+	done <"$hits"
 }
 
 # The root README.md is the GitHub landing page; drafts, test
@@ -402,83 +403,83 @@ check_backticked_paths() {
 # anchors (the docs/ READMEs and docs/agents/claude-code/writing-CLAUDE.md
 # are pages) and so a hand run skips the same paths.
 is_exempt() {
-  case "$1" in
-  README.md | docs/drafts/* | tests/* | modules/agents/antigravity-cli/templates/* | CLAUDE.md | AGENTS.md | */CLAUDE.md | */AGENTS.md) return 0 ;;
-  esac
-  return 1
+	case "$1" in
+	README.md | docs/drafts/* | tests/* | modules/agents/antigravity-cli/templates/* | CLAUDE.md | AGENTS.md | */CLAUDE.md | */AGENTS.md) return 0 ;;
+	esac
+	return 1
 }
 
 check_file() {
-  local path input
-  # realpath rejects the empty string outright, and under set -e
-  # that kills the run with realpath's own message and no
-  # violation count; named here like the two argument reports
-  # below.
-  if [ -z "$1" ]; then
-    echo "docs-style: empty path argument" >&2
-    violations=$((violations + 1))
-    return 0
-  fi
-  # ./docs/x.md, docs/./x.md and an absolute path all open the same
-  # file after the cd above; is_exempt and the index cap skip match
-  # the root-relative spelling, so every argument is reduced to it.
-  path=$(realpath -ms --relative-to="$root" -- "$1")
-  # An argument outside the tree normalizes to a ../ chain that -f
-  # still satisfies, and is then checked against the wrong root:
-  # every relative link in it resolves under ../, where nothing is
-  # tracked. Named as the one problem it is instead.
-  case "$path" in
-  .. | ../*)
-    echo "docs-style: outside the repository: $1" >&2
-    violations=$((violations + 1))
-    return 0
-    ;;
-  esac
-  # File readers receive an absolute operand so a root filename
-  # beginning with a dash is not an option and one containing an
-  # equals sign is not an awk assignment. The root-relative path
-  # stays canonical for policy checks and reports.
-  input="$root/$path"
-  # The cd above makes every argument root-relative, so a path typed
-  # from a subdirectory, or a typo, would otherwise check nothing
-  # and pass. Checked before the exemption so a typo under tests/
-  # is loud too.
-  if [ ! -f "$input" ]; then
-    echo "docs-style: not a file: $path" >&2
-    violations=$((violations + 1))
-    return 0
-  fi
-  if is_exempt "$path"; then
-    return 0
-  fi
+	local path input
+	# realpath rejects the empty string outright, and under set -e
+	# that kills the run with realpath's own message and no
+	# violation count; named here like the two argument reports
+	# below.
+	if [ -z "$1" ]; then
+		echo "docs-style: empty path argument" >&2
+		violations=$((violations + 1))
+		return 0
+	fi
+	# ./docs/x.md, docs/./x.md and an absolute path all open the same
+	# file after the cd above; is_exempt and the index cap skip match
+	# the root-relative spelling, so every argument is reduced to it.
+	path=$(realpath -ms --relative-to="$root" -- "$1")
+	# An argument outside the tree normalizes to a ../ chain that -f
+	# still satisfies, and is then checked against the wrong root:
+	# every relative link in it resolves under ../, where nothing is
+	# tracked. Named as the one problem it is instead.
+	case "$path" in
+	.. | ../*)
+		echo "docs-style: outside the repository: $1" >&2
+		violations=$((violations + 1))
+		return 0
+		;;
+	esac
+	# File readers receive an absolute operand so a root filename
+	# beginning with a dash is not an option and one containing an
+	# equals sign is not an awk assignment. The root-relative path
+	# stays canonical for policy checks and reports.
+	input="$root/$path"
+	# The cd above makes every argument root-relative, so a path typed
+	# from a subdirectory, or a typo, would otherwise check nothing
+	# and pass. Checked before the exemption so a typo under tests/
+	# is loud too.
+	if [ ! -f "$input" ]; then
+		echo "docs-style: not a file: $path" >&2
+		violations=$((violations + 1))
+		return 0
+	fi
+	if is_exempt "$path"; then
+		return 0
+	fi
 
-  # docs/index.md is a table of contents that grows with every
-  # page; only the line cap is inapplicable to it, so it stays
-  # fully checked for banned phrases and link resolution.
-  if [ "$path" != "docs/index.md" ]; then
-    check_line_cap "$path" "$input"
-  fi
+	# docs/index.md is a table of contents that grows with every
+	# page; only the line cap is inapplicable to it, so it stays
+	# fully checked for banned phrases and link resolution.
+	if [ "$path" != "docs/index.md" ]; then
+		check_line_cap "$path" "$input"
+	fi
 
-  local blanked="$tmpdir/blanked"
-  local codeless="$tmpdir/codeless"
-  local phrase_text="$tmpdir/phrase-text"
-  blank_fenced_blocks "$input" "$blanked"
-  strip_inline_code "$blanked" "$codeless"
-  strip_link_targets "$codeless" "$phrase_text"
+	local blanked="$tmpdir/blanked"
+	local codeless="$tmpdir/codeless"
+	local phrase_text="$tmpdir/phrase-text"
+	blank_fenced_blocks "$input" "$blanked"
+	strip_inline_code "$blanked" "$codeless"
+	strip_link_targets "$codeless" "$phrase_text"
 
-  check_banned_phrases "$path" "$phrase_text" "$input"
-  check_relative_links "$path" "$codeless"
-  check_backticked_paths "$path" "$blanked"
+	check_banned_phrases "$path" "$phrase_text" "$input"
+	check_relative_links "$path" "$codeless"
+	check_backticked_paths "$path" "$blanked"
 }
 
 run_grep -E -v '^[[:space:]]*(#|$)' "$pattern_source" >"$tmpdir/patterns"
 
 for path in "$@"; do
-  check_file "$path"
+	check_file "$path"
 done
 
 if [ "$violations" -gt 0 ]; then
-  echo "docs-style: $violations violation(s)" >&2
-  exit 1
+	echo "docs-style: $violations violation(s)" >&2
+	exit 1
 fi
 exit 0

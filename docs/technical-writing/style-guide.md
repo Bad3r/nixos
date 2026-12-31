@@ -125,7 +125,7 @@ A measurement names the workload and the engine it ran on; procedures and failur
 
 ## Enforcement
 
-The pre-commit hook `docs-style` in `modules/meta/hooks/docs-style.nix` runs on every staged Markdown file.
+The pre-commit hook `docs-style` in `modules/meta/hooks/_docs-style.sh` runs on every staged Markdown file.
 It is pinned to the pre-commit stage, so the `--hook-stage manual` sweep skips it and an older page comes under the rules when it is next edited.
 A change that has to edit such a page brings it into compliance as part of that change, rather than dropping the edit or moving the content to a page that passes.
 It fails on more than 150 lines, on a banned phrase outside code, and on a link or backticked repository path that does not resolve.
