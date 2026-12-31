@@ -46,6 +46,8 @@
             ];
           }
           ''
+            sources=${sources}
+
             set -o errexit -o nounset -o pipefail
 
             # The optional ! keeps the anchoring at a command position while
@@ -63,7 +65,7 @@
               # it was given, and an empty result from that is indistinguishable
               # from a clean tree. Reachable without anything being broken:
               # lib.fileset.toSource materializes a directory only when a file
-              # in it matches, so ${"\${sources}"}/tests exists only while tests/ still
+              # in it matches, so $sources/tests exists only while tests/ still
               # holds a .sh file. Returned rather than reported, so the callers
               # abort: hits=$(scan ...) fails the assignment under errexit, and
               # the planted count fails through pipefail.
@@ -94,7 +96,7 @@
               exit 1
             fi
 
-            hits=$(scan ${sources}/modules ${sources}/packages ${sources}/scripts ${sources}/tests)
+            hits=$(scan "$sources"/modules "$sources"/packages "$sources"/scripts "$sources"/tests)
             if [ -n "$hits" ]; then
               printf '%s\n' "$hits" >&2
               echo "build-time-shell: compgen needs programmable completion, which the bash a runCommand builder runs is built without; use declare -F or a nullglob array" >&2
