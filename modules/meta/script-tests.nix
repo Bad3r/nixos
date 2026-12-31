@@ -11,7 +11,7 @@
 # changed, listed in RUNTIME_CHECK_RULES in
 # .github/scripts/check-compliance-scope.py; a suite missing there runs on
 # every pull request that evaluates the flake.
-{ config, ... }:
+{ config, nixosAppHelpers, ... }:
 let
   nixosConfigurations = config.flake.nixosConfigurations;
   # Each suite resolves its subject relative to its own directory, so `dest` is
@@ -561,6 +561,27 @@ let
       dir = ../../tests/generation-manager;
       subjects = [ ];
       packages = { config, ... }: [ config.packages.generation-manager ];
+      extraInputs = pkgs: [
+        pkgs.gnugrep
+        pkgs.gnused
+      ];
+    };
+    spwn = {
+      dir = ../../tests/spwn;
+      subjects = [ ];
+      # The wrapper itself, because it decides on the PATH of the command.
+      packages =
+        { pkgs, ... }:
+        (pkgs.lib.evalModules {
+          specialArgs = { inherit pkgs; };
+          modules = [
+            (nixosAppHelpers.getApp "spwn")
+            {
+              options.environment.systemPackages = pkgs.lib.mkOption { };
+              config.programs.spwn.extended.enable = true;
+            }
+          ];
+        }).config.environment.systemPackages;
       extraInputs = pkgs: [
         pkgs.gnugrep
         pkgs.gnused

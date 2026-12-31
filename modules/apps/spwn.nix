@@ -28,45 +28,25 @@ let
 
       spwnWrapper = pkgs.writeShellApplication {
         name = "spwn";
-        runtimeInputs = [
-          pkgs.coreutils
-          pkgs.systemd
-          pkgs.util-linux
-        ];
-        text = builtins.readFile ./_spwn.sh;
+        text = ''
+          systemd_bin=${pkgs.systemd}/bin
+        ''
+        + builtins.readFile ./_spwn.sh;
       };
 
       spwndWrapper = pkgs.writeShellApplication {
         name = "spwnd";
-        runtimeInputs = [ spwnWrapper ];
         text = ''
           set -euo pipefail
 
-          exec spwn --detached "$@"
+          exec ${lib.getExe spwnWrapper} --detached "$@"
         '';
       };
 
       spwnCompletion = pkgs.writeTextFile {
         name = "spwn-zsh-completion";
         destination = "/share/zsh/site-functions/_spwn";
-        text = ''
-          #compdef spwn spwnd
-
-          _spwn() {
-            local context state line curcontext="$curcontext"
-            typeset -A opt_args
-
-            _arguments -C -S -A '-*' \
-              '(- *)'{-h,--help}'[print help and exit]' \
-              '(-d --detached)'{-d,--detached}'[create a detached transient service]' \
-              '(-v --verbose)'{-v,--verbose}'[print generated unit context]' \
-              '--[stop option parsing]' \
-              '1:command:_command_names -e' \
-              '*::argument:_normal'
-          }
-
-          _spwn "$@"
-        '';
+        text = builtins.readFile ./_spwn-completion.zsh;
       };
     in
     {

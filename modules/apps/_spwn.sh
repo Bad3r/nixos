@@ -1,8 +1,11 @@
 # shellcheck shell=bash
+# spwn.nix sets systemd_bin. Nothing here changes PATH, because the command gets it.
+# shellcheck disable=SC2154
 set -euo pipefail
 
 usage() {
-	cat <<'EOF'
+	local text
+	IFS= read -rd '' text <<'EOF' || true
 spwn - launch a command as a transient per-user systemd unit
 
 Usage:
@@ -12,6 +15,8 @@ Usage:
 By default, spwn runs COMMAND in a foreground transient .scope.
 Detached mode runs COMMAND as a transient .service and prints the
 generated service unit name after systemd accepts the start request.
+A detached command gets the PATH of the caller, but its other variables
+come from the systemd user manager.
 
 Options:
   -d, --detached       Create a detached transient service.
@@ -25,6 +30,7 @@ Examples:
   spwn -d -v long-task --flag
   spwnd long-task --flag
 EOF
+	printf '%s' "$text"
 }
 
 detached=false
@@ -63,15 +69,16 @@ if [[ $# -eq 0 ]]; then
 	exit 1
 fi
 
-command_name="$(basename -- "$1")"
-escaped_command="$(systemd-escape -- "$command_name")"
-uuid="$(uuidgen)"
+command_name="${1%/}"
+command_name="${command_name##*/}"
+escaped_command="$("$systemd_bin/systemd-escape" -- "$command_name")"
+uuid="$(</proc/sys/kernel/random/uuid)"
 unit_base="spwn-${escaped_command}-${uuid}"
 
 # systemd would otherwise expand ${name} and $$ in the arguments.
 if $detached; then
 	unit="${unit_base}.service"
-	if ! run_output="$(systemd-run --user --expand-environment=no --collect --same-dir --service-type=exec --unit "$unit_base" -- "$@" 2>&1)"; then
+	if ! run_output="$("$systemd_bin/systemd-run" --user --expand-environment=no --setenv=PATH --collect --same-dir --service-type=exec --unit "$unit_base" -- "$@" 2>&1)"; then
 		if [[ -n "$run_output" ]]; then
 			printf '%s\n' "$run_output" >&2
 		fi
@@ -91,4 +98,4 @@ if $verbose; then
 	printf 'spwn: %s\n' "$unit" >&2
 fi
 
-exec systemd-run --user --expand-environment=no --scope --unit "$unit_base" -- "$@"
+exec "$systemd_bin/systemd-run" --user --expand-environment=no --scope --unit "$unit_base" -- "$@"
