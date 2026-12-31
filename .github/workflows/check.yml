@@ -68,7 +68,7 @@ jobs:
       - name: Scan for credentials
         if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
         run: nix run --accept-flake-config "path:.#hook-gitleaks"
-      # Last, so that a slow formatter build cannot use up the scan's time.
+      # After the scan, so that a slow formatter build cannot use up its time.
       # nix fmt resolves .#formatter through the git fetcher, which would
       # pull the private secrets submodule; run the formatter from the
       # path-fetched flake instead.
@@ -79,12 +79,15 @@ jobs:
             "path:.#formatter.x86_64-linux")
           "$formatter/bin/treefmt" --ci
       # The hook run of build.sh, which stops there when a hook fails. Skipped:
-      # what other steps and jobs run, and mcp-docs-sync, which reads secrets/.
+      # hooks that this job or flake-lock-health already runs, and mcp-docs-sync,
+      # which reads secrets/. The first build retries a slow cache.
       - name: Run the other hooks on every file
         if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
         env:
           SKIP: flake-checker,gitleaks,mcp-docs-sync,treefmt
         run: |
+          .github/scripts/build-tool.sh \
+            "path:.#devShells.x86_64-linux.default" > /dev/null
           nix develop --accept-flake-config "path:." -c \
             prek run --all-files --hook-stage manual --show-diff-on-failure
   flake-lock-health:
