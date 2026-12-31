@@ -48,6 +48,8 @@ a goal: remove legacy support instead of carrying both paths.
   `docs/reference/local-mirrors.md` covers adding one.
 - Secrets use sops-nix: encrypt with `sops secrets/<name>.yaml`, declare under
   `sops.secrets."<namespace>/<name>"`, and consume the entry's `.path`.
+- Embedded code over 15 lines goes in its own file, except build steps,
+  generated fragments and VM tests.
 - Identifiers are lowercase and hyphenated.
 
 ## Workflow
