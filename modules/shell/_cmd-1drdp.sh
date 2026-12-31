@@ -17,13 +17,13 @@
 	local _1drdp_tmp
 	_1drdp_tmp=$(mktemp --suffix=.rdp) || return 1
 	if ! cp -- "$1" "$_1drdp_tmp"; then
-		rm -f -- "$_1drdp_tmp"
+		command rm -f -- "$_1drdp_tmp"
 		return 1
 	fi
 	printf '\r\npassword:s:sg\r\n' >>"$_1drdp_tmp"
 	local _1drdp_status
 	remmina -c "$_1drdp_tmp"
 	_1drdp_status=$?
-	rm -f -- "$_1drdp_tmp"
+	command rm -f -- "$_1drdp_tmp"
 	return "$_1drdp_status"
 }
