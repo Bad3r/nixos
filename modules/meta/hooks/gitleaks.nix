@@ -14,6 +14,17 @@
             print("binary" if b"\0" in source.read(8000) else "text")
       '';
 
+      # Runs git for gitleaks and notes how git log ended, which gitleaks
+      # drops. Its other calls may fail, as in a repository without a remote.
+      gitRecorder = pkgs.writeShellScriptBin "git" ''
+        case " $* " in *" log -p "*) ;; *) exec ${lib.getExe pkgs.git} "$@" ;; esac
+        exec 9>"$GITLEAKS_GIT_STATUS"
+        status=0
+        ${lib.getExe pkgs.git} "$@" 9>&- || status=$?
+        echo "$status" >&9
+        exit "$status"
+      '';
+
       # Listed from the tree rather than restated: gitleaks-guards.nix lists
       # the same configs for its managed-config contract, and
       # gitleaks-allowlist-scope.nix derives managedGitleaksFiles the same
@@ -37,6 +48,8 @@
         ];
         text = ''
           is_binary_script=${isBinary}
+          recorded_script=${./_gitleaks-recorded.py}
+          git_recorder=${gitRecorder}
           managed_configs=(${lib.escapeShellArgs managedConfigNames})
 
         ''

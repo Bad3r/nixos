@@ -31,6 +31,7 @@
         inherit configs;
         nativeBuildInputs = [
           pkgs.git
+          pkgs.jq
           # Recording a baseline fixture needs gitleaks directly; the hook's
           # writeShellApplication wrapper puts it on its own PATH, not the
           # builder's.

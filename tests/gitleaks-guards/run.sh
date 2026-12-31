@@ -1139,6 +1139,29 @@ run_hook
 [ "$rc" -eq 1 ] || fail "missing object: expected exit 1, got $rc"
 printf '%s' "$hook_out" | grep -q 'git could not read all of the history of \.;' || fail "missing object: no line about the history"
 
+# Git reads the mailmap before it prints the first commit, so a pipe in its
+# place holds git log until it is killed.
+echo "hook-gitleaks-guards: a history scan that is killed is refused"
+new_repo "$work/killed"
+cd "$work/killed"
+mkfifo "$work/mailmap"
+git config mailmap.file "$work/mailmap"
+(
+	exec 9>"$work/mailmap"
+	for process in /proc/[0-9]*; do
+		if [ "$(readlink "$process/cwd")" = "$work/killed" ] &&
+			tr '\0' ' ' <"$process/cmdline" | grep -q '^[^ ]*/git .*log -p'; then
+			kill -KILL "${process#/proc/}"
+		fi
+	done
+) &
+run_hook
+# Lets the background process go on if git never read the mailmap.
+: <>"$work/mailmap"
+wait "$!"
+[ "$rc" -eq 1 ] || fail "killed scan: expected exit 1, got $rc"
+printf '%s' "$hook_out" | grep -q 'git could not read all of the history of \.;' || fail "killed scan: no line about the history"
+
 # A driver that fails makes git log stop, and gitleaks reports what it read
 # until then as clean.
 echo "hook-gitleaks-guards: a configured diff driver is not run"
@@ -1163,6 +1186,169 @@ git commit -qm "add submodule"
 printf '%040d\n' 1 >"$(git -C secrets rev-parse --absolute-git-dir)/refs/heads/broken"
 run_hook
 expect_refusal_after_superproject "unreadable submodule history" 'cannot read the history of secrets/'
+
+# record REPO CONFIG BASELINE : a baseline of the whole history, as the
+# comment in the hook describes.
+record() {
+	mkdir -p "$(dirname "$3")"
+	gitleaks git --no-banner --redact --ignore-gitleaks-allow --config "$2" --report-path "$3" "$1" >/dev/null 2>&1 || :
+	[ -s "$3" ] || fail "recording $3 failed"
+}
+expect_recorded() {
+	[ "$rc" -eq 0 ] || fail "$1: expected exit 0, got $rc"
+	printf '%s' "$hook_out" | grep -q "$2" || fail "$1: no line about the recorded findings"
+}
+
+echo "hook-gitleaks-guards: changed files keep their recorded findings"
+new_repo "$work/recorded"
+cd "$work/recorded"
+printf 'one\ntoken: %s_%s\n' "$pat_prefix" "$pat_body" >"old name.txt"
+git add -A
+git commit -qm "commit a credential"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+git add -A
+git commit -qm "record it"
+echo ordinary >>"old name.txt"
+run_hook --changed
+expect_recorded "recorded finding in the worktree" 'records 1 of the 1 leaks'
+sed -i '1i zero' "old name.txt"
+git add -A
+run_hook --changed
+expect_recorded "recorded finding in the index" 'records 1 of the 1 leaks'
+echo "token: ${pat_prefix}_${pat_body/A1b2/Z9y8}" >>"old name.txt"
+run_hook --changed
+expect_finding "new credential next to a recorded one"
+[ "$(grep -c 'not recorded: ' <<<"$hook_out")" -eq 1 ] ||
+	fail "new credential next to a recorded one: expected one named finding"
+grep -q 'not recorded: .* in worktree/old name.txt, line 5$' <<<"$hook_out" ||
+	fail "new credential next to a recorded one: not named"
+git checkout -q HEAD -- "old name.txt"
+git reset -q --hard
+git mv "old name.txt" "new name.txt"
+run_hook --changed
+expect_recorded "recorded finding in a file that is renamed but not committed" 'records 1 of the 1 leaks'
+git reset -q --hard
+printf '%s_%s\n' "$pat_prefix" "$pat_body" >copy.txt
+run_hook --changed
+expect_finding "recorded credential in a new file"
+mv copy.txt "$work/"
+echo '*.txt diff=sopsdiffer' >.gitattributes
+git config diff.sopsdiffer.textconv false
+echo ordinary >>"old name.txt"
+run_hook --changed
+expect_recorded "recorded finding with a configured diff driver" 'records 1 of the 1 leaks'
+
+echo "hook-gitleaks-guards: git quotes some file names"
+new_repo "$work/recorded-quoted"
+cd "$work/recorded-quoted"
+quoted=$'a "b" \\ \t \001 é.txt'
+printf 'token: %s_%s\n' "$pat_prefix" "$pat_body" >"$quoted"
+git add -A
+git commit -qm "commit a credential"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+git add -A
+git commit -qm "record it"
+echo ordinary >>"$quoted"
+run_hook --changed
+expect_recorded "recorded finding in a file whose name git quotes" 'records 1 of the 1 leaks'
+
+echo "hook-gitleaks-guards: a recorded finding does not cover another one on its line"
+new_repo "$work/recorded-pair"
+cd "$work/recorded-pair"
+printf '%s_%s %s_%s\n' "$pat_prefix" "$pat_body" "$pat_prefix" "${pat_body/A1b2/Z9y8}" >pair.txt
+git add -A
+git commit -qm "commit two credentials"
+record . .gitleaks/default.toml "$work/pair.json"
+[ "$(jq length "$work/pair.json")" -eq 2 ] || fail "recorded pair: expected two findings in the fixture"
+jq '.[:1]' "$work/pair.json" >.gitleaks/baseline.json
+git add -A
+git commit -qm "record one"
+echo ordinary >>pair.txt
+run_hook --changed
+expect_finding "unrecorded credential on the line of a recorded one"
+cp "$work/pair.json" .gitleaks/baseline.json
+run_hook --changed
+expect_recorded "both credentials of a line recorded" 'records 2 of the 2 leaks'
+
+echo "hook-gitleaks-guards: a replaced credential is new even when blame skips its commit"
+new_repo "$work/recorded-ignored"
+cd "$work/recorded-ignored"
+printf 'token: %s_%s\n' "$pat_prefix" "$pat_body" >token.txt
+git add -A
+git commit -qm "commit a credential"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+git add -A
+git commit -qm "record it"
+printf 'token: %s_%s\n' "$pat_prefix" "${pat_body/A1b2/Z9y8}" >token.txt
+git commit -qam "replace it"
+git rev-parse HEAD >"$work/ignored-revs"
+git config blame.ignoreRevsFile "$work/ignored-revs"
+echo ordinary >>token.txt
+run_hook --changed
+expect_finding "replaced credential in a commit that blame skips"
+
+echo "hook-gitleaks-guards: a recorded finding over two lines counts only as a whole"
+for final in '\n' ''; do
+	new_repo "$work/recorded-lines$final"
+	cd "$work/recorded-lines$final"
+	# The byte after ordinary is not UTF-8. Without a newline at the end,
+	# gitleaks does not say where the match ends.
+	printf 'ordinary \351\napi_key = "\n%s"'"$final" "$pat_body" >é.txt
+	git add -A
+	git commit -qm "commit a credential over two lines"
+	record . .gitleaks/default.toml .gitleaks/baseline.json
+	git add -A
+	git commit -qm "record it"
+	printf 'zero \351\n' >top
+	cat top é.txt >both && mv both é.txt
+	run_hook --changed
+	expect_recorded "recorded finding over two lines, then '$final'" 'records 1 of the 1 leaks'
+	sed -i "s/^$pat_body/${pat_body/A1b2/Z9y8}/" é.txt
+	run_hook --changed
+	expect_finding "new second line below a recorded first one, then '$final'"
+done
+
+echo "hook-gitleaks-guards: a recorded encoded finding does not depend on the next line"
+new_repo "$work/recorded-encoded"
+cd "$work/recorded-encoded"
+printf 'api_key: %s\nbelow\n' "$(printf %s "$pat_body" | base64 -w0)" >encoded.txt
+git add -A
+git commit -qm "commit an encoded credential"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+jq -e 'any(.EndLine > .StartLine)' .gitleaks/baseline.json >/dev/null ||
+	fail "recorded encoded finding: gitleaks no longer counts the newline after a decoded match"
+git add -A
+git commit -qm "record it"
+sed -i 's/below/changed/' encoded.txt
+run_hook --changed
+expect_recorded "recorded encoded finding above an edited line" "records $(jq length .gitleaks/baseline.json) of the"
+
+echo "hook-gitleaks-guards: a submodule push keeps its recorded findings"
+git init -q --initial-branch=main "$work/recorded-up"
+printf 'one\ntoken: %s_%s\n' "$pat_prefix" "$pat_body" >"$work/recorded-up/token.txt"
+git -C "$work/recorded-up" add -A
+git -C "$work/recorded-up" commit -qm "commit a credential"
+new_repo "$work/recorded-super"
+cd "$work/recorded-super"
+git -c protocol.file.allow=always submodule add -q "file://$work/recorded-up" secrets
+record ./secrets .gitleaks/secrets.toml "$PWD/secrets/.gitleaks-baseline.json"
+git -C secrets add -A
+git -C secrets commit -qm "record it"
+git commit -qam "add submodule"
+recorded_base=$(git rev-parse HEAD)
+sed -i '1i zero' secrets/token.txt
+run_hook --changed
+expect_recorded "recorded submodule finding in the worktree" 'records 1 of the 1 leaks'
+git -C secrets mv token.txt moved.txt
+git -C secrets commit -qam "change the file"
+git commit -qam "bump"
+run_hook_range "$recorded_base" "$(git rev-parse HEAD)"
+expect_recorded "recorded submodule finding in a push" 'records 1 of the 1 leaks'
+echo "token: ${pat_prefix}_${pat_body/A1b2/Z9y8}" >>secrets/moved.txt
+git -C secrets commit -qam "new credential"
+git commit -qam "bump again"
+run_hook_range "$recorded_base" "$(git rev-parse HEAD)"
+expect_finding "new submodule credential next to a recorded one"
 
 echo "hook-gitleaks-guards: all history, push and changed-file fixtures passed"
 touch "$out"
