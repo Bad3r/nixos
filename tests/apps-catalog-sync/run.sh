@@ -7,7 +7,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 sut="${root}/modules/meta/hooks/_apps-catalog-sync.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
-export HOME="${tmp}/home"
+export HOME="${tmp}/home" GIT_CONFIG_GLOBAL="${tmp}/gitconfig" GIT_CONFIG_NOSYSTEM=1
 mkdir -p "${HOME}"
 git config --global user.email test@example.invalid
 git config --global user.name "Test User"
@@ -63,8 +63,18 @@ grep -qF 'new.extended.enable' "${tmp}/err" || fail "the missing row is not name
 
 make_repo untracked
 add_app draft
+mkdir "${repo}/modules/hosts/draft"
+printf 'appEnable = {\n  gone = true;\n};\n' >"${repo}/modules/hosts/draft/apps-enable.nix"
 run_hook
-[[ ${rc} -eq 0 ]] || fail "an untracked app module must not count, got ${rc}"
+[[ ${rc} -eq 0 ]] || fail "untracked app modules and catalogs must not count, got ${rc}"
+
+make_repo deleted
+rm "${repo}/modules/apps/go.nix" "${repo}/modules/browsers/moz/apps.nix"
+run_hook
+[[ ${rc} -eq 1 ]] || fail "deleted modules must fail before they are staged, got ${rc}"
+grep -qxF '  go (line 2)' "${tmp}/err" || fail "the deleted app's row is not named"
+grep -qxF '  moz (line 3)' "${tmp}/err" || fail "the deleted browser's row is not named"
+if grep -qF 'svgo' "${tmp}/err"; then fail "an app that still exists is named"; fi
 
 make_repo disabled-app
 git -C "${repo}" mv modules/apps/go.nix modules/apps/_go.nix
@@ -80,4 +90,4 @@ run_push
 [[ ${rc} -eq 1 ]] || fail "a browser moved to a _ path must fail, got ${rc}"
 grep -qxF '  moz (line 3)' "${tmp}/err" || fail "the stale browser row is not named"
 
-echo "5 passed"
+echo "6 passed"

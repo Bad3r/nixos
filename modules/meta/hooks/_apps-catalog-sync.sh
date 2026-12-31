@@ -6,18 +6,29 @@ cd "$root"
 
 browsers_dir="modules/browsers"
 
+# Lists the tracked files that match a pathspec, exist and are not under a
+# _ path, as in a flake evaluation.
+list_modules() {
+	local file
+	while IFS= read -r file; do
+		if [[ "/$file" != */_* && -f "$file" ]]; then
+			printf '%s\n' "$file"
+		fi
+	done < <(git ls-files -- "$1")
+}
+
 # App modules sit in flat files, app folders, and feature folders, so apps are found by registration.
 app_registration='nixosModules\.apps\.("[^"]+"|[[:alnum:]_-]+)[[:space:]]*=([^=]|$)'
 
 # Browser modules live under modules/browsers/<name>/apps.nix
 # since the browsers consolidation; their catalog entries use the
-# directory name. Only tracked files count, as in a flake evaluation.
+# directory name.
 mapfile -t filesystem_apps < <(
 	{
-		git ls-files -z -- 'modules/*.nix' | grep -zv '/_' |
-			xargs -0 grep -shoE "$app_registration" |
+		list_modules 'modules/*.nix' |
+			xargs -d '\n' grep -shoE "$app_registration" |
 			sed -E 's/^nixosModules\.apps\.//; s/[[:space:]]*=.*$//; s/"//g'
-		git ls-files -- ":(glob)$browsers_dir/*/apps.nix" | grep -v '/_' |
+		list_modules ":(glob)$browsers_dir/*/apps.nix" |
 			sed 's|/apps\.nix$||; s|.*/||'
 	} | sort -u
 )
@@ -42,7 +53,7 @@ add_all_catalog_files() {
 	done < <(
 		{
 			echo "$common_catalog"
-			find . -path "*/modules/*/apps-enable.nix" -printf "%P\n"
+			list_modules 'modules/*/apps-enable.nix'
 		} | sort -u
 	)
 }
@@ -174,7 +185,7 @@ for catalog_file in "${sorted_catalog_files[@]}"; do
 		fi
 
 		if [ "${#stale[@]}" -gt 0 ]; then
-			echo "🗑️  Stale entries (remove these from $catalog_file):" >&2
+			echo "🗑️  Stale entries (remove these from $catalog_file, or git add a new module):" >&2
 			echo "" >&2
 			for app in "${stale[@]}"; do
 				if is_common_catalog "$catalog_file"; then

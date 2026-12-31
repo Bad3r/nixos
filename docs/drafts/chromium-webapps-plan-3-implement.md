@@ -106,7 +106,7 @@ follow-ups, not part of this plan.
 
 - `kdocker` 6.2 flags used: `-i <file>` custom icon, `-z` keep running with no windows, `-q` quiet, `-l` iconify on focus lost, `-d <sec>` command start timeout.
 
-- `modules/meta/hooks/apps-catalog-sync.nix` collects catalog entries with `find modules/browsers -mindepth 2 -maxdepth 2 -type f -name apps.nix ! -path "*/_*/*"` and requires each result to have a `<dir>.extended.enable` line in `modules/hosts/common/apps-enable.nix`. A NixOS-scope file named `webapps/apps.nix` would therefore fail `pre-commit run --all-files --hook-stage manual`. The module is named `webapps/nixos.nix`, matching the existing `modules/apps/i3wm/nixos.nix` precedent.
+- `modules/meta/hooks/apps-catalog-sync.nix` collects catalog entries from the tracked `modules/browsers/*/apps.nix` files and requires each result to have a `<dir>.extended.enable` line in `modules/hosts/common/apps-enable.nix`. A NixOS-scope file named `webapps/apps.nix` would therefore fail `pre-commit run --all-files --hook-stage manual`. The module is named `webapps/nixos.nix`, matching the existing `modules/apps/i3wm/nixos.nix` precedent.
 
 - `pkgs.diffutils` declares no `meta.mainProgram`, so `lib.getExe pkgs.diffutils` resolves to a nonexistent `bin/diffutils`. The package ships `diff`, `cmp`, `diff3` and `sdiff`; use `lib.getExe' pkgs.diffutils "diff"`.
 
