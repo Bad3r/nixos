@@ -41,25 +41,57 @@ trim() {
 # shown as an example.
 blank_fenced_blocks() {
 	awk '
+    function strip_indent(  spaces) {
+      match(stripped, /^[ \t]*/)
+      spaces = substr(stripped, 1, RLENGTH)
+      stripped = substr(stripped, RLENGTH + 1)
+      gsub(/\t/, "    ", spaces)
+      return length(spaces)
+    }
     BEGIN { in_fence = 0; fence_char = ""; fence_len = 0; fence_depth = 0 }
     {
       stripped = $0
-      sub(/^[ \t]*/, "", stripped)
+      # indents[d] is the indentation inside d quotes.
+      depth = 0
+      indents[0] = strip_indent()
       # A fence inside a blockquote carries a > marker on every one
       # of its lines, so the markers go with the indentation; their
-      # count is the quote depth the fence was opened at.
-      depth = 0
-      while (sub(/^>[ \t]?/, "", stripped)) { sub(/^[ \t]*/, "", stripped); depth++ }
+      # count is the quote depth the fence was opened at. Inside a
+      # fence, any further > is content.
+      while ((!in_fence || depth < fence_depth) && sub(/^>[ \t]?/, "", stripped)) { indents[++depth] = strip_indent() }
       # A fenced block is never lazily continued (CommonMark), so a
       # line below the depth of a quoted fence ends the quote and
       # the fence with it, and is prose again.
       if (in_fence && depth < fence_depth) { in_fence = 0 }
+      # The same goes for a line left of the text of a list item that
+      # holds the fence.
+      for (d = 0; in_fence && d <= fence_depth; d++) {
+        if (indents[d] < item_indents[d] && (d < depth || stripped != "")) { in_fence = 0 }
+      }
       if (in_fence) {
         print ""
         # A close belongs to the depth its opening did: a quoted
         # fence shown inside a top-level one is content.
         if (depth == fence_depth && stripped ~ ("^" fence_char "{" fence_len ",}[ \t]*$")) { in_fence = 0 }
         next
+      }
+      # A fence can open on the line of its list marker, and a quote can
+      # sit between the two.
+      # A list item stays open on later lines that are indented to its text.
+      for (d in item_indents) {
+        if (d > depth || (indents[d] < item_indents[d] && (d < depth || stripped != ""))) { delete item_indents[d] }
+      }
+      while (1) {
+        if (match(stripped, /^([-*+]|[0-9]+[.)])[ \t]{1,4}/)) {
+          # A tab after the marker reaches to the next multiple of 4.
+          if (substr(stripped, 1, RLENGTH) ~ /\t/) {
+            indents[depth] += 4 - (indents[depth] + RLENGTH - 1) % 4 - 1
+          }
+          item_indents[depth] = indents[depth] += RLENGTH
+          stripped = substr(stripped, RLENGTH + 1)
+        } else if (sub(/^>[ \t]?/, "", stripped)) {
+          indents[++depth] = strip_indent()
+        } else { break }
       }
       # CommonMark forbids backticks in a backtick fence info string,
       # so a line starting with an inline code span like ```foo``` is
@@ -103,6 +135,9 @@ strip_inline_code() {
         }
         if (closed) {
           i = k + runlen
+          # Keeps a link definition whose label is only a code span from
+          # turning into a literal []:.
+          if (out ~ /^[ ]{0,3}\[$/ && substr(line, i, 2) == "]:") { out = out "`" }
         } else {
           out = out substr(line, i, runlen)
           i = j
