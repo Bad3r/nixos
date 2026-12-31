@@ -35,6 +35,8 @@ _: {
     }:
     let
       inherit (lib) mkDefault;
+      # The file returns one value.
+      luaFile = file: "(function()\n${builtins.readFile file}end)()";
       mkFlakePlugin =
         pname: input: homepage:
         pkgs.vimUtils.buildVimPlugin {
@@ -735,57 +737,13 @@ _: {
                         {
                           mode = "n";
                           key = "cc";
-                          action.__raw = ''
-                            function()
-                              vim.ui.input({ prompt = "Commit message: " }, function(msg)
-                                if not msg or msg == "" then return end
-                                vim.system(
-                                  { "git", "commit", "-m", msg },
-                                  { text = true },
-                                  vim.schedule_wrap(function(out)
-                                    if out.code == 0 then
-                                      vim.notify("Committed", vim.log.levels.INFO)
-                                      vim.cmd("DiffviewRefresh")
-                                    else
-                                      vim.notify(
-                                        "git commit failed: " .. (out.stderr or ""),
-                                        vim.log.levels.ERROR
-                                      )
-                                    end
-                                  end)
-                                )
-                              end)
-                            end
-                          '';
+                          action.__raw = luaFile ./_diffview-commit.lua;
                           description = "Commit staged changes";
                         }
                         {
                           mode = "n";
                           key = "ca";
-                          action.__raw = ''
-                            function()
-                              vim.ui.input({ prompt = "Amend commit (empty=no-edit): " }, function(msg)
-                                local args = { "git", "commit", "--amend" }
-                                if not msg or msg == "" then
-                                  table.insert(args, "--no-edit")
-                                else
-                                  table.insert(args, "-m")
-                                  table.insert(args, msg)
-                                end
-                                vim.system(args, { text = true }, vim.schedule_wrap(function(out)
-                                  if out.code == 0 then
-                                    vim.notify("Amended", vim.log.levels.INFO)
-                                    vim.cmd("DiffviewRefresh")
-                                  else
-                                    vim.notify(
-                                      "git commit --amend failed: " .. (out.stderr or ""),
-                                      vim.log.levels.ERROR
-                                    )
-                                  end
-                                end))
-                              end)
-                            end
-                          '';
+                          action.__raw = luaFile ./_diffview-amend.lua;
                           description = "Amend last commit";
                         }
                         {
