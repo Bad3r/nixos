@@ -21,6 +21,11 @@ screen_y="$SCRATCHPAD_MONITOR_Y"
 scaled_content_width=$((screen_width * WIDTH_PERCENT * SCALE_PERCENT / 100 / 100))
 scaled_content_height=$(((screen_height - TOP_OFFSET - BOTTOM_OFFSET) * SCALE_PERCENT / 100))
 
+# A scale above 100 must not push the window past the edges
+scaled_content_width=$((scaled_content_width < screen_width ? scaled_content_width : screen_width))
+max_height=$((screen_height - TOP_OFFSET - BOTTOM_OFFSET))
+scaled_content_height=$((scaled_content_height < max_height ? scaled_content_height : max_height))
+
 # Subtract offsets AFTER scaling (offsets are screen-relative, not scaled)
 target_width=$((scaled_content_width - SIDE_OFFSET))
 target_height=$scaled_content_height
