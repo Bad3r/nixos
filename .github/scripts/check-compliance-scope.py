@@ -153,6 +153,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "packages/camoucat/",
         "modules/apps/browser-fetch.nix",
     ),
+    "apps/tcpdump-argv-filter": (
+        "modules/apps/tcpdump.nix",
+        "modules/apps/_tcpdump-argv-filter.c",
+        "modules/apps/_tcpdump-argv-filter-check.sh",
+    ),
     "apps/cpc-interrupt": (
         "modules/apps/cpc.nix",
         "modules/apps/_cpc.sh",
