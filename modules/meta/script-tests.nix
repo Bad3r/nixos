@@ -1,4 +1,5 @@
-# Runs the shell test suites under tests/ as flake checks. Without this nothing
+# Runs the shell test suites under tests/ as flake checks, except
+# gitleaks-guards, which is a check of its own. Without this nothing
 # executes them: their whole value is mutation-regression against the scripts
 # they guard, which lapses silently on the first refactor otherwise.
 #

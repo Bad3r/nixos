@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# Runs as the check hook-gitleaks-guards, not through script-tests.nix:
 # gitleaks-guards.nix sets configs and puts the hook on PATH.
 # shellcheck disable=SC2154
 set -euo pipefail
@@ -394,10 +395,9 @@ lines=$(printf '%s\n' "$hook_out" | grep -c 'leaks found:' || true)
 [ "$lines" -eq 2 ] || fail "both passes: expected 2 result lines, got $lines"
 
 # Fixture 1 covers the config file being absent; nothing covered the
-# --config flag being absent. write_config emits only
-# `[extend] useDefault = true`, which behaves exactly like the
-# built-in defaults, so dropping the flag leaves every fixture above
-# green while both passes scan unreviewed.
+# --config flag being absent. The configs only add
+# allowlists that no fixture above needs, so dropping the flag leaves them
+# all green while both passes scan unreviewed.
 #
 # Without --config gitleaks reads only <source>/.gitleaks.toml, which
 # neither the repository root nor secrets/ holds, so either pass
@@ -1014,7 +1014,7 @@ echo ordinary >secrets/new-token.txt
 run_hook --changed
 expect_clean "unchanged submodule history excluded"
 
-echo "hook-gitleaks-guards: manual scans refuse incomplete push environments"
+echo "hook-gitleaks-guards: a push without a range still scans the full history"
 cd "$work/changed"
 PRE_COMMIT_REMOTE_NAME=origin run_hook --changed
 expect_finding "root push still scans committed history"
