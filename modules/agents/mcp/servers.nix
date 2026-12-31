@@ -197,27 +197,6 @@ _: {
       };
     };
 
-    spannercg = {
-      source = "app";
-      app = "spannercg";
-      program = "spannercg";
-      args = [
-        "serve"
-        "--mcp"
-      ];
-      autoApprove = true;
-      clients = [
-        "antigravity"
-        "claude"
-        "codex"
-      ];
-      docs = {
-        primaryUse = "Query indexed codebases for source, call paths, and blast radius.";
-        accessNotes = "Local stdio server of the `spannercg` app, present only where its row is on; reads `~/.config/spannercg/config.json` and connects to the configured Spanner Omni or Cloud Spanner backend.";
-        example = "`spannercg_explore` with a symbol name or architecture question";
-      };
-    };
-
     node_repl = {
       source = "app";
       app = "chatgpt";

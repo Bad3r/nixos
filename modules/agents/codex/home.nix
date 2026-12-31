@@ -68,7 +68,6 @@ in
       telemetry = import ./_telemetry.nix { inherit pkgs; };
 
       sbxEnabled = agents.skills.sbx.enabledOn osConfig;
-      spannercgEnabled = agents.skills.spannercg.enabledOn osConfig;
 
       execPolicy = import ./_exec-policy.nix {
         inherit lib pkgs;
@@ -123,7 +122,6 @@ in
         vars = {
           questionTool = "request_user_input";
           sbx = sbxEnabled;
-          spannercg = spannercgEnabled;
         };
       };
 
