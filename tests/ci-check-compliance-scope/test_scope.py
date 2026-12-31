@@ -106,6 +106,7 @@ class TestPlanScope(unittest.TestCase):
                 "script-tests-ci-check-compliance-scope",
                 "script-tests-docs-style",
                 "script-tests-docs-style-wrapper-inputs",
+                "shellcheck-tree",
             ],
         )
 
@@ -175,7 +176,8 @@ class TestPlanScope(unittest.TestCase):
         sg_plan = scope.plan_scope(["tests/secrets-guard/run.sh"])
         self.assertEqual(sg_plan["mode"], "targeted")
         self.assertEqual(
-            sg_plan["targeted_checks"], ["build-time-shell", "script-tests-secrets-guard"]
+            sg_plan["targeted_checks"],
+            ["build-time-shell", "script-tests-secrets-guard", "shellcheck-tree"],
         )
 
         unknown_plan = scope.plan_scope(["tests/unknown-suite/run.sh"])
@@ -191,6 +193,7 @@ class TestPlanScope(unittest.TestCase):
                 "build-time-shell",
                 "script-tests-prune-old-stashes",
                 "script-tests-prune-old-stashes-wrapper-inputs",
+                "shellcheck-tree",
             ],
         )
         self.assertIn(
@@ -208,6 +211,19 @@ class TestPlanScope(unittest.TestCase):
                 plan = scope.plan_scope([changed])
                 self.assertEqual(plan["mode"], "targeted")
                 self.assertNotIn("build-time-shell", plan["targeted_checks"])
+
+    def test_targeted_shell_change_adds_shellcheck_tree(self) -> None:
+        """Any targeted .sh file builds shellcheck-tree, also outside tests/."""
+        for changed, expected in (
+            (".github/scripts/upstream-tracker.sh", True),
+            ("docs/hardware/keyboards/fc660c/firmware/flash-fc660c.sh", True),
+            ("tests/secrets-guard/run.sh", True),
+            ("tests/ci-check-compliance-scope/test_scope.py", False),
+        ):
+            with self.subTest(changed=changed):
+                plan = scope.plan_scope([changed])
+                self.assertEqual(plan["mode"], "targeted")
+                self.assertEqual("shellcheck-tree" in plan["targeted_checks"], expected)
 
     def test_build_time_shell_does_not_cover_unmapped_suite(self) -> None:
         """An unmapped suite stays scoped, alone or beside a mapped one."""

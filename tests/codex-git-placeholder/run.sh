@@ -4,6 +4,7 @@ set -euo pipefail
 # Runs the cleanup against throwaway folders in place of the ones Codex can write to.
 TEST_ROOT=$(mktemp -d)
 export TEST_ROOT
+pid=
 sandbox=
 codex=
 trap 'for pid in $sandbox $codex; do kill "$pid"; done; rm -r "$TEST_ROOT"' EXIT

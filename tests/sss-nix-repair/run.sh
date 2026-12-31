@@ -130,7 +130,8 @@ rm -f "$profile-3-link" "$test_root/root$local_only"
 ln -s "$local_only" "$profile-3-link"
 printf 'PASS a missing path that another one refers to is listed\n'
 
-ROOT_REMOTE=$NIX_REMOTE NIX_REMOTE="unix://$test_root/no-daemon" repair 1 --yes
+root_remote=$NIX_REMOTE
+ROOT_REMOTE=$root_remote NIX_REMOTE="unix://$test_root/no-daemon" repair 1 --yes
 grep -Fq 'some store paths could not be checked' "$test_root/output" || fail 'an unreachable daemon was not reported'
 if grep -Fq 'Corrupted user generations' "$test_root/output"; then fail 'an unreachable daemon marked generations as corrupted'; fi
 [[ -L $profile-3-link ]] || fail 'a generation was deleted without a reachable daemon'

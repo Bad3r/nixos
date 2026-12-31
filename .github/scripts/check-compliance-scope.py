@@ -555,6 +555,10 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
 # scoped runs that match none of its rules.
 BUILD_TIME_SHELL_CHECK = "build-time-shell"
 
+# Scans every *.sh in the tree, so it is absent from RUNTIME_CHECK_RULES for the
+# same reason.
+SHELLCHECK_TREE_CHECK = "shellcheck-tree"
+
 EXEMPT_WORKFLOW_KEEP_FULL_EVAL: frozenset[str] = frozenset(
     {
         ".github/workflows/check.yml",
@@ -679,6 +683,12 @@ def plan_scope(changed_paths: Sequence[str]) -> ScopePlan:
             }
         targeted.update(checks)
 
+    # The tree-wide shell checks are added only once every path is known to be
+    # exempt, so they never count as path coverage. ShellCheck comes before the
+    # skip below, because docs/ is inert but has a script too.
+    if any(path.endswith(".sh") for path in files):
+        targeted.add(SHELLCHECK_TREE_CHECK)
+
     if not targeted:
         return {
             "mode": "skip",
@@ -687,7 +697,6 @@ def plan_scope(changed_paths: Sequence[str]) -> ScopePlan:
             "targeted_checks": [],
         }
 
-    # Added only once the mode is settled, so it never counts as path coverage.
     if any(path.startswith("tests/") and path.endswith(".sh") for path in files):
         targeted.add(BUILD_TIME_SHELL_CHECK)
 
