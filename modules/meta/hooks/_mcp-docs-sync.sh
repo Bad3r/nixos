@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
@@ -11,15 +12,15 @@ trap 'rm -f "$tmp_expected" "$tmp_diff"' EXIT
 # Features are passed explicitly so the hook does not depend on
 # the invoking host's nix.conf feature list.
 if ! nix eval --extra-experimental-features 'nix-command flakes pipe-operators' \
-  --raw ".#lib.agents.mcp.docs.referenceMarkdown" > "$tmp_expected"; then
-  echo "✗ Failed to generate expected MCP docs markdown." >&2
-  echo "Run the regeneration command manually and retry." >&2
-  echo "If Nix failed to fetch the secrets submodule, run: git submodule update --init secrets" >&2
-  exit 1
+	--raw ".#lib.agents.mcp.docs.referenceMarkdown" >"$tmp_expected"; then
+	echo "✗ Failed to generate expected MCP docs markdown." >&2
+	echo "Run the regeneration command manually and retry." >&2
+	echo "If Nix failed to fetch the secrets submodule, run: git submodule update --init secrets" >&2
+	exit 1
 fi
 
 if cmp -s "$tmp_expected" "$doc_file"; then
-  exit 0
+	exit 0
 fi
 
 echo "" >&2
@@ -28,8 +29,8 @@ echo "❌ Error: docs/reference/mcp-tools.md is out of sync with agents.mcp" >&2
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" >&2
 echo "" >&2
 echo "Short diff preview:" >&2
-if diff -u --label "$doc_file(expected)" "$tmp_expected" --label "$doc_file" "$doc_file" > "$tmp_diff"; then
-  :
+if diff -u --label "$doc_file(expected)" "$tmp_expected" --label "$doc_file" "$doc_file" >"$tmp_diff"; then
+	:
 fi
 head -n 40 "$tmp_diff" | sed 's/^/    /' >&2 || true
 echo "" >&2
