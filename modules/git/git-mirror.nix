@@ -116,7 +116,7 @@
 
         ''
         + builtins.readFile ./_mirror-root-guard.sh
-        + (builtins.readFile ./_git-mirror.sh);
+        + builtins.readFile ./_git-mirror.sh;
       };
     in
     {

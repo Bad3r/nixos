@@ -56,5 +56,5 @@ pkgs.writeShellApplication {
 
   ''
   + builtins.readFile ./_mirror-root-guard.sh
-  + (builtins.readFile ./_firefox-docs-builder.sh);
+  + builtins.readFile ./_firefox-docs-builder.sh;
 }

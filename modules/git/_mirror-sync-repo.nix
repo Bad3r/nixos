@@ -16,5 +16,5 @@ pkgs.writeShellApplication {
 
   ''
   + builtins.readFile ./_mirror-root-guard.sh
-  + (builtins.readFile ./_mirror-sync-repo.sh);
+  + builtins.readFile ./_mirror-sync-repo.sh;
 }

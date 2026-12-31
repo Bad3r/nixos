@@ -29,5 +29,5 @@ pkgs.writeShellApplication {
 
   ''
   + builtins.readFile ./_mirror-root-guard.sh
-  + (builtins.readFile ./_python-docs-publisher.sh);
+  + builtins.readFile ./_python-docs-publisher.sh;
 }
