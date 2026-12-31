@@ -1,5 +1,6 @@
+# shellcheck shell=bash
 usage() {
-  cat <<'EOF'
+	cat <<'EOF'
 nrun - run a nixpkgs package with unfree packages allowed
 
 Usage:
@@ -15,27 +16,27 @@ EOF
 }
 
 if [[ $# -eq 0 ]]; then
-  usage >&2
-  exit 2
+	usage >&2
+	exit 2
 fi
 
 case "$1" in
-  -h|--help)
-    usage
-    exit 0
-    ;;
-  --)
-    shift
-    if [[ $# -eq 0 ]]; then
-      usage >&2
-      exit 2
-    fi
-    ;;
-  -*)
-    echo "nrun: unknown option: $1" >&2
-    usage >&2
-    exit 2
-    ;;
+-h | --help)
+	usage
+	exit 0
+	;;
+--)
+	shift
+	if [[ $# -eq 0 ]]; then
+		usage >&2
+		exit 2
+	fi
+	;;
+-*)
+	echo "nrun: unknown option: $1" >&2
+	usage >&2
+	exit 2
+	;;
 esac
 
 pkg="$1"
