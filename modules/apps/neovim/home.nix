@@ -374,12 +374,9 @@ _: {
 
                     cmdline = {
                       enabled = true;
+                      # Enter runs what was typed, not the longer suggestion.
                       keymap = {
                         preset = "cmdline";
-                        "<CR>" = [
-                          "select_accept_and_enter"
-                          "fallback"
-                        ];
                         "<Right>" = [
                           "select_and_accept"
                           "fallback"
