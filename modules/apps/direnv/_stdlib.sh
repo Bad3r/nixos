@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# direnv goes on after a failed command, so a failure has to exit.
+
 # Enhanced 'layout' function for common project types
 layout_poetry() {
 	if [[ ! -f pyproject.toml ]]; then
@@ -12,8 +14,8 @@ layout_poetry() {
 
 	if [[ -z $VENV || ! -d $VENV/bin ]]; then
 		log_status "No virtual environment exists. Executing \`poetry install\` to create one."
-		poetry install
-		VENV=$(poetry env info --path)
+		poetry install || exit
+		VENV=$(poetry env info --path) || exit
 	fi
 
 	export VIRTUAL_ENV=$VENV
@@ -22,7 +24,6 @@ layout_poetry() {
 }
 
 # Use this in .envrc: use flake_impure
-# direnv goes on after a failed command, so a failure has to exit.
 use_flake_impure() {
 	local _flake_layout _flake_env
 	watch_file flake.nix
