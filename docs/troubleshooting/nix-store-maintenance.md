@@ -32,7 +32,7 @@ sss-nix-repair
 What it does:
 
 1. Runs `nh clean all --no-gc --keep-since 14d --keep 3`, refreshes the boot menu and runs `sudo nix store gc`
-2. Runs `sudo nix-store --verify --check-contents --repair`, which downloads or rebuilds damaged paths
+2. Runs `sudo nix-store --verify --check-contents --repair --option min-free 0`, which downloads or rebuilds damaged paths
 3. Maps paths it could not repair to user/system generations
 4. Lists all user/system generations
 5. Prompts before deleting non-current corrupted generations
@@ -61,7 +61,7 @@ If the helper command is unavailable, use:
 
 ```sh
 nh clean all --no-gc --keep-since 14d --keep 3
-sudo nix-store --verify --check-contents --repair
+sudo nix-store --verify --check-contents --repair --option min-free 0
 sudo /nix/var/nix/profiles/system/bin/switch-to-configuration boot
 sudo nix store gc
 ```
