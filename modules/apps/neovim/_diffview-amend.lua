@@ -1,8 +1,12 @@
 -- luacheck: globals vim
 return function()
   vim.ui.input({ prompt = "Amend commit (empty=no-edit): " }, function(msg)
+    -- nil means that the prompt was cancelled.
+    if not msg then
+      return
+    end
     local args = { "git", "commit", "--amend" }
-    if not msg or msg == "" then
+    if msg == "" then
       table.insert(args, "--no-edit")
     else
       table.insert(args, "-m")
