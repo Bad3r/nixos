@@ -333,6 +333,7 @@
                   pkgs.coreutils
                   pkgs.findutils
                   pkgs.gnugrep
+                  pkgs.util-linux
                 ];
               }
               (

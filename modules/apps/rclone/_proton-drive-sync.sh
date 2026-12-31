@@ -58,6 +58,15 @@ if [ "$direction" = "up" ] && [ ! -d "$local_path" ]; then
 fi
 mkdir -p "$state_dir" "$local_path"
 
+# One run at a time. rclone's own lock is checked only after --resync has
+# removed the marker, and it looks expired after a suspend. rclone inherits
+# this lock, so it holds until rclone ends too.
+exec 9>"$state_dir/lock"
+if ! flock -n 9; then
+	echo "proton-drive-sync: another run is still going; try again when it has finished." >&2
+	exit 1
+fi
+
 # rclone reads RCLONE_<FLAG> for every registered flag before
 # command-line parsing (fs/config/flags.go installFlag via
 # fs.OptionToEnv), and the systemd user unit inherits the manager's
@@ -183,7 +192,11 @@ bisync)
 		rm -f -- "$marker"
 		started="$state_dir/resync-started"
 		touch "$started"
-		rclone bisync "$local_path" "$remote" --resync "${bisync_common[@]}" "${bisync_force[@]}" "${common[@]}" "${extra[@]}"
+		rclone bisync "$local_path" "$remote" --resync "${bisync_common[@]}" "${bisync_force[@]}" "${common[@]}" "${extra[@]}" || {
+			rc=$?
+			echo "proton-drive-sync: the --resync did not finish; later runs refuse until 'proton-drive-sync --resync' completes." >&2
+			exit "$rc"
+		}
 		# --recover goes back to the -old listings. rclone writes them at the
 		# next sync only, and until then they are missing or older than the resync.
 		# Other folder pairs keep their listings in the same directory: only take

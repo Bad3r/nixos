@@ -267,6 +267,7 @@ _: {
           pkgs.coreutils
           pkgs.findutils
           pkgs.gnugrep
+          pkgs.util-linux
         ];
         text = ''
           # The defaults are single-quoted shell literals so metacharacters

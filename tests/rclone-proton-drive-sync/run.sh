@@ -173,6 +173,14 @@ PROTON_DRIVE_DIRECTION=down PROTON_DRIVE_STUB_EXIT=0 "$sync" || rc=$?
 [ "$(marker_count 'initialized-*')" -eq 3 ] ||
 	fail "a refused down run must leave every baseline marker in place"
 
+# A --resync during another run must not cost that run's baseline.
+rc=0
+calls=$(call_count)
+flock "$state/lock" "$sync" --resync || rc=$?
+[ "$rc" -eq 1 ] || fail "a second run must refuse while another one holds the lock"
+[ "$(call_count)" -eq "$calls" ] || fail "a second run must not start rclone"
+[ "$(marker_count 'initialized-*')" -eq 3 ] || fail "a refused --resync must leave every baseline marker in place"
+
 # An interrupted --resync leaves the listings from before it, and a later run
 # would delete what the resync had not restored yet.
 mkdir -p "$state/bisync"
