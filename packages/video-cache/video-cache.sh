@@ -149,12 +149,13 @@ CACHE_FILE="$CACHE_DIR/video-durations.tsv"
 ERROR_LOG="$CACHE_DIR/video-errors.log"
 
 mkdir -p "$CACHE_DIR"
-touch "$CACHE_FILE"
+started=$(date +%s.%N)
+[[ -e "$CACHE_FILE" ]] || : >"$CACHE_FILE"
+: >"$ERROR_LOG"
 
-# Force mode: clear cache and error log
+# Force mode: clear cache
 if [[ "$FORCE" == true ]]; then
 	: >"$CACHE_FILE"
-	: >"$ERROR_LOG"
 fi
 
 # Remove deleted files and paths outside VIDEO_DIR from cache
@@ -167,6 +168,8 @@ if [[ -s "$CACHE_FILE" ]]; then
 	# in the filepath survive pruning without reformatting the duration.
 	# Redirect once so large cache rewrites do not reopen the cache filesystem
 	# for every surviving record.
+	# -nt reads only the time of the cache.
+	# shellcheck disable=SC2094
 	while IFS= read -r record; do
 		if [[ "$record" != *$'\t'* ]]; then
 			((removed++)) || true
@@ -175,8 +178,9 @@ if [[ -s "$CACHE_FILE" ]]; then
 		filepath="${record#*$'\t'}"
 		# A scan never yields an empty, `.` or `..` segment.
 		if [[ "$filepath" == "${VIDEO_DIR%/}"/* && ! "$filepath" =~ /\.{0,2}/ && -f "$filepath" ]]; then
-			# Probe a file without a duration on every scan: it may still be recording.
-			[[ "$record" == "N/A"$'\t'* ]] || printf '%s\n' "$record"
+			# Probe a file again when it changed since the last scan started, and
+			# on every scan while it has no duration: it may still be recording.
+			[[ "$record" == "N/A"$'\t'* || "$filepath" -nt "$CACHE_FILE" ]] || printf '%s\n' "$record"
 		else
 			((removed++)) || true
 		fi
@@ -201,10 +205,6 @@ if [[ -n "$new_files" ]]; then
 		echo -e "${BLUE}Processing $total_new new video(s)...${NC}"
 	fi
 
-	# Clear error log for this run (append mode for parallel)
-	: >"$ERROR_LOG"
-
-	# Process videos in parallel
 	while IFS= read -r file; do
 		duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$file" 2>/dev/null || true)
 
@@ -235,7 +235,8 @@ fi
 # precede a same-named sibling. The transient key encodes each significant
 # digit as one zero followed by a NUL terminator, so natural order has no
 # fixed digit-run ceiling. Literal tabs use \002 in the key; the original
-# cache record remains opaque after its duration field.
+# cache record remains opaque after its duration field. -u drops the second
+# record of a video that two scans probed at the same time.
 if [[ -s "$CACHE_FILE" ]]; then
 	sort_tmp=$(mktemp "$CACHE_DIR/.video-durations.XXXXXX")
 	trap 'rm -f -- "$sort_tmp"' EXIT
@@ -268,11 +269,14 @@ if [[ -s "$CACHE_FILE" ]]; then
       print treekey(path), record
     }
   ' "$CACHE_FILE" |
-		LC_ALL=C sort -t$'\t' -k1,1 -k3 |
+		LC_ALL=C sort -u -t$'\t' -k1,1 -k3 |
 		cut -f2- >"$sort_tmp"
 	mv -- "$sort_tmp" "$CACHE_FILE"
 	trap - EXIT
 fi
+
+# The next scan compares the videos with this time.
+touch -d "@$started" -- "$CACHE_FILE"
 
 # Calculate totals
 total=$(wc -l <"$CACHE_FILE")
@@ -310,8 +314,14 @@ if [[ "${#videos[@]}" -eq 0 ]]; then
 	echo -e "${RED}No videos matched.${NC}" >&2
 	exit 1
 fi
+mpv_args=()
 if [[ "$SHUFFLE" == true ]]; then
-	exec mpv --shuffle -- "${videos[@]}"
-else
-	exec mpv -- "${videos[@]}"
+	mpv_args+=(--shuffle)
 fi
+# Linux limits the size of all arguments together, so mpv reads a long list from
+# a file. Not a short one: mpv changes names there that are not UTF-8.
+all_videos="${videos[*]}"
+if ((${#all_videos} > 200000)); then
+	exec mpv "${mpv_args[@]}" --playlist=<(printf '%s\n' "${videos[@]}")
+fi
+exec mpv "${mpv_args[@]}" -- "${videos[@]}"
