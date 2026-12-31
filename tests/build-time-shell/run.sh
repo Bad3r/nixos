@@ -7,7 +7,8 @@ set -o errexit -o nounset -o pipefail
 # admitting the negated spelling of it, which fails open the same
 # way and is the more natural way to write an assertion that wants
 # to report a leftover. A backtick after a space counts only in a for
-# loop, because comments quote the name that way.
+# loop, because comments quote the name that way. The pattern covers the
+# spellings planted below, not every one that Bash accepts.
 scan() {
 	local status=0 found
 	found=$(grep -rnE \
@@ -19,8 +20,7 @@ scan() {
 	# lib.fileset.toSource materializes a directory only when a file
 	# in it matches, so $sources/tests exists only while tests/ still
 	# holds a .sh file. Returned rather than reported, so the callers
-	# abort: hits=$(scan ...) fails the assignment under errexit, and
-	# the planted count fails through pipefail.
+	# abort: both assignments from scan fail under errexit.
 	[ "$status" -le 1 ] || return "$status"
 	# A comment line can name compgen after a parenthesis.
 	sed -E '/^[^:]*:[0-9]+:[[:space:]]*#/d; /^$/d' <<<"$found"
@@ -29,10 +29,10 @@ scan() {
 planted="$PWD/planted"
 mkdir -p "$planted"
 # Assembled rather than written out, so this file is not a hit in its
-# own scan and does not have to exclude itself from it. Every
-# command-position spelling, including process-substitution openings
-# and backtick substitutions after shell openings, is planted and
-# counted: a fixture for one of them proves only the alternative it
+# own scan and does not have to exclude itself from it. Each
+# spelling that the pattern covers, including process-substitution
+# openings and backtick substitutions, is planted and checked by
+# name: a fixture for one of them proves only the alternative it
 # happens to take.
 printf 'if %s -A function; then :; fi\n' compgen >"$planted/plain.sh"
 printf 'if ! %s -A function; then :; fi\n' compgen >"$planted/negated.sh"

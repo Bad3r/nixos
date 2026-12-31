@@ -824,8 +824,7 @@ link_unfetched_tip=$(git -C "$work/link-unfetched" rev-parse HEAD)
 cd "$work/link-unfetched" &&
 	run_hook_range "$link_unfetched_base" "$link_unfetched_tip"
 expect_finding "unfetched gitlink sha"
-printf '%s' "$hook_out" |
-	grep -q 'has no commit 0000000000000000000000000000000000000001' ||
+grep -q 'has no commit 0000000000000000000000000000000000000001' <<<"$hook_out" ||
 	fail "unfetched gitlink sha: the fallback to the full history was not announced"
 
 # The shape a real push takes: the pointer moves, so --log-opts
