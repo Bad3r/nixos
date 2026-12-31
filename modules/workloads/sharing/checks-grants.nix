@@ -336,10 +336,17 @@ in
 
           flows = "${flows}"
 
+          # A flow's output is its log, and its working directory holds the pause file.
+          def run_logged(name, command):
+              machine.succeed(
+                  f"mkdir -p /run/flows/{name}",
+                  f"systemd-run --unit=flow-{name} --working-directory=/run/flows/{name}"
+                  f" --property=StandardOutput=append:/run/flows/{name}.log {command}",
+              )
+
           def flow(name, ns, role, endpoint):
               host, port = endpoint.split(":")
-              log = f" /run/flows/{name}.log" if role.endswith(("client", "pinger", "sink")) else ""
-              machine.succeed(f"systemd-run --unit=flow-{name} ip netns exec {ns} {python} {flows} {role} {host} {port}{log}")
+              run_logged(name, f"ip netns exec {ns} {python} {flows} {role} {host} {port}")
 
           def server(name, role, bind, port, ns="dev"):
               prefix = "" if ns is None else f"ip netns exec {ns} "
@@ -441,7 +448,7 @@ in
               host, port = endpoint.split(":")
               bind = host if server_ns else "0.0.0.0"
               prefix = f"ip netns exec {server_ns} " if server_ns else ""
-              machine.succeed(f"systemd-run --unit=flow-{name}-server {prefix}{python} {flows} stream-server {bind} {port} /run/flows/{name}-server.log")
+              run_logged(f"{name}-server", f"{prefix}{python} {flows} stream-server {bind} {port}")
               machine.wait_until_succeeds(f"{prefix}ss -ltn | grep -q ':{port} '")
               flow(name, ns, "stream-client", endpoint)
               for log in (name, f"{name}-server"):
@@ -501,24 +508,24 @@ in
               )
               silent = grant("sbx-probe", "host:dev:8030")
               two_way("silent", "sb", "172.16.2.1:8030")
-              machine.succeed("touch /run/flows/silent-server.pause")
+              machine.succeed("touch /run/flows/silent-server/pause")
               machine.sleep(timedelta(seconds=1))
               workloads("revoke", silent)
               machine.succeed("systemctl restart workload-grants.service", "systemctl restart nftables.service")
               machine.wait_for_unit("workload-grants.service")
               machine.sleep(timedelta(seconds=8))
-              machine.succeed("rm /run/flows/silent-server.pause")
+              machine.succeed("rm /run/flows/silent-server/pause")
               stays_cut(["silent", "silent-server"])
               machine.succeed("ip netns exec sb nft delete table inet deaf")
 
           with subtest("a later grant of the path admits only new connections"):
               first = grant("sbx-probe", "host:dev:8031")
               two_way("regrant", "sb", "172.16.2.1:8031")
-              machine.succeed("touch /run/flows/regrant.pause /run/flows/regrant-server.pause")
+              machine.succeed("touch /run/flows/regrant/pause /run/flows/regrant-server/pause")
               machine.sleep(timedelta(seconds=1))
               workloads("revoke", first)
               grant("sbx-probe", "host:dev:8031")
-              machine.succeed("rm /run/flows/regrant.pause /run/flows/regrant-server.pause")
+              machine.succeed("rm /run/flows/regrant/pause /run/flows/regrant-server/pause")
               stays_cut(["regrant", "regrant-server"])
               two_way("regrant-new", "sb", "172.16.2.1:8031")
               workloads("revoke", "--all", "sbx-probe")
@@ -529,9 +536,9 @@ in
               flow("quiet-udp", "sb", "udp-pinger", "172.16.2.1:8032")
               machine.wait_until_succeeds("test $(wc -l < /run/flows/quiet-udp.log) -gt 3", timeout=timedelta(seconds=20))
               workloads("revoke", quiet)
-              machine.succeed("touch /run/flows/quiet-udp.pause")
+              machine.succeed("touch /run/flows/quiet-udp/pause")
               machine.sleep(timedelta(seconds=5))
-              machine.succeed("rm /run/flows/quiet-udp.pause")
+              machine.succeed("rm /run/flows/quiet-udp/pause")
               stays_cut(["quiet-udp"])
 
           with subtest("a granted path never leaves through the uplink"):
