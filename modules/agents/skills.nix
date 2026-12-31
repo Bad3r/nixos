@@ -1,3 +1,4 @@
+# Adoption and routing criteria for new skills: docs/agents/tool-adoption.md
 { config, lib, ... }:
 let
   reservedPublicSkillNames = [ "list" ];

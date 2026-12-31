@@ -1,3 +1,4 @@
+# Adoption and routing criteria for new MCP servers: docs/agents/tool-adoption.md
 _: {
   flake.lib.agents._internal.mcp.raw = {
     memory = {
