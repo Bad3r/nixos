@@ -27,7 +27,7 @@ let
   };
 
   body =
-    { hostName, lib, ... }:
+    { hostName, ... }:
     let
       hostFlags = hostsRegistry.${hostName} or { };
       extraTcpPortRanges = hostFlags.firewallExtraTcpPortRanges or [ ];
