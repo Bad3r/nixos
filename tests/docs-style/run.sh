@@ -560,18 +560,23 @@ test_a_fence_ends_with_its_list_item() {
 - ```sh
   fixture-phrase in the fence
 
-  fixture-phrase after a blank line in the fence
+  > fixture-phrase after a > that is content
 - fixture-phrase in the next item
 
 > 1. ~~~
 >    fixture-phrase in the quoted fence
 >
 > fixture-phrase after the quoted item
+
+- > ```sh
+  > fixture-phrase in a quote in an item
+> fixture-phrase in a new quote
 EOF
 	run_hook "${repo}" docs/page.md
-	assert_violations 2 "fences that end with their list item"
+	assert_violations 3 "fences that end with their list item"
 	assert_err_has "docs/page.md:7: - fixture-phrase in the next item" "the next item"
 	assert_err_has "docs/page.md:12: > fixture-phrase after the quoted item" "prose after the quoted item"
+	assert_err_has "docs/page.md:16: > fixture-phrase in a new quote" "a new quote after the item"
 	pass
 }
 
