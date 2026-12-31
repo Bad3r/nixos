@@ -42,9 +42,11 @@ cpc() {
 		) | (
 			# Ctrl+C ends the first tee, and the handler keeps this side alive. The second
 			# tee takes what the command still prints, until another Ctrl+C.
-			trap ': >"$tmp_dir/interrupted"' INT
+			trap ': >|"$tmp_dir/interrupted"' INT
 			tee "$tmp_dir/out" || :
 			if [ -e "$tmp_dir/interrupted" ]; then tee -a "$tmp_dir/out" || :; fi
+			# The output is complete, so another Ctrl+C must not stop the copy.
+			trap '' INT
 
 			{
 				printf '<command>%s</command>\n<output>\n' "$cmd_str"

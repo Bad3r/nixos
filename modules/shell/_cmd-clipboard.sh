@@ -31,9 +31,11 @@ ccp() {
 			printf '$ %s\n' "$_ccp_quoted"
 			"$@"
 		} 2>&1 | (
-			# Ctrl+C ends tee, and the handler keeps this side alive to copy the output.
+			# Ctrl+C ends the first tee, and the handler keeps this side alive. The second
+			# tee takes what the command still prints, until another Ctrl+C.
 			# In { }, an interactive zsh would stop here after Ctrl+C.
-			trap : INT
+			_ccp_interrupted=false
+			trap '_ccp_interrupted=true' INT
 			# A reader such as head can close the pipe early, which ends tee with 141.
 			tee "$_ccp_out" || case $? in
 			130 | 141) ;;
@@ -42,6 +44,9 @@ ccp() {
 				exit 1
 				;;
 			esac
+			if [ "$_ccp_interrupted" = true ]; then tee -a "$_ccp_out" || :; fi
+			# The output is complete, so another Ctrl+C must not stop the copy.
+			trap '' INT
 			xsel -ib <"$_ccp_out" >/dev/null || {
 				printf 'ccp: clipboard write failed\n' >&2; exit 1
 			}

@@ -18,7 +18,7 @@ fail() {
 }
 
 for shell in bash zsh; do
-	printf '_cpc_xsel=%q\nsource %q\n' "$PWD/xsel" "$1" >init.sh
+	printf '_cpc_xsel=%q\nset -o noclobber\nsource %q\n' "$PWD/xsel" "$1" >init.sh
 
 	printf 'source ./init.sh\ncpc sh -c "echo output; exit 42"\n' >status.sh
 	rc=0
@@ -32,16 +32,17 @@ for shell in bash zsh; do
 	# The first command prints its last line after Ctrl+C. The second leaves a
 	# process that holds the pipe open, which takes another Ctrl+C.
 	for run in 'trap "echo last line; exit 3" INT; echo before the interrupt; while :; do sleep 0.1; done' \
-		'sleep 30 & echo before the interrupt; echo last line'; do
+		'sleep 30 & echo last line; echo before the interrupt'; do
 		printf '%s\n' "$run" >command.sh
 		printf 'source ./init.sh\ncpc bash ./command.sh\n' >interrupt.sh
 		: >"$CLIPBOARD_FILE"
 		: >shown
 		set -m
-		"$shell" interrupt.sh >shown &
+		"$shell" interrupt.sh >shown 2>&1 &
 		set +m
 		for _ in $(seq 100); do
-			if grep -q 'before the interrupt' shown; then break; fi
+			# tee writes to the terminal first, so look at its file.
+			if grep -qs 'before the interrupt' "$TMPDIR"/cpc.*/out; then break; fi
 			sleep 0.1
 		done
 		SECONDS=0
@@ -54,6 +55,7 @@ for shell in bash zsh; do
 		rc=0
 		wait "$!" || rc=$?
 		[ "$rc" -ne 0 ] || fail 'an interrupt returned 0'
+		if grep 'file exists' shown; then fail 'another Ctrl+C prints an error'; fi
 		grep -qxF 'before the interrupt' "$CLIPBOARD_FILE" || fail 'an interrupt left the clipboard as it was'
 		grep -qxF 'last line' "$CLIPBOARD_FILE" || fail 'the output after an interrupt is not in the clipboard'
 	done
