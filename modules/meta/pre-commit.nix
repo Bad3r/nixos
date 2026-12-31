@@ -36,7 +36,11 @@ _: {
           hooks = {
             check-json.enable = true;
 
-            shellcheck.enable = true;
+            shellcheck = {
+              enable = true;
+              # ShellCheck cannot parse zsh.
+              excludes = [ "\\.zsh$" ];
+            };
 
             actionlint.enable = true;
 
