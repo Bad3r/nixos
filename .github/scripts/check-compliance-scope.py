@@ -71,6 +71,7 @@ CODEX_CONFIG_INPUTS = (
 RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "agents/hooks/antigravity-notify": (
         "modules/agents/hooks/antigravity-notify.nix",
+        "tests/antigravity-notify/",
         "modules/agents/_notify.jq",
         "modules/agents/hooks.nix",
     ),
@@ -166,10 +167,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/kagi-search.nix",
         "modules/apps/browser-fetch.nix",
     ),
-    "apps/markitdown-formats": ("modules/apps/markitdown.nix",),
+    "apps/markitdown-formats": ("modules/apps/markitdown.nix", "tests/markitdown/"),
     "apps/qbittorrent-webui-add-dialog": (
         "modules/apps/qbittorrent-webui.nix",
         "modules/apps/_qbittorrent-webui.sh",
+        "tests/qbittorrent-webui/",
     ),
     "apps/readpdf": ("modules/apps/readpdf.nix", "modules/apps/_readpdf.sh"),
     "apps/rclone-proton-drive-sync": (
