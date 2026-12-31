@@ -45,6 +45,8 @@ writeShellApplication {
   ];
 
   text = /* bash */ ''
+    runtime_shell=${runtimeShell}
+
     # Initial query and search directory (optional arguments)
     INITIAL_QUERY="''${1:-}"
     SEARCH_DIR="''${2:-.}"
@@ -63,7 +65,7 @@ writeShellApplication {
     mapfile -d "" -t selected < <(
       # shellcheck disable=SC2016 # the preview shell expands $FZF_PREVIEW_COLUMNS
       fzf --ansi \
-          --with-shell '${runtimeShell} -c' \
+          --with-shell "$runtime_shell -c" \
           --disabled \
           --query "$INITIAL_QUERY" \
           --bind "start:reload:$RG_PREFIX -e {q} -- $SEARCH_DIR || true" \
