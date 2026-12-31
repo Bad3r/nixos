@@ -35,13 +35,15 @@ let
       # Ambient caps leave AT_SECURE at 0, so ncurses' _nc_env_access() would
       # honor caller-set TERMINFO, TERMINFO_DIRS and $HOME/.terminfo.
       envFilter = pkgs.writeCBin "nethogs-env-filter" ''
+        #define PROGRAM "${lib.getExe' cfg.package "nethogs"}"
+
         #include <stdio.h>
         #include <string.h>
         #include <unistd.h>
 
         extern char **environ;
 
-        static char real_prog[] = "${cfg.package}/bin/nethogs";
+        static char real_prog[] = PROGRAM;
         /* The ncurses store database lacks system-profile entries such as xterm-kitty. */
         static char terminfo_dirs[] = "TERMINFO_DIRS=/run/current-system/sw/share/terminfo";
 

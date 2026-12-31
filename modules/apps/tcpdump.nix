@@ -41,11 +41,13 @@ let
       # never enters privileged mode, and BASH_ENV is absent from glibc's
       # unsecvars.h.
       argvFilter = pkgs.writeCBin "tcpdump-argv-filter" ''
+        #define PROGRAM "${lib.getExe' cfg.package "tcpdump"}"
+
         #include <stdio.h>
         #include <string.h>
         #include <unistd.h>
 
-        static char real_prog[] = "${cfg.package}/bin/tcpdump";
+        static char real_prog[] = PROGRAM;
 
         /* SHORTOPTS (tcpdump.c:696) expanded, restricted to the ":"-suffixed
            entries. `b` is a counter (tcpdump.c:1766); listing it would make
