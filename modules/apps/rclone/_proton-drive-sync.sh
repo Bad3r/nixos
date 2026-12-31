@@ -106,7 +106,9 @@ run_bisync() {
 	local rc=0
 	local log
 	log=$(mktemp -t proton-drive-sync-bisync.XXXXXX)
-	rclone bisync "$@" 2>&1 | tee -- "$log" >&2 || rc=$?
+	# Ctrl-C and systemd signal tee too. It has to outlive rclone, which
+	# otherwise dies on the closed pipe before it removes its lock file.
+	rclone bisync "$@" 2>&1 | (trap '' HUP INT TERM && exec tee -- "$log" >&2) || rc=$?
 	# rclone's bisync safety checks (excess deletes, all files changed)
 	# set abort without critical, so no listing is invalidated and no
 	# --resync lockout follows: the next timer fire would recompute the
@@ -123,6 +125,11 @@ run_bisync() {
 	rm -f -- "$log"
 	return "$rc"
 }
+
+# Without --max-lock, a lock that a crash or a power loss leaves behind stops
+# every later run. rclone renews the lock of a run that is still going, and
+# --recover lets the next one continue without a --resync.
+bisync_common=(--workdir "$state_dir/bisync" --create-empty-src-dirs --resilient --recover --max-lock=2m)
 
 case "$direction" in
 up)
@@ -168,7 +175,7 @@ down)
 bisync)
 	if [ "$resync" -eq 1 ]; then
 		echo "proton-drive-sync: building bisync baseline (--resync; local side wins conflicts)" >&2
-		rclone bisync "$local_path" "$remote" --resync --workdir "$state_dir/bisync" --create-empty-src-dirs --resilient "${bisync_force[@]}" "${common[@]}" "${extra[@]}"
+		rclone bisync "$local_path" "$remote" --resync "${bisync_common[@]}" "${bisync_force[@]}" "${common[@]}" "${extra[@]}"
 		touch "$marker"
 		rm -f -- "$aborted"
 	elif [ ! -e "$marker" ]; then
@@ -183,7 +190,7 @@ bisync)
 	else
 		# rclone sync treats --max-delete as an absolute file count,
 		# while bisync treats the same value as a percentage.
-		run_bisync "$local_path" "$remote" --workdir "$state_dir/bisync" --create-empty-src-dirs --resilient --conflict-resolve=newer --max-delete=25 "${bisync_force[@]}" "${common[@]}" "${extra[@]}"
+		run_bisync "$local_path" "$remote" "${bisync_common[@]}" --conflict-resolve=newer --max-delete=25 "${bisync_force[@]}" "${common[@]}" "${extra[@]}"
 		rm -f -- "$aborted"
 	fi
 	;;

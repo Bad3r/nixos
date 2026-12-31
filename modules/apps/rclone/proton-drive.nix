@@ -215,6 +215,7 @@ _: {
       # a retryable critical error (cmd/bisync/operations.go skips it only under
       # `b.retryable && b.opt.Resilient && !b.opt.Resync`), turning the
       # offline-at-boot retry the unit relies on into that same repeat.
+      # --recover and --max-lock keep a killed run from blocking the later ones.
       # --create-empty-src-dirs decides whether an empty source directory is
       # mirrored at all, and it is on all four invocations, so flipping it
       # changes what the bisync listings describe from one fire to the next.
@@ -238,7 +239,9 @@ _: {
         "--log-level"
         "--log-systemd"
         "--max-delete"
+        "--max-lock"
         "--protondrive-enable-caching"
+        "--recover"
         "--resilient"
         "--resync"
         "--resync-mode"

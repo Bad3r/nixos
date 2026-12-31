@@ -123,7 +123,9 @@
             "--conflict-resolve=newer"
             "--create-empty-src-dirs"
             "--max-delete=25"
+            "--max-lock=2m"
             "--protondrive-enable-caching=false"
+            "--recover"
             "--resilient"
             "--workdir"
           ];
