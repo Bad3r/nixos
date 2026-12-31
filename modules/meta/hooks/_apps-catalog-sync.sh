@@ -11,15 +11,14 @@ app_registration='nixosModules\.apps\.("[^"]+"|[[:alnum:]_-]+)[[:space:]]*=([^=]
 
 # Browser modules live under modules/browsers/<name>/apps.nix
 # since the browsers consolidation; their catalog entries use the
-# directory name.
+# directory name. Only tracked files count, as in a flake evaluation.
 mapfile -t filesystem_apps < <(
 	{
-		find modules -name "*.nix" ! -path "*/_*" -print0 |
-			xargs -0 grep -hoE "$app_registration" |
+		git ls-files -z -- 'modules/*.nix' ':(exclude)*/_*' |
+			xargs -0 grep -shoE "$app_registration" |
 			sed -E 's/^nixosModules\.apps\.//; s/[[:space:]]*=.*$//; s/"//g'
-		find "$browsers_dir" -mindepth 2 -maxdepth 2 -type f -name "apps.nix" \
-			! -path "*/_*/*" -printf "%h\n" |
-			sed 's|.*/||'
+		git ls-files -- ":(glob)$browsers_dir/*/apps.nix" ':(exclude)*/_*' |
+			sed 's|/apps\.nix$||; s|.*/||'
 	} | sort -u
 )
 
@@ -73,7 +72,7 @@ if [ -n "$from_ref" ] && [ -n "$to_ref" ]; then
 	fi
 	app_modules_changed=0
 	# Captured so a failing diff aborts under set -e instead of reading as no change.
-	changed_files=$(git diff --name-only "${from_ref}..${to_ref}")
+	changed_files=$(git diff --no-renames --name-only "${from_ref}..${to_ref}")
 	while IFS= read -r changed_file; do
 		if [[ "$changed_file" =~ ^modules/.+/apps-enable\.nix$ ]]; then
 			catalog_files_to_check["$changed_file"]=1
@@ -81,8 +80,8 @@ if [ -n "$from_ref" ] && [ -n "$to_ref" ]; then
 			app_modules_changed=1
 		fi
 	done <<<"$changed_files"
-	# Moving an app module changes no registration line, so only an added or removed app counts.
-	module_diff=$(git diff --no-textconv --no-ext-diff -U0 "${from_ref}..${to_ref}" -- modules)
+	# A move counts as well, because moving a module to a _ path unregisters its app.
+	module_diff=$(git diff --no-textconv --no-ext-diff --no-renames -U0 "${from_ref}..${to_ref}" -- modules)
 	if grep -E "^[+-].*$app_registration" <<<"$module_diff" >/dev/null; then
 		app_modules_changed=1
 	fi
@@ -180,9 +179,9 @@ for catalog_file in "${sorted_catalog_files[@]}"; do
 			for app in "${stale[@]}"; do
 				if is_common_catalog "$catalog_file"; then
 					if [[ "$app" =~ - ]]; then
-						line_num=$(grep -n "\"$app\"\.extended\.enable" "$catalog_file" | cut -d: -f1 || echo "?")
+						line_num=$(grep -nE "^[[:space:]]*\"$app\"\.extended\.enable" "$catalog_file" | cut -d: -f1 || echo "?")
 					else
-						line_num=$(grep -n "$app\.extended\.enable" "$catalog_file" | cut -d: -f1 || echo "?")
+						line_num=$(grep -nE "^[[:space:]]*$app\.extended\.enable" "$catalog_file" | cut -d: -f1 || echo "?")
 					fi
 				else
 					if [[ "$app" =~ - ]]; then

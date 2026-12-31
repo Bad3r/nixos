@@ -117,6 +117,21 @@ let
         pkgs.python3
       ];
     };
+    apps-catalog-sync = {
+      dir = ../../tests/apps-catalog-sync;
+      subjects = [
+        {
+          src = ./hooks/_apps-catalog-sync.sh;
+          dest = "modules/meta/hooks/_apps-catalog-sync.sh";
+        }
+      ];
+      extraInputs = pkgs: [
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.gawk
+        pkgs.findutils
+      ];
+    };
     backup-guard = {
       dir = ../../tests/backup-guard;
       subjects = [
