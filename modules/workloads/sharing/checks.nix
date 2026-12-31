@@ -187,7 +187,7 @@ in
           "rm -f /run/workloads/vsock-grants.json"
           "nft flush set inet workload_grants grants"
           "nft flush set inet workload_grants sources"
-          "ip -j -4 rule show pref 30900"
+          "\nroute_preference=30900\n"
           "flock 9"
         ];
     in
@@ -211,13 +211,14 @@ in
         assert lib.assertMsg (
           guestWithoutGrants.systemd.services.workload-grants.serviceConfig ? ExecStartPre
           && hasClearCommands clearPreText
-          && !(lib.hasInfix "conntrack -D" clearPreText)
+          && lib.hasInfix "\ndestroy_table=false\n" clearPreText
         ) "workload-grants ExecStartPre does not clear live grants when allow is empty";
         assert lib.assertMsg (
           !guestWithoutGrants.systemd.services.workload-grants.stopIfChanged
         ) "a helper request during a switch can start the old workload-grants unit";
         assert lib.assertMsg (
           hasClearCommands clearEmptyText
+          && lib.hasInfix "\ndestroy_table=true\n" clearEmptyText
           && lib.hasInfix "conntrack -D -f ipv4 -m" clearEmptyText
           && lib.hasInfix "nft destroy table inet workload_grants" clearEmptyText
         ) "workload-grants teardown skips cleanup when networks and guests are empty";

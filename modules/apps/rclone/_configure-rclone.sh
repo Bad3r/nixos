@@ -15,8 +15,17 @@ trap 'rm -f "$tmpConfig"' EXIT
 	printf 'type = s3\n'
 	printf 'provider = Cloudflare\n'
 	printf 'env_auth = true\n'
-	if [ -n "$endpointFile" ] && [ -r "$endpointFile" ]; then
-		printf 'endpoint = %s\n' "$(cat "$endpointFile")"
+	if [ -n "$endpointFile" ]; then
+		if [ -r "$endpointFile" ]; then
+			printf 'endpoint = %s\n' "$(cat "$endpointFile")"
+		else
+			# Home Manager also runs at boot, before the login that renders
+			# this file, so keep the endpoint from the last activation.
+			echo "rclone r2 endpoint file is missing or unreadable at $endpointFile; keeping the previous endpoint, if any" >&2
+			if [ -r "$renderedConfig" ]; then
+				sed -n '/^\[r2\]$/,/^\[/{ /^endpoint *=/p; }' "$renderedConfig"
+			fi
+		fi
 	fi
 } >"$tmpConfig"
 
@@ -51,9 +60,13 @@ if [ "$gdriveEnabled" = true ]; then
 			printf 'client_id = %s\n' "$GDRIVE_CLIENT_ID"
 			printf 'client_secret = %s\n' "$GDRIVE_CLIENT_SECRET"
 			printf 'scope = drive\n'
-			if [ -n "${GDRIVE_TOKEN:-}" ]; then
-				printf 'token = %s\n' "$GDRIVE_TOKEN"
-			fi
+			# The file is read as shell code, which drops the double quotes
+			# of a JSON value that is not wrapped in single quotes.
+			case "${GDRIVE_TOKEN:-}" in
+			"") ;;
+			*'"access_token"'*) printf 'token = %s\n' "$GDRIVE_TOKEN" ;;
+			*) echo "rclone gdrive token in $gdriveEnvPath is not valid JSON; wrap the value of GDRIVE_TOKEN in single quotes" >&2 ;;
+			esac
 		} >>"$tmpConfig"
 	fi
 fi

@@ -395,35 +395,16 @@ let
         npx =
           if name == "playwright" then
             let
-              wrapper = pkgs.writeShellScriptBin "playwright-mcp-wrapper" ''
-                set -euo pipefail
+              wrapper = pkgs.writeShellScriptBin "playwright-mcp-wrapper" (
+                ''
+                  set -euo pipefail
 
-                browser_executable=""
-                browser_flag=""
+                  npx=${lib.getExe' pkgs.nodejs "npx"}
+                  package=${lib.escapeShellArg meta.package}
 
-                for candidate in google-chrome-stable google-chrome chromium chromium-browser; do
-                  if command -v "$candidate" >/dev/null 2>&1; then
-                    browser_executable="$(command -v "$candidate")"
-                    if [ "$candidate" = "google-chrome-stable" ] || [ "$candidate" = "google-chrome" ]; then
-                      browser_flag="--browser=chrome"
-                    fi
-                    break
-                  fi
-                done
-
-                if [ -z "$browser_executable" ]; then
-                  echo "playwright MCP: no supported browser in PATH (google-chrome-stable, google-chrome, chromium, chromium-browser)." >&2
-                  echo "playwright MCP: install one of those browsers to avoid browser_install downloads." >&2
-                  exit 1
-                fi
-
-                exec ${lib.getExe' pkgs.nodejs "npx"} \
-                  -y \
-                  ${meta.package} \
-                  "--executable-path=$browser_executable" \
-                  ''${browser_flag:+$browser_flag} \
-                  "$@"
-              '';
+                ''
+                + builtins.readFile ./mcp/_playwright.sh
+              );
             in
             {
               command = "${wrapper}/bin/playwright-mcp-wrapper";
@@ -433,43 +414,16 @@ let
             // timeouts
           else if name == "chrome-devtools" then
             let
-              wrapper = pkgs.writeShellScriptBin "chrome-devtools-mcp-wrapper" ''
-                set -euo pipefail
+              wrapper = pkgs.writeShellScriptBin "chrome-devtools-mcp-wrapper" (
+                ''
+                  set -euo pipefail
 
-                export CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS=1
-                export CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS=1
-                export NPM_CONFIG_UPDATE_NOTIFIER=false
+                  npx=${lib.getExe' pkgs.nodejs "npx"}
+                  package=${lib.escapeShellArg meta.package}
 
-                for arg in "$@"; do
-                  if [ "$arg" = "--" ]; then
-                    echo "chrome-devtools MCP: standalone -- would disable mandatory privacy options." >&2
-                    exit 2
-                  fi
-                done
-
-                browser_executable=""
-
-                for candidate in google-chrome-stable google-chrome chromium chromium-browser; do
-                  if command -v "$candidate" >/dev/null 2>&1; then
-                    browser_executable="$(command -v "$candidate")"
-                    break
-                  fi
-                done
-
-                if [ -z "$browser_executable" ]; then
-                  echo "chrome-devtools MCP: no supported browser in PATH (google-chrome-stable, google-chrome, chromium, chromium-browser)." >&2
-                  echo "chrome-devtools MCP: install one of those browsers or use --browserUrl/--wsEndpoint to attach to an existing debug session." >&2
-                  exit 1
-                fi
-
-                exec ${lib.getExe' pkgs.nodejs "npx"} \
-                  -y \
-                  ${meta.package} \
-                  "--executablePath=$browser_executable" \
-                  "$@" \
-                  --no-usage-statistics \
-                  --no-performance-crux
-              '';
+                ''
+                + builtins.readFile ./mcp/_chrome-devtools.sh
+              );
             in
             {
               command = "${wrapper}/bin/chrome-devtools-mcp-wrapper";
@@ -487,25 +441,18 @@ let
                   geckodriver.finalPackage or geckodriver.package
                 else
                   throw "Agent MCP server '${name}' needs the geckodriver app row on";
-              wrapper = pkgs.writeShellScriptBin "firefox-mcp-wrapper" ''
-                set -euo pipefail
+              wrapper = pkgs.writeShellScriptBin "firefox-mcp-wrapper" (
+                ''
+                  set -euo pipefail
 
-                # The privileged, prefs, and bidi modules need this in Firefox's own environment.
-                export MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1
-                export MOZ_CRASHREPORTER_DISABLE=1
-                export SE_AVOID_STATS=true
-                export DO_NOT_TRACK=1
-                export NPM_CONFIG_UPDATE_NOTIFIER=false
+                  npx=${lib.getExe' pkgs.nodejs "npx"}
+                  package=${lib.escapeShellArg meta.package}
+                  geckodriver=${lib.makeBinPath [ driver ]}
+                  browser=${browser}
 
-                # The server searches PATH for geckodriver before it downloads a binary.
-                export PATH=${lib.makeBinPath [ driver ]}:"$PATH"
-
-                exec ${lib.getExe' pkgs.nodejs "npx"} \
-                  -y \
-                  ${meta.package} \
-                  "--firefox-path=${browser}" \
-                  "$@"
-              '';
+                ''
+                + builtins.readFile ./mcp/_firefox.sh
+              );
             in
             {
               command = "${wrapper}/bin/firefox-mcp-wrapper";
