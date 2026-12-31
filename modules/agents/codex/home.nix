@@ -38,7 +38,8 @@
     * CODEX_CLI_PATH follows the profile across switches. The desktop app-server
       uses the merged config for credential storage. Activation warns if the
       desktop app needs to refresh the bundled browser runtime.
-    * To trust a new project, add it to ~/.config/codex/trusted-projects.toml:
+    * Folders trusted in Codex are copied to ~/.config/codex/trusted-projects.toml
+      before a rebuild of config.toml (codex_trust.py). To trust one by hand, add it there:
         [projects."/path/to/project"]
         trust_level = "trusted"
 */

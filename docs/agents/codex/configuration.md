@@ -82,7 +82,9 @@ The [launcher](../../../modules/agents/codex/_wrapper.nix) merges these files in
 3. `$CODEX_HOME/trusted-projects.toml`, mutable user project trust.
 4. `$CODEX_HOME/overrides.toml`, optional mutable settings that override the preceding inputs.
 
-Add project trust to the mutable input so it survives regeneration.
+When you trust a folder in Codex, it saves the entry to the generated `config.toml`.
+Before a rebuild of that file, the launcher copies new entries to `trusted-projects.toml`, so they survive a switch.
+To revoke trust, set the folder's `trust_level` to `"untrusted"` in `trusted-projects.toml`, adding the entry if it is missing.
 Changes to that input take effect on the next launch.
 Configuring the shell tool's environment uses `shell_environment_policy`; launch environment values affect the Codex process itself.
 
@@ -111,7 +113,7 @@ Invalid TOML stops the launcher and reports the input file.
 For one launch, use `codex -c 'approvals_reviewer="user"'`.
 Use `codex --approve-for-me` to explicitly select automatic review for one launch.
 The `/permissions` picker changes the active session without rebuilding.
-Regeneration can replace choices saved by Codex to `config.toml`.
+Regeneration keeps the project trust that Codex saves to `config.toml` and replaces its other saved choices.
 Use `overrides.toml` for a persistent default.
 
 ## Unrecognized settings

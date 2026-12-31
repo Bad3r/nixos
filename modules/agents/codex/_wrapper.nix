@@ -31,7 +31,13 @@ let
   nixProjectsFile = tomlFormat.generate "codex-nix-projects" nixProjectSettings;
 
   tomlMergePython = pkgs.python3.withPackages (ps: [ ps.tomlkit ]);
-  mergeLib = pkgs.writeTextDir "codex_merge.py" (builtins.readFile ./codex_merge.py);
+  mergeLib = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./codex_merge.py
+      ./codex_trust.py
+    ];
+  };
   tomlMergeScript = pkgs.writeText "codex-merge-config.py" ''
     from pathlib import Path
     import sys
@@ -39,10 +45,14 @@ let
 
     sys.path.insert(0, "${mergeLib}")
     from codex_merge import merged_config
+    from codex_trust import record, save_trust
 
     base = Path(sys.argv[1])
     merged = merged_config(base, base.parent)
-    sys.stdout.write(tomlkit.dumps(merged))
+    if sys.argv[2:] == ["--save-trust"]:
+        save_trust(base.parent, merged)
+    else:
+        sys.stdout.write(tomlkit.dumps(merged) + record(sys.argv[2], merged))
   '';
 
   cacheWarning = "Codex browser cache check failed at activation. Restart ChatGPT desktop while signed in to refresh bundled plugins, then restart Codex.";
@@ -57,7 +67,8 @@ let
   # Uses parser-based TOML merge with precedence:
   # base settings < nix-managed projects < user-managed projects < user overrides.
   # Execpolicy is not merged here; Codex loads rules separately from CODEX_HOME/rules/.
-  # Re-merges only when the input file hashes change.
+  # Re-merges only when the input file hashes change, after codex_trust.py has moved
+  # the trust Codex saved to config.toml into the user-managed projects.
   codexWrapped = pkgs.writeShellScriptBin "codex" ''
     ${envExports}
     cfgDir="''${CODEX_HOME:-${configDir}}"
@@ -67,13 +78,11 @@ let
     userProjects="$cfgDir/trusted-projects.toml"
     userOverrides="$cfgDir/overrides.toml"
     out="$cfgDir/config.toml"
-    mergeStamp="$cfgDir/config.merge.sha256"
     nssDir="$cfgDir/runtime/nss"
     passwdFile="$nssDir/passwd"
     groupFile="$nssDir/group"
     tmpDir=${lib.escapeShellArg (import ../_harness-tmp.nix scratchDir)}
     tmpOut=""
-    tmpStamp=""
     tmpPasswd=""
     tmpGroup=""
 
@@ -88,7 +97,7 @@ let
     for staleDir in "$cfgDir" "$nssDir"; do
       [ -d "$staleDir" ] || continue
       ${findutilsFind} "$staleDir" -maxdepth 1 -type f \
-        \( -name 'codex-config.????????.toml' -o -name 'codex-config-stamp.????????' \
+        \( -name 'codex-config.????????.toml' -o -name 'trusted-projects.toml.????????' \
           -o -name 'passwd.????????' -o -name 'group.????????' \) \
         -mmin +1 -delete \
         || echo "codex-wrapper: WARNING: failed to remove stale temp files in $staleDir" >&2
@@ -97,9 +106,6 @@ let
     cleanupMergeArtifacts() {
       if [ -n "$tmpOut" ] && [ -e "$tmpOut" ]; then
         ${coreutilsRm} -f -- "$tmpOut"
-      fi
-      if [ -n "$tmpStamp" ] && [ -e "$tmpStamp" ]; then
-        ${coreutilsRm} -f -- "$tmpStamp"
       fi
     }
 
@@ -182,8 +188,8 @@ let
     if [ -f "$base" ]; then
       inputHash="$(hashInputs)"
       cachedHash=""
-      if [ -f "$mergeStamp" ]; then
-        read -r cachedHash < "$mergeStamp" || cachedHash=""
+      if [ -s "$out" ]; then
+        cachedHash="$(awk '/^# codex-wrapper inputs: / {print $4}' "$out")" || cachedHash=""
       fi
 
       if [ ! -s "$out" ] || [ "$cachedHash" != "$inputHash" ]; then
@@ -192,27 +198,17 @@ let
           exit 1
         }
         trap cleanupMergeArtifacts EXIT INT TERM
-        tmpStamp="$(${coreutilsMktemp} "$cfgDir/codex-config-stamp.XXXXXXXX")" || {
-          echo "codex-wrapper: ERROR: failed to create temporary stamp file in $cfgDir" >&2
-          exit 1
-        }
 
-        if ${tomlMergePython}/bin/python ${tomlMergeScript} "$base" > "$tmpOut"; then
+        # Saving trust can change an input, so hash the inputs again before merging them.
+        if ${tomlMergePython}/bin/python ${tomlMergeScript} "$base" --save-trust \
+          && inputHash="$(hashInputs)" \
+          && ${tomlMergePython}/bin/python ${tomlMergeScript} "$base" "$inputHash" > "$tmpOut"; then
           if [ -s "$tmpOut" ]; then
-            if ! printf '%s\n' "$inputHash" > "$tmpStamp"; then
-              echo "codex-wrapper: ERROR: failed to write merge stamp to $tmpStamp" >&2
-              exit 1
-            fi
             ${coreutilsMv} -f -- "$tmpOut" "$out" || {
               echo "codex-wrapper: ERROR: failed to install merged config at $out" >&2
               exit 1
             }
             tmpOut=""
-            ${coreutilsMv} -f -- "$tmpStamp" "$mergeStamp" || {
-              echo "codex-wrapper: ERROR: failed to install merge stamp at $mergeStamp" >&2
-              exit 1
-            }
-            tmpStamp=""
             trap - EXIT INT TERM
           else
             echo "codex-wrapper: ERROR: merged config is empty or missing at $tmpOut" >&2
