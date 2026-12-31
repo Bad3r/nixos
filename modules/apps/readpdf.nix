@@ -133,6 +133,9 @@ in
             OCR_TEXT= "$readpdf" -p 1 scan.pdf blank.txt
             [ ! -s blank.txt ]
             if OCR_TEXT='[OCR skipped on page(s) 1-3]' "$readpdf" -p 99 scan.pdf; then exit 1; fi
+            echo old > missing.txt
+            if OCR_TEXT='[OCR skipped on page(s) 1-3]' "$readpdf" -p 99 scan.pdf missing.txt; then exit 1; fi
+            [ "$(<missing.txt)" = old ]
 
             echo pdf > source.pdf
             if "$readpdf" -p 1 source.pdf ./source.pdf; then exit 1; fi

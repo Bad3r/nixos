@@ -150,10 +150,13 @@ print_pages() {
 # OCR leaves complete text, which is printed as without --pages.
 if ((status == 0)) || [[ -s "$sidecar" ]]; then
 	printf '\f' >>"$sidecar"
+	# Filtered first, so that a missing page leaves the output file as it is. The x
+	# keeps the newlines at the end.
+	text="$(print_pages && printf x)"
 	if [[ -n "$output" && "$output" != "-" ]]; then
-		print_pages >"$output"
+		printf '%s' "${text%x}" >"$output"
 	else
-		print_pages
+		printf '%s' "${text%x}"
 	fi
 fi
 exit "$status"
