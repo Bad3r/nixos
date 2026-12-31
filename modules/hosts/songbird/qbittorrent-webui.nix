@@ -189,32 +189,16 @@ in
             passthru.runtimeCheck = true;
             nativeBuildInputs = [ pkgs.nodejs-slim ];
           }
-          ''
-            test -e ${root}/private/scripts/index-hooks.js
-            expect() {
-              grep -qF -- "$2" "${stock}/$1" || { echo "$1 no longer contains: $2" >&2; exit 1; }
-            }
-            expect scripts/client.js 'createAddTorrentWindow: createAddTorrentWindow'
-            expect scripts/client.js 'closeFrameWindow: closeFrameWindow'
-            expect scripts/client.js 'categoryMap: categoryMap'
-            expect scripts/client.js 'tagMap: tagMap'
-            expect scripts/client.js '"api/v2/sync/maindata"'
-            expect scripts/client.js 'const id = `''${staticId}-''${encodeURIComponent(source)}`;'
-            expect scripts/client.js 'windowId: id'
-            expect scripts/client.js '"addtorrent_metadata"'
-            expect scripts/addtorrent.js '"api/v2/torrents/fetchMetadata"'
-            expect addwebseeds.html 'encodeURIComponent'
-            node ${./qbittorrent-webui}/_addtorrent-hooks-test.mjs
-            # The theme overrides these and replaces the favicon in place.
-            for var in $(grep -o -- '--color-[a-z-]*:' ${./qbittorrent-webui/theme.css.mustache} | sort -u); do
-              expect css/style.css "$var"
-            done
-            expect index.html 'href="images/qbittorrent-tray.svg"'
-            expect index.html 'href="images/qbittorrent32.png"'
-            for image in ${pkgs.lib.escapeShellArgs (builtins.attrNames webuiIcons)} toolbox-divider; do
-              test -e "${stock}/images/$image.svg" || { echo "images/$image.svg is gone" >&2; exit 1; }
-            done
-            touch "$out"
-          '';
+          (
+            ''
+              root=${root}
+              stock=${stock}
+              hooks_test=${./qbittorrent-webui}/_addtorrent-hooks-test.mjs
+              theme=${./qbittorrent-webui/theme.css.mustache}
+              icons=(${pkgs.lib.escapeShellArgs (builtins.attrNames webuiIcons)})
+
+            ''
+            + builtins.readFile ../../../tests/songbird-qbittorrent-webui/run.sh
+          );
     };
 }
