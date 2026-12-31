@@ -282,6 +282,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/codex-git-placeholder/",
         "modules/agents/codex/git-placeholder.nix",
     ),
+    "script-tests-apps-catalog-sync": (
+        "modules/meta/script-tests.nix",
+        "tests/apps-catalog-sync/",
+        "modules/meta/hooks/_apps-catalog-sync.sh",
+    ),
     "script-tests-backup-guard": (
         "modules/meta/script-tests.nix",
         "tests/backup-guard/",

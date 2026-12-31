@@ -6,6 +6,17 @@ cd "$root"
 
 browsers_dir="modules/browsers"
 
+# Lists the tracked files that match a pathspec, exist and are not under a
+# _ path, as in a flake evaluation.
+list_modules() {
+	local file
+	while IFS= read -r file; do
+		if [[ "/$file" != */_* && -f "$file" ]]; then
+			printf '%s\n' "$file"
+		fi
+	done < <(git ls-files -- "$1")
+}
+
 # App modules sit in flat files, app folders, and feature folders, so apps are found by registration.
 app_registration='nixosModules\.apps\.("[^"]+"|[[:alnum:]_-]+)[[:space:]]*=([^=]|$)'
 
@@ -14,12 +25,11 @@ app_registration='nixosModules\.apps\.("[^"]+"|[[:alnum:]_-]+)[[:space:]]*=([^=]
 # directory name.
 mapfile -t filesystem_apps < <(
 	{
-		find modules -name "*.nix" ! -path "*/_*" -print0 |
-			xargs -0 grep -hoE "$app_registration" |
+		list_modules 'modules/*.nix' |
+			xargs -d '\n' grep -shoE "$app_registration" |
 			sed -E 's/^nixosModules\.apps\.//; s/[[:space:]]*=.*$//; s/"//g'
-		find "$browsers_dir" -mindepth 2 -maxdepth 2 -type f -name "apps.nix" \
-			! -path "*/_*/*" -printf "%h\n" |
-			sed 's|.*/||'
+		list_modules ":(glob)$browsers_dir/*/apps.nix" |
+			sed 's|/apps\.nix$||; s|.*/||'
 	} | sort -u
 )
 
@@ -43,7 +53,7 @@ add_all_catalog_files() {
 	done < <(
 		{
 			echo "$common_catalog"
-			find . -path "*/modules/*/apps-enable.nix" -printf "%P\n"
+			list_modules 'modules/*/apps-enable.nix'
 		} | sort -u
 	)
 }
@@ -73,7 +83,7 @@ if [ -n "$from_ref" ] && [ -n "$to_ref" ]; then
 	fi
 	app_modules_changed=0
 	# Captured so a failing diff aborts under set -e instead of reading as no change.
-	changed_files=$(git diff --name-only "${from_ref}..${to_ref}")
+	changed_files=$(git diff --no-renames --name-only "${from_ref}..${to_ref}")
 	while IFS= read -r changed_file; do
 		if [[ "$changed_file" =~ ^modules/.+/apps-enable\.nix$ ]]; then
 			catalog_files_to_check["$changed_file"]=1
@@ -81,8 +91,8 @@ if [ -n "$from_ref" ] && [ -n "$to_ref" ]; then
 			app_modules_changed=1
 		fi
 	done <<<"$changed_files"
-	# Moving an app module changes no registration line, so only an added or removed app counts.
-	module_diff=$(git diff --no-textconv --no-ext-diff -U0 "${from_ref}..${to_ref}" -- modules)
+	# A move counts as well, because moving a module to a _ path unregisters its app.
+	module_diff=$(git diff --no-textconv --no-ext-diff --no-renames -U0 "${from_ref}..${to_ref}" -- modules)
 	if grep -E "^[+-].*$app_registration" <<<"$module_diff" >/dev/null; then
 		app_modules_changed=1
 	fi
@@ -175,14 +185,14 @@ for catalog_file in "${sorted_catalog_files[@]}"; do
 		fi
 
 		if [ "${#stale[@]}" -gt 0 ]; then
-			echo "🗑️  Stale entries (remove these from $catalog_file):" >&2
+			echo "🗑️  Stale entries (remove these from $catalog_file, or git add a new module):" >&2
 			echo "" >&2
 			for app in "${stale[@]}"; do
 				if is_common_catalog "$catalog_file"; then
 					if [[ "$app" =~ - ]]; then
-						line_num=$(grep -n "\"$app\"\.extended\.enable" "$catalog_file" | cut -d: -f1 || echo "?")
+						line_num=$(grep -nE "^[[:space:]]*\"$app\"\.extended\.enable" "$catalog_file" | cut -d: -f1 || echo "?")
 					else
-						line_num=$(grep -n "$app\.extended\.enable" "$catalog_file" | cut -d: -f1 || echo "?")
+						line_num=$(grep -nE "^[[:space:]]*$app\.extended\.enable" "$catalog_file" | cut -d: -f1 || echo "?")
 					fi
 				else
 					if [[ "$app" =~ - ]]; then
