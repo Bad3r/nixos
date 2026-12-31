@@ -62,20 +62,24 @@ in
       ffprobeStub = pkgs.writeShellApplication {
         name = "ffprobe";
         text = ''
-          echo 120.000000
+          case "$*" in
+            *broken*) ;;
+            *) echo "''${STUB_DURATION-120.000000}" ;;
+          esac
         '';
       };
       # video-cache execs mpv, so the playlist exists only as an argument
-      # vector. Everything after -- is the playlist, in order.
+      # vector: everything after --, in order, or a file for a long list.
       mpvStub = pkgs.writeShellApplication {
         name = "mpv";
         text = ''
           seen=0
           for arg in "$@"; do
             if [ "$seen" = 0 ]; then
-              if [ "$arg" = "--" ]; then
-                seen=1
-              fi
+              case "$arg" in
+                --) seen=1 ;;
+                --playlist=*) cat "''${arg#*=}" ;;
+              esac
               continue
             fi
             printf '%s\n' "$arg"
@@ -446,6 +450,71 @@ in
             if ! grep -Fq "Directory does not exist" empty-path.err; then
               echo "-p \"\" failed with an unexpected error" >&2
               cat empty-path.err >&2
+              exit 1
+            fi
+
+            # 8. A video that changed is probed again, an unchanged one is not.
+            changed_fixture="$PWD/changed-fixture"
+            changed_cache="$changed_fixture/.cache/video-durations.tsv"
+            mkdir -p "$changed_fixture"
+            : >"$changed_fixture/changed.mp4"
+            : >"$changed_fixture/same.mp4"
+            "$subject" --path "$changed_fixture" --quiet >/dev/null
+            touch -d '+1 second' "$changed_fixture/changed.mp4"
+            STUB_DURATION=30 "$subject" --path "$changed_fixture" --quiet >/dev/null
+            printf '%s\t%s\n' 30 "$changed_fixture/changed.mp4" 120.000000 "$changed_fixture/same.mp4" >expected-changed
+            if ! diff -u expected-changed "$changed_cache"; then
+              echo "the wrong videos were probed again" >&2
+              exit 1
+            fi
+
+            # An interrupted scan leaves a cache that is newer than the change.
+            touch -d '+2 seconds' "$changed_fixture/changed.mp4"
+            touch -d '+3 seconds' "$changed_cache"
+            STUB_DURATION=40 "$subject" --path "$changed_fixture" --quiet >/dev/null
+            if ! grep -Fqx -- "$(printf '40\t%s' "$changed_fixture/changed.mp4")" "$changed_cache"; then
+              echo "an interrupted scan hid a changed video" >&2
+              exit 1
+            fi
+
+            # 9. Duplicate records, which two scans at once leave, are dropped.
+            touch -d '-1 minute' "$changed_fixture/changed.mp4" "$changed_fixture/same.mp4"
+            printf '60\t%s\n' "$changed_fixture/same.mp4" >>"$changed_cache"
+            "$subject" --path "$changed_fixture" --quiet >actual-duplicates
+            printf '%s\n' "$changed_fixture/changed.mp4" "$changed_fixture/same.mp4" >expected-duplicates
+            if ! diff -u expected-duplicates actual-duplicates; then
+              echo "a duplicate record plays a video twice" >&2
+              exit 1
+            fi
+
+            # 10. The error log names only videos that failed in the last scan.
+            : >"$changed_fixture/broken.mp4"
+            "$subject" --path "$changed_fixture" --quiet >/dev/null 2>&1
+            if ! grep -Fqx -- "$changed_fixture/broken.mp4" "$changed_fixture/.cache/video-errors.log"; then
+              echo "a failed video is not in the error log" >&2
+              exit 1
+            fi
+            rm -- "$changed_fixture/broken.mp4"
+            "$subject" --path "$changed_fixture" --quiet >/dev/null 2>&1
+            if [[ -s "$changed_fixture/.cache/video-errors.log" ]]; then
+              echo "the error log still names a deleted video" >&2
+              exit 1
+            fi
+
+            # 11. A library whose paths exceed the argument limit still plays.
+            # The smaller stack lowers that limit.
+            large_dir="$PWD/large-fixture/$(printf '%0200d' 0)"
+            mkdir -p "$large_dir" "$PWD/large-fixture/.cache"
+            for i in {0001..1500}; do
+              : >"$large_dir/$i.mp4"
+              printf '120\t%s\n' "$large_dir/$i.mp4"
+            done >"$PWD/large-fixture/.cache/video-durations.tsv"
+            (
+              ulimit -s 1024
+              "$subject" --path "$PWD/large-fixture" --quiet >actual-large
+            )
+            if ! diff -q <(printf '%s\n' "$large_dir"/*.mp4) actual-large; then
+              echo "a large library did not play completely" >&2
               exit 1
             fi
 
