@@ -181,11 +181,15 @@ bisync)
 		# --recover would let the next run continue an interrupted resync from
 		# the listings before it, and delete what it had not restored yet.
 		rm -f -- "$marker"
+		started="$state_dir/resync-started"
+		touch "$started"
 		rclone bisync "$local_path" "$remote" --resync "${bisync_common[@]}" "${bisync_force[@]}" "${common[@]}" "${extra[@]}"
 		# --recover goes back to the -old listings. rclone writes them at the
 		# next sync only, and until then they are missing or older than the resync.
+		# Other folder pairs keep their listings in the same directory: only take
+		# the ones that this resync wrote.
 		for listing in "$state_dir"/bisync/*.lst; do
-			if [ -e "$listing" ]; then
+			if [ "$listing" -nt "$started" ]; then
 				cp -- "$listing" "$listing-old"
 			fi
 		done

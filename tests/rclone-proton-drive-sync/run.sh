@@ -178,6 +178,12 @@ PROTON_DRIVE_DIRECTION=down PROTON_DRIVE_STUB_EXIT=0 "$sync" || rc=$?
 mkdir -p "$state/bisync"
 echo new >"$state/bisync/x.lst"
 echo old >"$state/bisync/x.lst-old"
+echo new >"$state/bisync/other.lst"
+echo old >"$state/bisync/other.lst-old"
+# The stub writes no listings: a time in the future stands for one that this
+# resync wrote, one in the past for the listing of another folder pair.
+touch -d '+1 hour' "$state/bisync/x.lst"
+touch -d '-1 hour' "$state/bisync/other.lst"
 rc=0
 PROTON_DRIVE_STUB_EXIT=5 "$sync" --resync || rc=$?
 [ "$rc" -eq 5 ] || fail "an interrupted --resync must fail the run"
@@ -186,6 +192,7 @@ grep -qxF old "$state/bisync/x.lst-old" || fail "an interrupted --resync must no
 PROTON_DRIVE_STUB_EXIT=0 "$sync" --resync
 [ "$(marker_count 'initialized-*')" -eq 3 ] || fail "a completed --resync must write the marker again"
 grep -qxF new "$state/bisync/x.lst-old" || fail "a completed --resync must replace the backup listings"
+grep -qxF old "$state/bisync/other.lst-old" || fail "a --resync must not replace the backup listings of another folder pair"
 
 # Every flag any invocation above actually passed must be one
 # extraArgs cannot replace, or one deliberately left tunable.
