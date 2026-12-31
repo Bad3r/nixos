@@ -5,7 +5,7 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 
 script="build.sh"
-module="modules/apps/build-sh-completion.nix"
+module="modules/apps/_build-sh-completion.zsh"
 
 if [ ! -f "$script" ]; then
 	echo "✗ $script not found" >&2

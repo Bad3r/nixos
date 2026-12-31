@@ -27,3 +27,7 @@ printf 'ok: only no match and a cancelled search count as success\n'
 FZF_OUTPUT='note\0001\0001\000text\n' fdf
 [[ $(<opened) == $'+1\nnote' ]] || fail 'the selected match was not opened'
 printf 'ok: the selected match opens in the editor\n'
+
+EDITOR="$EDITOR -R" FZF_OUTPUT='note\0001\0001\000text\n' fdf
+[[ $(<opened) == $'-R\n+1\nnote' ]] || fail 'the arguments in EDITOR were lost'
+printf 'ok: EDITOR can hold arguments\n'

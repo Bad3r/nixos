@@ -16,15 +16,15 @@ Inside `.zshrc`, blocks are ordered with `lib.mkOrder`; the header of `modules/s
 - A general alias: the matching group in `modules/shell/zsh/aliases.nix`, gated on the app's enable flag when the alias names one tool.
 - An alias, variable, or hook for a tool that has a Home Manager app module: that module, in the tool's app or feature folder.
 - A function: one file under `modules/shell/zsh/functions/`, named after the function and holding only its body.
-- A key binding or zle widget: `modules/shell/zsh/keybindings.nix`.
+- A key binding or zle widget: `modules/shell/zsh/_keybindings.zsh`.
 - A plugin: `modules/shell/zsh/plugins.nix`, sourced from its nixpkgs package.
 - A function every account needs in both bash and zsh: a NixOS module under `modules/shell/`.
 
 ## Function files
 
-Function files carry no extension and no shebang, because the `shellcheck` hook selects files by shell type and cannot parse zsh.
+Function files carry no extension, because each function is named after its file, and no shebang, because the `shellcheck` hook would then select them and cannot parse zsh.
 Home Manager loads them with `autoload -Uz`, so aliases are not expanded inside a function file.
-zsh code written inline in a `.nix` file is parsed after the NixOS aliases exist, so it calls `command rm`, `command mv`, and `command mkdir` explicitly.
+zsh code written inline in a `.nix` file or read into `.zshrc`, such as `_keybindings.zsh`, is parsed after the NixOS aliases exist, so it calls `command rm`, `command mv`, and `command mkdir` explicitly.
 
 ## cp
 

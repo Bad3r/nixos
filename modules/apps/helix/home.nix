@@ -396,12 +396,7 @@ in
                 formatter = {
                   command = "stylua";
                   args = [
-                    "--indent-type"
-                    "Spaces"
-                    "--indent-width"
-                    "2"
-                    "--column-width"
-                    "120"
+                    "--search-parent-directories"
                     "-"
                   ];
                 };
