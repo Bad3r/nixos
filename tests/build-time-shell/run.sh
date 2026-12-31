@@ -6,11 +6,12 @@ set -o errexit -o nounset -o pipefail
 # The optional ! keeps the anchoring at a command position while
 # admitting the negated spelling of it, which fails open the same
 # way and is the more natural way to write an assertion that wants
-# to report a leftover.
+# to report a leftover. A backtick after a space counts only in a for
+# loop, because comments quote the name that way.
 scan() {
 	local status=0 found
 	found=$(grep -rnE \
-		'^[[:space:]]*!?[[:space:]]*compgen\b|["=(|;&[:space:]]`!?[[:space:]]*compgen\b|[;&|{()][[:space:]]*!?[[:space:]]*compgen\b|(^|[[:space:];&|({])[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+compgen\b|\b(if|elif|while|until|then|else|do)[[:space:]]+!?[[:space:]]*compgen\b' \
+		'^[[:space:]]*!?[[:space:]]*compgen\b|["=(|;&]`!?[[:space:]]*compgen\b|\bfor[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]+in[[:space:]]+`compgen\b|[;&|{()][[:space:]]*!?[[:space:]]*compgen\b|(^|[[:space:];&|({])[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+compgen\b|\b(if|elif|while|until|then|else|do)[[:space:]]+!?[[:space:]]*compgen\b' \
 		"$@") || status=$?
 	# 1 is "matched nothing"; 2 and up mean grep could not read a path
 	# it was given, and an empty result from that is indistinguishable
@@ -52,7 +53,7 @@ printf 'if [ -n "`%s -A function`" ]; then :; fi\n' compgen >"$planted/backtick-
 printf 'for x in `%s -G y`; do :; done\n' compgen >"$planted/backtick-space.sh"
 printf 'LC_ALL=C %s -A function\n' compgen >"$planted/assignment.sh"
 printf 'true; %s -A function\n' compgen >"$planted/semicolon.sh"
-for keyword in while until then else do; do
+for keyword in while until 'then' else 'do'; do
 	printf '%s %s -A function\n' "$keyword" compgen >"$planted/$keyword.sh"
 done
 planted_hits=$(scan "$planted")
