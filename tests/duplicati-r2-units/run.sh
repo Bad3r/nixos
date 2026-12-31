@@ -37,12 +37,12 @@ exec "${TEST_REAL_CLI:?}" "$operation" "file://${TEST_REMOTE:?}" "$@" --number-o
 CLI
 chmod +x "$test_root/bin/cli"
 
-# Redirect only the CLI call, which names a store path.
-cli_call='/[^ ]*/bin/duplicati-cli "\$@" \|\| rc=\$\?'
+# Redirect only the CLI, which is a store path.
 for operation in backup verify; do
 	subject=$(command -v "duplicati-r2-$operation-test-subject")
-	[[ $(grep -Ec "^$cli_call$" "$subject") == 1 ]] || fail "$operation CLI call changed"
-	sed -E "s#^$cli_call\$#\"\${TEST_CLI:?}\" \"\$@\" || rc=\$?#" "$subject" >"$test_root/$operation.sh"
+	[[ $(grep -c '^duplicati_cli=/[^ ]*/bin/duplicati-cli$' "$subject") == 1 ]] || fail "$operation CLI path changed"
+	[[ $(grep -c /bin/duplicati-cli "$subject") == 1 ]] || fail "$operation calls another CLI path"
+	sed "s#^duplicati_cli=.*#duplicati_cli=\${TEST_CLI:?}#" "$subject" >"$test_root/$operation.sh"
 done
 
 cat >"$test_root/credentials" <<'ENV'
