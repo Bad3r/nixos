@@ -160,7 +160,7 @@ let
       gui=${gui}
       wayland=${wayland}
       notifications=${./_whatsappgo/notifications.py}
-      notify_send=${pkgs.libnotify}/bin/notify-send
+      notify_path=${pkgs.libnotify}/bin
 
     ''
     + builtins.readFile ./_whatsappgo/desktop.sh

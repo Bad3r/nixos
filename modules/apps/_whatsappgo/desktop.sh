@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # _whatsappgo-launchers.nix sets the shell options, run_client, python, awk, xauth,
-# owner_runtime, transfer, transfer_mount, gui, wayland, notifications and notify_send.
+# owner_runtime, transfer, transfer_mount, gui, wayland, notifications and notify_path.
 # shellcheck disable=SC2016,SC2154
 connect=()
 cookie=""
@@ -25,4 +25,4 @@ fi
 	"${audio[@]}" -p UMask=0077 -p "WorkingDirectory=$transfer" \
 	-p 'ReadWritePaths=/run/whatsappgo-ui /var/lib/whatsappgo-ui /var/cache/whatsappgo-ui' \
 	-p "BindPaths=$transfer_mount:$transfer" \
-	-- "$gui" "${session[@]}" <<<"$cookie" | "$python" -I "$notifications" "$notify_send"
+	-- "$gui" "${session[@]}" <<<"$cookie" | PATH=$notify_path "$python" -I "$notifications"

@@ -1,10 +1,9 @@
+# desktop.sh sets PATH to the directory of notify-send.
 # A session-bus connection would also expose unrelated desktop services.
 import html
 import json
 import subprocess
 import sys
-
-notify_send = sys.argv[1]
 
 for line in sys.stdin:
     try:
@@ -15,7 +14,7 @@ for line in sys.stdin:
         # its backslash escapes.
         subprocess.run(
             [
-                notify_send,
+                "notify-send",
                 "--app-name=WhatsAppGo",
                 "--",
                 title[:256],
