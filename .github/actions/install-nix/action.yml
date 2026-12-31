@@ -29,7 +29,7 @@ runs:
           ~/.cache/nix/fetcher-cache-v*.sqlite
           ~/.cache/nix/gitv*
           ~/.cache/nix/tarball-cache-v*
-        key: flake-inputs-${{ hashFiles('flake.lock') }}
+        key: flake-inputs-${{ hashFiles('flake.lock', '.github/actions/install-nix/action.yml', '.github/workflows/flake-inputs-cache.yml') }}
         restore-keys: flake-inputs-
     - name: Allow user namespaces in builds
       if: inputs.allow-nested-userns == 'true'

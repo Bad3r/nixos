@@ -27,6 +27,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The key covers this workflow and the action too, so that an edit to
+      # either one fetches and saves again.
       - name: Look for this lock's cache
         id: existing
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -36,7 +38,7 @@ jobs:
             ~/.cache/nix/fetcher-cache-v*.sqlite
             ~/.cache/nix/gitv*
             ~/.cache/nix/tarball-cache-v*
-          key: flake-inputs-${{ hashFiles('flake.lock') }}
+          key: flake-inputs-${{ hashFiles('flake.lock', '.github/actions/install-nix/action.yml', '.github/workflows/flake-inputs-cache.yml') }}
       # Every pull request run can read this cache, forks included, so nothing
       # private may enter it. github.token reads this repository alone, and
       # PRIVATE_INPUTS_TOKEN must never be passed here.
@@ -47,8 +49,9 @@ jobs:
           github-token: ${{ github.token }}
           # From nothing, so that inputs of older locks do not pile up.
           restore-inputs: "false"
-      # The private inputs are replaced by an empty flake, because one failed
-      # fetch stops the others. A new private input fails this job.
+      # The private inputs are replaced by an empty flake, because this job's
+      # token cannot read them and one failed fetch makes the command exit 1.
+      # A new private input fails this job.
       - name: Fetch the public flake inputs
         if: steps.existing.outputs.cache-hit != 'true'
         run: |
