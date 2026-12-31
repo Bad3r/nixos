@@ -85,6 +85,9 @@ in
         machine.succeed("systemctl thaw systemd-resolved.service")
         assert "127.0.0.42:53" in error, error
         machine.succeed("echo '{}' | whatsappctl call preferences.get -")
+        # A command that does not read its input leaves it to the caller, and does not wait for its end.
+        machine.succeed("echo rest | (whatsappctl status >/dev/null; cat) | grep -Fx rest")
+        machine.succeed("mkfifo /tmp/open && exec 3<>/tmp/open && timeout 20 whatsappctl status < /tmp/open")
         # A real sudo prompt must follow EOF on the same pseudo-terminal.
         machine.succeed("echo '${owner}:vm-only-pass' | chpasswd")
         interactive = r"""
