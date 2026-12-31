@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # modules/agents/claude-code/checks.nix sets the paths of what this tests.
-# shellcheck disable=SC2097,SC2098,SC2154
+# shellcheck disable=SC2016,SC2154
 mkdir -p probe/bin
 # Reproduce wrapping an existing shell launcher beside its hidden
 # binary, which creates both shell hops and the collision suffix.
@@ -21,13 +21,19 @@ for probeFile in "$PROBE_OUTER" "$PROBE_INNER" "$PWD/probe/bin/no-argv0"; do
 done
 makeWrapper "$hello" "$PWD/probe/bin/interpreter" \
 	--add-flags "$PWD/probe/bin/cli.js"
-PATCH_FILE="$shell_wrapper_patch" \
-	WRAPPER_PATHS="$wrapper_paths" \
-	PROBE_FILE="$PROBE_OUTER" \
-	PROBE_WRAPPED="$PROBE_INNER" \
-	PROBE_INNER="$PROBE_INNER" \
-	PROBE_TARGET="$PROBE_TARGET" \
-	PROBE_NO_ARG="$PWD/probe/bin/no-argv0" \
-	PROBE_INTERPRETER="$PWD/probe/bin/interpreter" \
-	node "$wrapper_test"
+cp "$wrapper_test" wrapper-target.mjs
+jq -n \
+	--rawfile patch "$shell_wrapper_patch" \
+	--slurpfile wrappers <(
+		jq -r 'to_entries[] | "\(.key)\t\(.value)"' <<<"$wrapper_paths" |
+			while IFS=$'\t' read -r name path; do jq -n --arg name "$name" --rawfile text "$path" '{($name): $text}'; done
+	) \
+	--rawfile outer "$PROBE_OUTER" \
+	--rawfile inner "$PROBE_INNER" \
+	--rawfile noArgv0 "$PWD/probe/bin/no-argv0" \
+	--rawfile interpreter "$PWD/probe/bin/interpreter" \
+	--arg outerTarget "$PROBE_INNER" \
+	--arg innerTarget "$PROBE_TARGET" \
+	'$ARGS.named | .wrappers |= add' >wrapper-target.json
+node wrapper-target.mjs
 echo "ok: Claude wrapper and shell-wrapper.patch contracts" >"$out"

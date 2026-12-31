@@ -76,6 +76,7 @@
             {
               passthru.runtimeCheck = true;
               nativeBuildInputs = [
+                pkgs.jq
                 pkgs.makeWrapper
                 pkgs.nodejs
               ];

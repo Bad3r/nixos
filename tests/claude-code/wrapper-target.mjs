@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
+// wrapper-target.sh writes the texts of the patch, the wrappers and the probes to this file.
+import input from "./wrapper-target.json" with { type: "json" };
 
-const patch = readFileSync(process.env.PATCH_FILE, "utf8");
-const wrapperPaths = JSON.parse(process.env.WRAPPER_PATHS);
-const regexLiterals = patch.split("\n").flatMap((line) => {
+const regexLiterals = input.patch.split("\n").flatMap((line) => {
 	const match =
 		line.match(/^\+\s+(\/.*\/[a-z]*)$/) ??
 		line.match(/^\+\s+if \((\/.*\/[a-z]*)\.test\(/);
@@ -31,8 +30,7 @@ const pick = (label, needle) => {
 const shebangPattern = pick("shebang", "bash|dash");
 const targetPattern = pick("target", "target=");
 const execPattern = pick("exec", "exec");
-for (const [name, path] of Object.entries(wrapperPaths)) {
-	const wrapper = readFileSync(path, "utf8");
+for (const [name, wrapper] of Object.entries(input.wrappers)) {
 	if (!shebangPattern.test(wrapper.split("\n")[0])) {
 		throw new Error(
 			"claude-code " +
@@ -58,50 +56,46 @@ for (const [name, path] of Object.entries(wrapperPaths)) {
 		);
 	}
 }
-const probe = readFileSync(process.env.PROBE_FILE, "utf8");
-if (!shebangPattern.test(probe.split("\n")[0])) {
+if (!shebangPattern.test(input.outer.split("\n")[0])) {
 	throw new Error(
 		"makeWrapper no longer emits a shebang classified as a shell launcher",
 	);
 }
-const execMatch = probe.match(execPattern);
+const execMatch = input.outer.match(execPattern);
 if (!execMatch) {
 	throw new Error(
 		"makeWrapper no longer emits the exec form consumed by shell-wrapper.patch",
 	);
 }
-if (execMatch[2] !== process.env.PROBE_WRAPPED) {
+if (execMatch[2] !== input.outerTarget) {
 	throw new Error(
 		"makeWrapper exec target capture is " +
 			execMatch[2] +
 			", expected " +
-			process.env.PROBE_WRAPPED,
+			input.outerTarget,
 	);
 }
-const innerProbe = readFileSync(process.env.PROBE_INNER, "utf8");
-if (!shebangPattern.test(innerProbe.split("\n")[0])) {
+if (!shebangPattern.test(input.inner.split("\n")[0])) {
 	throw new Error(
 		"makeWrapper --inherit-argv0 no longer emits a shell-classified wrapper",
 	);
 }
-const innerMatch = innerProbe.match(execPattern);
-if (!innerMatch || innerMatch[2] !== process.env.PROBE_TARGET) {
+const innerMatch = input.inner.match(execPattern);
+if (!innerMatch || innerMatch[2] !== input.innerTarget) {
 	throw new Error(
 		"makeWrapper --inherit-argv0 exec form is not consumed by shell-wrapper.patch",
 	);
 }
-const noArgProbe = readFileSync(process.env.PROBE_NO_ARG, "utf8");
-const noArgMatch = noArgProbe.match(execPattern);
-if (!noArgMatch || noArgMatch[2] !== process.env.PROBE_TARGET) {
+const noArgMatch = input.noArgv0.match(execPattern);
+if (!noArgMatch || noArgMatch[2] !== input.innerTarget) {
 	throw new Error(
 		"makeShellWrapper no-argv0 exec form is not consumed by shell-wrapper.patch",
 	);
 }
-if (/\bexec\s+-a\b/.test(noArgProbe)) {
+if (/\bexec\s+-a\b/.test(input.noArgv0)) {
 	throw new Error("makeShellWrapper no-argv0 probe unexpectedly sets argv0");
 }
-const interpreterProbe = readFileSync(process.env.PROBE_INTERPRETER, "utf8");
-if (execPattern.test(interpreterProbe)) {
+if (execPattern.test(input.interpreter)) {
 	throw new Error(
 		"exec grammar resolves a generic makeWrapper interpreter wrapper",
 	);
