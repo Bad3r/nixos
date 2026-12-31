@@ -3,9 +3,9 @@
 
   A commit runs the hook on staged files only. This check covers the whole tree
   in `nix flake check`, without the dev shell; check.yml also runs the hook on
-  every file. The check runs the hook's own binary. SC1091 can still differ at a
-  commit: ShellCheck follows a sourced file only when that file is also an
-  argument.
+  every file. The check runs the hook's own binary. SC1091 can still differ in
+  the hook: ShellCheck follows a sourced file only when that file is also an
+  argument, and prek passes staged files at a commit and batches otherwise.
 */
 _: {
   perSystem =

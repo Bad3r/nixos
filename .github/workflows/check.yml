@@ -13,9 +13,9 @@ name: Dendritic Pattern Compliance Check
 concurrency:
   # Most of these jobs install Nix and evaluate the flake, check-compliance
   # only as far as its scope requires, so a superseded run is pure waste.
-  # format-and-gitleaks also builds (the hook and its fixture suite), but those
-  # are small and cheap to redo; cache-push.yml opts out because its long builds
-  # are worth preserving.
+  # format-and-gitleaks also builds, but the hook and its fixture suite are
+  # small, and a cache serves the formatter and the dev shell; cache-push.yml
+  # opts out because its long builds are worth preserving.
   # Pushes to main share a group, where a new run replaces the one that waits
   # and leaves the running one alone. Dispatched runs and re-runs get their own group.
   group: check-${{ github.event.pull_request.number || (github.event_name == 'push' && github.run_attempt == 1 && github.ref) || github.run_id }}
@@ -42,8 +42,9 @@ jobs:
     # Installs Nix and builds the hook from the branch's flake. During a cache
     # outage Nix compiles the tools, which would otherwise hold a runner, and
     # this workflow's shared concurrency slot, for the six hour job default.
-    # build-tool.sh can wait for up to 10 minutes before its last attempt.
-    timeout-minutes: 40
+    # Each of the two build-tool.sh calls can wait for up to 10 minutes before
+    # its last attempt.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

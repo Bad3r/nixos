@@ -22,7 +22,7 @@ Inside `.zshrc`, blocks are ordered with `lib.mkOrder`; the header of `modules/s
 
 ## Function files
 
-Function files carry no extension, because each function is named after its file, and no shebang, because the `shellcheck` hook would then select them and cannot parse zsh.
+Function files carry no extension, because each function is named after its file, and no shebang, because zsh autoloads them and never runs them as scripts.
 Home Manager loads them with `autoload -Uz`, so aliases are not expanded inside a function file.
 zsh code written inline in a `.nix` file or read into `.zshrc`, such as `_keybindings.zsh`, is parsed after the NixOS aliases exist, so it calls `command rm`, `command mv`, and `command mkdir` explicitly.
 
