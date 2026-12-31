@@ -202,7 +202,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/_qbittorrent-webui.sh",
         "tests/qbittorrent-webui/",
     ),
-    "apps/readpdf": ("modules/apps/readpdf.nix", "modules/apps/_readpdf.sh"),
+    "apps/readpdf": (
+        "modules/apps/readpdf.nix",
+        "modules/apps/_readpdf.sh",
+        "tests/readpdf/",
+    ),
     "apps/rclone-proton-drive-sync": (
         "modules/apps/rclone/",
         "tests/rclone-proton-drive-sync/",
@@ -331,6 +335,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "songbird/qbittorrent-webui-root": (
         "modules/hosts/songbird/qbittorrent-webui.nix",
+        "tests/songbird-qbittorrent-webui/",
         "modules/hosts/songbird/qbittorrent-webui/",
         "modules/lib/octicons.nix",
         "modules/lib/octicons/",
