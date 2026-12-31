@@ -37,6 +37,7 @@
         ];
         text = ''
           is_binary_script=${isBinary}
+          recorded_script=${./_gitleaks-recorded.py}
           managed_configs=(${lib.escapeShellArgs managedConfigNames})
 
         ''
