@@ -22,6 +22,16 @@
 */
 _:
 let
+  mkArgvFilter =
+    pkgs: program:
+    pkgs.writeCBin "tcpdump-argv-filter" (
+      ''
+        #define PROGRAM "${program}"
+
+      ''
+      + builtins.readFile ./_tcpdump-argv-filter.c
+    );
+
   TcpdumpModule =
     {
       config,
@@ -34,19 +44,13 @@ let
 
       # security.wrappers raises cap_net_raw and cap_net_admin into the ambient
       # set (wrapper.c:137), which survives execve into a file without
-      # capabilities, so a non-root -z child at tcpdump.c:3173 would inherit
+      # capabilities, so the non-root -z child of compress_savefile() would inherit
       # both. Root already has the administrative context that this wrapper
       # grants, so it keeps the normal -z workflow. The filter has to be a
       # compiled binary: cap wrappers are not setuid, so euid == uid, bash
       # never enters privileged mode, and BASH_ENV is absent from glibc's
       # unsecvars.h.
-      argvFilter = pkgs.writeCBin "tcpdump-argv-filter" (
-        ''
-          #define PROGRAM "${lib.getExe' cfg.package "tcpdump"}"
-
-        ''
-        + builtins.readFile ./_tcpdump-argv-filter.c
-      );
+      argvFilter = mkArgvFilter pkgs (lib.getExe' cfg.package "tcpdump");
     in
     {
       options.programs.tcpdump.extended = {
@@ -74,4 +78,16 @@ let
 in
 {
   flake.nixosModules.apps.tcpdump = TcpdumpModule;
+
+  perSystem =
+    { lib, pkgs, ... }:
+    {
+      checks."apps/tcpdump-argv-filter" =
+        pkgs.runCommand "tcpdump-argv-filter-check" { passthru.runtimeCheck = true; }
+          ''
+            bash ${./_tcpdump-argv-filter-check.sh} \
+              ${mkArgvFilter pkgs (lib.getExe' pkgs.coreutils "echo")}/bin/tcpdump-argv-filter
+            touch "$out"
+          '';
+    };
 }

@@ -59,9 +59,9 @@ Linger is the exception: `loginctl enable-linger` and `disable-linger` fail for 
     - use `sudo` for `airbase-ng`, `aireplay-ng`, `airodump-ng`, `airserv-ng`, `airtun-ng`, `besside-ng`, `easside-ng`, `tkiptun-ng`, and `wesside-ng`.
     - `airmon-ng` is also unwrapped and still requires elevated setup for monitor mode.
     - the `tcpdump` wrapper source is an argv filter that refuses `-z` for
-      non-root callers. `tcpdump.c:3173` runs the postrotate command through
+      non-root callers. `compress_savefile()` runs the postrotate command through
       `execlp()`, and the wrapper's ambient `CAP_NET_RAW` and `CAP_NET_ADMIN`
-      land in that child. The filter rejects `-z` in any getopt form (`-z cmd`,
+      land in that child. The filter rejects `-z` anywhere, even as the value of another option (`-z cmd`,
       `-nz cmd`, `-zcmd`, and after an operand, since glibc `getopt_long`
       permutes). Root callers retain the normal rotation and compression
       workflow; non-root callers should compress rotated files separately or
