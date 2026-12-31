@@ -41,7 +41,8 @@ _rip_trashed() {
     esac
   done
   if [[ -n $value ]]; then
-    [[ $value != \~(|/*) ]] || value="$HOME${value#\~}"
+    value="${value/#(\~|\$HOME|\$\{HOME\})(#e)/$HOME}"
+    value="${value/#(\~|\$HOME|\$\{HOME\})\//$HOME/}"
     # Absolute, because the command below runs in /.
     graveyard=( "--graveyard=${${(Q)value}:a}" )
   fi
@@ -57,7 +58,7 @@ _rip_trashed() {
   if [[ $PREFIX == */* ]]; then
     # The trash records resolved paths; the folder stays in the word as it was typed.
     directory="${PREFIX%/*}/"
-    [[ $directory != \~/* ]] || directory="$HOME${directory#\~}"
+    directory="${directory/#(\~|\$HOME|\$\{HOME\})\//$HOME/}"
     directory="${${${(Q)directory}:A}%/}/"
     compset -P '*/'
     trashed=( ${${(M)trashed:#${directory}*}#${directory}} )
