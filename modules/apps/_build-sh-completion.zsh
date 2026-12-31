@@ -17,14 +17,22 @@ _build_sh_hosts() {
           flake_dir="${words[i+1]}"
         fi
         ;;
-      (--flake-dir=*)
-        flake_dir="${word#--flake-dir=}"
-        ;;
     esac
   done
 
   if [[ -z "${flake_dir}" ]]; then
     flake_dir="."
+  fi
+  # words holds the text as typed. Only the home directory is expanded: a full
+  # expansion would run a command in the path.
+  if [[ "${flake_dir}" == \~(|/*) ]]; then
+    flake_dir="${HOME}${(Q)flake_dir#\~}"
+  elif [[ "${flake_dir}" == (\"|)\$(HOME|\{HOME\})(|[/\"]*) ]]; then
+    local quote="${(M)flake_dir#\"}"
+    flake_dir="${quote}${flake_dir#(\"|)\$(HOME|\{HOME\})}"
+    flake_dir="${HOME}${(Q)flake_dir}"
+  else
+    flake_dir="${(Q)flake_dir}"
   fi
   # Absolute before it reaches Nix, as build.sh resolves -p and
   # scripts/cache-coverage.sh resolves --flake-dir. Nix reads a
@@ -56,7 +64,7 @@ _build_sh_hosts() {
 }
 
 _build_sh() {
-  _arguments -s -S \
+  _arguments -S \
     '(-p --flake-dir)'{-p,--flake-dir}'[set configuration directory]:directory:_files -/' \
     '(-t --host)'{-t,--host}'[specify target hostname]:hostname:_build_sh_hosts' \
     '(-o --offline)'{-o,--offline}'[build in offline mode]' \
