@@ -20,7 +20,6 @@ local ytdlp_browsers = {
   ["whale"] = true,
 }
 
-
 -- yt-dlp reads a LibreWolf profile as a Firefox one, and takes the last used
 -- Firefox profile when none is named.
 local gecko_profiles = {

@@ -32,7 +32,6 @@ local image_extensions = {
   ["svg"] = true,
 }
 
-
 local MODE_OFF = 0
 local MODE_BLOCK_IMAGES = 1
 local MODE_IMAGES_ONLY = 2
