@@ -7,11 +7,10 @@ EMPTY_TRASH=false
 SEANCE=false
 INSPECT=false
 ONE_FILE_SYSTEM=false
-UNBURY_FILES=()
 FILES=()
 
 usage() {
-	cat >&2 <<'EOF'
+	cat <<'EOF'
 rip - safe rm alternative backed by trash-cli
 
 Moves files and directories to the trash instead of deleting them
@@ -271,9 +270,6 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--unbury)
 		UNBURY=true; shift
-		while [[ $# -gt 0 ]] && [[ "$1" != -* ]]; do
-			UNBURY_FILES+=("$1"); shift
-		done
 		;;
 	--inspect)
 		INSPECT=true; shift
@@ -308,7 +304,7 @@ while [[ $# -gt 0 ]]; do
 	--*)
 		echo "rip: unknown option: $1" >&2; exit 1
 		;;
-	-*)
+	-?*)
 		# Combined short flags: parse each character in sequence.
 		combined="${1#-}"
 		shift
@@ -316,12 +312,6 @@ while [[ $# -gt 0 ]]; do
 			flag="${combined:0:1}"
 			combined="${combined:1}"
 			parse_short_flag "$flag"
-			# -u consumes remaining positional args as restore targets.
-			if [[ "$flag" == u ]]; then
-				while [[ $# -gt 0 ]] && [[ "$1" != -* ]]; do
-					UNBURY_FILES+=("$1"); shift
-				done
-			fi
 		done
 		;;
 	*)
@@ -331,7 +321,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Modes are mutually exclusive: --empty-trash, -s/--seance,
-# -u/--unbury, and positional FILES may not be combined.
+# -u/--unbury, and positional FILES may not be combined. With -u the
+# FILES are what it restores. -i only goes with trashing.
 mode_count=0
 mode_names=()
 $EMPTY_TRASH && {
@@ -346,9 +337,14 @@ $UNBURY && {
 	mode_count=$((mode_count + 1))
 	mode_names+=(-u/--unbury)
 }
-((${#FILES[@]})) && {
+! $UNBURY && ((${#FILES[@]})) && {
 	mode_count=$((mode_count + 1))
 	mode_names+=(FILES)
+}
+
+$INSPECT && { $EMPTY_TRASH || $SEANCE || $UNBURY; } && {
+	mode_count=$((mode_count + 1))
+	mode_names+=(-i/--inspect)
 }
 
 if ((mode_count > 1)); then
@@ -388,7 +384,7 @@ if $SEANCE; then
 fi
 
 if $UNBURY; then
-	if ((${#UNBURY_FILES[@]} == 0)); then
+	if ((${#FILES[@]} == 0)); then
 		# Without a path trash-restore offers only what came from the current directory.
 		trash-restore "${TRASH_DIR_ARGS[@]}" /
 		exit 0
@@ -397,7 +393,7 @@ if $UNBURY; then
 	# resolved and the last component as given. `realpath -m` tolerates
 	# missing components.
 	unbury_rc=0
-	for f in "${UNBURY_FILES[@]}"; do
+	for f in "${FILES[@]}"; do
 		rc=0
 		# NUL separators keep a newline at the end of a name.
 		if ! IFS= read -rd "" target < <(realpath -msz -- "$f") ||
@@ -429,7 +425,9 @@ if $UNBURY; then
 fi
 
 if [[ ${#FILES[@]} -eq 0 ]]; then
-	usage; exit 1
+	# Like rm -f, which scripts call with a list that can be empty.
+	if $FORCE; then exit 0; fi
+	usage >&2; exit 1
 fi
 
 protect_operands "${FILES[@]}"
@@ -437,8 +435,16 @@ if ((${#KEPT[@]} == 0)); then
 	exit "$PROTECT_STATUS"
 fi
 
+# trash-put reports the operands that do not exist.
+INSPECTED=()
 if $INSPECT; then
-	ls -la -- "${KEPT[@]}"
+	for f in "${KEPT[@]}"; do
+		if [[ -e "$f" || -L "$f" ]]; then INSPECTED+=("$f"); fi
+	done
+fi
+if ((${#INSPECTED[@]})); then
+	# A directory that cannot be read can still be trashed.
+	ls -la -- "${INSPECTED[@]}" || true
 	if ! $FORCE; then
 		if [[ ! -t 0 ]]; then
 			echo "rip: refusing to prompt with non-tty stdin; pass --force to confirm" >&2
