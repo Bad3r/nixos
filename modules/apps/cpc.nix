@@ -49,4 +49,19 @@ let
 in
 {
   flake.nixosModules.apps.cpc = cpcModule;
+
+  perSystem =
+    { pkgs, ... }:
+    {
+      checks."apps/cpc-interrupt" =
+        pkgs.runCommand "cpc-interrupt"
+          {
+            passthru.runtimeCheck = true;
+            nativeBuildInputs = [ pkgs.zsh ];
+          }
+          ''
+            bash ${./_cpc-check.sh} ${./_cpc.sh}
+            touch "$out"
+          '';
+    };
 }
