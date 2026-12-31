@@ -23,6 +23,7 @@ FULL_TRIGGER_PATHS: frozenset[str] = frozenset(
         "flake.lock",
         ".github/workflows/check.yml",
         ".github/check-compliance.nix",
+        ".github/scripts/eval-compliance.sh",
         ".github/tests/check-compliance.nix",
         ".github/scripts/check-compliance-scope.py",
         "modules/hosts/common/custom-overlays-base.nix",
@@ -749,19 +750,32 @@ def _quote_nix_attr(name: str) -> str:
 
 
 def _extract_runtime_checks(checks_data: dict[str, Any] | None, mode: str) -> dict[str, Any]:
-    """Validate and return runtimeChecks, failing if any mapped rule key is stale."""
+    """Validate and return runtimeChecks, failing if any mapped rule key is stale.
+
+    checks_data covers the groups that this job evaluated, so a mapped check may
+    be absent from it, but not from the flake.
+    """
     if checks_data is None:
         msg = f"checks JSON is required for mode {mode!r}"
         raise ValueError(msg)
 
-    runtime_checks = checks_data.get("runtimeChecks")
-    if not isinstance(runtime_checks, dict) or not runtime_checks:
-        msg = "checks JSON contains no runtimeChecks"
+    evaluated = checks_data.get("checks")
+    if not isinstance(evaluated, dict) or not evaluated:
+        msg = "checks JSON contains no checks"
         raise ValueError(msg)
+    runtime_checks = checks_data.get("runtimeChecks")
+    if not isinstance(runtime_checks, dict):
+        msg = "checks JSON contains no runtimeChecks"
+        raise ValueError(msg)  # noqa: TRY004
 
-    stale = sorted(set(RUNTIME_CHECK_RULES) - set(runtime_checks))
+    mapped = set(RUNTIME_CHECK_RULES)
+    stale = sorted(mapped - set(checks_data.get("allNames", ())))
     if stale:
         msg = f"RUNTIME_CHECK_RULES names checks missing from the flake: {', '.join(stale)}"
+        raise ValueError(msg)
+    not_runtime = sorted((mapped & set(evaluated)) - set(runtime_checks))
+    if not_runtime:
+        msg = f"RUNTIME_CHECK_RULES names non-runtime checks: {', '.join(not_runtime)}"
         raise ValueError(msg)
     return runtime_checks
 
