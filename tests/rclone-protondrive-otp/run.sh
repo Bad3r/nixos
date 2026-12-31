@@ -301,4 +301,46 @@ rc=$(run_sops_activation)
 	! grep -q '^\[protondrive\]$' "$rendered" ||
 	fail "a rejected sops secret must not render a [protondrive] stanza"
 
+# The endpoint file and the Google Drive secret come from the user's own
+# secrets, so these runs only point the entry at files made here.
+remotes_activation="$check_root/remotes.sh"
+endpoint="$check_root/endpoint"
+gdrive_env="$check_root/gdrive-env"
+sed -e "s|^endpointFile=.*|endpointFile=$endpoint|" \
+	-e "s|^gdriveEnabled=.*|gdriveEnabled=true|" \
+	-e "s|^gdriveEnvPath=.*|gdriveEnvPath=$gdrive_env|" \
+	-e "s|^protondriveEnabled=.*|protondriveEnabled=false|" \
+	"$activation" >"$remotes_activation"
+write_gdrive_env() {
+	printf 'GDRIVE_CLIENT_ID=id\nGDRIVE_CLIENT_SECRET=secret\nGDRIVE_TOKEN=%s\n' "$1" >"$gdrive_env"
+}
+token='{"access_token":"a","token_type":"Bearer"}'
+
+rm -rf -- "$check_root/config"
+write_gdrive_env "'$token'"
+rc=$(activate "$remotes_activation")
+[ "$rc" -eq 0 ] || fail "a missing endpoint file must not fail activation (exit $rc)"
+! grep -q '^endpoint' "$rendered" || fail "no endpoint can be known on the first activation"
+grep -qxF "token = $token" "$rendered" || fail "a quoted gdrive token must be rendered unchanged"
+
+# Home Manager runs at boot without the login that renders the endpoint file.
+echo https://account.example >"$endpoint"
+rc=$(activate "$remotes_activation")
+[ "$rc" -eq 0 ] || fail "a readable endpoint file must not fail activation (exit $rc)"
+rm -f -- "$endpoint"
+for run in first second; do
+	rc=$(activate "$remotes_activation")
+	[ "$rc" -eq 0 ] || fail "a $run boot must not fail activation (exit $rc)"
+	[ "$(grep -cxF 'endpoint = https://account.example' "$rendered")" -eq 1 ] ||
+		fail "a $run boot must keep the r2 endpoint"
+	grep -q 'keeping the previous endpoint' "$check_root/stderr" || fail "a $run boot must warn"
+done
+
+write_gdrive_env "$token"
+rc=$(activate "$remotes_activation")
+[ "$rc" -eq 0 ] || fail "an unquoted gdrive token must not fail activation (exit $rc)"
+! grep -q '^token' "$rendered" || fail "a gdrive token that lost its quotes must not be rendered"
+grep -q 'wrap the value of GDRIVE_TOKEN in single quotes' "$check_root/stderr" ||
+	fail "an unquoted gdrive token must be reported"
+
 touch "$out"
