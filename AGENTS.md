@@ -48,13 +48,8 @@ a goal: remove legacy support instead of carrying both paths.
   `docs/reference/local-mirrors.md` covers adding one.
 - Secrets use sops-nix: encrypt with `sops secrets/<name>.yaml`, declare under
   `sops.secrets."<namespace>/<name>"`, and consume the entry's `.path`.
-- Code in another language that is longer than 15 lines goes in its own file
-  next to the module, so that formatters and linters see it. Shell is read
-  with `builtins.readFile` after a few lines that assign its Nix values, as in
-  `modules/agents/hooks/scratch-guard.nix`. A standalone Python script runs by
-  path and takes them as arguments, as in `modules/agents/hooks/backup-guard.nix`.
-  Package build steps, fragments that Nix generates and VM test scripts stay
-  inline.
+- Embedded code over 15 lines goes in its own file, except build steps,
+  generated fragments and VM tests.
 - Identifiers are lowercase and hyphenated.
 
 ## Workflow
