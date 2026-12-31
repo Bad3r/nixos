@@ -64,38 +64,15 @@ _: {
           Install.WantedBy = [ "graphical-session.target" ];
         };
 
-        home.activation.configure1PasswordSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-          settings_dir="$HOME/.config/1Password/settings"
-          settings_path="$settings_dir/settings.json"
-          settings_tmp="$(mktemp)"
-          trap 'rm -f "$settings_tmp"' EXIT
+        home.activation.configure1PasswordSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] (
+          ''
+            jq=${pkgs.jq}/bin/jq
+            nix_settings=${settingsFile}
+            empty_settings=${emptyJsonFile}
 
-          mkdir -p "$settings_dir"
-
-          if [ -r "$settings_path" ]; then
-            existing_settings="$settings_path"
-          else
-            existing_settings="${emptyJsonFile}"
-          fi
-
-          if ! ${pkgs.jq}/bin/jq \
-            --slurpfile nixSettings ${settingsFile} \
-            '. as $existing
-            | $nixSettings[0] as $nix
-            | ($existing * $nix)' \
-            "$existing_settings" > "$settings_tmp"; then
-            echo "ERROR: jq failed to merge 1Password settings" >&2
-            exit 1
-          fi
-
-          if ! ${pkgs.jq}/bin/jq empty "$settings_tmp" 2>/dev/null; then
-            echo "ERROR: resulting 1Password settings are not valid JSON" >&2
-            exit 1
-          fi
-
-          mv "$settings_tmp" "$settings_path"
-          chmod 600 "$settings_path"
-        '';
+          ''
+          + builtins.readFile ./_merge-settings.sh
+        );
       };
     };
 }
