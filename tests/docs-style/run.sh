@@ -571,16 +571,27 @@ test_a_fence_ends_with_its_list_item() {
 - > ```sh
   > fixture-phrase in a quote in an item
 > fixture-phrase in a new quote
+
+> - > ```sh
+>   > fixture-phrase two quotes deep
+> > fixture-phrase in a new inner quote
+
+-	~~~sh
+	fixture-phrase after a tab
+
+  fixture-phrase left of the tab stop
 EOF
 	run_hook "${repo}" docs/page.md
-	assert_violations 3 "fences that end with their list item"
+	assert_violations 5 "fences that end with their list item"
 	assert_err_has "docs/page.md:7: - fixture-phrase in the next item" "the next item"
 	assert_err_has "docs/page.md:12: > fixture-phrase after the quoted item" "prose after the quoted item"
 	assert_err_has "docs/page.md:16: > fixture-phrase in a new quote" "a new quote after the item"
+	assert_err_has "docs/page.md:20: > > fixture-phrase in a new inner quote" "a new inner quote after the item"
+	assert_err_has "docs/page.md:25: fixture-phrase left of the tab stop" "prose left of the tab stop"
 	pass
 }
 
-# Code spans are stripped first, which leaves such a label empty.
+# Code spans are stripped first, but such a label must not read as empty.
 test_a_code_span_label_is_a_link_definition() {
 	local repo
 	repo="$(make_repo code-label)"
@@ -591,6 +602,8 @@ See [`gone`] and [`dated`].
 
 [`gone`]: gone.md
 [`dated`]: 2024-03-11.md
+
+[]: An empty list.
 EOF
 	printf '# Dated\n' | write_page "${repo}" docs/2024-03-11.md
 	run_hook "${repo}" docs/page.md
