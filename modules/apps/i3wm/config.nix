@@ -79,54 +79,10 @@ in
           pkgs.i3
           pkgs.coreutils
           pkgs.jq
+          pkgs.util-linux
           config.gui.scratchpad.geometryPackage
         ];
-        text = /* bash */ ''
-          set -euo pipefail
-
-          # Get window geometry from scratchpad-geometry calculator
-          eval "$(scratchpad-geometry)"
-
-          logseq_mark="Logseq"
-          logseq_class_pattern="^logseq$"
-          logseq_criteria='[class="(?i)^logseq$"]'
-
-          logseq_window_exists() {
-            i3-msg -t get_tree \
-              | jq -e --arg pattern "''${logseq_class_pattern}" \
-                '.. | objects | select((.window_properties?.class? // "") | test($pattern; "i"))' \
-              >/dev/null
-          }
-
-          scratchpad_marked() {
-            i3-msg -t get_marks \
-              | jq -e --arg mark "''${logseq_mark}" 'index($mark) != null' \
-              >/dev/null
-          }
-
-          if ! logseq_window_exists; then
-            notify-send "Logseq" "Starting Logseq..." || echo "notify-send failed; starting Logseq anyway" >&2
-            logseq &
-
-            for _ in $(seq 1 150); do
-              if logseq_window_exists; then
-                break
-              fi
-              sleep 0.2
-            done
-          fi
-
-          if ! logseq_window_exists; then
-            echo "Failed to detect Logseq window" >&2
-            exit 1
-          fi
-
-          if ! scratchpad_marked; then
-            i3-msg "''${logseq_criteria} mark \"''${logseq_mark}\", move scratchpad" >/dev/null
-          fi
-
-          i3-msg "[con_mark=\"''${logseq_mark}\"] scratchpad show, move position ''${TARGET_X}px ''${TARGET_Y}px, resize set ''${TARGET_WIDTH}px ''${TARGET_HEIGHT}px" >/dev/null
-        '';
+        text = builtins.readFile ./_toggle-logseq.sh;
       };
 
       # Toggle Raindrop scratchpad
@@ -147,57 +103,7 @@ in
           config.gui.scratchpad.geometryPackage
         ]
         ++ lib.optional (pkgs ? raindrop) pkgs.raindrop;
-        text = /* bash */ ''
-          set -euo pipefail
-
-          exec 9>"''${XDG_RUNTIME_DIR:-/tmp}/toggle-raindrop.lock"
-          flock -n 9 || exit 0
-
-          eval "$(scratchpad-geometry)"
-
-          raindrop_mark="Raindrop"
-          raindrop_class_pattern="^raindrop$"
-          raindrop_criteria='[class="(?i)^raindrop$"]'
-
-          raindrop_window_exists() {
-            i3-msg -t get_tree \
-              | jq -e --arg pattern "''${raindrop_class_pattern}" \
-                '.. | objects | select((.window_properties?.class? // "") | test($pattern; "i"))' \
-              >/dev/null
-          }
-
-          scratchpad_marked() {
-            i3-msg -t get_marks \
-              | jq -e --arg mark "''${raindrop_mark}" 'index($mark) != null' \
-              >/dev/null
-          }
-
-          if ! raindrop_window_exists; then
-            notify-send "Raindrop" "Starting Raindrop..." || echo "notify-send failed; starting Raindrop anyway" >&2
-            raindrop 9>&- &
-            launch_pid=$!
-
-            for _ in $(seq 1 150); do
-              if raindrop_window_exists; then
-                break
-              fi
-              # A launcher that hands over to an existing instance exits with 0.
-              kill -0 "''${launch_pid}" 2>/dev/null || wait "''${launch_pid}" || break
-              sleep 0.2
-            done
-          fi
-
-          if ! raindrop_window_exists; then
-            echo "Failed to detect Raindrop window" >&2
-            exit 1
-          fi
-
-          if ! scratchpad_marked; then
-            i3-msg "''${raindrop_criteria} mark \"''${raindrop_mark}\", move scratchpad" >/dev/null
-          fi
-
-          i3-msg "[con_mark=\"''${raindrop_mark}\"] scratchpad show, move position ''${TARGET_X}px ''${TARGET_Y}px, resize set ''${TARGET_WIDTH}px ''${TARGET_HEIGHT}px" >/dev/null
-        '';
+        text = builtins.readFile ./_toggle-raindrop.sh;
       };
 
       # Calendar dropdown launcher: toggles gsimplecal (a second click closes
@@ -222,79 +128,12 @@ in
           pkgs.coreutils
           pkgs.util-linux
         ];
-        text = /* bash */ ''
-          set -euo pipefail
+        text =
+          /* bash */ ''
+            delay_ms=${toString (builtins.floor (config.gui.i3.calendarAutocloseSeconds * 1000))}
 
-          exec 9>"''${XDG_RUNTIME_DIR:-/tmp}/gsimplecal-dropdown.lock"
-          flock 9
-
-          sel='.. | objects | select((.window_properties?.class? // "" | ascii_downcase) == "gsimplecal")'
-          conid() { i3-msg -t get_tree | jq -r "first($sel) | .id // empty"; }
-
-          # Close the calendar once the pointer has stayed off it (plus a small
-          # margin) for delay_ms. Runs detached so the click handler returns at
-          # once and a later toggle click is never blocked.
-          watch_calendar() {
-            local con_id="$1" delay_ms="$2"
-            local poll_ms=200 margin=8 out_ticks=0 ticks_needed
-            local info cur_id wx wy ww wh loc mx my
-            local re='x:([0-9]+) y:([0-9]+)'
-            ticks_needed=$(( (delay_ms + poll_ms - 1) / poll_ms ))
-            while :; do
-              info="$(i3-msg -t get_tree | jq -r "first($sel) | [.id, .rect.x, .rect.y, .rect.width, .rect.height] | @tsv" || true)"
-              [ -n "$info" ] || return 0
-              read -r cur_id wx wy ww wh <<<"$info"
-              [ "$cur_id" = "$con_id" ] || return 0
-
-              loc="$(xdotool getmouselocation 2>/dev/null || true)"
-              mx=""; my=""
-              if [[ "$loc" =~ $re ]]; then
-                mx="''${BASH_REMATCH[1]}"
-                my="''${BASH_REMATCH[2]}"
-              fi
-
-              if [ -n "$mx" ] \
-                 && [ "$mx" -ge "$(( wx - margin ))" ] && [ "$mx" -lt "$(( wx + ww + margin ))" ] \
-                 && [ "$my" -ge "$(( wy - margin ))" ] && [ "$my" -lt "$(( wy + wh + margin ))" ]; then
-                out_ticks=0
-              else
-                out_ticks=$(( out_ticks + 1 ))
-                if [ "$out_ticks" -ge "$ticks_needed" ]; then
-                  i3-msg "[con_id=$con_id] kill" >/dev/null
-                  return 0
-                fi
-              fi
-              sleep "$(( poll_ms / 1000 )).$(printf '%03d' "$(( poll_ms % 1000 ))")"
-            done
-          }
-
-          # Single-instance toggle: a second click closes the calendar.
-          existing="$(conid)"
-          if [ -n "$existing" ]; then
-            i3-msg "[con_id=$existing] kill" >/dev/null
-            exit 0
-          fi
-
-          # gsimplecal self-positions from its config (flush under the clock)
-          # and self-floats via the i3 window rule.
-          gsimplecal 9>&- &
-
-          con_id=""
-          i=0
-          while [ "$i" -lt 150 ]; do
-            con_id="$(conid)"
-            [ -n "$con_id" ] && break
-            sleep 0.02
-            i=$((i + 1))
-          done
-          [ -n "$con_id" ] || exit 0
-
-          delay_ms=${toString (builtins.floor (config.gui.i3.calendarAutocloseSeconds * 1000))}
-          if [ "$delay_ms" -gt 0 ]; then
-            watch_calendar "$con_id" "$delay_ms" 9>&- &
-          fi
-          exit 0
-        '';
+          ''
+          + builtins.readFile ./_gsimplecal-dropdown.sh;
       };
 
       # Menu row icons in the status text color, rendered from the Stylix palette.
@@ -316,40 +155,13 @@ in
           rofiPackage
         ];
         text = ''
-          set -euo pipefail
+          icon_power_saver=${rofiIcon "moon"}
+          icon_balanced=${rofiIcon "meter"}
+          icon_performance=${rofiIcon "zap"}
+          performance_profile=${enforcedPowerProfile}
 
-          # Highlight the active profile.
-          active=()
-          case "$(powerprofilesctl get 2>/dev/null || true)" in
-            power-saver) active=(-a 0 -selected-row 0) ;;
-            balanced) active=(-a 1 -selected-row 1) ;;
-            performance) active=(-a 2 -selected-row 2) ;;
-          esac
-
-          chosen=$(printf 'Power Saver\0icon\x1f%s\nBalanced\0icon\x1f%s\nPerformance\0icon\x1f%s\n' \
-            ${rofiIcon "moon"} ${rofiIcon "meter"} ${rofiIcon "zap"} |
-            rofi -dmenu -i "''${active[@]}" \
-              -config "$HOME/.config/rofi/power-profiles.rasi" || true)
-
-          # Exit if nothing selected
-          [ -z "$chosen" ] && exit 0
-
-          # Extract profile name and apply
-          case "$chosen" in
-            *Power\ Saver*)
-              powerprofilesctl set power-saver
-              notify-send -i battery "Power Profile" "Switched to Power Saver mode"
-              ;;
-            *Balanced*)
-              powerprofilesctl set balanced
-              notify-send -i battery "Power Profile" "Switched to Balanced mode"
-              ;;
-            *Performance*)
-              powerprofilesctl set ${enforcedPowerProfile}
-              notify-send -i battery "Power Profile" "Switched to Performance mode"
-              ;;
-          esac
-        '';
+        ''
+        + builtins.readFile ./_power-profile-rofi.sh;
       };
 
       # Session power menu, laid out by ~/.config/rofi/powermenu.rasi (modules/apps/rofi/home.nix)
@@ -361,27 +173,16 @@ in
           pkgs.systemd
         ];
         text = ''
-          set -euo pipefail
+          icon_lock=${rofiIcon "lock"}
+          icon_logout=${rofiIcon "sign-out"}
+          icon_suspend=${rofiIcon "moon"}
+          icon_hibernate=${rofiIcon "archive"}
+          icon_reboot=${rofiIcon "sync"}
+          icon_shutdown=${powerIcon}
+          icon_cancel=${rofiIcon "x-circle"}
 
-          chosen=$(printf '%s\0icon\x1f%s\n' \
-            Lock ${rofiIcon "lock"} \
-            Logout ${rofiIcon "sign-out"} \
-            Suspend ${rofiIcon "moon"} \
-            Hibernate ${rofiIcon "archive"} \
-            Reboot ${rofiIcon "sync"} \
-            Shutdown ${powerIcon} \
-            Cancel ${rofiIcon "x-circle"} |
-            rofi -dmenu -i -config "$HOME/.config/rofi/powermenu.rasi" || true)
-
-          case "$chosen" in
-            Lock) loginctl lock-session ;;
-            Logout) i3-msg exit ;;
-            Suspend) systemctl suspend ;;
-            Hibernate) systemctl hibernate ;;
-            Reboot) systemctl reboot ;;
-            Shutdown) systemctl poweroff ;;
-          esac
-        '';
+        ''
+        + builtins.readFile ./_power-menu-rofi.sh;
       };
 
       commandsDefault = {

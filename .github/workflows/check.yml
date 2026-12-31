@@ -11,11 +11,11 @@ name: Dendritic Pattern Compliance Check
       - main
   workflow_dispatch:
 concurrency:
-  # Three of these jobs install Nix and evaluate the flake, check-compliance
+  # Most of these jobs install Nix and evaluate the flake, check-compliance
   # only as far as its scope requires, so a superseded run is pure waste.
-  # gitleaks-scan also builds (the hook and its fixture suite), but those are
-  # small and cheap to redo; cache-push.yml opts out because its long builds
-  # are worth preserving.
+  # format-and-gitleaks also builds, but the hook and its fixture suite are
+  # small, and a cache serves the formatter and the dev shell; cache-push.yml
+  # opts out because its long builds are worth preserving.
   # Pushes to main share a group, where a new run replaces the one that waits
   # and leaves the running one alone. Dispatched runs and re-runs get their own group.
   group: check-${{ github.event.pull_request.number || (github.event_name == 'push' && github.run_attempt == 1 && github.ref) || github.run_id }}
@@ -34,13 +34,17 @@ jobs:
   # share one binary, config and baseline instead of drifting. secrets/ is
   # unavailable to CI and the hook skips each gitlink the index names when its
   # own .git is absent, so this covers the superproject only.
-  gitleaks-scan:
+  #
+  # Formatting shares the job, so that one runner installs Nix for both. A
+  # failed step does not hide the result of the next one.
+  format-and-gitleaks:
     runs-on: ubuntu-latest
-    # Installs Nix and builds the hook from the branch's flake. Nothing on the
-    # runner sets stalled-download-timeout, so a stuck substituter fetch would
-    # otherwise hold a runner, and this workflow's shared concurrency slot, for
-    # the six hour job default.
-    timeout-minutes: 30
+    # Installs Nix and builds the hook from the branch's flake. During a cache
+    # outage Nix compiles the tools, which would otherwise hold a runner, and
+    # this workflow's shared concurrency slot, for the six hour job default.
+    # Each of the two build-tool.sh calls can wait for up to 10 minutes before
+    # its last attempt.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,6 +52,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install Nix
+        id: nix
         uses: ./.github/actions/install-nix
         with:
           github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
@@ -62,7 +67,30 @@ jobs:
           nix build --accept-flake-config --no-link \
             "path:.#checks.x86_64-linux.hook-gitleaks-guards"
       - name: Scan for credentials
+        if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
         run: nix run --accept-flake-config "path:.#hook-gitleaks"
+      # After the scan, so that a slow formatter build cannot use up its time.
+      # nix fmt resolves .#formatter through the git fetcher, which would
+      # pull the private secrets submodule; run the formatter from the
+      # path-fetched flake instead.
+      - name: Check formatting
+        if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
+        run: |
+          formatter=$(.github/scripts/build-tool.sh \
+            "path:.#formatter.x86_64-linux")
+          "$formatter/bin/treefmt" --ci
+      # The hook run of build.sh, which stops there when a hook fails. Skipped:
+      # hooks that this job or flake-lock-health already runs, and mcp-docs-sync,
+      # which reads secrets/. The first build retries a slow cache.
+      - name: Run the other hooks on every file
+        if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
+        env:
+          SKIP: flake-checker,gitleaks,mcp-docs-sync,treefmt
+        run: |
+          .github/scripts/build-tool.sh \
+            "path:.#devShells.x86_64-linux.default" > /dev/null
+          nix develop --accept-flake-config "path:." -c \
+            prek run --all-files --hook-stage manual --show-diff-on-failure
   flake-lock-health:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -80,11 +108,26 @@ jobs:
           condition: >-
             supportedRefs.contains(gitRef) && numDaysOld < 30 && owner == 'Bad3r'
   check-compliance:
+    # One evaluation of every check runs on one core and needs most of the
+    # runner's memory, so the groups of .github/check-compliance.nix are spread
+    # over three runners, at most two groups each. Each job builds the runtime
+    # checks of its own groups, most of which are in packages.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - job: packages
+            groups: packages
+          - job: hosts
+            groups: hosts host-variants
+          - job: vms
+            groups: vms-sandbox vms-workloads
+    name: check-compliance (${{ matrix.job }})
     runs-on: ubuntu-latest
-    # Installs Nix and evaluates the whole flake unless the scope step selects
-    # skip or targeted mode. Nothing on the runner sets
-    # stalled-download-timeout, so a stuck substituter fetch would otherwise
-    # hold a runner and this concurrency slot for the 6 hour job default.
+    # Installs Nix and evaluates its check groups unless the scope step selects
+    # skip or targeted mode. During a cache outage Nix compiles what it would
+    # have downloaded, which would otherwise hold a runner and this concurrency
+    # slot for the 6 hour job default.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,6 +141,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          JOB: ${{ matrix.job }}
         run: |
           python3 .github/scripts/check-compliance-scope.py plan \
             --event "$EVENT_NAME" \
@@ -105,6 +149,13 @@ jobs:
             --output "$RUNNER_TEMP/compliance-scope.json" \
             --github-output "$GITHUB_OUTPUT"
           jq . "$RUNNER_TEMP/compliance-scope.json"
+          # Targeted mode names its checks and evaluates no group, so one job
+          # does all of it.
+          if [ "$JOB" != packages ] &&
+            jq -e '.mode == "targeted"' "$RUNNER_TEMP/compliance-scope.json"; then
+            echo "The packages job runs the targeted checks."
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
+          fi
       - name: Install Nix
         if: steps.scope.outputs.mode != 'skip'
         uses: ./.github/actions/install-nix
@@ -128,19 +179,19 @@ jobs:
           if ! nix flake prefetch-inputs --accept-flake-config "path:."; then
             echo "::warning::not every flake input was fetched in advance"
           fi
-      # "path:." avoids fetching the private secrets submodule. Force every
-      # check, including the host toplevels, packages and dev shells, in one
-      # evaluation; save runtime build targets so the next step does not
-      # evaluate the flake again.
+      # Force every check of this job's groups, including host toplevels,
+      # packages and dev shells; save runtime build targets so the next step
+      # does not evaluate the flake again.
       - name: Check flake
         if: steps.scope.outputs.mode == 'full' || steps.scope.outputs.mode == 'scoped'
+        env:
+          GROUPS_TO_EVALUATE: ${{ matrix.groups }}
         run: |
           nix eval --json --file .github/tests/check-compliance.nix
-          nix eval --accept-flake-config --json \
-            "path:.#checks.x86_64-linux" \
-            --apply "$(cat .github/check-compliance.nix)" \
-            > "$RUNNER_TEMP/compliance-checks.json"
-          jq . "$RUNNER_TEMP/compliance-checks.json"
+          read -ra groups <<< "$GROUPS_TO_EVALUATE"
+          .github/scripts/eval-compliance.sh \
+            "$RUNNER_TEMP/compliance-checks.json" "${groups[@]}"
+          jq 'del(.allNames)' "$RUNNER_TEMP/compliance-checks.json"
       # Build only the runtime checks selected by check-compliance-scope.py
       # (all runtime checks on full runs, matching checks on scoped/targeted PRs).
       # --keep-going reports every failing check in one run.
@@ -161,23 +212,6 @@ jobs:
           printf '  %s\n' "${installables[@]}"
           nix build --accept-flake-config --no-link --keep-going \
             --print-build-logs "${installables[@]}"
-  format-check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Nix
-        uses: ./.github/actions/install-nix
-        with:
-          github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
-      # nix fmt resolves .#formatter through the git fetcher, which would
-      # pull the private secrets submodule; run the formatter from the
-      # path-fetched flake instead.
-      - name: Check formatting
-        run: >-
-          nix run --accept-flake-config "path:.#formatter.x86_64-linux" -- --ci
   module-validation:
     runs-on: ubuntu-latest
     timeout-minutes: 10

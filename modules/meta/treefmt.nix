@@ -75,13 +75,11 @@ in
           shfmt.enable = true;
           ruff-format.enable = true;
 
+          # Editors read stylua.toml too. As settings, a new style also
+          # invalidates the cache of treefmt.
           stylua = {
             enable = true;
-            settings = {
-              indent_type = "Spaces";
-              indent_width = 2;
-              column_width = 120;
-            };
+            settings = lib.importTOML ../../stylua.toml;
           };
 
           biome = {

@@ -26,6 +26,10 @@ let
       - Challenge the design before validating it. Expected test outcomes need
         independent justification; a test that encodes the implementer's choice passes
         on an unsafe decision.
+      - Before building packaging, services, or automation around a new tool,
+        validate tool-to-problem fit with a small spike on real inputs and weigh
+        ongoing maintenance cost (forks, daemons, updates) against the problem
+        size.
       - Trace downstream effects, including delayed failures from operations that
         appear to succeed. Where persistent state is involved, test preservation and
         recovery end to end on isolated fixtures, not production data.

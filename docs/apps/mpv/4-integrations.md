@@ -63,8 +63,8 @@ extension is a per-user choice and not modeled here.
 `packages/video-cache/default.nix` defines a `writeShellApplication` that:
 
 1. Scans a target directory for video files (using `fd`).
-2. Runs `ffprobe` on each file to extract duration metadata, caching the
-   result in `<dir>/.cache/video-durations.tsv`.
+2. Runs `ffprobe` on each new or changed file to extract duration metadata,
+   caching the result in `<dir>/.cache/video-durations.tsv`.
 3. Filters by an optional duration range (`-d 3m:10m` for "between 3 and 10
    minutes", and so on).
 4. Execs `mpv` (optionally with `--shuffle`) on the matching list.
@@ -90,7 +90,9 @@ pruning of deleted and malformed records while retaining an unrelated
 literal-tab record. Surviving prune records are streamed through one
 cache-local temporary file before replacement. Further cases cover duration
 parsing, a repeated `-d`, which replaces the earlier range, missing option
-values, and an empty `-p`, which is an error. The locale assertion uses a
+values, and an empty `-p`, which is an error.
+The last cases cover changed videos, duplicate records, the error log, and a library too large for the argument limit.
+The locale assertion uses a
 one-locale glibc archive rather than realizing the full locale set. It stubs
 `ffprobe` and `mpv` through `callPackage`, so it builds neither, and it is the
 only place CI reaches this package's `writeShellApplication` shellcheck pass.

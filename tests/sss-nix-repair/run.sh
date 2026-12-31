@@ -11,6 +11,11 @@ mkdir -p "$test_root/bin" "$test_root/home" "$test_root/paths"
 cat >"$test_root/bin/sudo" <<EOF
 #!$(command -v bash)
 if [[ -n \${TRUST_STATUS-} && "\$*" == "nix store verify "* ]]; then exit "\$TRUST_STATUS"; fi
+if [[ "\$1" == -v ]]; then
+	echo >>"$test_root/prompts"
+	[[ \$(wc -l <"$test_root/prompts") -lt "\${FAILED_PROMPT-99}" ]]
+	exit
+fi
 if [[ -n \${ROOT_REMOTE-} ]]; then export NIX_REMOTE="\$ROOT_REMOTE"; fi
 exec "\$@"
 EOF
@@ -42,6 +47,7 @@ damage() {
 repair() {
 	local expected=$1 status=0
 	shift
+	: >"$test_root/prompts"
 	sss-nix-repair --no-clean "$@" >"$test_root/output" 2>&1 </dev/null || status=$?
 	[[ $status == "$expected" ]] || fail "expected status $expected, got $status: $*"
 }
@@ -83,6 +89,7 @@ damage "$cached"
 damage "$local_only"
 repair 1
 if grep -Fq "No roots found for $local_only" "$test_root/output"; then fail 'the fixture root is not registered'; fi
+grep -Fq "    root: $HOME/other/profile-3-link -> " "$test_root/output" || fail 'the root of another profile was not named'
 if grep -Fq 'Corrupted user generations' "$test_root/output"; then fail 'a generation of another profile was matched'; fi
 [[ $(<"$test_root/root$cached") == cached ]] || fail 'an unrepairable path stopped the other repair'
 grep -Fxq "  $local_only" "$test_root/output" || fail 'the unrepairable path was not listed'
@@ -130,7 +137,8 @@ rm -f "$profile-3-link" "$test_root/root$local_only"
 ln -s "$local_only" "$profile-3-link"
 printf 'PASS a missing path that another one refers to is listed\n'
 
-ROOT_REMOTE=$NIX_REMOTE NIX_REMOTE="unix://$test_root/no-daemon" repair 1 --yes
+root_remote=$NIX_REMOTE
+ROOT_REMOTE=$root_remote NIX_REMOTE="unix://$test_root/no-daemon" repair 1 --yes
 grep -Fq 'some store paths could not be checked' "$test_root/output" || fail 'an unreachable daemon was not reported'
 if grep -Fq 'Corrupted user generations' "$test_root/output"; then fail 'an unreachable daemon marked generations as corrupted'; fi
 [[ -L $profile-3-link ]] || fail 'a generation was deleted without a reachable daemon'
@@ -193,3 +201,108 @@ grep -Fxq "  $loose" "$test_root/output" || fail 'the damaged path without roots
 grep -Fq "Could not ask Nix for the roots of $cached" "$test_root/output" || fail 'the failed roots query was not reported'
 if grep -Fq 'No roots found' "$test_root/output"; then fail 'a failed roots query counted as no roots'; fi
 printf 'PASS an unreadable generation and a failed roots query are reported\n'
+
+# Stands in for a disk error on one file of a package that generation 3 uses. Nix
+# stops at it without a path. The derivation refers to the package.
+part=$(PATH=${PATH#*:} add part)
+user=$(PATH=${PATH#*:} nix-instantiate -E "derivation { name = \"user\"; system = \"none\"; builder = \"none\"; src = $test_root/paths/part; }" 2>/dev/null)
+rm -f "$profile-3-link"
+ln -s "$user" "$profile-3-link"
+ln -s "$profile-3-link" "$test_root/root/nix/var/nix/gcroots/auto/generation"
+cat >"$test_root/bin/nix-store" <<EOF
+#!$(command -v bash)
+if [[ "\$*" == "--verify --check-contents --repair "* || "\$*" == "--verify-path $part" ]]; then
+	echo 'error: pread of 6 bytes at offset 0: Input/output error' >&2
+	exit 1
+fi
+exec $(PATH=${PATH#*:} command -v nix-store) "\$@"
+EOF
+damage "$cached"
+FAILED_PROMPT=1 repair 1 --yes
+grep -Fq 'sudo failed, so the store was not verified' "$test_root/output" || fail 'the failed first sudo was not reported'
+if grep -Fq 'could not be repaired' "$test_root/output"; then fail 'damage was listed without a repair'; fi
+[[ -L $profile-3-link ]] || fail 'a generation was deleted without a repair'
+FAILED_PROMPT=2 repair 1
+if grep -Fxq "  $cached" "$test_root/output"; then fail 'a path that sudo could not repair counted as damaged'; fi
+grep -Fq "$cached: not repaired, because sudo failed" "$test_root/output" || fail 'the failed sudo was not reported'
+if grep -Fq "/system-*-link: " "$test_root/output"; then fail 'a profile without generations was reported'; fi
+repair 1
+[[ $(<"$test_root/root$cached") == cached ]] || fail 'a damaged path was not repaired after a disk error'
+if grep -Fxq "  $cached" "$test_root/output"; then fail 'a repaired path was listed after a disk error'; fi
+grep -Fxq "  $part" "$test_root/output" || fail 'the unreadable package was not listed'
+grep -Fxq ':: Corrupted user generations: 3' "$test_root/output" || fail 'the generation of the unreadable package was not listed'
+printf 'PASS after a disk error, only what cannot be repaired is listed\n'
+
+rm -f "$test_root/bin/nix-store"
+hash -r
+echo loose >"$test_root/root$loose"
+damage "$cached"
+rm -r "$test_root/cache"
+
+# The same script with a system profile that the test can write.
+system=$test_root/system
+script=$test_root/bin/sss-nix-repair
+sed "s|^SYSTEM_PROFILE=.*|SYSTEM_PROFILE=$system|" "$(command -v sss-nix-repair)" >"$script"
+grep -Fxq "SYSTEM_PROFILE=$system" "$script" || fail 'the system profile was not replaced'
+chmod +x "$script"
+cat >"$test_root/bin/sudo" <<EOF
+#!$(command -v bash)
+if [[ "\$1" == -v ]]; then exit 0; fi
+echo "\$*" >>"$test_root/sudo.log"
+if [[ "\$*" == "$system/bin/switch-to-configuration boot" ]]; then
+	[[ -z \${BOOT_FILE-} || \$(<"\$BOOT_FILE") == boot ]] || exit 1
+	exit "\${BOOT_STATUS-0}"
+fi
+exec "\$@"
+EOF
+hash -r
+for boot_status in 1 0; do
+	rm -f "$system" "$system"-*-link
+	ln -s "$cached" "$system-1-link"
+	ln -s "$kept" "$system-2-link"
+	ln -s system-2-link "$system"
+	: >"$test_root/sudo.log"
+	BOOT_STATUS=$boot_status repair 1 --yes
+	[[ ! -L $system-1-link ]] || fail 'the damaged system generation was not deleted'
+	grep -E 'switch-to-configuration|store gc|delete-generations' "$test_root/sudo.log" >"$test_root/steps"
+	{
+		echo "nix-env -p $system --delete-generations 1"
+		echo "$system/bin/switch-to-configuration boot"
+		if [[ $boot_status == 0 ]]; then echo 'nix store gc'; fi
+	} | diff - "$test_root/steps" || fail 'wrong steps after a deleted system generation'
+done
+printf 'PASS the boot menu is refreshed before the garbage collection\n'
+
+# The boot menu needs a file of a damaged path. The package brings its own nh.
+boot=$(add boot)
+nix copy --to "file://$test_root/cache" "$boot"
+rm -f "$profile" "$profile"-*-link "$system-2-link"
+ln -s "$boot" "$system-3-link"
+ln -sfn system-3-link "$system"
+ln -s "$system-3-link" "$test_root/root/nix/var/nix/gcroots/auto/system"
+printf '#!%s\necho "nh $*" >>"%s"\n' "$(command -v bash)" "$test_root/sudo.log" >"$test_root/bin/nh"
+chmod +x "$test_root/bin/nh"
+sed -i "s|run_cmd nh |run_cmd $test_root/bin/nh |" "$script"
+for state in damaged healthy; do
+	if [[ $state == damaged ]]; then damage "$boot"; fi
+	: >"$test_root/sudo.log"
+	BOOT_FILE=$test_root/root$boot "$script" --yes >"$test_root/output" 2>&1 </dev/null || fail "a run with $state boot files failed"
+	{
+		echo 'nh clean all --no-gc --keep-since 14d --keep 3'
+		echo "$system/bin/switch-to-configuration boot"
+		if [[ $state == healthy ]]; then echo 'nix store gc'; fi
+		echo 'nix-store --verify --check-contents --repair --option min-free 0'
+		if [[ $state == damaged ]]; then
+			echo "$system/bin/switch-to-configuration boot"
+			echo 'nix store gc'
+		fi
+	} | diff - <(grep -v list-generations "$test_root/sudo.log") || fail "wrong steps with $state boot files"
+done
+printf 'PASS after nh clean, the garbage collection waits for a boot menu refresh\n'
+
+damage "$boot"
+: >"$test_root/sudo.log"
+"$script" --yes --no-clean >"$test_root/output" 2>&1 </dev/null || fail 'the repair without nh clean failed'
+printf '%s\n' 'nix-store --verify --check-contents --repair --option min-free 0' "$system/bin/switch-to-configuration boot" |
+	diff - <(grep -v list-generations "$test_root/sudo.log") || fail 'wrong steps without nh clean'
+printf 'PASS a repair without nh clean refreshes the boot menu\n'

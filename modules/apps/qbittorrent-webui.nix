@@ -37,80 +37,8 @@ let
           url=${lib.escapeShellArg url}
           staging=${lib.escapeShellArg stagingDir}
 
-          if [ "$#" -eq 0 ]; then
-            exec xdg-open "$url"
-          fi
-
-          # A launcher-invoked handler has no terminal, so the notification is
-          # the only feedback; a missing session bus is logged, not fatal.
-          notify() {
-            notify-send "$@" || echo "notify-send failed: $*" >&2
-          }
-
-          # qBittorrent reads the file itself, so it gets a copy the service can
-          # read, under a random name that needs no escaping in a file:// URL.
-          stage() {
-            local staged
-            staged=$(mktemp --tmpdir="$staging" XXXXXXXXXX.torrent) || return 1
-            if cp -- "$1" "$staged" && chmod 0640 "$staged"; then
-              printf '%s\n' "$staged"
-            else
-              rm -f -- "$staged"
-              return 1
-            fi
-          }
-
-          sources=()
-          status=0
-          for item in "$@"; do
-            case "$item" in
-              # The Web UI's fetchMetadata takes a remote URL directly; only a
-              # local path needs staging.
-              magnet:* | http://* | https://*)
-                sources+=("$item")
-                ;;
-              *)
-                path=$item
-                case "$path" in
-                  file://*)
-                    path=''${path#file://}
-                    # RFC 8089 allows an explicit "localhost" authority;
-                    # strip it so what remains is the absolute path.
-                    case "$path" in
-                      localhost/*) path=''${path#localhost} ;;
-                    esac
-                    # Backslashes are doubled first so printf %b keeps a
-                    # literal backslash in the path instead of reading it as
-                    # the start of an escape sequence.
-                    path=''${path//\\/\\\\}
-                    path=$(printf '%b' "''${path//%/\\x}")
-                    ;;
-                esac
-                if staged=$(stage "$path"); then
-                  sources+=("file://$staged")
-                else
-                  notify -u critical "qBittorrent" "Failed to stage $(basename -- "$path") in $staging"
-                  status=1
-                fi
-                ;;
-            esac
-          done
-
-          # The Web UI URI-decodes the fragment and takes one link per line.
-          # jq and xdg-open share one guard: under errexit, a failure nested
-          # in xdg-open's argument (the command substitution) would otherwise
-          # abort the script silently, past both notify and exit "$status".
-          if [ "''${#sources[@]}" -gt 0 ]; then
-            if fragment=$(jq -rn '$ARGS.positional | join("\n") | @uri' --args "''${sources[@]}") \
-              && xdg-open "$url/#download=$fragment"; then
-              :
-            else
-              notify -u critical "qBittorrent" "Failed to open the Web UI at $url"
-              status=1
-            fi
-          fi
-          exit "$status"
-        '';
+        ''
+        + builtins.readFile ./_qbittorrent-webui.sh;
       };
 
       desktopItem = makeDesktopItem {
@@ -233,71 +161,13 @@ in
               jq
             ];
           }
-          ''
-            set -o errexit -o nounset -o pipefail
-            # An unmatched glob would otherwise stay a literal string and
-            # inflate the count below, masking a stage() regression.
-            shopt -s nullglob
-            subject=${handler}/bin/qbittorrent-webui
+          (
+            ''
+              subject=${handler}/bin/qbittorrent-webui
+              subjectFailingOpen=${handlerFailingOpen}/bin/qbittorrent-webui
 
-            mkdir staging
-            printf 'd8:announce0:e' >'a b%.torrent'
-            magnet='magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=a%26b&tr=udp%3A%2F%2Ft.invalid'
-
-            # A launcher passes a file:// URI, a magnet, and a path that does not
-            # exist; the missing one is reported without dropping the others.
-            rc=0
-            "$subject" "file://$PWD/a%20b%25.torrent" "$magnet" missing.torrent || rc=$?
-            if [ "$rc" -ne 1 ]; then
-              echo "expected exit 1 for the missing file, got $rc" >&2
-              exit 1
-            fi
-            grep -qxF 'Failed to stage missing.torrent in /proc/self/cwd/staging' notify-send.log
-
-            rc=0
-            "$subject" -missing.torrent 2>dash.err || rc=$?
-            if [ "$rc" -ne 1 ]; then
-              echo "expected exit 1 for the leading-dash missing file, got $rc" >&2
-              exit 1
-            fi
-            if grep -Fq 'basename:' dash.err; then
-              echo "basename parsed -missing.torrent as an option" >&2
-              cat dash.err >&2
-              exit 1
-            fi
-            grep -qxF 'Failed to stage -missing.torrent in /proc/self/cwd/staging' notify-send.log
-
-            opened=$(cat xdg-open.log)
-            prefix='http://webui.invalid:8989/#download='
-            fragment=''${opened#"$prefix"}
-            if [ "$fragment" = "$opened" ]; then
-              echo "the handler opened $opened, not a #download= link" >&2
-              exit 1
-            fi
-            jq -rn --arg fragment "$fragment" '$fragment | @urid' >links
-
-            staged=$(head -n 1 links)
-            staged=''${staged#file://}
-            printf '%s\n' "file://$staged" "$magnet" | diff - links
-            cmp 'a b%.torrent' "$staged"
-            [ "$(stat -c %a "$staged")" = 640 ]
-            copies=(staging/*)
-            [ "''${#copies[@]}" = 1 ]
-
-            rm xdg-open.log
-            "$subject"
-            [ "$(cat xdg-open.log)" = http://webui.invalid:8989 ]
-
-            subjectFailingOpen=${handlerFailingOpen}/bin/qbittorrent-webui
-            rc=0
-            "$subjectFailingOpen" "$magnet" || rc=$?
-            if [ "$rc" -ne 1 ]; then
-              echo "expected exit 1 when xdg-open fails, got $rc" >&2
-              exit 1
-            fi
-            grep -qxF 'Failed to open the Web UI at http://webui.invalid:8989' notify-send.log
-
-            touch "$out"
-          '';
+            ''
+            + builtins.readFile ../../tests/qbittorrent-webui/run.sh
+          );
     };
 }

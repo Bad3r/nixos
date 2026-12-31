@@ -1,3 +1,4 @@
+# yamllint disable rule:line-length
 name: Install Nix
 description: >-
   Install the flake.lock-pinned Nix with this flake's nix.conf and caches.
@@ -9,9 +10,28 @@ inputs:
     description: '"true" lets sandboxed builds nest a user namespace.'
     required: false
     default: "false"
+  restore-inputs:
+    description: '"true" restores the public flake inputs from the cache.'
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
+    # Before the first Nix command, because the switch step below already
+    # unpacks nixpkgs. flake-inputs-cache.yml saves this cache; the paths have
+    # to match its own. An older lock's cache still holds most inputs, and Nix
+    # fetches what is missing. Without a cache everything is fetched as before.
+    - name: Restore flake inputs
+      if: inputs.restore-inputs == 'true' && env.ACT == ''
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/nix/fetcher-cache-v*.sqlite
+          ~/.cache/nix/gitv*
+          ~/.cache/nix/tarball-cache-v*
+        key: flake-inputs-${{ hashFiles('flake.lock', '.github/actions/install-nix/action.yml', '.github/workflows/flake-inputs-cache.yml') }}
+        restore-keys: flake-inputs-
     - name: Allow user namespaces in builds
       if: inputs.allow-nested-userns == 'true'
       shell: bash

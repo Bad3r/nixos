@@ -36,7 +36,11 @@ _: {
           hooks = {
             check-json.enable = true;
 
-            shellcheck.enable = true;
+            shellcheck = {
+              enable = true;
+              # ShellCheck cannot parse zsh.
+              excludes = [ "\\.zsh$" ];
+            };
 
             actionlint.enable = true;
 
@@ -54,6 +58,8 @@ _: {
                     ps.playwright
                     ps.publicsuffixlist
                     (pkgs.callPackage ../../packages/camoucat { }).python
+                    # private-fonts sets font weights with fontTools.
+                    ps.fonttools
                     ps.pillow
                     # kagi-search renders PDF pages with PDFium.
                     ps.pypdfium2
@@ -186,10 +192,10 @@ _: {
             build-sh-completion-sync = {
               enable = true;
               name = "build-sh-completion-sync";
-              description = "Ensure modules/apps/build-sh-completion.nix lists the same flags as build.sh.";
+              description = "Ensure modules/apps/_build-sh-completion.zsh lists the same flags as build.sh.";
               entry = "${config.packages.hook-build-sh-completion-sync}/bin/hook-build-sh-completion-sync";
               pass_filenames = false;
-              files = "^(build\\.sh|modules/apps/build-sh-completion\\.nix)$";
+              files = "^(build\\.sh|modules/apps/_build-sh-completion\\.zsh)$";
               stages = [
                 "pre-push"
                 "manual"

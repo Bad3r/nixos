@@ -46,7 +46,6 @@ in
             ;
           inherit (config.flake.lib) agents;
         };
-        backupFileExtension = "hm.bk";
 
         users.${ownerName} = {
           # Explicitly set these - don't rely on home-manager auto-detection

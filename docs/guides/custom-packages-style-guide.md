@@ -14,13 +14,16 @@ The app module that installs one follows the [Apps Module Style Guide](apps-modu
 - The nixpkgs version is outdated or broken, and upstream has not merged a fix.
 - The package needs build flags, patches, or configuration not suitable for upstream.
 
+Before packaging an early-stage tool, apply the spike and maintenance-cost criteria in [Agent tool adoption](../agents/tool-adoption.md).
+
 When nixpkgs gains a package that replaces a custom one, switch the app module to the nixpkgs package and delete `packages/<name>/` together with any `flake.customOverlays.<name>` module written for it.
 A replaced package is deleted, never kept as an underscore-prefixed copy.
 
 ## File structure
 
 - The directory name is lowercase and hyphenated, matching the package's `pname`.
-- `default.nix` stands alone unless patches or other files are required, as in `packages/dnsleak/`.
+- `default.nix` stands alone unless patches or other files are required, as in `packages/wfuzz-wordlists/`.
+- A script over 15 lines sits in its own file next to `default.nix`, as in `packages/dnsleak/`.
 - `hashes.json` holds several update-managed pins, such as `version`, `srcHash`, and `cargoHash`, as in `packages/searchfox-cli/`.
 - `update.py` updates the package mechanically from upstream release metadata, exposed with `passthru.updateScript = ./update.py;`.
 - Patches sit next to `default.nix`, as in `packages/camoucat/`.

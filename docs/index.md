@@ -345,6 +345,9 @@
 
 ## Agents
 
+- [agents/tool-adoption.md](agents/tool-adoption.md)
+  - Criteria for evaluating tools before integration, scoping MCP and skill routing, and choosing code-intelligence tools for worktree-first NixOS repositories.
+
 ### Antigravity CLI
 
 - [agents/antigravity-cli/configuration.md](agents/antigravity-cli/configuration.md)

@@ -92,29 +92,16 @@ let
       # The generated qBittorrent.conf is in the store, so the password hash
       # goes into the installed copy. Without a password, a random one keeps
       # everyone out and keeps qBittorrent from logging a temporary one.
-      setPassword = pkgs.writers.writePython3 "qbittorrent-set-password" { doCheck = false; } ''
-        import base64
-        import hashlib
-        import os
-        import secrets
-        import sys
-
-        password = secrets.token_hex(32)
-        if "CREDENTIALS_DIRECTORY" in os.environ:
-            with open(os.environ["CREDENTIALS_DIRECTORY"] + "/webui-password") as f:
-                password = f.read().rstrip("\n")
-            if not password:
-                sys.exit("the Web UI password is empty")
-        # The format of Utils::Password::PBKDF2 in qBittorrent.
-        salt = secrets.token_bytes(16)
-        key = hashlib.pbkdf2_hmac("sha512", password.encode(), salt, 100000)
-        value = ":".join(base64.b64encode(part).decode() for part in (salt, key))
-        with open(sys.argv[1], "r+") as f:
-            before, header, after = f.read().partition("[Preferences]\n")
-            if not header:
-                sys.exit("qBittorrent.conf has no [Preferences] section")
-            f.seek(0)
-            f.write(f'{before}{header}WebUI\\Password_PBKDF2="@ByteArray({value})"\n{after}')
+      hashPassword = pkgs.writers.writePython3 "qbittorrent-hash-password" { doCheck = false; } (
+        builtins.readFile ./_qbittorrent-set-password.py
+      );
+      setPassword = pkgs.writeShellScript "qbittorrent-set-password" ''
+        set -eu
+        cd ${profileDir}/qBittorrent/config
+        if [ -z "''${CREDENTIALS_DIRECTORY-}" ]; then
+          exec ${hashPassword} --random
+        fi
+        exec ${hashPassword} <"$CREDENTIALS_DIRECTORY/webui-password"
       '';
       # Shared by every unit that runs inside the namespace as an unprivileged,
       # dynamically allocated user with no capabilities of its own.
@@ -319,7 +306,7 @@ let
                     NetworkNamespacePath = netnsPath;
                     # After the nixpkgs module's own step installs the file.
                     ExecStartPre = lib.mkAfter [
-                      "${setPassword} ${profileDir}/qBittorrent/config/qBittorrent.conf"
+                      "${setPassword}"
                     ];
                     LoadCredential = lib.mkIf passwordReady [
                       "webui-password:${config.sops.secrets.${passwordSecret}.path}"

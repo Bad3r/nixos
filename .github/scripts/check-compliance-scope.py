@@ -23,6 +23,7 @@ FULL_TRIGGER_PATHS: frozenset[str] = frozenset(
         "flake.lock",
         ".github/workflows/check.yml",
         ".github/check-compliance.nix",
+        ".github/scripts/eval-compliance.sh",
         ".github/tests/check-compliance.nix",
         ".github/scripts/check-compliance-scope.py",
         "modules/hosts/common/custom-overlays-base.nix",
@@ -70,6 +71,7 @@ CODEX_CONFIG_INPUTS = (
 RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "agents/hooks/antigravity-notify": (
         "modules/agents/hooks/antigravity-notify.nix",
+        "tests/antigravity-notify/",
         "modules/agents/_notify.jq",
         "modules/agents/hooks.nix",
     ),
@@ -80,6 +82,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "agents/hooks/round-report": (
         "modules/agents/hooks/round-report.nix",
+        "tests/round-report/",
         "modules/agents/hooks/round-report.py",
         "modules/agents/hooks.nix",
         "modules/agents/scratch-dir.nix",
@@ -147,8 +150,14 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "packages/camoucat/",
         "modules/apps/browser-fetch.nix",
     ),
+    "apps/cpc-interrupt": (
+        "modules/apps/cpc.nix",
+        "modules/apps/_cpc.sh",
+        "modules/apps/_cpc-check.sh",
+    ),
     "apps/build-sh-completion-zsh-parse": (
         "modules/apps/build-sh-completion.nix",
+        "modules/apps/_build-sh-completion.zsh",
         "build.sh",
     ),
     "apps/kagi-search": (
@@ -158,13 +167,24 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/kagi-search.nix",
         "modules/apps/browser-fetch.nix",
     ),
-    "apps/markitdown-formats": ("modules/apps/markitdown.nix",),
-    "apps/qbittorrent-webui-add-dialog": ("modules/apps/qbittorrent-webui.nix",),
-    "apps/readpdf": ("modules/apps/readpdf.nix",),
-    "apps/rclone-proton-drive-sync": ("modules/apps/rclone/",),
-    "apps/rclone-protondrive-otp": ("modules/apps/rclone/",),
+    "apps/markitdown-formats": ("modules/apps/markitdown.nix", "tests/markitdown/"),
+    "apps/qbittorrent-webui-add-dialog": (
+        "modules/apps/qbittorrent-webui.nix",
+        "modules/apps/_qbittorrent-webui.sh",
+        "tests/qbittorrent-webui/",
+    ),
+    "apps/readpdf": ("modules/apps/readpdf.nix", "modules/apps/_readpdf.sh"),
+    "apps/rclone-proton-drive-sync": (
+        "modules/apps/rclone/",
+        "tests/rclone-proton-drive-sync/",
+    ),
+    "apps/rclone-protondrive-otp": (
+        "modules/apps/rclone/",
+        "tests/rclone-protondrive-otp/",
+    ),
     "apps/video-cache-tree-order": (
         "modules/apps/video-cache.nix",
+        "tests/video-cache/",
         "packages/video-cache/",
     ),
     "apps/warp-devices": (
@@ -173,16 +193,19 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "browsers/darkreader-palette-refresh": (
         "modules/browsers/",
+        "tests/darkreader-palette-refresh/",
         "modules/stylix/",
     ),
     "claude-code/activation-merge": (
         "modules/agents/claude-code/",
+        "tests/claude-code/activation-merge.sh",
         "modules/agents/_plugins.nix",
         "modules/agents/mcp.nix",
         "modules/agents/hooks/",
     ),
     "claude-code/launcher-env": (
         "modules/agents/claude-code/",
+        "tests/claude-code/launcher-env.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
@@ -197,6 +220,8 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/wrapper-target-contract": (
         "modules/agents/claude-code/",
+        "tests/claude-code/wrapper-target.mjs",
+        "tests/claude-code/wrapper-target.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
@@ -237,20 +262,28 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "portal-gnome-keyring-interface-parity": (
         "modules/hosts/common/checks.nix",
+        "tests/portal-interface-parity/",
         "modules/hosts/common/gsettings.nix",
         "modules/hosts/common/gnome-keyring.nix",
     ),
     "portal-gtk-interface-parity": (
         "modules/hosts/common/checks.nix",
+        "tests/portal-interface-parity/",
         "modules/hosts/common/gsettings.nix",
     ),
     "portal-gtk-policy-parity": (
         "modules/hosts/common/checks.nix",
+        "tests/portal-interface-parity/",
         "modules/hosts/common/gsettings.nix",
     ),
-    "shell/cmd-clipboard": ("modules/shell/cmd-clipboard.nix",),
+    "shell/cmd-clipboard": (
+        "modules/shell/_cmd-clipboard.sh",
+        "modules/shell/cmd-clipboard.nix",
+        "tests/cmd-clipboard/",
+    ),
     "shell/zsh-startup": (
         "modules/shell/zsh/",
+        "tests/zsh-startup/",
         "packages/cp-progress/",
         "modules/apps/kitty/home.nix",
         "modules/apps/lazygit/home.nix",
@@ -278,6 +311,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/codex-git-placeholder/",
         "modules/agents/codex/git-placeholder.nix",
     ),
+    "script-tests-apps-catalog-sync": (
+        "modules/meta/script-tests.nix",
+        "tests/apps-catalog-sync/",
+        "modules/meta/hooks/_apps-catalog-sync.sh",
+    ),
     "script-tests-backup-guard": (
         "modules/meta/script-tests.nix",
         "tests/backup-guard/",
@@ -292,6 +330,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "script-tests-cache-coverage-wrapper-inputs": (
         "modules/meta/script-tests.nix",
+        "tests/cache-coverage/wrapper-inputs.sh",
         "scripts/cache-coverage.sh",
         "scripts/lib/secrets-guard.sh",
         "scripts/lib/flake-ref.sh",
@@ -304,6 +343,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "packages/camoucat/default.nix",
         "scripts/updater_bootstrap.py",
         "scripts/updater/",
+    ),
+    "script-tests-git-fork-reset": (
+        "modules/meta/script-tests.nix",
+        "tests/git-fork-reset/",
+        "modules/apps/_git-fork-reset.sh",
     ),
     "script-tests-restringer-update": (
         "modules/meta/script-tests.nix",
@@ -337,6 +381,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/direnv/",
         "modules/apps/direnv/home.nix",
+        "modules/apps/direnv/_stdlib.sh",
     ),
     "script-tests-dnsleak": (
         "modules/meta/script-tests.nix",
@@ -349,12 +394,14 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/docs-style/",
         "docs/technical-writing/banned-phrases.txt",
         "modules/meta/hooks/docs-style.nix",
+        "modules/meta/hooks/_docs-style.sh",
     ),
     "script-tests-docs-style-wrapper-inputs": (
         "modules/meta/script-tests.nix",
         "tests/docs-style/",
         "docs/technical-writing/banned-phrases.txt",
         "modules/meta/hooks/docs-style.nix",
+        "modules/meta/hooks/_docs-style.sh",
     ),
     "script-tests-duplicati-r2-generator": (
         "modules/meta/script-tests.nix",
@@ -404,6 +451,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/generation-manager/",
         "modules/apps/generation-manager.nix",
+        "modules/apps/_generation-manager.sh",
     ),
     "script-tests-git-mirror-sync": (
         "modules/meta/script-tests.nix",
@@ -493,6 +541,12 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/_rip-expire-trash.py",
         "modules/hosts/songbird/",
     ),
+    "script-tests-spwn": (
+        "modules/meta/script-tests.nix",
+        "tests/spwn/",
+        "modules/apps/_spwn.sh",
+        "modules/apps/spwn.nix",
+    ),
     "script-tests-update-gecko-userscripts": (
         "modules/meta/script-tests.nix",
         "tests/update-gecko-userscripts/",
@@ -514,6 +568,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "script-tests-secrets-guard-gitignore-contract": (
         "modules/meta/script-tests.nix",
+        "tests/secrets-guard/gitignore-contract.sh",
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
     ),
@@ -531,6 +586,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/updater-lib/",
         "scripts/updater/",
+    ),
+    "script-tests-pre-commit-config-sync": (
+        "modules/meta/script-tests.nix",
+        "tests/pre-commit-config-sync/",
+        "modules/meta/hooks/_pre-commit-config-sync.sh",
     ),
     "script-tests-sync-pre-commit-hooks": (
         "modules/meta/script-tests.nix",
@@ -554,6 +614,10 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
 # would skip the flake evaluation, and mapping it at all would drop it from
 # scoped runs that match none of its rules.
 BUILD_TIME_SHELL_CHECK = "build-time-shell"
+
+# Scans every *.sh in the tree, so it is absent from RUNTIME_CHECK_RULES for the
+# same reason.
+SHELLCHECK_TREE_CHECK = "shellcheck-tree"
 
 EXEMPT_WORKFLOW_KEEP_FULL_EVAL: frozenset[str] = frozenset(
     {
@@ -679,6 +743,12 @@ def plan_scope(changed_paths: Sequence[str]) -> ScopePlan:
             }
         targeted.update(checks)
 
+    # The tree-wide shell checks are added only once every path is known to be
+    # exempt, so they never count as path coverage. ShellCheck comes before the
+    # skip below, because docs/ is inert but has a script too.
+    if any(path.endswith(".sh") for path in files):
+        targeted.add(SHELLCHECK_TREE_CHECK)
+
     if not targeted:
         return {
             "mode": "skip",
@@ -687,7 +757,6 @@ def plan_scope(changed_paths: Sequence[str]) -> ScopePlan:
             "targeted_checks": [],
         }
 
-    # Added only once the mode is settled, so it never counts as path coverage.
     if any(path.startswith("tests/") and path.endswith(".sh") for path in files):
         targeted.add(BUILD_TIME_SHELL_CHECK)
 
@@ -740,19 +809,32 @@ def _quote_nix_attr(name: str) -> str:
 
 
 def _extract_runtime_checks(checks_data: dict[str, Any] | None, mode: str) -> dict[str, Any]:
-    """Validate and return runtimeChecks, failing if any mapped rule key is stale."""
+    """Validate and return runtimeChecks, failing if any mapped rule key is stale.
+
+    checks_data covers the groups that this job evaluated, so a mapped check may
+    be absent from it, but not from the flake.
+    """
     if checks_data is None:
         msg = f"checks JSON is required for mode {mode!r}"
         raise ValueError(msg)
 
-    runtime_checks = checks_data.get("runtimeChecks")
-    if not isinstance(runtime_checks, dict) or not runtime_checks:
-        msg = "checks JSON contains no runtimeChecks"
+    evaluated = checks_data.get("checks")
+    if not isinstance(evaluated, dict) or not evaluated:
+        msg = "checks JSON contains no checks"
         raise ValueError(msg)
+    runtime_checks = checks_data.get("runtimeChecks")
+    if not isinstance(runtime_checks, dict):
+        msg = "checks JSON contains no runtimeChecks"
+        raise ValueError(msg)  # noqa: TRY004
 
-    stale = sorted(set(RUNTIME_CHECK_RULES) - set(runtime_checks))
+    mapped = set(RUNTIME_CHECK_RULES)
+    stale = sorted(mapped - set(checks_data.get("allNames", ())))
     if stale:
         msg = f"RUNTIME_CHECK_RULES names checks missing from the flake: {', '.join(stale)}"
+        raise ValueError(msg)
+    not_runtime = sorted((mapped & set(evaluated)) - set(runtime_checks))
+    if not_runtime:
+        msg = f"RUNTIME_CHECK_RULES names non-runtime checks: {', '.join(not_runtime)}"
         raise ValueError(msg)
     return runtime_checks
 

@@ -1,3 +1,4 @@
+# Skill specs live in modules/agents/skills/<name>.nix; adoption and routing criteria: docs/agents/tool-adoption.md
 { config, lib, ... }:
 let
   reservedPublicSkillNames = [ "list" ];

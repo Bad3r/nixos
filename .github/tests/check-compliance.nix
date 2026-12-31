@@ -1,6 +1,22 @@
 # Small fixtures keep CI's evaluation and runtime selection coverage explicit.
 let
-  planFor = import ../check-compliance.nix;
+  evaluate = import ../check-compliance.nix;
+  # Every group that has checks, merged as eval-compliance.sh merges them.
+  planFor =
+    checks:
+    let
+      populated = builtins.filter (
+        group: group == "packages" || (builtins.tryEval (evaluate group checks)).success
+      ) groups;
+      parts = map (group: evaluate group checks) populated;
+      union = attr: builtins.foldl' (merged: part: merged // part.${attr}) { } parts;
+    in
+    {
+      inherit (builtins.head parts) allNames hosts;
+      checks = union "checks";
+      runtimeChecks = union "runtimeChecks";
+    };
+  inherit (evaluate "packages" fixtures) groups;
   host = {
     drvPath = "/nix/store/host.drv";
   };
@@ -20,7 +36,25 @@ let
     "ordinary" = ordinary;
     "runtime/with-slash" = runtime;
     "script-tests-example" = script;
+    "workloads-example" = ordinary;
+    "sbx-example" = ordinary;
+    "xdg-file-manager-defaults" = ordinary;
   };
+  # The groups that the matrix of the check-compliance job lists.
+  workflowGroups =
+    let
+      lines = builtins.filter builtins.isString (
+        builtins.split "\n" (builtins.readFile ../workflows/check.yml)
+      );
+      listed = map (builtins.match "[ -]*groups: ([a-z -]+)") lines;
+    in
+    builtins.concatMap (
+      match:
+      if match == null then
+        [ ]
+      else
+        builtins.filter builtins.isString (builtins.split " " (builtins.head match))
+    ) listed;
   plan = planFor fixtures;
   succeeds = value: (builtins.tryEval (builtins.deepSeq value true)).success;
   expect =
@@ -105,6 +139,24 @@ let
           )
         )
       ))
+    );
+    groups-partition = expect "every check is in exactly one group" (
+      builtins.sort builtins.lessThan (
+        builtins.concatMap (group: builtins.attrNames (evaluate group fixtures).checks) groups
+      ) == builtins.attrNames fixtures
+    );
+    groups-in-workflow = expect "check.yml evaluates every group once" (
+      builtins.sort builtins.lessThan workflowGroups == builtins.sort builtins.lessThan groups
+    );
+    unlisted-check = expect "a check without a pattern is in packages" (
+      (evaluate "packages" fixtures).checks ? ordinary
+    );
+    group-isolation = expect "a group does not read the checks of another" (
+      succeeds (evaluate "packages" (fixtures // { workloads-example = throw "read"; }))
+    );
+    unknown-group = expect "an unknown group fails" (!(succeeds (evaluate "typo" fixtures)));
+    empty-group = expect "a group without checks fails" (
+      !(succeeds (evaluate "vms-sandbox" (removeAttrs fixtures [ "sbx-example" ])))
     );
     empty-hosts = expect "an empty host list fails" (
       !(succeeds (planFor {

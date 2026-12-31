@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Bad3r
 """hashes.json keeps its contents when a dependency hash cannot be calculated."""
 
 from __future__ import annotations
@@ -93,7 +94,7 @@ class DependencyHashTest(unittest.TestCase):
         for first in (signal.SIGHUP, None):
             second = [signal.SIGHUP]
 
-            def interrupted(*args: Any, second: Any = second) -> None:
+            def interrupted(*args: Any, second: Any = second) -> None:  # noqa: ANN401
                 if second:
                     signal.raise_signal(second.pop())
                 replace(*args)
@@ -129,7 +130,7 @@ class DependencyHashTest(unittest.TestCase):
         for target, name in ((shutil, "copy"), (Path, "unlink")):
             original = getattr(target, name)
 
-            def interrupted(*args: Any, original: Any = original, **kwargs: Any) -> Any:
+            def interrupted(*args: Any, original: Any = original, **kwargs: Any) -> Any:  # noqa: ANN401
                 signal.raise_signal(signal.SIGHUP)
                 return original(*args, **kwargs)
 
