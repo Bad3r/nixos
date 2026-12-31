@@ -538,12 +538,40 @@ test_a_fence_on_a_list_marker_line_is_a_fence() {
 1. - ```sh
      fixture-phrase in a nested item's fence
      ```
+- > ```sh
+  > fixture-phrase in a quoted fence in an item
+  > ```
 
 See [gone](gone.md).
 EOF
 	run_hook "${repo}" docs/page.md
 	assert_violations 1 "fences on list marker lines"
-	assert_err_has "docs/page.md:10: relative link target does not resolve: gone.md" "prose after the fences"
+	assert_err_has "docs/page.md:13: relative link target does not resolve: gone.md" "prose after the fences"
+	pass
+}
+
+# CommonMark ends a fence with the list item that holds it, closed or not.
+test_a_fence_ends_with_its_list_item() {
+	local repo
+	repo="$(make_repo list-fence-end)"
+	write_page "${repo}" docs/page.md <<'EOF'
+# Page
+
+- ```sh
+  fixture-phrase in the fence
+
+  fixture-phrase after a blank line in the fence
+- fixture-phrase in the next item
+
+> 1. ~~~
+>    fixture-phrase in the quoted fence
+>
+> fixture-phrase after the quoted item
+EOF
+	run_hook "${repo}" docs/page.md
+	assert_violations 2 "fences that end with their list item"
+	assert_err_has "docs/page.md:7: - fixture-phrase in the next item" "the next item"
+	assert_err_has "docs/page.md:12: > fixture-phrase after the quoted item" "prose after the quoted item"
 	pass
 }
 
@@ -1008,6 +1036,7 @@ test_a_phrase_inside_a_fence_is_ignored
 test_a_fence_inside_a_blockquote_is_ignored
 test_a_quoted_fence_shown_inside_a_fence_does_not_close_it
 test_a_fence_on_a_list_marker_line_is_a_fence
+test_a_fence_ends_with_its_list_item
 test_a_code_span_label_is_a_link_definition
 test_a_triple_backtick_code_span_at_line_start_does_not_open_a_fence
 test_a_phrase_inside_a_code_span_is_ignored

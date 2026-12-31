@@ -41,19 +41,29 @@ trim() {
 # shown as an example.
 blank_fenced_blocks() {
 	awk '
-    BEGIN { in_fence = 0; fence_char = ""; fence_len = 0; fence_depth = 0 }
+    function strip_indent(  spaces) {
+      match(stripped, /^[ \t]*/)
+      spaces = substr(stripped, 1, RLENGTH)
+      stripped = substr(stripped, RLENGTH + 1)
+      gsub(/\t/, "    ", spaces)
+      return length(spaces)
+    }
+    BEGIN { in_fence = 0; fence_char = ""; fence_len = 0; fence_depth = 0; fence_indent = 0 }
     {
       stripped = $0
-      sub(/^[ \t]*/, "", stripped)
+      indent = strip_indent()
       # A fence inside a blockquote carries a > marker on every one
       # of its lines, so the markers go with the indentation; their
       # count is the quote depth the fence was opened at.
       depth = 0
-      while (sub(/^>[ \t]?/, "", stripped)) { sub(/^[ \t]*/, "", stripped); depth++ }
+      while (sub(/^>[ \t]?/, "", stripped)) { indent = strip_indent(); depth++ }
       # A fenced block is never lazily continued (CommonMark), so a
       # line below the depth of a quoted fence ends the quote and
       # the fence with it, and is prose again.
       if (in_fence && depth < fence_depth) { in_fence = 0 }
+      # The same goes for a line left of the text of the list item that
+      # opened the fence.
+      if (in_fence && stripped != "" && indent < fence_indent) { in_fence = 0 }
       if (in_fence) {
         print ""
         # A close belongs to the depth its opening did: a quoted
@@ -61,16 +71,25 @@ blank_fenced_blocks() {
         if (depth == fence_depth && stripped ~ ("^" fence_char "{" fence_len ",}[ \t]*$")) { in_fence = 0 }
         next
       }
-      # A fence can open on the line of its list marker.
-      while (sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", stripped)) { }
+      # A fence can open on the line of its list marker, and a quote can
+      # sit between the two.
+      item_indent = 0
+      while (1) {
+        if (match(stripped, /^([-*+]|[0-9]+[.)])[ \t]{1,4}/)) {
+          indent += RLENGTH; item_indent = indent
+          stripped = substr(stripped, RLENGTH + 1)
+        } else if (sub(/^>[ \t]?/, "", stripped)) {
+          indent = strip_indent(); item_indent = 0; depth++
+        } else { break }
+      }
       # CommonMark forbids backticks in a backtick fence info string,
       # so a line starting with an inline code span like ```foo``` is
       # prose rather than an unclosed fence that blanks the file to EOF.
       if (stripped ~ /^`{3,}[^`]*$/ && match(stripped, /^`{3,}/)) {
-        fence_char = "`"; fence_len = RLENGTH; fence_depth = depth; in_fence = 1; print ""; next
+        fence_char = "`"; fence_len = RLENGTH; fence_depth = depth; fence_indent = item_indent; in_fence = 1; print ""; next
       }
       if (match(stripped, /^~{3,}/)) {
-        fence_char = "~"; fence_len = RLENGTH; fence_depth = depth; in_fence = 1; print ""; next
+        fence_char = "~"; fence_len = RLENGTH; fence_depth = depth; fence_indent = item_indent; in_fence = 1; print ""; next
       }
       print
     }
