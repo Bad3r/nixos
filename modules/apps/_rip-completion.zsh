@@ -44,6 +44,10 @@ _rip_trashed() {
   local value="${opt_args[--graveyard]}" directory REPLY
   local -i i
   # Behind --unbury, _arguments takes every word for a path.
+  if compset -P '--graveyard='; then
+    _files -/
+    return
+  fi
   for (( i = 1; i < CURRENT; i++ )); do
     case ${words[i]} in
       (--graveyard)
@@ -80,7 +84,7 @@ _rip_trashed() {
     trashed=( ${${(M)trashed:#${directory}*}#${directory}} )
   else
     # A name that starts with a dash would be read as an option.
-    trashed=( ${${trashed#${PWD:A}/}/#-/./-} )
+    trashed=( ${${trashed#${${PWD:A}%/}/}/#-/./-} )
   fi
   _wanted trashed-files expl 'trashed file' compadd -a trashed
 }
