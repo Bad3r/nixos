@@ -1,0 +1,71 @@
+name: Flake Inputs Cache
+"on":
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths: &paths
+      - flake.lock
+      - .github/actions/install-nix/action.yml
+      - .github/workflows/flake-inputs-cache.yml
+  # A pull request saves into its own scope, which no other branch reads.
+  pull_request:
+    paths: *paths
+  # GitHub deletes a cache that nothing read for seven days.
+  schedule:
+    - cron: "17 3 * * *"
+concurrency:
+  group: flake-inputs-cache-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The key covers this workflow and the action too, so that an edit to
+      # either one fetches and saves again.
+      - name: Look for this lock's cache
+        id: existing
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: true
+          path: &cache-paths |
+            ~/.cache/nix/fetcher-cache-v*.sqlite
+            ~/.cache/nix/gitv*
+            ~/.cache/nix/tarball-cache-v*
+          key: flake-inputs-${{ hashFiles('flake.lock', '.github/actions/install-nix/action.yml', '.github/workflows/flake-inputs-cache.yml') }}
+      # Every pull request run can read this cache, forks included, so nothing
+      # private may enter it. github.token reads this repository alone, and
+      # PRIVATE_INPUTS_TOKEN must never be passed here.
+      - name: Install Nix
+        if: steps.existing.outputs.cache-hit != 'true'
+        uses: ./.github/actions/install-nix
+        with:
+          github-token: ${{ github.token }}
+          # From nothing, so that inputs of older locks do not pile up.
+          restore-inputs: "false"
+      # The private inputs are replaced by an empty flake, because this job's
+      # token cannot read them and one failed fetch makes the command exit 1.
+      # A new private input fails this job.
+      - name: Fetch the public flake inputs
+        if: steps.existing.outputs.cache-hit != 'true'
+        run: |
+          stub="$RUNNER_TEMP/private-input"
+          mkdir "$stub"
+          echo '{ outputs = _: { }; }' > "$stub/flake.nix"
+          nix flake prefetch-inputs --accept-flake-config --no-write-lock-file \
+            --override-input gravityfalls "path:$stub" \
+            --override-input ida-nix "path:$stub" \
+            "path:."
+          du -sh ~/.cache/nix/*
+      - name: Save the cache
+        if: steps.existing.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cache-paths
+          key: ${{ steps.existing.outputs.cache-primary-key }}
