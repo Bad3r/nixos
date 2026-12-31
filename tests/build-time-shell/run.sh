@@ -53,6 +53,7 @@ printf 'if [ -n "`%s -A function`" ]; then :; fi\n' compgen >"$planted/backtick-
 printf 'for x in `%s -G y`; do :; done\n' compgen >"$planted/backtick-space.sh"
 printf 'LC_ALL=C %s -A function\n' compgen >"$planted/assignment.sh"
 printf 'true; %s -A function\n' compgen >"$planted/semicolon.sh"
+printf '%s -A function\n' compgen >"$planted/line-start.sh"
 for keyword in while until 'then' else 'do'; do
 	printf '%s %s -A function\n' "$keyword" compgen >"$planted/$keyword.sh"
 done
