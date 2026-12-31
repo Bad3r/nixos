@@ -217,13 +217,16 @@ in
             [ "$(cat xdg-open.log)" = http://webui.invalid:8989 ]
 
             subjectFailingOpen=${handlerFailingOpen}/bin/qbittorrent-webui
-            rc=0
-            "$subjectFailingOpen" "$magnet" || rc=$?
-            if [ "$rc" -ne 1 ]; then
-              echo "expected exit 1 when xdg-open fails, got $rc" >&2
-              exit 1
-            fi
-            grep -qxF 'Failed to open the Web UI at http://webui.invalid:8989' notify-send.log
+            for args in "" "$magnet"; do
+              rm -f notify-send.log
+              rc=0
+              "$subjectFailingOpen" ''${args:+"$args"} || rc=$?
+              if [ "$rc" -ne 1 ]; then
+                echo "expected exit 1 when xdg-open fails for '$args', got $rc" >&2
+                exit 1
+              fi
+              grep -qxF 'Failed to open the Web UI at http://webui.invalid:8989' notify-send.log
+            done
 
             touch "$out"
           '';

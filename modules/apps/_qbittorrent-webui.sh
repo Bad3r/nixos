@@ -2,15 +2,17 @@
 # url and staging are prepended by qbittorrent-webui.nix.
 # shellcheck disable=SC2154
 
-if [ "$#" -eq 0 ]; then
-	exec xdg-open "$url"
-fi
-
 # A launcher-invoked handler has no terminal, so the notification is
 # the only feedback; a missing session bus is logged, not fatal.
 notify() {
 	notify-send "$@" || echo "notify-send failed: $*" >&2
 }
+
+if [ "$#" -eq 0 ]; then
+	xdg-open "$url" && exit 0
+	notify -u critical "qBittorrent" "Failed to open the Web UI at $url"
+	exit 1
+fi
 
 # qBittorrent reads the file itself, so it gets a copy the service can
 # read, under a random name that needs no escaping in a file:// URL.
