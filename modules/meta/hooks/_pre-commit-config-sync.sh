@@ -4,18 +4,16 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
-# core.hooksPath points linked worktrees at the shared hooks
-# directory for auxiliary hookdir scripts and the fallback config,
-# while prek 0.6+ registers pre-commit and pre-push via Git config
+# prek 0.6+ registers pre-commit and pre-push via Git config
 # (hook.prek-managed-pre-commit and hook.prek-managed-pre-push).
-hooks_dir=$(git rev-parse --path-format=absolute --git-common-dir)/hooks
-
 # Only state consumed by the in-flight commit or push hooks forces a
 # retry. Auxiliary hooks such as post-checkout are refreshed by
-# the same sync but never participate in the current commit.
+# the same sync but never participate in the current commit. The
+# fallback config in the shared hooks directory is left out: another
+# worktree may have written it last, and it is only used while the
+# local config is missing, which the first target detects.
 targets=(
 	"file:$root/scripts/hooks/pre-commit-config.yaml"
-	"file:$hooks_dir/pre-commit-config.yaml"
 	"hook:pre-commit"
 	"hook:pre-push"
 )
@@ -71,16 +69,23 @@ done
 # scripts/hooks/install-git-hooks.sh from the shellHook.
 sync_log=$(mktemp -t pre-commit-config-sync.XXXXXX)
 # Features are passed explicitly so the hook does not depend on
-# the invoking host's nix.conf feature list.
-if ! nix develop --extra-experimental-features 'nix-command flakes pipe-operators' \
-	--accept-flake-config --offline . -c true >"$sync_log" 2>&1; then
+# the invoking host's nix.conf feature list. nix develop ignores
+# failures in the shellHook, so the two scripts run once more for
+# their exit status.
+sync_hooks() {
+	nix develop --extra-experimental-features 'nix-command flakes pipe-operators' \
+		--accept-flake-config --offline . -c true &&
+		scripts/hooks/sync-pre-commit-hooks.sh &&
+		scripts/hooks/install-git-hooks.sh
+}
+if ! sync_hooks >"$sync_log" 2>&1; then
 	{
 		echo "pre-commit-config-sync: offline hook sync failed."
 		echo "If updated inputs or tools are missing from the local store, realize them once with network access:"
 		echo "  nix develop --accept-flake-config -c true"
 		echo "then retry the commit."
 		echo "If Nix failed to fetch the secrets submodule, run: git submodule update --init secrets"
-		echo "--- nix output (tail; full log: $sync_log) ---"
+		echo "--- sync output (tail; full log: $sync_log) ---"
 		tail -n 40 "$sync_log"
 	} >&2
 	exit 1
