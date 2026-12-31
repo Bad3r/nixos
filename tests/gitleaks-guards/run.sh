@@ -1308,6 +1308,21 @@ for final in '\n' ''; do
 	expect_finding "new second line below a recorded first one, then '$final'"
 done
 
+echo "hook-gitleaks-guards: a recorded encoded finding does not depend on the next line"
+new_repo "$work/recorded-encoded"
+cd "$work/recorded-encoded"
+printf 'api_key: %s\nbelow\n' "$(printf %s "$pat_body" | base64 -w0)" >encoded.txt
+git add -A
+git commit -qm "commit an encoded credential"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+jq -e 'any(.EndLine > .StartLine)' .gitleaks/baseline.json >/dev/null ||
+	fail "recorded encoded finding: gitleaks no longer counts the newline after a decoded match"
+git add -A
+git commit -qm "record it"
+sed -i 's/below/changed/' encoded.txt
+run_hook --changed
+expect_recorded "recorded encoded finding above an edited line" "records $(jq length .gitleaks/baseline.json) of the"
+
 echo "hook-gitleaks-guards: a submodule push keeps its recorded findings"
 git init -q --initial-branch=main "$work/recorded-up"
 printf 'one\ntoken: %s_%s\n' "$pat_prefix" "$pat_body" >"$work/recorded-up/token.txt"
