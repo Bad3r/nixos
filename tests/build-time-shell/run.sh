@@ -12,7 +12,7 @@ set -o errexit -o nounset -o pipefail
 scan() {
 	local status=0
 	grep -rnE \
-		'^[[:space:]]*!?[[:space:]]*compgen\b|[$<>]\(!?[[:space:]]*compgen\b|["=(|;&]`!?[[:space:]]*compgen\b|(if|elif|while|until|then|else|do|;|&&|\|\|?|\{|\(|\))[[:space:]]+!?[[:space:]]*compgen\b' \
+		'^[[:space:]]*!?[[:space:]]*compgen\b|\(!?[[:space:]]*compgen\b|["=(|;&]`!?[[:space:]]*compgen\b|(if|elif|while|until|then|else|do|;|&&|\|\|?|\{|\(|\))[[:space:]]+!?[[:space:]]*compgen\b' \
 		"$@" || status=$?
 	# 1 is "matched nothing"; 2 and up mean grep could not read a path
 	# it was given, and an empty result from that is indistinguishable
@@ -40,12 +40,13 @@ printf 'true | %s -A function\n' compgen >"$planted/pipe.sh"
 printf 'case x in *) %s -A function ;; esac\n' compgen >"$planted/case.sh"
 printf 'if { %s -A function; }; then :; fi\n' compgen >"$planted/group.sh"
 printf '( %s -A function )\n' compgen >"$planted/subshell.sh"
+printf 'if (%s -A function); then :; fi\n' compgen >"$planted/subshell-tight.sh"
 printf 'while read -r _; do :; done < <(%s -A function)\n' compgen >"$planted/procsub.sh"
 printf 'x=`%s -A function`\n' compgen >"$planted/backtick.sh"
 printf 'if [ -n "`%s -A function`" ]; then :; fi\n' compgen >"$planted/backtick-quoted.sh"
 planted_hits=$(scan "$planted" | wc -l)
-if [ "$planted_hits" -ne 10 ]; then
-	echo "build-time-shell: the scan reports $planted_hits of 10 planted usages, so the tree scan below would pass regardless" >&2
+if [ "$planted_hits" -ne 11 ]; then
+	echo "build-time-shell: the scan reports $planted_hits of 11 planted usages, so the tree scan below would pass regardless" >&2
 	exit 1
 fi
 

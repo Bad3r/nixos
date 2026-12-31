@@ -103,7 +103,7 @@ printf '600\t%s\n' \
 cache_mode=$(stat -c '%a' "$cache")
 foreign_tmp="$PWD/foreign-tmp"
 mkdir -p "$foreign_tmp"
-# A temporary file anywhere but beside the cache makes the scan fail.
+# A temporary file in TMPDIR, not beside the cache, makes the scan fail.
 chmod 500 "$foreign_tmp"
 TMPDIR="$foreign_tmp" playlist -d 600 >actual-seeded
 if ! diff -u expected actual-seeded; then
