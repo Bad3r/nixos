@@ -1,3 +1,6 @@
+# shellcheck shell=bash
+# protondrive-otp-check.nix sets the paths, the seed and the activation scripts.
+# shellcheck disable=SC2154
 set -o errexit -o nounset -o pipefail
 
 # Every path here is fixed at eval time, so without the sandbox's
@@ -6,8 +9,8 @@ set -o errexit -o nounset -o pipefail
 # fails on an existing directory or symlink, which also catches
 # leftover state from an earlier unsandboxed run.
 if ! mkdir -m 700 -- "$check_root" 2>/dev/null; then
-  echo "apps/rclone-protondrive-otp: $check_root already exists; this check needs the sandbox's private /tmp" >&2
-  exit 1
+	echo "apps/rclone-protondrive-otp: $check_root already exists; this check needs the sandbox's private /tmp" >&2
+	exit 1
 fi
 trap 'rm -rf -- "$check_root"' EXIT
 
@@ -19,83 +22,83 @@ mkdir -p "$HOME"
 # grew to its current size unchecked. SC1090 is excluded because
 # both env files it names are resolved at run time by design.
 shellcheck --shell=bash --severity=warning --exclude=SC1090 \
-  "$activation" "$mailbox_activation" \
-  "$sops_activation" "$no_otp_activation"
+	"$activation" "$mailbox_activation" \
+	"$sops_activation" "$no_otp_activation"
 
 fail() {
-  echo "apps/rclone-protondrive-otp: $1" >&2
-  exit 1
+	echo "apps/rclone-protondrive-otp: $1" >&2
+	exit 1
 }
 
 # Home Manager defines run for its activation scripts; nothing here
 # exercises its dry-run behaviour, so pass the command through.
 run_activation_keeping_config() {
-  rc=0
-  (
-    run() { "$@"; }
-    . "$activation"
-  ) > "$check_root/stdout" 2> "$check_root/stderr" || rc=$?
-  printf '%s' "$rc"
+	rc=0
+	(
+		run() { "$@"; }
+		. "$activation"
+	) >"$check_root/stdout" 2>"$check_root/stderr" || rc=$?
+	printf '%s' "$rc"
 }
 
 run_activation() {
-  rm -rf -- "$check_root/config"
-  run_activation_keeping_config
+	rm -rf -- "$check_root/config"
+	run_activation_keeping_config
 }
 
 # Home Manager's run echoes instead of executing under --dry-run,
 # so anything the entry writes outside run survives a dry run.
 run_dry_activation() {
-  rc=0
-  (
-    run() { echo "DRY: $*"; }
-    . "$activation"
-  ) > "$check_root/stdout" 2> "$check_root/stderr" || rc=$?
-  printf '%s' "$rc"
+	rc=0
+	(
+		run() { echo "DRY: $*"; }
+		. "$activation"
+	) >"$check_root/stdout" 2>"$check_root/stderr" || rc=$?
+	printf '%s' "$rc"
 }
 
 run_no_otp_activation() {
-  rm -rf -- "$check_root/config"
-  rc=0
-  (
-    run() { "$@"; }
-    . "$no_otp_activation"
-  ) > "$check_root/stdout" 2> "$check_root/stderr" || rc=$?
-  printf '%s' "$rc"
+	rm -rf -- "$check_root/config"
+	rc=0
+	(
+		run() { "$@"; }
+		. "$no_otp_activation"
+	) >"$check_root/stdout" 2>"$check_root/stderr" || rc=$?
+	printf '%s' "$rc"
 }
 
 run_mailbox_activation() {
-  rm -rf -- "$check_root/config"
-  rc=0
-  (
-    run() { "$@"; }
-    . "$mailbox_activation"
-  ) > "$check_root/stdout" 2> "$check_root/stderr" || rc=$?
-  printf '%s' "$rc"
+	rm -rf -- "$check_root/config"
+	rc=0
+	(
+		run() { "$@"; }
+		. "$mailbox_activation"
+	) >"$check_root/stdout" 2>"$check_root/stderr" || rc=$?
+	printf '%s' "$rc"
 }
 
 run_sops_activation_keeping_config() {
-  rc=0
-  (
-    run() { "$@"; }
-    . "$sops_activation"
-  ) > "$check_root/stdout" 2> "$check_root/stderr" || rc=$?
-  printf '%s' "$rc"
+	rc=0
+	(
+		run() { "$@"; }
+		. "$sops_activation"
+	) >"$check_root/stdout" 2>"$check_root/stderr" || rc=$?
+	printf '%s' "$rc"
 }
 
 run_sops_activation() {
-  rm -rf -- "$check_root/config"
-  run_sops_activation_keeping_config
+	rm -rf -- "$check_root/config"
+	run_sops_activation_keeping_config
 }
 
 # sops stores these already obscured, which is why this arm never
 # calls rclone and why its fingerprint material is the ciphertext
 # rather than the plaintext the op:// arm digests.
 write_sops_env() {
-  printf 'PROTONDRIVE_USERNAME=%s\n' user@proton.me > "$sops_env"
-  printf 'PROTONDRIVE_PASSWORD=%s\n' "$1" >> "$sops_env"
-  printf 'PROTONDRIVE_OTP_SECRET_KEY=%s\n' stored-otp >> "$sops_env"
-  printf 'PROTONDRIVE_MAILBOX_PASSWORD=%s\n' stored-mailbox >> "$sops_env"
+	printf 'PROTONDRIVE_USERNAME=%s\n' user@proton.me >"$sops_env"
+	printf 'PROTONDRIVE_PASSWORD=%s\n' "$1" >>"$sops_env"
+	printf 'PROTONDRIVE_OTP_SECRET_KEY=%s\n' stored-otp >>"$sops_env"
+	printf 'PROTONDRIVE_MAILBOX_PASSWORD=%s\n' stored-mailbox >>"$sops_env"
 }
 
 # A seed pasted verbatim into the 1Password field, which is what op
@@ -103,31 +106,31 @@ write_sops_env() {
 rc=$(OP_STUB_OTP="$seed" run_activation)
 [ "$rc" -eq 0 ] || fail "a bare base32 seed must not fail activation (exit $rc)"
 grep -qxF "otp_secret_key = obscured:$seed" "$rendered" ||
-  fail "a bare base32 seed must render otp_secret_key"
+	fail "a bare base32 seed must render otp_secret_key"
 
 # 1Password renders the field as this URI when the operator stored a
 # full otpauth:// value; the seed must come back identical.
 rc=$(OP_STUB_OTP="otpauth://totp/Proton:me?secret=$seed&issuer=Proton" run_activation)
 [ "$rc" -eq 0 ] || fail "an otpauth:// URI must not fail activation (exit $rc)"
 grep -qxF "otp_secret_key = obscured:$seed" "$rendered" ||
-  fail "an otpauth:// URI must render the same otp_secret_key as its bare seed"
+	fail "an otpauth:// URI must render the same otp_secret_key as its bare seed"
 
 # 1Password groups the printed seed for legibility; op read returns
 # the spacing verbatim.
 rc=$(OP_STUB_OTP="MFRG GZDF MZTW Q2LK NNWG 23TP OBYX E43U" run_activation)
 [ "$rc" -eq 0 ] || fail "a space-grouped seed must not fail activation (exit $rc)"
 grep -qxF "otp_secret_key = obscured:$seed" "$rendered" ||
-  fail "a space-grouped seed must render the same otp_secret_key"
+	fail "a space-grouped seed must render the same otp_secret_key"
 
 # ?attribute=otp renders the current code instead of the seed.
 # Digits 2-7 are base32, so a code can satisfy a bare character-class
 # test on length alone; obscuring one yields a remote that cannot
 # authenticate and never says why.
 for code in 234567 123456 23456723; do
-  rc=$(OP_STUB_OTP="$code" run_activation)
-  [ "$rc" -ne 0 ] || fail "the rendered six-digit code $code must fail activation"
-  grep -q 'OTP reference did not yield' "$check_root/stderr" ||
-    fail "the rendered code $code must be rejected by the OTP diagnostic"
+	rc=$(OP_STUB_OTP="$code" run_activation)
+	[ "$rc" -ne 0 ] || fail "the rendered six-digit code $code must fail activation"
+	grep -q 'OTP reference did not yield' "$check_root/stderr" ||
+		fail "the rendered code $code must be rejected by the OTP diagnostic"
 done
 
 # A literal secret= outside the query string once matched the case
@@ -137,8 +140,8 @@ done
 rc=$(OP_STUB_OTP="otpauth://totp/xsecret=y" run_activation)
 [ "$rc" -ne 0 ] || fail "an otpauth:// URI whose secret= is not a query parameter must fail activation"
 [ ! -e "$rendered" ] ||
-  ! grep -q '^\[protondrive\]$' "$rendered" ||
-  fail "a rejected OTP value must not render a [protondrive] stanza"
+	! grep -q '^\[protondrive\]$' "$rendered" ||
+	fail "a rejected OTP value must not render a [protondrive] stanza"
 
 rc=$(OP_STUB_OTP="otpauth://totp/Proton:me?issuer=Proton" run_activation)
 [ "$rc" -ne 0 ] || fail "an otpauth:// URI with no secret= must fail activation"
@@ -155,25 +158,25 @@ rc=$(OP_STUB_OTP="$seed" run_activation)
 # A locked vault answers no read, so the first expiry settles the
 # outcome. Unguarded, the other three re-raise the same prompt and
 # wait out another timeout each, adding 90 seconds to every switch.
-: > "$check_root/op-calls"
+: >"$check_root/op-calls"
 rc=$(OP_STUB_CALLS="$check_root/op-calls" OP_STUB_FAIL=1 run_activation_keeping_config)
 [ "$rc" -eq 0 ] || fail "an unavailable 1Password must not fail activation (exit $rc)"
-[ "$(wc -l < "$check_root/op-calls")" -eq 1 ] ||
-  fail "a failing op read must short-circuit the remaining reads"
+[ "$(wc -l <"$check_root/op-calls")" -eq 1 ] ||
+	fail "a failing op read must short-circuit the remaining reads"
 grep -qxF "otp_secret_key = obscured:$seed" "$rendered" ||
-  fail "an unavailable 1Password must carry the previous stanza forward"
+	fail "an unavailable 1Password must carry the previous stanza forward"
 grep -q 'credentials are unavailable' "$check_root/stderr" ||
-  fail "an unavailable 1Password must warn"
+	fail "an unavailable 1Password must warn"
 # The seed was never read, so reporting it as malformed would turn a
 # transient lock into a failed switch.
 ! grep -q 'OTP reference did not yield' "$check_root/stderr" ||
-  fail "an unavailable 1Password must not report an OTP validation failure"
+	fail "an unavailable 1Password must not report an OTP validation failure"
 
 rc=$(OP_STUB_FAIL=1 run_activation)
 [ "$rc" -eq 0 ] ||
-  fail "an unavailable 1Password with nothing to preserve must not fail activation (exit $rc)"
+	fail "an unavailable 1Password with nothing to preserve must not fail activation (exit $rc)"
 ! grep -q '^\[protondrive\]$' "$rendered" ||
-  fail "an unavailable 1Password with nothing to preserve must not render a stanza"
+	fail "an unavailable 1Password with nothing to preserve must not render a stanza"
 
 # The backend writes these into the stanza after a login, and Proton
 # rate-limits repeated logins, so they must survive an activation
@@ -182,19 +185,19 @@ rc=$(OP_STUB_FAIL=1 run_activation)
 # fingerprint of the 1Password values stands in for it.
 rc=$(OP_STUB_OTP="$seed" run_activation)
 [ "$rc" -eq 0 ] || fail "seeding the session-preservation path must succeed (exit $rc)"
-printf 'client_uid = uid-1\nclient_access_token = tok-1\n' >> "$rendered"
+printf 'client_uid = uid-1\nclient_access_token = tok-1\n' >>"$rendered"
 
 rc=$(OP_STUB_OTP="$seed" run_activation_keeping_config)
 [ "$rc" -eq 0 ] || fail "an unchanged credential set must not fail activation (exit $rc)"
 grep -qxF 'client_uid = uid-1' "$rendered" ||
-  fail "an unchanged credential set must preserve the session keys"
+	fail "an unchanged credential set must preserve the session keys"
 grep -qxF 'client_access_token = tok-1' "$rendered" ||
-  fail "an unchanged credential set must preserve every session key"
+	fail "an unchanged credential set must preserve every session key"
 
 rc=$(OP_STUB_OTP="$seed" OP_STUB_PASSWORD=rotated run_activation_keeping_config)
 [ "$rc" -eq 0 ] || fail "a rotated password must not fail activation (exit $rc)"
 ! grep -q '^client_uid = ' "$rendered" ||
-  fail "a rotated password must drop the session keys"
+	fail "a rotated password must drop the session keys"
 
 # ?attribute=otp renders the code into the URI's own secret=, so
 # validating only the bare arm would let the same six digits through
@@ -211,13 +214,13 @@ rc=$(OP_STUB_OTP="otpauth://totp/Proton:me?secret=MFRG%3D&issuer=Proton" run_act
 rc=$(OP_STUB_OTP="should-not-be-read" run_no_otp_activation)
 [ "$rc" -eq 0 ] || fail "an empty otpRef must not fail activation (exit $rc)"
 grep -q '^\[protondrive\]$' "$rendered" ||
-  fail "an empty otpRef must still render a [protondrive] stanza"
+	fail "an empty otpRef must still render a [protondrive] stanza"
 ! grep -q '^otp_secret_key' "$rendered" ||
-  fail "an empty otpRef must render no otp_secret_key"
+	fail "an empty otpRef must render no otp_secret_key"
 grep -qxF 'password = obscured:proton-password' "$rendered" ||
-  fail "an empty otpRef must still render the password"
+	fail "an empty otpRef must still render the password"
 ! grep -q 'OTP reference did not yield' "$check_root/stderr" ||
-  fail "an empty otpRef must not report an OTP validation failure"
+	fail "an empty otpRef must not report an OTP validation failure"
 
 # A configured mailboxPasswordRef that reads back blank would
 # otherwise render a stanza that authenticates and then cannot
@@ -225,7 +228,7 @@ grep -qxF 'password = obscured:proton-password' "$rendered" ||
 rc=$(OP_STUB_OTP="$seed" OP_STUB_MAILBOX=mailbox-secret run_mailbox_activation)
 [ "$rc" -eq 0 ] || fail "a populated mailbox reference must not fail activation (exit $rc)"
 grep -qxF 'mailbox_password = obscured:mailbox-secret' "$rendered" ||
-  fail "a populated mailbox reference must render mailbox_password"
+	fail "a populated mailbox reference must render mailbox_password"
 
 rc=$(OP_STUB_OTP="$seed" OP_STUB_MAILBOX="" run_mailbox_activation)
 [ "$rc" -ne 0 ] || fail "a blank mailbox reference must fail activation"
@@ -233,8 +236,8 @@ rc=$(OP_STUB_OTP="$seed" OP_STUB_MAILBOX="" run_mailbox_activation)
 # than stanza-free; grep on a missing path would satisfy this by
 # exiting 2, which is not the same assertion.
 [ ! -e "$rendered" ] ||
-  ! grep -q '^\[protondrive\]$' "$rendered" ||
-  fail "a blank mailbox reference must not render a stanza"
+	! grep -q '^\[protondrive\]$' "$rendered" ||
+	fail "a blank mailbox reference must not render a stanza"
 
 # A dry run must not advance the fingerprint while leaving the
 # config it describes untouched: the next real activation would read
@@ -249,11 +252,11 @@ config_before=$(cat "$rendered")
 rc=$(OP_STUB_OTP="$seed" OP_STUB_PASSWORD=rotated run_dry_activation)
 [ "$rc" -eq 0 ] || fail "a dry run must not fail activation (exit $rc)"
 [ "$(cat "$fingerprint")" = "$before" ] ||
-  fail "a dry run must not advance the credential fingerprint"
+	fail "a dry run must not advance the credential fingerprint"
 [ "$(cat "$rendered")" = "$config_before" ] ||
-  fail "a dry run must not rewrite the rendered config"
+	fail "a dry run must not rewrite the rendered config"
 [ -z "$(find "$check_root/config/rclone" -name 'protondrive-credentials.fingerprint.*' -print -quit)" ] ||
-  fail "a dry run must not leave a staged fingerprint behind"
+	fail "a dry run must not leave a staged fingerprint behind"
 
 # The sops arm reaches the same fingerprint comparison through its
 # own credential-material assembly, which nothing executed: a defect
@@ -265,45 +268,45 @@ rc=$(run_sops_activation)
 # Verbatim, not "obscured:...": the secret already holds the
 # obscured form, so this arm must not re-obscure it.
 grep -qxF 'password = already-obscured-1' "$rendered" ||
-  fail "the sops source must render the secret's obscured password verbatim"
+	fail "the sops source must render the secret's obscured password verbatim"
 grep -qxF 'otp_secret_key = stored-otp' "$rendered" ||
-  fail "the sops source must render otp_secret_key"
+	fail "the sops source must render otp_secret_key"
 grep -qxF 'mailbox_password = stored-mailbox' "$rendered" ||
-  fail "the sops source must render mailbox_password"
+	fail "the sops source must render mailbox_password"
 
-printf 'client_uid = uid-1\nclient_access_token = tok-1\n' >> "$rendered"
+printf 'client_uid = uid-1\nclient_access_token = tok-1\n' >>"$rendered"
 rc=$(run_sops_activation_keeping_config)
 [ "$rc" -eq 0 ] || fail "an unchanged sops secret must not fail activation (exit $rc)"
 grep -qxF 'client_uid = uid-1' "$rendered" ||
-  fail "an unchanged sops secret must preserve the session keys"
+	fail "an unchanged sops secret must preserve the session keys"
 grep -qxF 'client_access_token = tok-1' "$rendered" ||
-  fail "an unchanged sops secret must preserve every session key"
+	fail "an unchanged sops secret must preserve every session key"
 
 write_sops_env already-obscured-2
 rc=$(run_sops_activation_keeping_config)
 [ "$rc" -eq 0 ] || fail "a rotated sops password must not fail activation (exit $rc)"
 ! grep -q '^client_uid = ' "$rendered" ||
-  fail "a rotated sops password must drop the session keys"
+	fail "a rotated sops password must drop the session keys"
 
 # sops-nix materializes the secret after the switch, so an absent
 # one is the first-activation case, not a configuration error.
 # Removed rather than chmod 000, because the builder can be uid 0.
-printf 'client_uid = uid-2\n' >> "$rendered"
+printf 'client_uid = uid-2\n' >>"$rendered"
 rm -f -- "$sops_env"
 rc=$(run_sops_activation_keeping_config)
 [ "$rc" -eq 0 ] || fail "an unmaterialized sops secret must not fail activation (exit $rc)"
 grep -q 'env file is missing or unreadable' "$check_root/stderr" ||
-  fail "an unmaterialized sops secret must warn"
+	fail "an unmaterialized sops secret must warn"
 grep -qxF 'client_uid = uid-2' "$rendered" ||
-  fail "an unmaterialized sops secret must carry the previous stanza forward"
+	fail "an unmaterialized sops secret must carry the previous stanza forward"
 
 # A secret that materialized without the login pair is a
 # configuration error, and takes the same exit 1 the op:// arm does.
-printf 'PROTONDRIVE_USERNAME=%s\n' user@proton.me > "$sops_env"
+printf 'PROTONDRIVE_USERNAME=%s\n' user@proton.me >"$sops_env"
 rc=$(run_sops_activation)
 [ "$rc" -ne 0 ] || fail "a sops secret with no PROTONDRIVE_PASSWORD must fail activation"
 [ ! -e "$rendered" ] ||
-  ! grep -q '^\[protondrive\]$' "$rendered" ||
-  fail "a rejected sops secret must not render a [protondrive] stanza"
+	! grep -q '^\[protondrive\]$' "$rendered" ||
+	fail "a rejected sops secret must not render a [protondrive] stanza"
 
 touch "$out"
