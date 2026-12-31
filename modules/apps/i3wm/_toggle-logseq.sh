@@ -1,6 +1,9 @@
 # shellcheck shell=bash
 set -euo pipefail
 
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/toggle-logseq.lock"
+flock -n 9 || exit 0
+
 # Get window geometry from scratchpad-geometry calculator
 eval "$(scratchpad-geometry)"
 
@@ -23,12 +26,15 @@ scratchpad_marked() {
 
 if ! logseq_window_exists; then
 	notify-send "Logseq" "Starting Logseq..." || echo "notify-send failed; starting Logseq anyway" >&2
-	logseq &
+	logseq 9>&- &
+	launch_pid=$!
 
 	for _ in $(seq 1 150); do
 		if logseq_window_exists; then
 			break
 		fi
+		# A launcher that hands over to an existing instance exits with 0.
+		kill -0 "${launch_pid}" 2>/dev/null || wait "${launch_pid}" || break
 		sleep 0.2
 	done
 fi
