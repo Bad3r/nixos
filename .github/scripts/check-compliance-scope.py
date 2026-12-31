@@ -195,12 +195,14 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/activation-merge": (
         "modules/agents/claude-code/",
+        "tests/claude-code/activation-merge.sh",
         "modules/agents/_plugins.nix",
         "modules/agents/mcp.nix",
         "modules/agents/hooks/",
     ),
     "claude-code/launcher-env": (
         "modules/agents/claude-code/",
+        "tests/claude-code/launcher-env.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
@@ -215,6 +217,8 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/wrapper-target-contract": (
         "modules/agents/claude-code/",
+        "tests/claude-code/wrapper-target.mjs",
+        "tests/claude-code/wrapper-target.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
