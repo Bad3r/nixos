@@ -184,6 +184,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "browsers/darkreader-palette-refresh": (
         "modules/browsers/",
+        "tests/darkreader-palette-refresh/",
         "modules/stylix/",
     ),
     "claude-code/activation-merge": (
@@ -248,15 +249,18 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "portal-gnome-keyring-interface-parity": (
         "modules/hosts/common/checks.nix",
+        "tests/portal-interface-parity/",
         "modules/hosts/common/gsettings.nix",
         "modules/hosts/common/gnome-keyring.nix",
     ),
     "portal-gtk-interface-parity": (
         "modules/hosts/common/checks.nix",
+        "tests/portal-interface-parity/",
         "modules/hosts/common/gsettings.nix",
     ),
     "portal-gtk-policy-parity": (
         "modules/hosts/common/checks.nix",
+        "tests/portal-interface-parity/",
         "modules/hosts/common/gsettings.nix",
     ),
     "shell/cmd-clipboard": (
@@ -311,6 +315,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "script-tests-cache-coverage-wrapper-inputs": (
         "modules/meta/script-tests.nix",
+        "tests/cache-coverage/wrapper-inputs.sh",
         "scripts/cache-coverage.sh",
         "scripts/lib/secrets-guard.sh",
         "scripts/lib/flake-ref.sh",
@@ -548,6 +553,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "script-tests-secrets-guard-gitignore-contract": (
         "modules/meta/script-tests.nix",
+        "tests/secrets-guard/gitignore-contract.sh",
         ".gitignore",
         "scripts/lib/secrets-guard.sh",
     ),

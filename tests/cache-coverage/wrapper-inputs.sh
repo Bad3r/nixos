@@ -1,3 +1,6 @@
+# shellcheck shell=bash
+# modules/meta/script-tests.nix sets cache_coverage, the package under test.
+# shellcheck disable=SC2154
 export HOME="$PWD/home"
 mkdir -p "$HOME/repo"
 git -C "$HOME/repo" init -q -b main
@@ -9,10 +12,10 @@ git -C "$HOME/repo" config user.name "wrapper inputs check"
 # closed on a thinned block, so a shorter fixture would test that
 # branch instead of the scan.
 printf '%s\n' \
-  '# Secrets safety (defense-in-depth)' \
-  '*.agekey' '*.key' '*.pem' '*.p12' '*.pfx' \
-  '.env' '.env.*' 'id_*' 'decrypted_*' '*.dec.*' \
-  >"$HOME/repo/.gitignore"
+	'# Secrets safety (defense-in-depth)' \
+	'*.agekey' '*.key' '*.pem' '*.p12' '*.pfx' \
+	'.env' '.env.*' 'id_*' 'decrypted_*' '*.dec.*' \
+	>"$HOME/repo/.gitignore"
 : >"$HOME/repo/flake.nix"
 : >"$HOME/repo/flake.lock"
 git -C "$HOME/repo" add .gitignore flake.nix flake.lock
@@ -37,28 +40,28 @@ git -C "$HOME/repo" commit -q -m "initial commit"
 # stderr does.
 set +e
 env -i \
-  HOME="$HOME" \
-  TMPDIR="$PWD" \
-  PATH=/nonexistent \
-  "$cache_coverage"/bin/cache-coverage \
-  --flake-dir "$HOME/repo" --allow-dirty \
-  >stdout.log 2>stderr.log
+	HOME="$HOME" \
+	TMPDIR="$PWD" \
+	PATH=/nonexistent \
+	"$cache_coverage"/bin/cache-coverage \
+	--flake-dir "$HOME/repo" --allow-dirty \
+	>stdout.log 2>stderr.log
 rc=$?
 set -e
 
 if [ "$rc" -ne 2 ]; then
-  echo "expected exit 2 from the guard abort, got $rc" >&2
-  cat stderr.log >&2
-  exit 1
+	echo "expected exit 2 from the guard abort, got $rc" >&2
+	cat stderr.log >&2
+	exit 1
 fi
 if ! grep -q 'id_ed25519' stderr.log; then
-  echo "the guard did not name the untracked probe, so the scan did not run to completion" >&2
-  cat stderr.log >&2
-  exit 1
+	echo "the guard did not name the untracked probe, so the scan did not run to completion" >&2
+	cat stderr.log >&2
+	exit 1
 fi
 if grep -q 'the secrets guard cannot run' stderr.log; then
-  echo "the guard reported itself inoperative instead of scanning" >&2
-  cat stderr.log >&2
-  exit 1
+	echo "the guard reported itself inoperative instead of scanning" >&2
+	cat stderr.log >&2
+	exit 1
 fi
 touch "$out"
