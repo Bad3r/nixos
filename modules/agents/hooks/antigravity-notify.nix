@@ -92,12 +92,15 @@
             nativeBuildInputs = [ pkgs.jq ];
           }
           ''
+            package=${package}
+            filter=${filter}
+
             set -euo pipefail
             # Builds the hook itself, which runs ShellCheck on its script.
-            [ -x ${package}/bin/antigravity-notify ]
+            [ -x "$package"/bin/antigravity-notify ]
             stop() { jq -nc "{conversationId: \"c1\", rootConversationId: \"c1\", cwd: \"/w/r\", terminationReason: \"NO_TOOL_CALL\"} + $1"; }
             expect() {
-              got=$(jq -r -f ${filter} <(stop "$1") <(printf '%s\n' "$2"))
+              got=$(jq -r -f "$filter" <(stop "$1") <(printf '%s\n' "$2"))
               if [ "$got" != "$3" ]; then
                 printf 'FAIL: %s with %s: expected %s, got %s\n' "$1" "$2" "$3" "$got" >&2
                 exit 1
@@ -120,7 +123,7 @@
             expect '{conversationId: "sub"}' "$turn" ""
 
             # The hook itself, with the toast printed instead of sent.
-            sed 's/^exec notify-send .*/printf "%s|%s\\n" "$summary" "$body"/' ${package}/bin/antigravity-notify > notify
+            sed 's/^exec notify-send .*/printf "%s|%s\\n" "$summary" "$body"/' "$package"/bin/antigravity-notify > notify
             grep -q '^printf' notify
             run() { jq -nc --arg t "$1" '{conversationId: "c", rootConversationId: "c", cwd: "/w/r", terminationReason: "NO_TOOL_CALL", transcriptPath: $t}' | bash notify 2> err; }
             big() { jq -nc --arg c "$1" '{type: "GENERIC", content: ($c * 5000000)}'; }

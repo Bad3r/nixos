@@ -162,11 +162,13 @@ in
             ];
           }
           ''
+            subject=${handler}/bin/qbittorrent-webui
+            subjectFailingOpen=${handlerFailingOpen}/bin/qbittorrent-webui
+
             set -o errexit -o nounset -o pipefail
             # An unmatched glob would otherwise stay a literal string and
             # inflate the count below, masking a stage() regression.
             shopt -s nullglob
-            subject=${handler}/bin/qbittorrent-webui
 
             mkdir staging
             printf 'd8:announce0:e' >'a b%.torrent'
@@ -216,8 +218,7 @@ in
             "$subject"
             [ "$(cat xdg-open.log)" = http://webui.invalid:8989 ]
 
-            subjectFailingOpen=${handlerFailingOpen}/bin/qbittorrent-webui
-            for args in "" "$magnet"; do
+                        for args in "" "$magnet"; do
               rm -f notify-send.log
               rc=0
               "$subjectFailingOpen" ''${args:+"$args"} || rc=$?
