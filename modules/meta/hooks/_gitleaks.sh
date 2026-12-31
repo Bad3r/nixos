@@ -443,13 +443,15 @@ scan_history() {
 # The status is a pipe because gitleaks can exit before the last git does:
 # cat ends when neither this function nor a recorder has it open.
 gitleaks_git() {
-	local source=$1 log_opts=$2 temp log ended reader hold result=0
+	local source=$1 log_opts=$2 temp log ended reader hold feed result=0
 	shift 2
 	temp=$(mktemp -d) && mkfifo "$temp/status" || return 1
-	cat "$temp/status" >"$temp/ended" &
+	# Open both ends before cat starts, so nothing waits for the other side:
+	# not this shell when cat has died, and not cat when gitleaks ends first.
+	exec {hold}<>"$temp/status" {feed}<"$temp/status"
+	cat <&"$feed" >"$temp/ended" {hold}>&- &
 	reader=$!
-	# Read and write: opening only to write waits for a cat that has died.
-	exec {hold}<>"$temp/status"
+	exec {feed}<&-
 	log=$(
 		PATH="$git_recorder/bin:$PATH" GITLEAKS_GIT_STATUS="$temp/status" \
 			gitleaks git "$@" --log-opts "$log_opts" "$source" 2>&1
