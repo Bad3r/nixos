@@ -66,54 +66,19 @@ let
   # Keep the wrapper executable named `bash` so Codex continues to classify
   # `bash -lc ...` invocations as shell commands and applies execpolicy to the
   # inner script instead of requiring a blanket allowlist for the wrapper.
-  codexBashWrapper = pkgs.writeShellScriptBin "bash" ''
-    set -euo pipefail
+  codexBashWrapper = pkgs.writeShellScriptBin "bash" (
+    ''
+      set -euo pipefail
 
-    direnvBin=${lib.getExe pkgs.direnv}
-    realBash=${lib.getExe pkgs.bashInteractive}
-    rmShimPath=${rmShim}/bin/rm
+      direnvBin=${lib.getExe pkgs.direnv}
+      realBash=${lib.getExe pkgs.bashInteractive}
+      rmShimPath=${rmShim}/bin/rm
+      shimsDir=${shims}/bin
 
-    # Only `rm` and `rip` live in this dir, so prepending shadows nothing else; on
-    # PATH so both are shimmed for every shell invocation form, not just -c below.
-    export PATH=${shims}/bin''${PATH:+:$PATH}
-
-    ${sessionTmpdir "CODEX_SESSION_ID"}
-
-    restoreCodexShellEnv() {
-      if [ -n "''${CODEX_ORIGINAL_LD_PRELOAD-}" ]; then
-        export LD_PRELOAD="$CODEX_ORIGINAL_LD_PRELOAD"
-      else
-        unset LD_PRELOAD
-      fi
-      unset CODEX_ORIGINAL_LD_PRELOAD NSS_WRAPPER_PASSWD NSS_WRAPPER_GROUP
-    }
-
-    if [ "$#" -ge 2 ] && { [ "$1" = "-c" ] || [ "$1" = "-lc" ]; }; then
-      shellFlag="$1"
-      wrappedCommand="$2"
-      shift 2
-
-      export CODEX_WRAPPED_COMMAND="$wrappedCommand"
-      restoreCodexShellEnv
-      exec "$realBash" "$shellFlag" '
-        # Mirror interactive direnv behavior for Codex non-interactive shell commands.
-        if direnvExports="$("'"$direnvBin"'" export bash 2>/dev/null)"; then
-          eval "$direnvExports"
-        fi
-        # direnv (e.g. nix-direnv use-flake) can prepend dev-shell bins and
-        # push the shim down PATH; re-prepend it so command rm, find -exec rm,
-        # xargs rm, and nested shells resolve the shim, not coreutils rm.
-        export PATH=${shims}/bin''${PATH:+:$PATH}
-        rm() {
-          "'"$rmShimPath"'" "$@"
-        }
-        eval "$CODEX_WRAPPED_COMMAND"
-      ' "$@"
-    fi
-
-    restoreCodexShellEnv
-    exec "$realBash" "$@"
-  '';
+      ${sessionTmpdir "CODEX_SESSION_ID"}
+    ''
+    + builtins.readFile ./_bash-wrapper.sh
+  );
 
   execPolicyManagedRules =
     let

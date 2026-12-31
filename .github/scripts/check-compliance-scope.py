@@ -424,6 +424,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/duplicati-r2-generator/",
         "modules/services/duplicati-r2.nix",
+        "modules/services/_duplicati-r2-generate-units.sh",
         "modules/hosts/songbird/",
     ),
     "script-tests-duplicati-r2-repair": (
@@ -431,6 +432,8 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/duplicati-r2-repair/",
         "scripts/duplicati-r2-repair.sh",
         "modules/services/duplicati-r2.nix",
+        "modules/services/_duplicati-r2-backup.sh",
+        "modules/services/_duplicati-r2-target-setup.sh",
         "modules/hosts/songbird/",
     ),
     "script-tests-duplicati-r2-restore": (
@@ -442,6 +445,9 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/duplicati-r2-units/",
         "modules/services/duplicati-r2.nix",
+        "modules/services/_duplicati-r2-backup.sh",
+        "modules/services/_duplicati-r2-target-setup.sh",
+        "modules/services/_duplicati-r2-verify.sh",
         "modules/hosts/songbird/",
     ),
     "script-tests-display-hotplug": (
