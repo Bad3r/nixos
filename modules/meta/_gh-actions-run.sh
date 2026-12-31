@@ -4,18 +4,28 @@ JOB=""
 EXTRA=()
 while [ $# -gt 0 ]; do
 	case "$1" in
-	-n | --dry-run)
+	-n | --dry-run | --dryrun)
 		DRY="-n"; shift
 		;;
-	-j)
-		shift
-		if [ $# -gt 0 ]; then
-			JOB="$1"; shift
-		else
-			echo "gh-actions-run: -j requires a job name" >&2; exit 2
+	-j | --job)
+		if [ $# -lt 2 ]; then
+			echo "gh-actions-run: $1 requires a job name" >&2; exit 2
 		fi
+		JOB="$2"; shift 2
 		;;
-	-s | --secret | --secret-file)
+	--job=*)
+		JOB="${1#*=}"; shift
+		;;
+	--*=*)
+		EXTRA+=("$1"); shift
+		;;
+	# The options of act that take the next word as their value.
+	-[aCePsW] | --action-cache-path | --actor | --artifact-server-* | --cache-server-* | \
+		--concurrent-jobs | --container-* | --defaultbranch | --directory | --env | \
+		--env-file | --eventpath | --github-instance | --input | --input-file | \
+		--local-repository | --matrix | --network | --platform | --remote-name | \
+		--replace-ghe-action-* | --secret | --secret-file | --userns | --var | \
+		--var-file | --workflows)
 		if [ $# -lt 2 ]; then
 			echo "gh-actions-run: $1 requires a value" >&2; exit 2
 		fi
@@ -51,7 +61,9 @@ fi
 
 # Run all workflows for the push event; include defaults for robustness
 if [ -n "$JOB" ]; then EXTRA=("-j" "$JOB" "${EXTRA[@]}"); fi
-exec act ${DRY} "${EXTRA[@]}" \
+# The caller's options come last, because act takes the last value.
+exec act ${DRY} \
 	-W .github/workflows \
 	-P ubuntu-latest=ghcr.io/catthehacker/ubuntu:act-24.04 \
+	"${EXTRA[@]}" \
 	push "$@"
