@@ -54,9 +54,13 @@ for shell in bash zsh; do
 		done
 		SECONDS=0
 		# Ctrl+C reaches the whole process group.
+		kill -INT -- "-$!"
 		while [ -n "$(jobs -r)" ] && [ "$SECONDS" -lt 20 ]; do
-			kill -INT -- "-$!"
 			sleep 1
+			# Only the second one takes another Ctrl+C. It can end before that.
+			case $run in
+			sleep*) kill -INT -- "-$!" 2>/dev/null || : ;;
+			esac
 		done
 		[ "$SECONDS" -lt 20 ] || fail 'an interrupt did not end cpc'
 		rc=0

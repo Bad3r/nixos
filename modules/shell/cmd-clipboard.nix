@@ -169,9 +169,11 @@ in
                 done
                 SECONDS=0
                 # Ctrl+C reaches the whole process group.
+                kill -INT -- "-$!"
                 while [ -n "$(jobs -r)" ] && [ "$SECONDS" -lt 20 ]; do
-                  kill -INT -- "-$!"
                   sleep 1
+                  # Only this one takes another Ctrl+C. It can end before that.
+                  [ "$run" != emit-and-leave ] || kill -INT -- "-$!" 2>/dev/null || :
                 done
                 rc=0
                 wait "$!" || rc=$?
