@@ -21,13 +21,15 @@ _rip_files() {
   _files -F tmp_words
 }
 
-# Offers the original paths of what is in the trash, relative below the current directory.
+# Offers the original paths of what is in the trash, in the form that the word has so far.
 _rip_trashed() {
+  setopt localoptions extendedglob
   local -a graveyard trashed typed expl
-  local value="${opt_args[--graveyard]}"
+  local value="${opt_args[--graveyard]}" base
   if [[ -n $value ]]; then
     [[ $value != \~(|/*) ]] || value="$HOME${value#\~}"
-    graveyard=( "--graveyard=${(Q)value}" )
+    # Absolute, because the command below runs in /.
+    graveyard=( "--graveyard=${${(Q)value}:a}" )
   fi
   # From /, --seance lists everything. Each line is a date, a time and a path.
   trashed=( ${(f)"$(builtin cd -q / && command rip --seance $graveyard 2>/dev/null)"} )
@@ -35,16 +37,21 @@ _rip_trashed() {
 
   typed=( "${words[@]}" )
   typed[CURRENT]=()
-  if compset -P '\~/'; then
-    trashed=( ${${(M)trashed:#${HOME:A}/*}#${HOME:A}/} )
-    typed=( ${(Q)typed#\~/} )
-  elif [[ $PREFIX != /* ]]; then
-    trashed=( ${trashed#${PWD:A}/} )
-    typed=( ${(Q)typed} )
-  else
-    typed=( ${(Q)typed} )
-  fi
+  typed=( ${${(Q)${typed/#\~\//$HOME/}}:A} )
   trashed=( ${(u)trashed:|typed} )
+
+  if compset -P '\~/'; then
+    base="${HOME:A}"
+  elif compset -P '(.(|.)/)##'; then
+    base="${${:-$PWD/$IPREFIX}:A}"
+  elif [[ $PREFIX != /* ]]; then
+    # A name that starts with a dash would be read as an option.
+    trashed=( ${${trashed#${PWD:A}/}/#-/./-} )
+  fi
+  if [[ -n $base ]]; then
+    base="${base%/}/"
+    trashed=( ${${(M)trashed:#${(b)base}*}#${(b)base}} )
+  fi
   _wanted trashed-files expl 'trashed file' compadd -a trashed
 }
 
@@ -59,7 +66,8 @@ _rip() {
   # flags, so list it symmetrically. -u/--unbury also excludes the
   # global positional spec (`*`): its files are what it restores, so
   # files-to-trash completion must not fire after it.
-  _arguments -C -s -S \
+  # -0 keeps the values in opt_args as typed.
+  _arguments -0 -C -s -S \
     '(- *)'{-h,--help}'[print help and exit]' \
     '(--empty-trash --seance -s --unbury -u -i --inspect *)--empty-trash[permanently empty the trash]' \
     '(--empty-trash --seance -s --unbury -u -i --inspect *)'{-s,--seance}'[list files trashed from cwd]' \
