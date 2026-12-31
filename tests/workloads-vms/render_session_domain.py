@@ -1,3 +1,9 @@
+# Copyright (c) 2026 Bad3r
+"""Print the libvirt domain of a session guest that boots a kernel and an initrd.
+
+Usage: render_session_domain.py NAME MAC CMDLINE KERNEL INITRD QEMU LOG
+"""
+
 import sys
 import xml.etree.ElementTree as ET
 
