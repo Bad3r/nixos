@@ -1043,14 +1043,16 @@ in
               # Offline print mode, signed out: the unpatched binary reaches the updater (which skips a
               # read-only store directory) and fails to flush Clearcut telemetry at exit; the patched
               # ELF does neither; wrappedDefault (autoUpdate = "upstream") keeps auto-update disabled
-              # via the preserved upstream wrapper.
+              # via the preserved upstream wrapper. Each run lasts until its timeout, so they run
+              # side by side, each with its own home and log.
               run_print() {
                 mkdir -p "$TMPDIR/home-$2"
                 HOME="$TMPDIR/home-$2" timeout 25 "$1" -p hi --log-file "$TMPDIR/$2.log" </dev/null >/dev/null 2>&1 || true
               }
-              run_print "$unpatched_elf" unpatched
-              run_print "$patched_elf" patched
-              run_print ${wrappedDefault}/bin/agy wrapped-default
+              run_print "$unpatched_elf" unpatched &
+              run_print "$patched_elf" patched &
+              run_print ${wrappedDefault}/bin/agy wrapped-default &
+              wait
               grep -q -E 'Spawned background update process|is not fully accessible.*skipping update' "$TMPDIR/unpatched.log" \
                 || fail "unpatched: updater not reached (test is blind)"
               grep -q 'telemetry client' "$TMPDIR/unpatched.log" || fail "unpatched: no telemetry flush (test is blind)"
