@@ -1094,6 +1094,51 @@ git commit -qm "add submodule"
 run_hook
 expect_finding "merge credential, submodule"
 
+echo "hook-gitleaks-guards: a credential added in a merge of three branches is reported"
+new_repo "$work/octopus-leak"
+cd "$work/octopus-leak"
+for side in one two; do
+	git switch -qc "$side" main
+	echo "$side" >"$side.txt"
+	git add -A
+	git commit -qm "$side"
+done
+git switch -q main
+echo main >file.txt
+git commit -qam main
+echo untracked >new.txt
+echo changed >file.txt
+git stash -qu
+run_hook
+[ "$rc" -eq 0 ] || fail "stash with untracked files: expected exit 0, got $rc"
+octopus_base=$(git rev-parse HEAD)
+git merge -q --no-commit one two >/dev/null 2>&1
+printf '%s_%s\n' "$pat_prefix" "$pat_body" >file.txt
+git commit -qam "merge both"
+[ "$(git rev-list --count --min-parents=3 HEAD)" -eq 1 ] || fail "octopus merge: no such merge in the fixture"
+run_hook
+expect_finding "octopus merge, full history"
+run_hook_range "$octopus_base" "$(git rev-parse HEAD)"
+expect_finding "octopus merge, pushed range"
+new_repo "$work/octopus-super"
+cd "$work/octopus-super"
+git -c protocol.file.allow=always submodule add -q "file://$work/octopus-leak" secrets
+git commit -qm "add submodule"
+run_hook
+expect_finding "octopus merge, submodule"
+
+echo "hook-gitleaks-guards: a history with a missing object is refused"
+new_repo "$work/missing-object"
+cd "$work/missing-object"
+echo lost >lost.txt
+git add -A
+git commit -qm "add a file"
+lost=$(git rev-parse HEAD:lost.txt)
+rm -f ".git/objects/${lost:0:2}/${lost:2}"
+run_hook
+[ "$rc" -eq 1 ] || fail "missing object: expected exit 1, got $rc"
+printf '%s' "$hook_out" | grep -q 'git could not read all of the history of \.;' || fail "missing object: no line about the history"
+
 # A driver that fails makes git log stop, and gitleaks reports what it read
 # until then as clean.
 echo "hook-gitleaks-guards: a configured diff driver is not run"
