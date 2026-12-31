@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # default.nix sets runtime_shell.
 # shellcheck disable=SC2154
-# Initial query and search directory (optional arguments)
+# Initial query and search path, a file or a directory (optional arguments)
 INITIAL_QUERY="${1:-}"
 SEARCH_DIR="${2:-.}"
 # Keep a leading dash or plus from being read as an option or a command by

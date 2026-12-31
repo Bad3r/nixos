@@ -294,6 +294,10 @@ while [[ $# -gt 0 ]]; do
 			echo "rip: --graveyard= requires a non-empty argument" >&2
 			exit 1
 		fi
+		# The shell expands ~ only at the start of a word.
+		if [[ "$graveyard_val" == \~ || "$graveyard_val" == \~/* ]]; then
+			graveyard_val="$HOME${graveyard_val#\~}"
+		fi
 		TRASH_DIR_ARGS=(--trash-dir "$graveyard_val")
 		shift
 		;;
