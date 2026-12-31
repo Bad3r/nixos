@@ -1,24 +1,29 @@
+# shellcheck shell=bash
+# gitleaks.nix sets is_binary_script and managed_configs.
+# shellcheck disable=SC2154
 set -euo pipefail
 
 changed=0
 case "$#:$*" in
-  0:) ;;
-  1:--changed) changed=1 ;;
-  *) echo "usage: hook-gitleaks [--changed]" >&2; exit 2 ;;
+0:) ;;
+1:--changed) changed=1 ;;
+*)
+	echo "usage: hook-gitleaks [--changed]" >&2; exit 2
+	;;
 esac
 
 root=$(
-  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
-    GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
-    GIT_INDEX_FILE
-  git rev-parse --show-toplevel
+	unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
+		GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+		GIT_INDEX_FILE
+	git rev-parse --show-toplevel
 )
 cd "$root"
 
 is_binary() {
-  local classification
-  classification=$(python3 "$is_binary_script" "$1") || exit 1
-  [ "$classification" = binary ]
+	local classification
+	classification=$(python3 "$is_binary_script" "$1") || exit 1
+	[ "$classification" = binary ]
 }
 
 # --ignore-gitleaks-allow: without it a trailing `gitleaks:allow`
@@ -43,10 +48,10 @@ common=(--no-banner --redact --ignore-gitleaks-allow)
 # must reach neither the superproject pass nor any gitlink pass
 # outside private_config_gitlinks.
 for config_file in "${managed_configs[@]}"; do
-  if [ ! -f "$config_file" ]; then
-    echo "hook-gitleaks: $config_file is missing, so the ruleset gitleaks-allowlist-scope pins is not in effect and gitleaks would fall back to its built-in defaults and to per-source config discovery; restore it from git instead of scanning unreviewed" >&2
-    exit 1
-  fi
+	if [ ! -f "$config_file" ]; then
+		echo "hook-gitleaks: $config_file is missing, so the ruleset gitleaks-allowlist-scope pins is not in effect and gitleaks would fall back to its built-in defaults and to per-source config discovery; restore it from git instead of scanning unreviewed" >&2
+		exit 1
+	fi
 done
 
 # Derived from each repository's index rather than naming secrets/.
@@ -57,57 +62,57 @@ done
 tab=$'\t'
 submodules=()
 git_in_repo() {
-  local repo=$1
-  shift
-  (
-    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
-      GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
-      GIT_INDEX_FILE
-    git -C "$repo" "$@"
-  )
+	local repo=$1
+	shift
+	(
+		unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
+			GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+			GIT_INDEX_FILE
+		git -C "$repo" "$@"
+	)
 }
 append_submodules() {
-  local repo=$1
-  local prefix=$2
-  local entry path full_path last_index
-  local -a index_entries=()
+	local repo=$1
+	local prefix=$2
+	local entry path full_path last_index
+	local -a index_entries=()
 
-  # Validate the read whose output is consumed, not a separate
-  # probe: the exit status of the process substitution is invisible
-  # to set -e and mapfile succeeds on empty input, so a failure of
-  # this invocation would leave the repository's gitlinks empty and
-  # the run would report every repository below it clean without
-  # scanning or warning about any of them. An index entry always
-  # begins with a six-digit mode, so the sentinel cannot collide.
-  mapfile -d "" -t index_entries < <(
-    git_in_repo "$repo" ls-files -s -z && printf 'ok\0'
-  )
-  if [ "${#index_entries[@]}" -eq 0 ]; then
-    echo "hook-gitleaks: cannot read the index of $repo; refusing to scan, since an unreadable index leaves its gitlinks unenumerated and every repository below it unscanned" >&2
-    exit 1
-  fi
-  last_index=$((${#index_entries[@]} - 1))
-  if [ "${index_entries[$last_index]}" != "ok" ]; then
-    echo "hook-gitleaks: cannot read the index of $repo; refusing to scan, since an unreadable index leaves its gitlinks unenumerated and every repository below it unscanned" >&2
-    exit 1
-  fi
-  unset "index_entries[$last_index]"
-  for entry in "${index_entries[@]}"; do
-    case "$entry" in
-      "160000 "*)
-        path="${entry#*"$tab"}"
-        if [ -n "$prefix" ]; then
-          full_path="$prefix/$path"
-        else
-          full_path="$path"
-        fi
-        submodules+=("$full_path")
-        if [ -e "$full_path/.git" ]; then
-          append_submodules "$full_path" "$full_path"
-        fi
-        ;;
-    esac
-  done
+	# Validate the read whose output is consumed, not a separate
+	# probe: the exit status of the process substitution is invisible
+	# to set -e and mapfile succeeds on empty input, so a failure of
+	# this invocation would leave the repository's gitlinks empty and
+	# the run would report every repository below it clean without
+	# scanning or warning about any of them. An index entry always
+	# begins with a six-digit mode, so the sentinel cannot collide.
+	mapfile -d "" -t index_entries < <(
+		git_in_repo "$repo" ls-files -s -z && printf 'ok\0'
+	)
+	if [ "${#index_entries[@]}" -eq 0 ]; then
+		echo "hook-gitleaks: cannot read the index of $repo; refusing to scan, since an unreadable index leaves its gitlinks unenumerated and every repository below it unscanned" >&2
+		exit 1
+	fi
+	last_index=$((${#index_entries[@]} - 1))
+	if [ "${index_entries[$last_index]}" != "ok" ]; then
+		echo "hook-gitleaks: cannot read the index of $repo; refusing to scan, since an unreadable index leaves its gitlinks unenumerated and every repository below it unscanned" >&2
+		exit 1
+	fi
+	unset "index_entries[$last_index]"
+	for entry in "${index_entries[@]}"; do
+		case "$entry" in
+		"160000 "*)
+			path="${entry#*"$tab"}"
+			if [ -n "$prefix" ]; then
+				full_path="$prefix/$path"
+			else
+				full_path="$path"
+			fi
+			submodules+=("$full_path")
+			if [ -e "$full_path/.git" ]; then
+				append_submodules "$full_path" "$full_path"
+			fi
+			;;
+		esac
+	done
 }
 append_submodules . ""
 
@@ -144,15 +149,15 @@ append_submodules . ""
 # stays correct for a path whose content would otherwise be
 # mistaken for an array-index expression.
 if [ "${#submodules[@]}" -gt 0 ]; then
-  declare -A submodule_seen=()
-  deduped_submodules=()
-  for candidate in "${submodules[@]}"; do
-    if [ -z "${submodule_seen[$candidate]+set}" ]; then
-      submodule_seen[$candidate]=1
-      deduped_submodules+=("$candidate")
-    fi
-  done
-  submodules=("${deduped_submodules[@]}")
+	declare -A submodule_seen=()
+	deduped_submodules=()
+	for candidate in "${submodules[@]}"; do
+		if [ -z "${submodule_seen[$candidate]+set}" ]; then
+			submodule_seen[$candidate]=1
+			deduped_submodules+=("$candidate")
+		fi
+	done
+	submodules=("${deduped_submodules[@]}")
 fi
 
 # Only this private gitlink owns the operational note covered by
@@ -184,78 +189,78 @@ status=0
 # repository, and it now also holds secrets/.gitleaks-baseline.json,
 # so a sibling ignore file there is the plausible shape.
 for ignore_file in ".gitleaksignore" "${submodules[@]/%//.gitleaksignore}"; do
-  if [ -e "$ignore_file" ]; then
-    echo "hook-gitleaks: $ignore_file suppresses findings outside the reviewed baselines and cannot be disabled; remove it and record them in .gitleaks/baseline.json or the matching <submodule>/.gitleaks-baseline.json instead" >&2
-    exit 1
-  fi
+	if [ -e "$ignore_file" ]; then
+		echo "hook-gitleaks: $ignore_file suppresses findings outside the reviewed baselines and cannot be disabled; remove it and record them in .gitleaks/baseline.json or the matching <submodule>/.gitleaks-baseline.json instead" >&2
+		exit 1
+	fi
 done
 
-if [ "$changed" -eq 1 ] \
-  && [ -z "${PRE_COMMIT_REMOTE_NAME:-}" ] \
-  && [ -z "${PRE_COMMIT_FROM_REF:-}${PRE_COMMIT_TO_REF:-}" ]; then
-  snapshot=$(mktemp -d)
-  trap 'rm -rf -- "$snapshot"' EXIT
-  scan_changed() {
-    local repo=$1 destination=$2 path mode filemode blob _rest
-    local count=0
-    mkdir -p "$destination"
-    git_in_repo "$repo" diff --cached --name-only --diff-filter=ACMRT -z > "$snapshot/staged"
-    git_in_repo "$repo" diff --name-only --diff-filter=ACMRT -z > "$snapshot/working"
-    git_in_repo "$repo" ls-files --others --exclude-standard -z >> "$snapshot/working"
-    while IFS= read -r -d "" path; do
-      # --literal-pathspecs prevents a leading `:` from reading as
-      # pathspec magic or glob characters from matching another
-      # index entry; cat-file blob avoids `git show ":$path"`
-      # parsing a leading `[0-3]:` as a merge stage prefix.
-      mode=$(git_in_repo "$repo" --literal-pathspecs ls-files -s -- "$path")
-      filemode=""
-      blob=""
-      if [ -n "$mode" ]; then
-        read -r filemode blob _rest <<< "$mode"
-      fi
-      case "$filemode" in
-        100644|100755)
-          mkdir -p -- "$destination/index/$(dirname -- "$path")"
-          git_in_repo "$repo" cat-file blob "$blob" > "$destination/index/$path"
-          if [ "$repo" = secrets ] && is_binary "$destination/index/$path"; then
-            rm -- "$destination/index/$path"
-            echo "hook-gitleaks: skipping binary file in $repo (index)" >&2
-          else
-            count=$((count + 1))
-          fi
-          ;;
-      esac
-    done < "$snapshot/staged"
-    while IFS= read -r -d "" path; do
-      if [ -f "$repo/$path" ] && [ ! -L "$repo/$path" ]; then
-        if [ "$repo" = secrets ] && is_binary "$repo/$path"; then
-          echo "hook-gitleaks: skipping binary file in $repo (worktree)" >&2
-          continue
-        fi
-        mkdir -p -- "$destination/worktree/$(dirname -- "$path")"
-        cp -- "$repo/$path" "$destination/worktree/$path"
-        count=$((count + 1))
-      fi
-    done < "$snapshot/working"
-    echo "hook-gitleaks: $repo: scanning $count changed file versions (index, worktree and untracked); repository history is NOT scanned" >&2
-  }
+if [ "$changed" -eq 1 ] &&
+	[ -z "${PRE_COMMIT_REMOTE_NAME:-}" ] &&
+	[ -z "${PRE_COMMIT_FROM_REF:-}${PRE_COMMIT_TO_REF:-}" ]; then
+	snapshot=$(mktemp -d)
+	trap 'rm -rf -- "$snapshot"' EXIT
+	scan_changed() {
+		local repo=$1 destination=$2 path mode filemode blob _rest
+		local count=0
+		mkdir -p "$destination"
+		git_in_repo "$repo" diff --cached --name-only --diff-filter=ACMRT -z >"$snapshot/staged"
+		git_in_repo "$repo" diff --name-only --diff-filter=ACMRT -z >"$snapshot/working"
+		git_in_repo "$repo" ls-files --others --exclude-standard -z >>"$snapshot/working"
+		while IFS= read -r -d "" path; do
+			# --literal-pathspecs prevents a leading `:` from reading as
+			# pathspec magic or glob characters from matching another
+			# index entry; cat-file blob avoids `git show ":$path"`
+			# parsing a leading `[0-3]:` as a merge stage prefix.
+			mode=$(git_in_repo "$repo" --literal-pathspecs ls-files -s -- "$path")
+			filemode=""
+			blob=""
+			if [ -n "$mode" ]; then
+				read -r filemode blob _rest <<<"$mode"
+			fi
+			case "$filemode" in
+			100644 | 100755)
+				mkdir -p -- "$destination/index/$(dirname -- "$path")"
+				git_in_repo "$repo" cat-file blob "$blob" >"$destination/index/$path"
+				if [ "$repo" = secrets ] && is_binary "$destination/index/$path"; then
+					rm -- "$destination/index/$path"
+					echo "hook-gitleaks: skipping binary file in $repo (index)" >&2
+				else
+					count=$((count + 1))
+				fi
+				;;
+			esac
+		done <"$snapshot/staged"
+		while IFS= read -r -d "" path; do
+			if [ -f "$repo/$path" ] && [ ! -L "$repo/$path" ]; then
+				if [ "$repo" = secrets ] && is_binary "$repo/$path"; then
+					echo "hook-gitleaks: skipping binary file in $repo (worktree)" >&2
+					continue
+				fi
+				mkdir -p -- "$destination/worktree/$(dirname -- "$path")"
+				cp -- "$repo/$path" "$destination/worktree/$path"
+				count=$((count + 1))
+			fi
+		done <"$snapshot/working"
+		echo "hook-gitleaks: $repo: scanning $count changed file versions (index, worktree and untracked); repository history is NOT scanned" >&2
+	}
 
-  scan_changed . "$snapshot/superproject"
-  gitleaks dir "${common[@]}" --config ".gitleaks/default.toml" "$snapshot/superproject" || status=1
-  for sm in "${submodules[@]}"; do
-    [ -e "$sm/.git" ] || continue
-    submodule_config=".gitleaks/default.toml"
-    for private_gitlink in "${private_config_gitlinks[@]}"; do
-      if [ "$sm" = "$private_gitlink" ]; then
-        submodule_config=".gitleaks/secrets.toml"
-        break
-      fi
-    done
-    scan_changed "$sm" "$snapshot/submodule"
-    gitleaks dir "${common[@]}" --config "$submodule_config" "$snapshot/submodule" || status=1
-    rm -rf -- "$snapshot/submodule"
-  done
-  exit "$status"
+	scan_changed . "$snapshot/superproject"
+	gitleaks dir "${common[@]}" --config ".gitleaks/default.toml" "$snapshot/superproject" || status=1
+	for sm in "${submodules[@]}"; do
+		[ -e "$sm/.git" ] || continue
+		submodule_config=".gitleaks/default.toml"
+		for private_gitlink in "${private_config_gitlinks[@]}"; do
+			if [ "$sm" = "$private_gitlink" ]; then
+				submodule_config=".gitleaks/secrets.toml"
+				break
+			fi
+		done
+		scan_changed "$sm" "$snapshot/submodule"
+		gitleaks dir "${common[@]}" --config "$submodule_config" "$snapshot/submodule" || status=1
+		rm -rf -- "$snapshot/submodule"
+	done
+	exit "$status"
 fi
 
 # gitleaks git reads whatever the clone has, so a shallow
@@ -298,13 +303,13 @@ fi
 range_from=""
 range_to=""
 if [ -n "${PRE_COMMIT_FROM_REF:-}" ] && [ -n "${PRE_COMMIT_TO_REF:-}" ]; then
-  if resolved_from=$(git_in_repo . rev-parse --verify --quiet "${PRE_COMMIT_FROM_REF}^{commit}") \
-    && resolved_to=$(git_in_repo . rev-parse --verify --quiet "${PRE_COMMIT_TO_REF}^{commit}"); then
-    range_from="$resolved_from"
-    range_to="$resolved_to"
-  else
-    echo "hook-gitleaks: PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF do not both name commits in this repository; scanning the full history rather than a range that resolves to nothing" >&2
-  fi
+	if resolved_from=$(git_in_repo . rev-parse --verify --quiet "${PRE_COMMIT_FROM_REF}^{commit}") &&
+		resolved_to=$(git_in_repo . rev-parse --verify --quiet "${PRE_COMMIT_TO_REF}^{commit}"); then
+		range_from="$resolved_from"
+		range_to="$resolved_to"
+	else
+		echo "hook-gitleaks: PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF do not both name commits in this repository; scanning the full history rather than a range that resolves to nothing" >&2
+	fi
 fi
 
 # The push destination from pre-commit's run.py: a remote name, or
@@ -316,9 +321,9 @@ fi
 # found".
 remotes_arg="--remotes"
 case "${PRE_COMMIT_REMOTE_NAME:-}" in
-  "") ;;
-  *[[:space:]]*) remotes_arg="" ;;
-  *) remotes_arg="--remotes=${PRE_COMMIT_REMOTE_NAME}" ;;
+"") ;;
+*[[:space:]]*) remotes_arg="" ;;
+*) remotes_arg="--remotes=${PRE_COMMIT_REMOTE_NAME}" ;;
 esac
 
 # $range_from..$range_to bounds the first pushed ref only:
@@ -331,18 +336,18 @@ esac
 push_scope=""
 range_commits=()
 if [ -n "$range_to" ]; then
-  push_scope="$range_to --branches --tags --not $range_from${remotes_arg:+ $remotes_arg}"
-  range_commits_raw=$(git_in_repo . rev-list "$range_to" --branches --tags --not "$range_from" ${remotes_arg:+"$remotes_arg"})
-  if [ -n "$range_commits_raw" ]; then
-    mapfile -t range_commits <<<"$range_commits_raw"
-  fi
+	push_scope="$range_to --branches --tags --not $range_from${remotes_arg:+ $remotes_arg}"
+	range_commits_raw=$(git_in_repo . rev-list "$range_to" --branches --tags --not "$range_from" ${remotes_arg:+"$remotes_arg"})
+	if [ -n "$range_commits_raw" ]; then
+		mapfile -t range_commits <<<"$range_commits_raw"
+	fi
 fi
 
 super_commits=$(git_in_repo . rev-list --all --count)
 super_shallow=$(git_in_repo . rev-parse --is-shallow-repository)
 if [ "$super_commits" -eq 0 ] || [ "$super_shallow" != "false" ]; then
-  echo "hook-gitleaks: superproject pass would read an incomplete history (commits=$super_commits, shallow=$super_shallow); refusing to report the repository clean (run 'git fetch --unshallow' locally, or set fetch-depth: 0 on the checkout step in CI)" >&2
-  exit 1
+	echo "hook-gitleaks: superproject pass would read an incomplete history (commits=$super_commits, shallow=$super_shallow); refusing to report the repository clean (run 'git fetch --unshallow' locally, or set fetch-depth: 0 on the checkout step in CI)" >&2
+	exit 1
 fi
 
 # One baseline per pass, because fingerprints carry the shas of the
@@ -384,19 +389,19 @@ fi
 # ahead of a refusal saying the pass never ran at all.
 git_args=("${common[@]}" --config ".gitleaks/default.toml")
 if [ -n "$range_to" ]; then
-  # --full-history spelled out: supplying --log-opts replaces
-  # gitleaks' whole default argument list, `--full-history --all`
-  # included, rather than appending to it.
-  # Announced for the reason the baseline announcements below are:
-  # a scoped pass prints the same "no leaks found" as one that read
-  # every commit, and here that verdict covers only what this push
-  # adds.
-  git_args+=(--log-opts "--full-history $push_scope")
-  echo "hook-gitleaks: superproject pass scoped to --full-history $push_scope, the commits this push can publish; the full history is swept by check.yml's format-and-gitleaks" >&2
+	# --full-history spelled out: supplying --log-opts replaces
+	# gitleaks' whole default argument list, `--full-history --all`
+	# included, rather than appending to it.
+	# Announced for the reason the baseline announcements below are:
+	# a scoped pass prints the same "no leaks found" as one that read
+	# every commit, and here that verdict covers only what this push
+	# adds.
+	git_args+=(--log-opts "--full-history $push_scope")
+	echo "hook-gitleaks: superproject pass scoped to --full-history $push_scope, the commits this push can publish; the full history is swept by check.yml's format-and-gitleaks" >&2
 fi
 if [ -f ".gitleaks/baseline.json" ]; then
-  git_args+=(--baseline-path ".gitleaks/baseline.json")
-  echo "hook-gitleaks: superproject pass filtered by .gitleaks/baseline.json" >&2
+	git_args+=(--baseline-path ".gitleaks/baseline.json")
+	echo "hook-gitleaks: superproject pass filtered by .gitleaks/baseline.json" >&2
 fi
 
 # History pass: catches a credential that was committed and later
@@ -406,10 +411,10 @@ fi
 # GIT_DIR pointed at another repository would otherwise make this
 # pass scan the wrong history.
 (
-  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
-    GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
-    GIT_INDEX_FILE
-  gitleaks git "${git_args[@]}" .
+	unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
+		GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+		GIT_INDEX_FILE
+	gitleaks git "${git_args[@]}" .
 ) || status=1
 
 # Submodule history: the superproject pass sees only the gitlink, so
@@ -423,174 +428,174 @@ fi
 # because the submodule may not be checked out; .git is a file there,
 # not a directory, so -e not -d.
 for sm in "${submodules[@]}"; do
-submodule_config=".gitleaks/default.toml"
-for private_gitlink in "${private_config_gitlinks[@]}"; do
-  if [ "$sm" = "$private_gitlink" ]; then
-    submodule_config=".gitleaks/secrets.toml"
-    break
-  fi
-done
-sub_args=("${common[@]}" --config "$submodule_config")
+	submodule_config=".gitleaks/default.toml"
+	for private_gitlink in "${private_config_gitlinks[@]}"; do
+		if [ "$sm" = "$private_gitlink" ]; then
+			submodule_config=".gitleaks/secrets.toml"
+			break
+		fi
+	done
+	sub_args=("${common[@]}" --config "$submodule_config")
 
-# What a superproject push publishes for a gitlink is the history
-# its pointer newly reaches, so the range is read out of the pushed
-# trees rather than carried over from the superproject's own shas,
-# which name nothing in the submodule. An unmoved pointer
-# publishes nothing and skips the pass entirely, which is where the
-# 8.8s this repository spent re-reading secrets/ on every push goes.
-# rev-parse resolves <tree-ish>:<path> to the commit id a gitlink
-# entry records; it fails on a path the pushed tip does not carry
-# and on a nested gitlink, whose entry lives in its parent's tree
-# rather than the superproject's, and either falls back to the full
-# history rather than to a skip.
-sub_log_opts=""
-sub_range_commits=()
-sub_unmoved=""
-if [ -n "$range_to" ]; then
-  if link_new=$(git_in_repo . rev-parse --verify --quiet "$range_to:$sm"); then
-    link_old=$(git_in_repo . rev-parse --verify --quiet "$range_from:$sm" || true)
-    # Every gitlink value a published commit records, not the two
-    # endpoints: a bump reverted, rebased or merged away inside one
-    # push is no ancestor of $link_new, so $link_old..$link_new
-    # never walks it, and a revert to $link_old reads as unmoved.
-    link_values=()
-    declare -A link_seen=()
-    for range_commit in "${range_commits[@]}"; do
-      if link_at=$(git_in_repo . rev-parse --verify --quiet "$range_commit:$sm") \
-        && [ "$link_at" != "$link_old" ] \
-        && [ -z "${link_seen[$link_at]+set}" ]; then
-        link_seen[$link_at]=1
-        link_values+=("$link_at")
-      fi
-    done
-    if [ "${#link_values[@]}" -eq 0 ]; then
-      sub_unmoved=1
-    elif [ -n "$link_old" ]; then
-      sub_log_opts="--full-history ${link_values[*]} --not $link_old"
-      sub_range_commits=("$link_old" "${link_values[@]}")
-    else
-      sub_log_opts="--full-history ${link_values[*]}"
-      sub_range_commits=("${link_values[@]}")
-    fi
-  else
-    echo "hook-gitleaks: $range_to records no gitlink at $sm, so this push's range for it is unknown; scanning its full history instead" >&2
-  fi
-fi
-if [ -n "$sub_unmoved" ]; then
-  # Said rather than skipped quietly, for the reason the absent
-  # checkout below is warned about: the pass produced no verdict,
-  # and the push that does move this pointer is what scans the
-  # history in between. CI is no backstop here, since format-and-gitleaks
-  # never checks a gitlink out.
-  echo "hook-gitleaks: $sm/ keeps gitlink $link_new across this push, so this push publishes no history for it and it was NOT scanned" >&2
-  continue
-fi
-if [ -e "$sm/.git" ]; then
-  # git exports GIT_DIR to its hooks and gitleaks shells out to git,
-  # so an inherited GIT_DIR overrides the path argument and silently
-  # rescans the superproject instead. Caught by pre-push: with
-  # GIT_DIR set to this linked worktree's git dir the pass reported
-  # 2971 superproject commits rather than the submodule's 51. The
-  # other five redirect git the same way and fail differently rather
-  # than not at all: GIT_COMMON_DIR or GIT_OBJECT_DIRECTORY alone
-  # yields 0 commits scanned and "no leaks found", a pass that
-  # reports success without reading anything.
-  (
-    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
-      GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
-      GIT_INDEX_FILE
-    # Assert the pass reads the submodule's history rather than
-    # trusting the enumeration above to be complete: any redirect it
-    # misses, and an initialised-but-empty submodule, both end in
-    # "0 commits scanned" and exit 0. Since format-and-gitleaks made this
-    # hook the only credential gate on the merge path, that would be
-    # a green check over an unscanned repository. Shallow too, and
-    # not because a count of zero implies it: clone
-    # --shallow-submodules, and submodule.secrets.shallow in
-    # .gitmodules or local config, each leave a one-commit clone
-    # that satisfies any lower bound while hiding the other fifty.
-    sub_commits=$(git -C "$sm" rev-list --all --count)
-    sub_shallow=$(git -C "$sm" rev-parse --is-shallow-repository)
-    if [ "$sub_commits" -eq 0 ] || [ "$sub_shallow" != "false" ]; then
-      echo "hook-gitleaks: submodule pass would read an incomplete history (commits=$sub_commits, shallow=$sub_shallow); refusing to report $sm/ clean (run 'git submodule update --init $sm', and 'git -C $sm fetch --unshallow' if it was cloned shallow)" >&2
-      exit 1
-    fi
-    # The range's endpoints come from the superproject's trees, so
-    # a clone that never fetched one of them leaves git log exiting
-    # non-zero inside gitleaks, which logs the failure and still
-    # prints "no leaks found" and exits 0: verified on 8.30.1
-    # against an unresolvable range. Falling back to the full
-    # history keeps that from becoming the pass's verdict.
-    for sub_range_commit in ${sub_range_commits[@]+"${sub_range_commits[@]}"}; do
-      if ! git -C "$sm" rev-parse --verify --quiet "$sub_range_commit^{commit}" >/dev/null; then
-        echo "hook-gitleaks: $sm/ has no commit $sub_range_commit, which the pushed range records for it; scanning its full history instead (run 'git -C $sm fetch')" >&2
-        sub_log_opts=""
-        break
-      fi
-    done
-    if [ -n "$sub_log_opts" ]; then
-      snapshot=$(mktemp -d)
-      trap 'rm -rf -- "$snapshot"' EXIT
-      mkdir -p "$snapshot/files"
-      read -r -a revisions <<< "$sub_log_opts"
-      git -C "$sm" rev-list "${revisions[@]}" > "$snapshot/commits" || exit 1
-      declare -A seen_blobs=()
-      count=0
-      while IFS= read -r commit; do
-        git -C "$sm" diff-tree --root -m --no-commit-id --raw --no-abbrev \
-          --no-textconv --no-ext-diff --no-renames -r -z "$commit" > "$snapshot/paths" || exit 1
-        while IFS= read -r -d "" entry <&3; do
-          IFS= read -r -d "" path <&3 || exit 1
-          read -r _oldmode mode _oldblob blob _change <<< "${entry#:}"
-          case "$mode" in 100644|100755) ;; *) continue ;; esac
-          key="$blob:$path"
-          [ -z "${seen_blobs[$key]+set}" ] || continue
-          seen_blobs[$key]=1
-          parent="${path%/*}"
-          [ "$parent" != "$path" ] || parent=.
-          mkdir -p -- "$snapshot/files/$commit/$parent" || exit 1
-          git -C "$sm" cat-file blob "$blob" > "$snapshot/files/$commit/$path" || exit 1
-          if [ "$sm" = secrets ] && is_binary "$snapshot/files/$commit/$path"; then
-            rm -- "$snapshot/files/$commit/$path" || exit 1
-            echo "hook-gitleaks: skipping binary blob in $sm" >&2
-            continue
-          fi
-          count=$((count + 1))
-        done 3< "$snapshot/paths"
-      done < "$snapshot/commits"
-      echo "hook-gitleaks: submodule pass scoped to $sub_log_opts; scanning $count unique changed file versions in $sm without patches" >&2
-      gitleaks dir "${sub_args[@]}" "$snapshot/files"
-      exit "$?"
-    fi
-    sub_args+=(--log-opts "--full-history --all --no-text --no-textconv --no-ext-diff")
-    # Built after the history guard above rather than before it, for
-    # the reason the superproject's announcement moved below its own
-    # guards: a shallow gitlink can still carry a committed
-    # .gitleaks-baseline.json, so announcing first would claim a
-    # filtered scan ran ahead of a refusal saying the pass never ran
-    # at all.
-    if [ -f "$sm/.gitleaks-baseline.json" ]; then
-      sub_args+=(--baseline-path "$sm/.gitleaks-baseline.json")
-      echo "hook-gitleaks: submodule pass filtered by $sm/.gitleaks-baseline.json, reviewed only in that gitlink's own repository" >&2
-    fi
-    # ./ rather than a bare "$sm": every earlier use of $sm is
-    # either git -C's argument, which binds unconditionally, or
-    # string concatenation, but this is a bare positional, so a
-    # gitlink named e.g. "-v" would parse as a flag, leave the
-    # command with no source, and silently rescan the superproject
-    # this pass already covers instead of $sm.
-    gitleaks git "${sub_args[@]}" "./$sm"
-  ) || status=1
-else
-  # Say so rather than let a partial run read as full coverage: the
-  # index records a gitlink at secrets/, so an absent checkout means
-  # its history was not scanned, not that it is clean. Warned and not
-  # refused because this is the state in CI, where format-and-gitleaks
-  # never checks the submodule out, and in every fresh
-  # `git worktree add` tree, which this repo's workflow requires per
-  # change.
-  echo "hook-gitleaks: $sm/ is not checked out; its history was NOT scanned and this run covers the superproject only (run 'git submodule update --init $sm' to cover it)" >&2
-fi
+	# What a superproject push publishes for a gitlink is the history
+	# its pointer newly reaches, so the range is read out of the pushed
+	# trees rather than carried over from the superproject's own shas,
+	# which name nothing in the submodule. An unmoved pointer
+	# publishes nothing and skips the pass entirely, which is where the
+	# 8.8s this repository spent re-reading secrets/ on every push goes.
+	# rev-parse resolves <tree-ish>:<path> to the commit id a gitlink
+	# entry records; it fails on a path the pushed tip does not carry
+	# and on a nested gitlink, whose entry lives in its parent's tree
+	# rather than the superproject's, and either falls back to the full
+	# history rather than to a skip.
+	sub_log_opts=""
+	sub_range_commits=()
+	sub_unmoved=""
+	if [ -n "$range_to" ]; then
+		if link_new=$(git_in_repo . rev-parse --verify --quiet "$range_to:$sm"); then
+			link_old=$(git_in_repo . rev-parse --verify --quiet "$range_from:$sm" || true)
+			# Every gitlink value a published commit records, not the two
+			# endpoints: a bump reverted, rebased or merged away inside one
+			# push is no ancestor of $link_new, so $link_old..$link_new
+			# never walks it, and a revert to $link_old reads as unmoved.
+			link_values=()
+			declare -A link_seen=()
+			for range_commit in "${range_commits[@]}"; do
+				if link_at=$(git_in_repo . rev-parse --verify --quiet "$range_commit:$sm") &&
+					[ "$link_at" != "$link_old" ] &&
+					[ -z "${link_seen[$link_at]+set}" ]; then
+					link_seen[$link_at]=1
+					link_values+=("$link_at")
+				fi
+			done
+			if [ "${#link_values[@]}" -eq 0 ]; then
+				sub_unmoved=1
+			elif [ -n "$link_old" ]; then
+				sub_log_opts="--full-history ${link_values[*]} --not $link_old"
+				sub_range_commits=("$link_old" "${link_values[@]}")
+			else
+				sub_log_opts="--full-history ${link_values[*]}"
+				sub_range_commits=("${link_values[@]}")
+			fi
+		else
+			echo "hook-gitleaks: $range_to records no gitlink at $sm, so this push's range for it is unknown; scanning its full history instead" >&2
+		fi
+	fi
+	if [ -n "$sub_unmoved" ]; then
+		# Said rather than skipped quietly, for the reason the absent
+		# checkout below is warned about: the pass produced no verdict,
+		# and the push that does move this pointer is what scans the
+		# history in between. CI is no backstop here, since format-and-gitleaks
+		# never checks a gitlink out.
+		echo "hook-gitleaks: $sm/ keeps gitlink $link_new across this push, so this push publishes no history for it and it was NOT scanned" >&2
+		continue
+	fi
+	if [ -e "$sm/.git" ]; then
+		# git exports GIT_DIR to its hooks and gitleaks shells out to git,
+		# so an inherited GIT_DIR overrides the path argument and silently
+		# rescans the superproject instead. Caught by pre-push: with
+		# GIT_DIR set to this linked worktree's git dir the pass reported
+		# 2971 superproject commits rather than the submodule's 51. The
+		# other five redirect git the same way and fail differently rather
+		# than not at all: GIT_COMMON_DIR or GIT_OBJECT_DIRECTORY alone
+		# yields 0 commits scanned and "no leaks found", a pass that
+		# reports success without reading anything.
+		(
+			unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR \
+				GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+				GIT_INDEX_FILE
+			# Assert the pass reads the submodule's history rather than
+			# trusting the enumeration above to be complete: any redirect it
+			# misses, and an initialised-but-empty submodule, both end in
+			# "0 commits scanned" and exit 0. Since format-and-gitleaks made this
+			# hook the only credential gate on the merge path, that would be
+			# a green check over an unscanned repository. Shallow too, and
+			# not because a count of zero implies it: clone
+			# --shallow-submodules, and submodule.secrets.shallow in
+			# .gitmodules or local config, each leave a one-commit clone
+			# that satisfies any lower bound while hiding the other fifty.
+			sub_commits=$(git -C "$sm" rev-list --all --count)
+			sub_shallow=$(git -C "$sm" rev-parse --is-shallow-repository)
+			if [ "$sub_commits" -eq 0 ] || [ "$sub_shallow" != "false" ]; then
+				echo "hook-gitleaks: submodule pass would read an incomplete history (commits=$sub_commits, shallow=$sub_shallow); refusing to report $sm/ clean (run 'git submodule update --init $sm', and 'git -C $sm fetch --unshallow' if it was cloned shallow)" >&2
+				exit 1
+			fi
+			# The range's endpoints come from the superproject's trees, so
+			# a clone that never fetched one of them leaves git log exiting
+			# non-zero inside gitleaks, which logs the failure and still
+			# prints "no leaks found" and exits 0: verified on 8.30.1
+			# against an unresolvable range. Falling back to the full
+			# history keeps that from becoming the pass's verdict.
+			for sub_range_commit in ${sub_range_commits[@]+"${sub_range_commits[@]}"}; do
+				if ! git -C "$sm" rev-parse --verify --quiet "$sub_range_commit^{commit}" >/dev/null; then
+					echo "hook-gitleaks: $sm/ has no commit $sub_range_commit, which the pushed range records for it; scanning its full history instead (run 'git -C $sm fetch')" >&2
+					sub_log_opts=""
+					break
+				fi
+			done
+			if [ -n "$sub_log_opts" ]; then
+				snapshot=$(mktemp -d)
+				trap 'rm -rf -- "$snapshot"' EXIT
+				mkdir -p "$snapshot/files"
+				read -r -a revisions <<<"$sub_log_opts"
+				git -C "$sm" rev-list "${revisions[@]}" >"$snapshot/commits" || exit 1
+				declare -A seen_blobs=()
+				count=0
+				while IFS= read -r commit; do
+					git -C "$sm" diff-tree --root -m --no-commit-id --raw --no-abbrev \
+						--no-textconv --no-ext-diff --no-renames -r -z "$commit" >"$snapshot/paths" || exit 1
+					while IFS= read -r -d "" entry <&3; do
+						IFS= read -r -d "" path <&3 || exit 1
+						read -r _oldmode mode _oldblob blob _change <<<"${entry#:}"
+						case "$mode" in 100644 | 100755) ;; *) continue ;; esac
+						key="$blob:$path"
+						[ -z "${seen_blobs[$key]+set}" ] || continue
+						seen_blobs[$key]=1
+						parent="${path%/*}"
+						[ "$parent" != "$path" ] || parent=.
+						mkdir -p -- "$snapshot/files/$commit/$parent" || exit 1
+						git -C "$sm" cat-file blob "$blob" >"$snapshot/files/$commit/$path" || exit 1
+						if [ "$sm" = secrets ] && is_binary "$snapshot/files/$commit/$path"; then
+							rm -- "$snapshot/files/$commit/$path" || exit 1
+							echo "hook-gitleaks: skipping binary blob in $sm" >&2
+							continue
+						fi
+						count=$((count + 1))
+					done 3<"$snapshot/paths"
+				done <"$snapshot/commits"
+				echo "hook-gitleaks: submodule pass scoped to $sub_log_opts; scanning $count unique changed file versions in $sm without patches" >&2
+				gitleaks dir "${sub_args[@]}" "$snapshot/files"
+				exit "$?"
+			fi
+			sub_args+=(--log-opts "--full-history --all --no-text --no-textconv --no-ext-diff")
+			# Built after the history guard above rather than before it, for
+			# the reason the superproject's announcement moved below its own
+			# guards: a shallow gitlink can still carry a committed
+			# .gitleaks-baseline.json, so announcing first would claim a
+			# filtered scan ran ahead of a refusal saying the pass never ran
+			# at all.
+			if [ -f "$sm/.gitleaks-baseline.json" ]; then
+				sub_args+=(--baseline-path "$sm/.gitleaks-baseline.json")
+				echo "hook-gitleaks: submodule pass filtered by $sm/.gitleaks-baseline.json, reviewed only in that gitlink's own repository" >&2
+			fi
+			# ./ rather than a bare "$sm": every earlier use of $sm is
+			# either git -C's argument, which binds unconditionally, or
+			# string concatenation, but this is a bare positional, so a
+			# gitlink named e.g. "-v" would parse as a flag, leave the
+			# command with no source, and silently rescan the superproject
+			# this pass already covers instead of $sm.
+			gitleaks git "${sub_args[@]}" "./$sm"
+		) || status=1
+	else
+		# Say so rather than let a partial run read as full coverage: the
+		# index records a gitlink at secrets/, so an absent checkout means
+		# its history was not scanned, not that it is clean. Warned and not
+		# refused because this is the state in CI, where format-and-gitleaks
+		# never checks the submodule out, and in every fresh
+		# `git worktree add` tree, which this repo's workflow requires per
+		# change.
+		echo "hook-gitleaks: $sm/ is not checked out; its history was NOT scanned and this run covers the superproject only (run 'git submodule update --init $sm' to cover it)" >&2
+	fi
 done
 
 exit "$status"
