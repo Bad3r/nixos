@@ -179,11 +179,14 @@ in
                 nativeBuildInputs = [ pkgs.jq ];
               }
               ''
+                hook=${lib.getExe (hook.package pkgs)}
+                cases=${cases}
+
                 set -euo pipefail
                 fail=0
                 for expect in deny ask allow abstain; do
                   while IFS= read -r case; do
-                    ${lib.getExe (hook.package pkgs)} <<<"$case" >hook-out
+                    "$hook" <<<"$case" >hook-out
                     if jq -e 'type == "object" and has("toolCall")' <<<"$case" >/dev/null 2>&1; then
                       # Only zero-byte stdout is known to defer to agy's own permissions.
                       if [ ! -s hook-out ]; then
@@ -203,7 +206,7 @@ in
                       echo "expected $expect, got $got: $case" >&2
                       fail=1
                     fi
-                  done < <(jq -r ".$expect // [] | .[] | if type == \"string\" then . else tojson end" ${cases})
+                  done < <(jq -r ".$expect // [] | .[] | if type == \"string\" then . else tojson end" "$cases")
                 done
                 [ "$fail" -eq 0 ]
                 touch "$out"

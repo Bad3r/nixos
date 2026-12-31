@@ -242,19 +242,9 @@ in
               nativeBuildInputs = [ pkgs.jq ];
             }
             ''
-              expect() {
-                local got
-                got=$(jq -r -f ${codexNotify.filter} <<<"$1")
-                if [ "$got" != "$2" ]; then
-                  printf 'FAIL: %s\nexpected: %s\ngot: %s\n' "$1" "$2" "$got" >&2
-                  exit 1
-                fi
-              }
-              grep -qF ${lib.escapeShellArg codexNotify.titlePrefix} ${codexPkg.src}/codex-rs/tui/src/app/thread_title.rs || {
-                echo "FAIL: codex ${codexPkg.version} thread_title.rs lacks the notify filter's title prefix" >&2
-                exit 1
-              }
-              expect ${
+              filter=${codexNotify.filter}
+              title_prefix=${lib.escapeShellArg codexNotify.titlePrefix}
+              title_request=${
                 lib.escapeShellArg (
                   builtins.toJSON {
                     type = "agent-turn-complete";
@@ -262,7 +252,23 @@ in
                     last-assistant-message = "Fix CI";
                   }
                 )
-              } ""
+              }
+              codex_src=${codexPkg.src}
+              codex_version=${codexPkg.version}
+
+              expect() {
+                local got
+                got=$(jq -r -f "$filter" <<<"$1")
+                if [ "$got" != "$2" ]; then
+                  printf 'FAIL: %s\nexpected: %s\ngot: %s\n' "$1" "$2" "$got" >&2
+                  exit 1
+                fi
+              }
+              grep -qF "$title_prefix" "$codex_src"/codex-rs/tui/src/app/thread_title.rs || {
+                echo "FAIL: codex $codex_version thread_title.rs lacks the notify filter's title prefix" >&2
+                exit 1
+              }
+              expect "$title_request" ""
               expect '{"type":"agent-turn-complete","last-assistant-message":"a < b & c","cwd":"/w/<x>&y/"}' \
                 "summary='Codex · <x>&y' body='a &lt; b &amp; c'"
               expect '{"type":"agent-turn-complete","last-assistant-message":" \n","cwd":"/w/r"}' "summary='Codex · r' body='Turn complete'"
@@ -284,11 +290,14 @@ in
               ];
             }
             ''
+              bash_wrapper=${lib.getExe execPolicy.codexBashWrapper}
+              rules=${execPolicy.execPolicyManagedRulesFile}
+
               export HOME="$TMPDIR/home" CODEX_HOME="$TMPDIR/home"
               mkdir -p "$HOME" data/projects/repo data/other
               [ "$PWD" = /build ] || { echo "FAIL: built in $PWD, not /build" >&2; exit 1; }
               fail() { echo "FAIL: $1" >&2; exit 1; }
-              run() { ${lib.getExe execPolicy.codexBashWrapper} -c "$1" 2>>err; }
+              run() { "$bash_wrapper" -c "$1" 2>>err; }
 
               ln -s /build/data link
               # Through this link, data/deep/../projects is another folder to the kernel.
@@ -313,7 +322,7 @@ in
               done
 
               decision() {
-                codex execpolicy check --resolve-host-executables                   --rules ${execPolicy.execPolicyManagedRulesFile} "$@" | jq -r '.decision // "none"'
+                codex execpolicy check --resolve-host-executables                   --rules "$rules" "$@" | jq -r '.decision // "none"'
               }
               [ "$(decision rip x)" = allow ] || fail "rip is not allowed"
               for path in /build/data/projects/rip /run/current-system/sw/bin/rip; do
@@ -333,9 +342,10 @@ in
               ];
             }
             ''
+              rules=${execPolicy.execPolicyManagedRulesFile}
+
               export HOME="$TMPDIR/home" CODEX_HOME="$TMPDIR/home"
               mkdir -p "$HOME"
-              rules=${execPolicy.execPolicyManagedRulesFile}
               decision() {
                 codex execpolicy check --resolve-host-executables --rules "$rules" "$@" \
                   | jq -r '.decision // "none"'
@@ -458,20 +468,26 @@ in
             throw "codex/no-openai-telemetry:\n${lib.concatStringsSep "\n" problems}"
           else
             pkgs.runCommandLocal "codex-no-openai-telemetry-check" { passthru.runtimeCheck = true; } ''
+              codex_version=${codexPkg.version}
+              src=${src}
+              statsig_key=${lib.escapeShellArg statsigKey}
+              endpoint_pattern=${lib.escapeShellArg endpointPattern}
+              endpoint_files=${lib.escapeShellArg (lib.concatStringsSep "\n" (lib.sort lib.lessThan endpointFiles))}
+
               failed=0
               fail() {
-                echo "FAIL (codex ${codexPkg.version}): $1" >&2
+                echo "FAIL (codex $codex_version): $1" >&2
                 failed=1
               }
-              grep -qF '(analytics_enabled != Some(false)).then(' ${src}/analytics/src/client.rs \
+              grep -qF '(analytics_enabled != Some(false)).then(' "$src"/analytics/src/client.rs \
                 || fail "analytics/src/client.rs no longer gates analytics events on analytics.enabled"
-              statsig=$(tr -s ' \n' ' ' < ${src}/core/src/statsig.rs || true)
+              statsig=$(tr -s ' \n' ' ' < "$src"/core/src/statsig.rs || true)
               [ -n "$statsig" ] || fail "core/src/statsig.rs is missing or empty; find what now gates the Statsig client"
-              grep -qF -- ${lib.escapeShellArg statsigKey} <<<"$statsig" \
+              grep -qF -- "$statsig_key" <<<"$statsig" \
                 || fail "core/src/statsig.rs changed statsig_key; recheck what keeps the Statsig client from starting, then update statsigKey"
-              found=$(cd ${src} && grep -rlE --include='*.rs' ${lib.escapeShellArg endpointPattern} . \
+              found=$(cd "$src" && grep -rlE --include='*.rs' "$endpoint_pattern" . \
                 | sed 's|^\./||' | grep -vE '(^|/)tests?(/|\.rs$)|_tests?\.rs$' | LC_ALL=C sort || true)
-              [ "$found" = ${lib.escapeShellArg (lib.concatStringsSep "\n" (lib.sort lib.lessThan endpointFiles))} ] \
+              [ "$found" = "$endpoint_files" ] \
                 || fail "the files naming OpenAI telemetry endpoints changed; audit what each sends and which setting stops it, then update endpointFiles. Found: $(tr "\n" " " <<<"$found")"
               [ "$failed" = 0 ]
               touch "$out"
