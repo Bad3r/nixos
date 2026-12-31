@@ -30,8 +30,8 @@ _rip() {
   # FILES) are mutually exclusive. -i/--inspect is a trash-mode
   # modifier and is rejected by the wrapper alongside the mode
   # flags, so list it symmetrically. -u/--unbury also excludes the
-  # global positional spec (`*`) so files-to-trash completion stops
-  # firing once the operator has committed to a restore.
+  # global positional spec (`*`): its files are what it restores, so
+  # files-to-trash completion must not fire after it.
   _arguments -C -s -S \
     '(- *)'{-h,--help}'[print help and exit]' \
     '(--empty-trash --seance -s --unbury -u -i --inspect *)--empty-trash[permanently empty the trash]' \
