@@ -26,6 +26,13 @@
   (other-window 1)
   (vx/arabic-view-on))
 
+;; Set in the buffer, because Doom otherwise takes the JSON language server,
+;; which spreads each record over several lines.
+(add-hook! 'json-ts-mode-hook
+  (when (and buffer-file-name
+             (string-match-p "\\.\\(jsonl\\|ndjson\\)\\'" buffer-file-name))
+    (setq-local +format-with 'jq-jsonl)))
+
 (after! apheleia
   (set-formatter! 'biome '("biome" "format" "--stdin-file-path" filepath "--html-formatter-enabled=true")
     :modes '(css-mode css-ts-mode
@@ -35,11 +42,7 @@
              typescript-mode typescript-ts-mode tsx-ts-mode
              web-mode))
   (set-formatter! 'ruff :modes '(python-mode python-ts-mode))
-  (set-formatter! 'jq-jsonl '("jq" "-c" ".")
-    :modes '((json-mode (and buffer-file-name
-                              (string-match-p "\\.\\(jsonl\\|ndjson\\)\\'" buffer-file-name)))
-             (json-ts-mode (and buffer-file-name
-                                 (string-match-p "\\.\\(jsonl\\|ndjson\\)\\'" buffer-file-name)))))
+  (set-formatter! 'jq-jsonl '("jq" "-c" "."))
   (set-formatter! 'lsp :modes '(yaml-mode yaml-ts-mode))
   (setq apheleia-mode-alist
         (cl-remove-if

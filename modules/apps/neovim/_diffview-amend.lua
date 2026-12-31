@@ -22,8 +22,8 @@ return function()
           vim.notify("Amended", vim.log.levels.INFO)
           vim.cmd("DiffviewRefresh")
         else
-          -- Git gives some reasons, such as nothing staged, on stdout, and the
-          -- output of a pre-commit hook on stderr.
+          -- Git refuses an amend that would leave the commit empty. It then
+          -- prints the status on stdout and the reason on stderr.
           local reason = vim.trim((out.stderr or "") .. "\n" .. (out.stdout or ""))
           vim.notify("git commit --amend failed: " .. reason, vim.log.levels.ERROR)
         end

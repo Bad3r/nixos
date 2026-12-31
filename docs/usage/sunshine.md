@@ -74,8 +74,7 @@ Idle unpairing starts on the first switch after the `sunshine.yaml` secret exist
 
 2. From the repository root, run `sops secrets/sunshine.yaml` and enter one fingerprint per trusted client.
    Copy only the digest or the portion starting with `sha256 Fingerprint=`.
-   For guest-only access, set `trusted_clients: ""`.
-   Every pairing then uses the guest timeout.
+   For guest-only access, set `trusted_clients: ""`, so that every pairing uses the guest timeout.
    If names repeat, stream only from the intended device and run the verification command twice, several seconds apart.
    Use the fingerprint from the entry whose `last_seen` advances.
 
@@ -123,6 +122,7 @@ sudo nft list ruleset | grep 47989
 ```
 
 Fix: reconnect WARP on both devices, or allow the host's Mesh address and Sunshine client ports in Cloudflare Zero Trust Gateway ahead of any catch-all Mesh block rule.
+If the host's WARP was disconnected when Sunshine started, also restart `sunshine.service`, or the Web UI rejects changes at the Mesh address, such as a pairing PIN.
 
 ### Hardware encoding falls back or fails
 
