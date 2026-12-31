@@ -145,6 +145,7 @@ in
               for run in emit-and-wait emit-and-leave; do
                 printf 'source %s\nccp %s\n' ${ccpScript} "$run" >interrupt.sh
                 : >"$CLIPBOARD_FILE"
+                : >interrupt.txt
                 set -m
                 "$shell_bin" interrupt.sh >interrupt.txt &
                 set +m
