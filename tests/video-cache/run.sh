@@ -103,6 +103,8 @@ printf '600\t%s\n' \
 cache_mode=$(stat -c '%a' "$cache")
 foreign_tmp="$PWD/foreign-tmp"
 mkdir -p "$foreign_tmp"
+# A temporary file anywhere but beside the cache makes the scan fail.
+chmod 500 "$foreign_tmp"
 TMPDIR="$foreign_tmp" playlist -d 600 >actual-seeded
 if ! diff -u expected actual-seeded; then
 	echo "a pre-existing cache was not rewritten into tree order" >&2
@@ -128,17 +130,20 @@ for temp_file in "$fixture"/.cache/.video-durations.*; do
 		exit 1
 	fi
 done
-for temp_file in "$foreign_tmp"/.video-durations.*; do
-	if [[ -e "$temp_file" ]]; then
-		echo "cache replacement ignored its cache-directory template" >&2
-		exit 1
-	fi
-done
 
 # 3. The rewrite is a fixpoint: a second pass must not move a line
-# or make the tab-containing file look new again.
+# or make the tab-containing file look new again. The sort keeps the old
+# record of a file that is probed twice, so let every probe fail: a file
+# that is probed again then lands in the error log.
 cp "$cache" pass1.tsv
-playlist >/dev/null
+error_log="$fixture/.cache/video-errors.log"
+: >"$error_log"
+STUB_DURATION='' playlist >/dev/null
+if [[ -s "$error_log" ]]; then
+	echo "a second pass probed files that the cache holds:" >&2
+	cat "$error_log" >&2
+	exit 1
+fi
 if ! diff -u pass1.tsv "$cache"; then
 	echo "the cache sort is not idempotent" >&2
 	exit 1
