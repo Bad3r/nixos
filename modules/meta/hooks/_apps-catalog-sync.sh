@@ -14,10 +14,10 @@ app_registration='nixosModules\.apps\.("[^"]+"|[[:alnum:]_-]+)[[:space:]]*=([^=]
 # directory name. Only tracked files count, as in a flake evaluation.
 mapfile -t filesystem_apps < <(
 	{
-		git ls-files -z -- 'modules/*.nix' ':(exclude)*/_*' |
+		git ls-files -z -- 'modules/*.nix' | grep -zv '/_' |
 			xargs -0 grep -shoE "$app_registration" |
 			sed -E 's/^nixosModules\.apps\.//; s/[[:space:]]*=.*$//; s/"//g'
-		git ls-files -- ":(glob)$browsers_dir/*/apps.nix" ':(exclude)*/_*' |
+		git ls-files -- ":(glob)$browsers_dir/*/apps.nix" | grep -v '/_' |
 			sed 's|/apps\.nix$||; s|.*/||'
 	} | sort -u
 )
