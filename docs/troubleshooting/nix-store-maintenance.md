@@ -31,12 +31,13 @@ sss-nix-repair
 
 What it does:
 
-1. Runs `nh clean all --keep-since 14d --keep 3`
+1. Runs `nh clean all --keep-since 14d --keep 3` and refreshes the boot menu
 2. Runs `sudo nix-store --verify --check-contents --repair`, which downloads or rebuilds damaged paths
 3. Maps paths it could not repair to user/system generations
 4. Lists all user/system generations
 5. Prompts before deleting non-current corrupted generations
-6. Runs `sudo nix store gc` when deletions were performed
+6. Refreshes the boot menu after deleting system generations, and stops before the next step if that fails
+7. Runs `sudo nix store gc` when deletions were performed
 
 ### Common Flags
 

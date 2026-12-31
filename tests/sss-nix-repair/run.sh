@@ -83,6 +83,7 @@ damage "$cached"
 damage "$local_only"
 repair 1
 if grep -Fq "No roots found for $local_only" "$test_root/output"; then fail 'the fixture root is not registered'; fi
+grep -Fq "    root: $HOME/other/profile-3-link -> " "$test_root/output" || fail 'the root of another profile was not named'
 if grep -Fq 'Corrupted user generations' "$test_root/output"; then fail 'a generation of another profile was matched'; fi
 [[ $(<"$test_root/root$cached") == cached ]] || fail 'an unrepairable path stopped the other repair'
 grep -Fxq "  $local_only" "$test_root/output" || fail 'the unrepairable path was not listed'
@@ -194,3 +195,63 @@ grep -Fxq "  $loose" "$test_root/output" || fail 'the damaged path without roots
 grep -Fq "Could not ask Nix for the roots of $cached" "$test_root/output" || fail 'the failed roots query was not reported'
 if grep -Fq 'No roots found' "$test_root/output"; then fail 'a failed roots query counted as no roots'; fi
 printf 'PASS an unreadable generation and a failed roots query are reported\n'
+
+# Stands in for a disk error on one file of a package that generation 3 uses. Nix
+# stops at it without a path. The derivation refers to the package.
+part=$(PATH=${PATH#*:} add part)
+user=$(PATH=${PATH#*:} nix-instantiate -E "derivation { name = \"user\"; system = \"none\"; builder = \"none\"; src = $test_root/paths/part; }" 2>/dev/null)
+rm -f "$profile-3-link"
+ln -s "$user" "$profile-3-link"
+ln -s "$profile-3-link" "$test_root/root/nix/var/nix/gcroots/auto/generation"
+cat >"$test_root/bin/nix-store" <<EOF
+#!$(command -v bash)
+if [[ "\$*" == "--verify --check-contents --repair" || "\$*" == "--verify-path $part" ]]; then
+	echo 'error: pread of 6 bytes at offset 0: Input/output error' >&2
+	exit 1
+fi
+exec $(PATH=${PATH#*:} command -v nix-store) "\$@"
+EOF
+repair 1
+grep -Fxq "  $part" "$test_root/output" || fail 'the unreadable package was not listed'
+grep -Fxq ':: Corrupted user generations: 3' "$test_root/output" || fail 'the generation of the unreadable package was not listed'
+printf 'PASS an unreadable package is listed with its generation\n'
+
+rm -f "$test_root/bin/nix-store"
+hash -r
+echo loose >"$test_root/root$loose"
+damage "$cached"
+rm -r "$test_root/cache"
+
+# The same script with a system profile that the test can write.
+system=$test_root/system
+script=$test_root/bin/sss-nix-repair
+sed "s|^SYSTEM_PROFILE=.*|SYSTEM_PROFILE=$system|" "$(command -v sss-nix-repair)" >"$script"
+grep -Fxq "SYSTEM_PROFILE=$system" "$script" || fail 'the system profile was not replaced'
+chmod +x "$script"
+cat >"$test_root/bin/sudo" <<EOF
+#!$(command -v bash)
+echo "\$*" >>"$test_root/sudo.log"
+if [[ "\$*" == "$system/bin/switch-to-configuration boot" ]]; then exit "\${BOOT_STATUS-0}"; fi
+exec "\$@"
+EOF
+hash -r
+for boot_status in 1 0; do
+	rm -f "$system" "$system"-*-link
+	ln -s "$cached" "$system-1-link"
+	ln -s "$kept" "$system-2-link"
+	ln -s system-2-link "$system"
+	: >"$test_root/sudo.log"
+	BOOT_STATUS=$boot_status repair 1 --yes
+	[[ ! -L $system-1-link ]] || fail 'the damaged system generation was not deleted'
+	grep -E 'switch-to-configuration|store gc|delete-generations' "$test_root/sudo.log" >"$test_root/steps"
+	{
+		echo "nix-env -p $system --delete-generations 1"
+		echo "$system/bin/switch-to-configuration boot"
+		if [[ $boot_status == 0 ]]; then echo 'nix store gc'; fi
+	} | diff - "$test_root/steps" || fail 'wrong steps after a deleted system generation'
+done
+printf 'PASS the boot menu is refreshed before the garbage collection\n'
+
+"$script" --dry-run --no-verify >"$test_root/output" 2>&1 || fail 'the dry run failed'
+grep -A1 -F '[dry-run] nh clean all' "$test_root/output" | grep -Fq 'switch-to-configuration boot' || fail 'nh clean does not refresh the boot menu'
+printf 'PASS the boot menu is refreshed after nh clean\n'

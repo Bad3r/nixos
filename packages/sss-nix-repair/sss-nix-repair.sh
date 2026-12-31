@@ -60,6 +60,16 @@ confirm() {
 	esac
 }
 
+# Garbage collection deletes the store paths of deleted generations, so their
+# boot entries have to go.
+refresh_boot_menu() {
+	if ! run_cmd sudo "$SYSTEM_PROFILE/bin/switch-to-configuration" boot; then
+		warn "Failed to refresh the boot menu, which may still offer deleted generations"
+		OVERALL_RC=1
+		return 1
+	fi
+}
+
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 	--keep-since)
@@ -138,6 +148,7 @@ OVERALL_RC=0
 VERIFY_RC=0
 TRUST_RC=0
 DELETED_ANY=0
+DELETED_SYSTEM=0
 
 if [ "$RUN_CLEAN" -eq 1 ]; then
 	log ":: Running nh clean"
@@ -148,6 +159,7 @@ if [ "$RUN_CLEAN" -eq 1 ]; then
 		warn "nh clean failed with exit code $CLEAN_RC"
 		OVERALL_RC=$CLEAN_RC
 	fi
+	refresh_boot_menu || true
 else
 	log ":: Skipping nh clean (--no-clean)"
 fi
@@ -168,6 +180,13 @@ if [ "$RUN_VERIFY" -eq 1 ]; then
 			for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
 				readlink "$link" || true
 			done
+			# A disk error names no path, and in /nix/store/.links it stops Nix
+			# before it checks any. So check all that the generations use.
+			if grep -qE ': (Input/output error|Structure needs cleaning|Bad message)' "$VERIFY_LOG"; then
+				for link in "$USER_PROFILE"-*-link "$SYSTEM_PROFILE"-*-link; do
+					nix-store -qR "$link" 2>/dev/null || true
+				done
+			fi
 		} | sort -u |
 			while IFS= read -r damaged; do
 				# Without sudo: a failed password prompt must not count as damage.
@@ -231,13 +250,13 @@ if [ -s "$BAD_PATHS" ]; then
 
 		if [ -s "$ROOTS_TMP" ]; then
 			while IFS= read -r root; do
+				printf '    root: %s\n' "$root"
 				case "$root" in
 				"$USER_PROFILE"-[0-9]*-link\ *) gens_file="$USER_GENS" gen="${root#"$USER_PROFILE"-}" ;;
 				"$SYSTEM_PROFILE"-[0-9]*-link\ *) gens_file="$SYSTEM_GENS" gen="${root#"$SYSTEM_PROFILE"-}" ;;
 				*) continue ;;
 				esac
 				printf '%s\n' "${gen%%-*}" >>"$gens_file"
-				printf '    root: %s\n' "$root"
 			done <"$ROOTS_TMP"
 		elif [ "$roots_known" -eq 1 ]; then
 			warn "No roots found for $store_path"
@@ -264,7 +283,7 @@ fi
 
 log ":: System profile generations"
 # shellcheck disable=SC2024
-if sudo nix-env -p /nix/var/nix/profiles/system --list-generations >"$ALL_SYSTEM_GENS" 2>/dev/null; then
+if sudo nix-env -p "$SYSTEM_PROFILE" --list-generations >"$ALL_SYSTEM_GENS" 2>/dev/null; then
 	cat "$ALL_SYSTEM_GENS"
 else
 	warn "Failed to list system generations (sudo may be required)"
@@ -318,8 +337,9 @@ if [ -s "$SYSTEM_GENS" ]; then
 		if confirm "Delete corrupted non-current system generations?"; then
 			while IFS= read -r delete_gen; do
 				[ -n "$delete_gen" ] || continue
-				if run_cmd sudo nix-env -p /nix/var/nix/profiles/system --delete-generations "$delete_gen"; then
+				if run_cmd sudo nix-env -p "$SYSTEM_PROFILE" --delete-generations "$delete_gen"; then
 					DELETED_ANY=1
+					DELETED_SYSTEM=1
 				else
 					warn "Failed deleting system generation $delete_gen"
 					OVERALL_RC=1
@@ -329,7 +349,9 @@ if [ -s "$SYSTEM_GENS" ]; then
 	fi
 fi
 
-if [ "$DELETED_ANY" -eq 1 ]; then
+if [ "$DELETED_SYSTEM" -eq 1 ] && ! refresh_boot_menu; then
+	warn "Skipping nix store gc"
+elif [ "$DELETED_ANY" -eq 1 ]; then
 	log ":: Running nix store gc"
 	if ! run_cmd sudo nix store gc; then
 		warn "nix store gc failed"
