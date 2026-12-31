@@ -360,6 +360,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/direnv/",
         "modules/apps/direnv/home.nix",
+        "modules/apps/direnv/_stdlib.sh",
     ),
     "script-tests-dnsleak": (
         "modules/meta/script-tests.nix",
