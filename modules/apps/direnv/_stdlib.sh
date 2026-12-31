@@ -7,10 +7,8 @@ layout_poetry() {
 		exit 2
 	fi
 
-	local VENV=$(
-		poetry env info --path 2>/dev/null
-		true
-	)
+	local VENV
+	VENV=$(poetry env info --path 2>/dev/null) || true
 
 	if [[ -z $VENV || ! -d $VENV/bin ]]; then
 		log_status "No virtual environment exists. Executing \`poetry install\` to create one."
