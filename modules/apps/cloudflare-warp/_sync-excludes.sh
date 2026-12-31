@@ -11,8 +11,16 @@ warp_active=false
 if systemctl is-active --quiet cloudflare-warp.service; then
 	warp_active=true
 	for ((try = 0; ; try++)); do
-		status=$(warp-cli --accept-tos -j status 2>/dev/null | jq -r '.status // empty') || status=
+		status=$(warp-cli --accept-tos -j status 2>/dev/null | jq -r '
+			if .status == "Disconnected" and any(..; . == "Manual") then "Manual" else .status // empty end
+		') || status=
 		[[ $status == Connected ]] && break
+		# A manual disconnect holds until the next boot, so waiting is no use.
+		if [[ $status == Manual ]]; then
+			echo "WARP is disconnected by hand; not checking the list that it applies" >&2
+			warp_active=false
+			break
+		fi
 		if ((try == 90)); then
 			echo "warp-svc did not reach Connected within 180 s, last status: $status" >&2
 			exit 1

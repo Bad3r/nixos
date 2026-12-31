@@ -5,10 +5,13 @@
 
 settings_dir="$HOME/.config/1Password/settings"
 settings_path="$settings_dir/settings.json"
-settings_tmp="$(mktemp)"
-trap 'rm -f "$settings_tmp"' EXIT
 
 mkdir -p "$settings_dir"
+
+# In the same directory, so that mv renames it. From /tmp it would copy, and a
+# copy that is cut off leaves a damaged file.
+settings_tmp="$(mktemp "$settings_dir/.settings.json.XXXXXX")"
+trap 'rm -f "$settings_tmp"' EXIT
 
 if [ -r "$settings_path" ]; then
 	existing_settings="$settings_path"
