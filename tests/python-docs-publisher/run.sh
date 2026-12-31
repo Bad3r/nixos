@@ -55,6 +55,9 @@ if [[ -e output/current || -L output/current || -e output/current-branch || -d o
 	exit 1
 fi
 
+# A killed run leaves its unfinished revision behind.
+mkdir -p "${output}/revisions/.tmp-3.14-killed.abcdef/Doc"
+
 cd "${output}"
 if PYTHON_DOCS_CURL_MODE=large "${publisher}" >stdout.log 2>stderr.log; then
 	:
@@ -75,6 +78,14 @@ if [[ ${current_target} != "${expected_target}" ]]; then
 fi
 if [[ ! -f ${current_target}/conf.py || ! -f ${current_target}/contents.rst || ! -d ${current_target}/library ]]; then
 	printf '%s\n' 'current does not point to complete Python documentation sources' >&2
+	exit 1
+fi
+if [[ -e output/revisions/.tmp-3.14-killed.abcdef ]]; then
+	printf '%s\n' 'publisher kept the unfinished revision of a killed run' >&2
+	exit 1
+fi
+if [[ $(stat -c %a "${expected_target%/Doc}") != 755 ]]; then
+	printf '%s\n' 'other users cannot read the published revision' >&2
 	exit 1
 fi
 marker="$(cat output/current-branch)"
