@@ -1271,7 +1271,7 @@ in
                 echo "FAIL: -o errexit -c type -t rm returned '$errexit_rm'" >&2
                 exit 1
               fi
-              for cluster in "-euo pipefail -c" "-ceuo pipefail" "-Ooc extglob pipefail"; do
+              for cluster in "-euo pipefail -c" "-ceuo pipefail" "-Ooc extglob pipefail" "-o pipefail +xo posix -c"; do
                 read -ra cluster_args <<<"$cluster"
                 cluster_rm="$(PATH="${shell.antigravityBashWrapper}/bin:${shell.rmShim}/bin:${pkgs.coreutils}/bin" \
                   ${shell.antigravityBashWrapper}/bin/bash "''${cluster_args[@]}" 'type -t rm; shopt -qo pipefail')" || cluster_rm="status $?"

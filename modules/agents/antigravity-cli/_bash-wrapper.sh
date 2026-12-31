@@ -56,7 +56,7 @@ while [ "$#" -gt 0 ]; do
 		options+=("$1")
 		shift
 		;;
-	-*)
+	-* | +*)
 		case "$1" in
 		*c*) haveCommand=1 ;;
 		esac
@@ -69,10 +69,6 @@ while [ "$#" -gt 0 ]; do
 			shift
 			optionNames="${optionNames#?}"
 		done
-		;;
-	+*)
-		options+=("$1")
-		shift
 		;;
 	*)
 		break
