@@ -6,13 +6,11 @@ set -o errexit -o nounset -o pipefail
 # The optional ! keeps the anchoring at a command position while
 # admitting the negated spelling of it, which fails open the same
 # way and is the more natural way to write an assertion that wants
-# to report a leftover. Spelled with the negation inline rather than
-# quoted in this comment, because the scan below reads this file
-# too and a quoted command position is a hit like any other.
+# to report a leftover.
 scan() {
 	local status=0 found
 	found=$(grep -rnE \
-		'^[[:space:]]*!?[[:space:]]*compgen\b|["=(|;&]`!?[[:space:]]*compgen\b|[;&|{()][[:space:]]*!?[[:space:]]*compgen\b|\b(if|elif|while|until|then|else|do)[[:space:]]+!?[[:space:]]*compgen\b' \
+		'^[[:space:]]*!?[[:space:]]*compgen\b|["=(|;&[:space:]]`!?[[:space:]]*compgen\b|[;&|{()][[:space:]]*!?[[:space:]]*compgen\b|(^|[[:space:];&|({])[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+compgen\b|\b(if|elif|while|until|then|else|do)[[:space:]]+!?[[:space:]]*compgen\b' \
 		"$@") || status=$?
 	# 1 is "matched nothing"; 2 and up mean grep could not read a path
 	# it was given, and an empty result from that is indistinguishable
@@ -51,11 +49,24 @@ printf 'if (%s -A function); then :; fi\n' compgen >"$planted/subshell-tight.sh"
 printf 'while read -r _; do :; done < <(%s -A function)\n' compgen >"$planted/procsub.sh"
 printf 'x=`%s -A function`\n' compgen >"$planted/backtick.sh"
 printf 'if [ -n "`%s -A function`" ]; then :; fi\n' compgen >"$planted/backtick-quoted.sh"
-planted_hits=$(scan "$planted" | wc -l)
-if [ "$planted_hits" -ne 15 ]; then
-	echo "build-time-shell: the scan reports $planted_hits of 15 planted usages, so the tree scan below would pass regardless" >&2
+printf 'for x in `%s -G y`; do :; done\n' compgen >"$planted/backtick-space.sh"
+printf 'LC_ALL=C %s -A function\n' compgen >"$planted/assignment.sh"
+printf 'true; %s -A function\n' compgen >"$planted/semicolon.sh"
+for keyword in while until then else do; do
+	printf '%s %s -A function\n' "$keyword" compgen >"$planted/$keyword.sh"
+done
+planted_hits=$(scan "$planted")
+if grep -F /comment.sh: <<<"$planted_hits"; then
+	echo "build-time-shell: the scan reports a comment" >&2
 	exit 1
 fi
+for file in "$planted"/*.sh; do
+	case $file in */comment.sh) continue ;; esac
+	if ! grep -qF "$file:" <<<"$planted_hits"; then
+		echo "build-time-shell: the scan misses ${file##*/}, so the tree scan below would pass regardless" >&2
+		exit 1
+	fi
+done
 
 hits=$(scan "$sources"/modules "$sources"/packages "$sources"/scripts "$sources"/tests)
 if [ -n "$hits" ]; then

@@ -1151,7 +1151,8 @@ git config mailmap.file "$work/mailmap"
 	for process in /proc/[0-9]*; do
 		if [ "$(readlink "$process/cwd")" = "$work/killed" ] &&
 			tr '\0' ' ' <"$process/cmdline" | grep -q '^[^ ]*/git .*log -p'; then
-			kill -KILL "${process#/proc/}"
+			# Bash and gitleaks report other signals, which the hook refuses anyway.
+			kill -PIPE "${process#/proc/}"
 		fi
 	done
 ) &
