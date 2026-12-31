@@ -211,10 +211,13 @@ if [[ "\$*" == "--verify --check-contents --repair" || "\$*" == "--verify-path $
 fi
 exec $(PATH=${PATH#*:} command -v nix-store) "\$@"
 EOF
+damage "$cached"
 repair 1
+[[ $(<"$test_root/root$cached") == cached ]] || fail 'a damaged path was not repaired after a disk error'
+if grep -Fxq "  $cached" "$test_root/output"; then fail 'a repaired path was listed after a disk error'; fi
 grep -Fxq "  $part" "$test_root/output" || fail 'the unreadable package was not listed'
 grep -Fxq ':: Corrupted user generations: 3' "$test_root/output" || fail 'the generation of the unreadable package was not listed'
-printf 'PASS an unreadable package is listed with its generation\n'
+printf 'PASS after a disk error, only what cannot be repaired is listed\n'
 
 rm -f "$test_root/bin/nix-store"
 hash -r
@@ -231,7 +234,10 @@ chmod +x "$script"
 cat >"$test_root/bin/sudo" <<EOF
 #!$(command -v bash)
 echo "\$*" >>"$test_root/sudo.log"
-if [[ "\$*" == "$system/bin/switch-to-configuration boot" ]]; then exit "\${BOOT_STATUS-0}"; fi
+if [[ "\$*" == "$system/bin/switch-to-configuration boot" ]]; then
+	[[ -z \${BOOT_FILE-} || \$(<"\$BOOT_FILE") == boot ]] || exit 1
+	exit "\${BOOT_STATUS-0}"
+fi
 exec "\$@"
 EOF
 hash -r
@@ -252,6 +258,27 @@ for boot_status in 1 0; do
 done
 printf 'PASS the boot menu is refreshed before the garbage collection\n'
 
-"$script" --dry-run --no-verify >"$test_root/output" 2>&1 || fail 'the dry run failed'
-grep -A1 -F '[dry-run] nh clean all' "$test_root/output" | grep -Fq 'switch-to-configuration boot' || fail 'nh clean does not refresh the boot menu'
-printf 'PASS the boot menu is refreshed after nh clean\n'
+# The boot menu needs a file of a damaged path. The package brings its own nh.
+boot=$(add boot)
+nix copy --to "file://$test_root/cache" "$boot"
+rm -f "$profile" "$profile"-*-link "$system-2-link"
+ln -s "$boot" "$system-3-link"
+ln -sfn system-3-link "$system"
+ln -s "$system-3-link" "$test_root/root/nix/var/nix/gcroots/auto/system"
+printf '#!%s\necho "nh $*" >>"%s"\n' "$(command -v bash)" "$test_root/sudo.log" >"$test_root/bin/nh"
+chmod +x "$test_root/bin/nh"
+sed -i "s|run_cmd nh |run_cmd $test_root/bin/nh |" "$script"
+for state in damaged healthy; do
+	if [[ $state == damaged ]]; then damage "$boot"; fi
+	: >"$test_root/sudo.log"
+	BOOT_FILE=$test_root/root$boot "$script" --yes >"$test_root/output" 2>&1 </dev/null || fail "a run with $state boot files failed"
+	{
+		echo 'nh clean all --no-gc --keep-since 14d --keep 3'
+		echo "$system/bin/switch-to-configuration boot"
+		if [[ $state == healthy ]]; then echo 'nix store gc'; fi
+		echo 'nix-store --verify --check-contents --repair'
+		echo "$system/bin/switch-to-configuration boot"
+		if [[ $state == damaged ]]; then echo 'nix store gc'; fi
+	} | diff - <(grep -v list-generations "$test_root/sudo.log") || fail "wrong steps with $state boot files"
+done
+printf 'PASS after nh clean, the garbage collection waits for a boot menu refresh\n'
