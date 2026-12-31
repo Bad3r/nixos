@@ -209,7 +209,6 @@ managed = fixture / "projects.nix.toml"
 projects = fixture / "trusted-projects.toml"
 overrides = fixture / "overrides.toml"
 output = fixture / "config.toml"
-stamp = fixture / "config.merge.sha256"
 base.write_text("""model_verbosity = "low"
 approvals_reviewer = "user"
 [approval_policy.granular]
@@ -286,7 +285,6 @@ expect_merge("partial granular override preserves siblings and removes old overr
 for path, label in ((projects, "user-managed projects"), (overrides, "user overrides")):
     original = path.read_text()
     previous_output = output.read_bytes()
-    previous_stamp = stamp.read_bytes()
     path.write_text("[\n")
     try:
         result = launch(fixture)
@@ -295,10 +293,6 @@ for path, label in ((projects, "user-managed projects"), (overrides, "user overr
         require(
             condition=output.read_bytes() == previous_output,
             message=f"malformed {label} replaced valid config",
-        )
-        require(
-            condition=stamp.read_bytes() == previous_stamp,
-            message=f"malformed {label} advanced cache stamp",
         )
     finally:
         path.write_text(original)
@@ -321,9 +315,7 @@ def check_merge_edge_cases() -> None:
     ok_result = launch(bad_utf8)
     require(condition=ok_result.returncode == 0, message=exit_report(ok_result))
     out = bad_utf8 / "config.toml"
-    st = bad_utf8 / "config.merge.sha256"
     prev_out = out.read_bytes()
-    prev_st = st.read_bytes()
     (bad_utf8 / "overrides.toml").write_bytes(b"\xff\xfe\n")
     utf8_result = launch(bad_utf8)
     require(condition=utf8_result.returncode != 0, message="accepted invalid UTF-8 overrides.toml")
@@ -332,8 +324,8 @@ def check_merge_edge_cases() -> None:
         message=f"unexpected UTF-8 failure: {exit_report(utf8_result)}",
     )
     require(
-        condition=out.read_bytes() == prev_out and st.read_bytes() == prev_st,
-        message="invalid UTF-8 overrides.toml changed valid config or stamp",
+        condition=out.read_bytes() == prev_out,
+        message="invalid UTF-8 overrides.toml changed valid config",
     )
 
     non_table = Path.cwd() / "merge-non-table"
@@ -342,9 +334,7 @@ def check_merge_edge_cases() -> None:
     ok_result = launch(non_table)
     require(condition=ok_result.returncode == 0, message=exit_report(ok_result))
     nt_out = non_table / "config.toml"
-    nt_st = non_table / "config.merge.sha256"
     nt_prev_out = nt_out.read_bytes()
-    nt_prev_st = nt_st.read_bytes()
     nt_overrides = non_table / "overrides.toml"
     for key in ("marketplaces", "plugins", "mcp_servers"):
         nt_overrides.write_text(f"{key} = false\n")
@@ -363,8 +353,8 @@ def check_merge_edge_cases() -> None:
             message=f"unexpected non-table {key} failure: {exit_report(nt_result)}",
         )
         require(
-            condition=nt_out.read_bytes() == nt_prev_out and nt_st.read_bytes() == nt_prev_st,
-            message=f"non-table {key} override changed valid config or stamp",
+            condition=nt_out.read_bytes() == nt_prev_out,
+            message=f"non-table {key} override changed valid config",
         )
 
     bare_key = Path.cwd() / "merge-bare-key"
@@ -385,3 +375,162 @@ def check_merge_edge_cases() -> None:
 
 
 check_merge_edge_cases()
+
+
+TRUST_SEED = '# Mutable project trust.\n#\n# [projects."/path/to/project"]\n'
+
+
+class TrustHome:
+    """A Codex home whose launcher rebuilds config.toml on each switch."""
+
+    def __init__(self, name: str) -> None:
+        self.home = Path.cwd() / name
+        self.home.mkdir()
+        self.managed = self.home / "projects.nix.toml"
+        self.user = self.home / "trusted-projects.toml"
+        self.out = self.home / "config.toml"
+        self.generation = 0
+        self.managed.write_text('[projects."/fixture/managed"]\ntrust_level = "trusted"\n')
+        self.user.write_text(TRUST_SEED)
+
+    def levels(self) -> dict[str, str]:
+        projects = read_config(self.out).get("projects", {})
+        return {path: entry["trust_level"] for path, entry in projects.items()}
+
+    def codex_saves(self, path: str, level: str) -> None:
+        """Set the trust level the way Codex does, as a table of its own."""
+        header = f'[projects."{path}"]\n'
+        before, _, after = self.out.read_text().partition(header)
+        after = after.partition("\n")[2]
+        self.out.write_text(f'{before}\n{header}trust_level = "{level}"\n{after}')
+
+    def switch(self, label: str, wanted: dict[str, str]) -> None:
+        self.generation += 1
+        base = self.home / "config.base.toml"
+        base.write_text(f"project_doc_max_bytes = {self.generation}\n")
+        result = launch(self.home)
+        require(condition=result.returncode == 0, message=f"{label}: {exit_report(result)}")
+        actual = self.levels()
+        require(condition=actual == wanted, message=f"{label}: {actual!r} is not {wanted!r}")
+
+
+def start_thread(home: Path, folder: Path) -> None:
+    """Start a thread that may write to the folder, for which Codex saves trust."""
+    requests = (
+        {
+            "id": 1,
+            "method": "initialize",
+            "params": {"clientInfo": {"name": "test", "version": "1"}},
+        },
+        {"method": "initialized"},
+        {
+            "id": "start",
+            "method": "thread/start",
+            "params": {"cwd": str(folder), "sandbox": "workspace-write"},
+        },
+    )
+    with subprocess.Popen(
+        ["timeout", "30", wrapper, "app-server", "--stdio"],
+        env=dict(os.environ, CODEX_HOME=str(home)),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as server:
+        server.stdin.write("".join(json.dumps(request) + "\n" for request in requests))
+        server.stdin.flush()
+        reply = next((r for r in map(json.loads, server.stdout) if r.get("id") == "start"), {})
+        server.stdin.close()
+    require(condition="result" in reply, message=f"thread/start: {reply}")
+
+
+def check_saved_trust() -> None:
+    trust = TrustHome("trust")
+    # A file from before it recorded trust: the first launch must keep what Codex saved.
+    trust.out.write_text('[projects."/fixture/old"]\ntrust_level = "trusted"\n')
+    wanted = {"/fixture/managed": "trusted", "/fixture/old": "trusted"}
+    trust.switch("trust saved before the upgrade", wanted)
+    require(
+        condition=trust.user.read_text().startswith(TRUST_SEED),
+        message="lost the user's comments",
+    )
+
+    folder = Path.cwd() / "new-project"
+    # Codex saves no trust for a folder without a project marker.
+    (folder / ".git").mkdir(parents=True)
+    (folder / ".git/HEAD").write_text("ref: refs/heads/main\n")
+    records = [line for line in trust.out.read_text().splitlines() if line.startswith("# codex")]
+    start_thread(trust.home, folder)
+    kept = [line for line in trust.out.read_text().splitlines() if line.startswith("# codex")]
+    require(condition=bool(kept) and kept == records, message=f"Codex changed {records!r}")
+    wanted[str(folder)] = "trusted"
+    require(
+        condition=trust.levels() == wanted,
+        message=f"Codex saved {trust.levels()!r}, not {wanted!r}",
+    )
+    trust.switch("trust that Codex saved", wanted)
+
+    trust.codex_saves("/fixture/declined", "untrusted")
+    trust.codex_saves("/fixture/managed", "untrusted")
+    wanted |= {"/fixture/declined": "untrusted", "/fixture/managed": "untrusted"}
+    trust.switch("declined folders", wanted)
+    trust.codex_saves("/fixture/declined", "trusted")
+    wanted["/fixture/declined"] = "trusted"
+    trust.switch("a changed answer", wanted)
+    before = trust.user.read_bytes()
+    trust.switch("a switch without new trust", wanted)
+    require(condition=trust.user.read_bytes() == before, message="rewrote unchanged trust")
+    print("Project trust that Codex saved survives a switch.")
+
+
+def check_edited_trust() -> None:
+    trust = TrustHome("trust-edits")
+    trust.switch("first launch", {"/fixture/managed": "trusted"})
+    trust.codex_saves("/fixture/saved", "trusted")
+    trust.switch("saved", {"/fixture/managed": "trusted", "/fixture/saved": "trusted"})
+
+    # Trust that the launcher wrote from an input goes away with the input.
+    trust.user.write_text(TRUST_SEED)
+    trust.managed.unlink()
+    trust.switch("revoked trust", {})
+
+    # An edit to the user's file wins over what Codex saved before it.
+    trust.codex_saves("/fixture/conflict", "trusted")
+    trust.user.write_text('[projects]\n"/fixture/conflict" = { trust_level = "untrusted" }\n')
+    trust.switch("conflicting edit", {"/fixture/conflict": "untrusted"})
+
+    # A linked file stays a link, and an inline table stays valid.
+    linked = trust.home / "linked.toml"
+    linked.write_text('projects = { "/fixture/inline" = { trust_level = "trusted" } }\n')
+    trust.user.unlink()
+    trust.user.symlink_to(linked)
+    trust.codex_saves("/fixture/late", "trusted")
+    trust.switch("linked file", {"/fixture/inline": "trusted", "/fixture/late": "trusted"})
+    require(condition=trust.user.is_symlink(), message="replaced the link to the user's file")
+    print("Edits to the trusted projects win, and revoked trust stays revoked.")
+
+
+def check_stale_write() -> None:
+    """Let a running Codex write back the config.toml it read before trust was revoked."""
+    trust = TrustHome("trust-stale-write")
+    trust.switch("first launch", {"/fixture/managed": "trusted"})
+    read_before = trust.out.read_text()
+    trust.managed.unlink()
+    trust.switch("revoked trust", {})
+    trust.out.write_text(read_before)
+    trust.codex_saves("/fixture/late", "trusted")
+    result = launch(trust.home)
+    require(condition=result.returncode == 0, message=exit_report(result))
+    require(
+        condition=trust.levels() == {"/fixture/late": "trusted"},
+        message=f"stale write left {trust.levels()!r}",
+    )
+    require(
+        condition="/fixture/managed" not in trust.user.read_text(),
+        message="stale write saved revoked trust",
+    )
+    print("A stale write by a running Codex does not restore revoked trust.")
+
+
+check_saved_trust()
+check_edited_trust()
+check_stale_write()

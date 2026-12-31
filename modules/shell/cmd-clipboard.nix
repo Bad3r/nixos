@@ -59,6 +59,7 @@ in
           (
             ''
               ccp_script=${ccpScript}
+              ccp_test=${../../tests/cmd-clipboard/ccp.sh}
 
             ''
             + builtins.readFile ../../tests/cmd-clipboard/run.sh

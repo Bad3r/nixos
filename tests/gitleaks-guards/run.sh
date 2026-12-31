@@ -44,15 +44,18 @@ fail() {
 	exit 1
 }
 
+# The checks below give grep a here-string: in a pipe, grep -q can exit before
+# printf is done, and pipefail then turns a match into a failure.
+
 # A refusal must emit no gitleaks result line at all. "no leaks found"
 # and "leaks found: N" share that substring, so one test covers both:
 # the point of every refusal is that no verdict was reached.
 expect_refusal() {
 	[ "$rc" -ne 0 ] || fail "$1: expected a nonzero exit, got $rc"
-	if printf '%s' "$hook_out" | grep -q 'leaks found'; then
+	if grep -q 'leaks found' <<<"$hook_out"; then
 		fail "$1: refusal still emitted a gitleaks result line"
 	fi
-	printf '%s' "$hook_out" | grep -q "$2" || fail "$1: refusal did not mention '$2'"
+	grep -q "$2" <<<"$hook_out" || fail "$1: refusal did not mention '$2'"
 }
 
 # The submodule refusal is reached only after the superproject pass has
@@ -63,17 +66,17 @@ expect_refusal_after_superproject() {
 	[ "$rc" -eq 1 ] || fail "$1: expected exit 1, got $rc"
 	lines=$(printf '%s\n' "$hook_out" | grep -c 'leaks found' || true)
 	[ "$lines" -eq 1 ] || fail "$1: expected 1 result line (superproject only), got $lines"
-	printf '%s' "$hook_out" | grep -q "$2" || fail "$1: refusal did not mention '$2'"
+	grep -q "$2" <<<"$hook_out" || fail "$1: refusal did not mention '$2'"
 }
 
 expect_clean() {
 	[ "$rc" -eq 0 ] || fail "$1: expected exit 0, got $rc"
-	printf '%s' "$hook_out" | grep -q 'no leaks found' || fail "$1: no clean result line"
+	grep -q 'no leaks found' <<<"$hook_out" || fail "$1: no clean result line"
 }
 
 expect_finding() {
 	[ "$rc" -eq 1 ] || fail "$1: expected exit 1, got $rc"
-	printf '%s' "$hook_out" | grep -q 'leaks found:' || fail "$1: credential went undetected"
+	grep -q 'leaks found:' <<<"$hook_out" || fail "$1: credential went undetected"
 }
 
 # The source contract check quantifies over the configs in the
@@ -87,7 +90,7 @@ hook_selections=$(
 )
 for cfg in "$configs"/*.toml; do
 	cfg=.gitleaks/${cfg##*/}
-	printf '%s\n' "$hook_selections" | grep -qF -- "$cfg" ||
+	grep -qF -- "$cfg" <<<"$hook_selections" ||
 		fail "managed config $cfg is in the tree but never reaches a --config branch"
 done
 
@@ -316,7 +319,7 @@ expect_finding "committed credential"
 # the pair rather than the flag. It fires the moment -v is added
 # without --redact, which is the combination that would publish the
 # credential the scan just found.
-if printf '%s' "$hook_out" | grep -q "${pat_prefix}_${pat_body}"; then
+if grep -q "${pat_prefix}_${pat_body}" <<<"$hook_out"; then
 	fail "committed credential: the secret reached the output, so --redact is not in effect"
 fi
 
@@ -335,7 +338,7 @@ git -C "$work/absent" update-index --add \
 git -C "$work/absent" commit -qm "record a gitlink"
 cd "$work/absent" && run_hook
 expect_clean "absent submodule"
-printf '%s' "$hook_out" | grep -q 'secrets/ is not checked out' ||
+grep -q 'secrets/ is not checked out' <<<"$hook_out" ||
 	fail "absent submodule: skipped silently"
 
 # The submodule pass itself, which nothing above reaches: fixtures 4
@@ -441,7 +444,7 @@ gitleaks git --no-banner --redact --ignore-gitleaks-allow \
 	"$work/sub-baselined/secrets" || true
 cd "$work/sub-baselined" && run_hook
 expect_clean "submodule baseline"
-printf '%s' "$hook_out" | grep -q 'submodule pass filtered by' ||
+grep -q 'submodule pass filtered by' <<<"$hook_out" ||
 	fail "submodule baseline: filtering was not announced"
 
 # The baseline flag and its announcement are both load-bearing here.
@@ -459,7 +462,7 @@ gitleaks git --no-banner --redact --ignore-gitleaks-allow \
 	"$work/baselined" || true
 cd "$work/baselined" && run_hook
 expect_clean "superproject baseline"
-printf '%s' "$hook_out" | grep -q 'superproject pass filtered by' ||
+grep -q 'superproject pass filtered by' <<<"$hook_out" ||
 	fail "superproject baseline: filtering was not announced"
 
 # The other half of the superproject assertion. is-shallow-repository
@@ -504,7 +507,7 @@ git -C "$work/kv-scope" -c protocol.file.allow=always \
 git -C "$work/kv-scope" commit -qm "add private operational note"
 cd "$work/kv-scope" && run_hook
 expect_finding "kv target scope"
-printf '%s' "$hook_out" | grep -q 'leaks found: 1' ||
+grep -q 'leaks found: 1' <<<"$hook_out" ||
 	fail "kv target scope: expected exactly one finding, the Stripe key"
 
 # Additional gitlinks, which is the whole point of deriving the list:
@@ -553,9 +556,9 @@ cd "$work/two-subs" && run_hook
 expect_finding "second submodule"
 lines=$(printf '%s\n' "$hook_out" | grep -c 'leaks found:' || true)
 [ "$lines" -eq 3 ] || fail "second submodule: expected 3 result lines, got $lines"
-printf '%s' "$hook_out" | grep -q 'leaks found: 1' ||
+grep -q 'leaks found: 1' <<<"$hook_out" ||
 	fail "nested gitlink: expected a separate finding result"
-printf '%s' "$hook_out" | grep -q 'leaks found: 2' ||
+grep -q 'leaks found: 2' <<<"$hook_out" ||
 	fail "default config on other gitlinks: the second submodule KV note was suppressed"
 
 echo "hook-gitleaks-guards: 18/39 readable wrong index is ignored"
@@ -606,7 +609,7 @@ git -C "$work/baseline-then-shallow" commit -qm "record an empty baseline"
 git clone -q --depth 1 "file://$work/baseline-then-shallow" "$work/baseline-then-shallow-clone"
 cd "$work/baseline-then-shallow-clone" && run_hook
 expect_refusal "baseline announcement ordering" 'incomplete history (commits=1, shallow=true)'
-if printf '%s' "$hook_out" | grep -q 'filtered by .gitleaks/baseline.json'; then
+if grep -q 'filtered by .gitleaks/baseline.json' <<<"$hook_out"; then
 	fail "baseline announcement ordering: announced a filtered scan before refusing to run one at all"
 fi
 
@@ -632,7 +635,7 @@ git -C "$work/gitlink-baseline-shallow" commit -qm "add shallow submodule with a
 cd "$work/gitlink-baseline-shallow" && run_hook
 expect_refusal_after_superproject "gitlink baseline announcement ordering" \
 	'incomplete history (commits=1, shallow=true)'
-if printf '%s' "$hook_out" | grep -q 'submodule pass filtered by'; then
+if grep -q 'submodule pass filtered by' <<<"$hook_out"; then
 	fail "gitlink baseline announcement ordering: announced a filtered scan before refusing to run one at all"
 fi
 
@@ -726,7 +729,7 @@ cd "$work/newline-gitlink" && run_hook
 expect_finding "newline-containing gitlink"
 lines=$(printf '%s\n' "$hook_out" | grep -c 'leaks found:' || true)
 [ "$lines" -eq 1 ] || fail "newline-containing gitlink: expected exactly 1 result line, got $lines"
-if printf '%s' "$hook_out" | grep -q 'is not checked out'; then
+if grep -q 'is not checked out' <<<"$hook_out"; then
 	fail "newline-containing gitlink: the path was split and neither half was recognized as checked out"
 fi
 
@@ -757,7 +760,7 @@ expect_finding "credential inside the pushed range"
 echo "hook-gitleaks-guards: 28/39 a credential before the pushed range is not rescanned"
 cd "$work/range" && run_hook_range "$range_leak" "$range_tip"
 expect_clean "credential before the pushed range"
-printf '%s' "$hook_out" | grep -q "superproject pass scoped to --full-history $range_tip --branches --tags --not $range_leak --remotes," ||
+grep -q "superproject pass scoped to --full-history $range_tip --branches --tags --not $range_leak --remotes," <<<"$hook_out" ||
 	fail "credential before the pushed range: the scoped pass was not announced"
 
 # gitleaks logs an unresolvable --log-opts range and still prints
@@ -769,7 +772,7 @@ echo "hook-gitleaks-guards: 29/39 an unresolvable range falls back to the full h
 cd "$work/range" &&
 	run_hook_range 0000000000000000000000000000000000000001 "$range_tip"
 expect_finding "unresolvable range"
-printf '%s' "$hook_out" | grep -q 'do not both name commits' ||
+grep -q 'do not both name commits' <<<"$hook_out" ||
 	fail "unresolvable range: the fallback to the full history was not announced"
 
 # What a superproject push publishes for a gitlink is the history
@@ -790,7 +793,7 @@ git -C "$work/link-unmoved" commit -qm after
 link_after=$(git -C "$work/link-unmoved" rev-parse HEAD)
 cd "$work/link-unmoved" && run_hook_range "$link_added" "$link_after"
 expect_clean "unmoved gitlink"
-printf '%s' "$hook_out" | grep -q 'publishes no history for it and it was NOT scanned' ||
+grep -q 'publishes no history for it and it was NOT scanned' <<<"$hook_out" ||
 	fail "unmoved gitlink: the skipped pass was not announced"
 
 # The other side of the same read: a range that introduces the
@@ -821,8 +824,7 @@ link_unfetched_tip=$(git -C "$work/link-unfetched" rev-parse HEAD)
 cd "$work/link-unfetched" &&
 	run_hook_range "$link_unfetched_base" "$link_unfetched_tip"
 expect_finding "unfetched gitlink sha"
-printf '%s' "$hook_out" |
-	grep -q 'has no commit 0000000000000000000000000000000000000001' ||
+grep -q 'has no commit 0000000000000000000000000000000000000001' <<<"$hook_out" ||
 	fail "unfetched gitlink sha: the fallback to the full history was not announced"
 
 # The shape a real push takes: the pointer moves, so --log-opts
@@ -850,7 +852,7 @@ git -C "$work/bump" commit -qm "bump the gitlink"
 bump_tip=$(git -C "$work/bump" rev-parse HEAD)
 cd "$work/bump" && run_hook_range "$bump_added" "$bump_tip"
 expect_finding "bumped gitlink"
-printf '%s' "$hook_out" | grep -q "submodule pass scoped to --full-history $bump_new --not $bump_old" ||
+grep -q "submodule pass scoped to --full-history $bump_new --not $bump_old" <<<"$hook_out" ||
 	fail "bumped gitlink: the scoped submodule pass was not announced"
 
 # The other half of the same read: with the credential commit
@@ -943,7 +945,7 @@ git -C "$work/remotes" commit -qm later
 remotes_later=$(git -C "$work/remotes" rev-parse HEAD)
 cd "$work/remotes" && run_hook_range "$remotes_base" "$remotes_later" origin
 expect_clean "commit the push destination already holds"
-printf '%s' "$hook_out" | grep -q "superproject pass scoped to --full-history $remotes_later --branches --tags --not $remotes_base --remotes=origin," ||
+grep -q "superproject pass scoped to --full-history $remotes_later --branches --tags --not $remotes_base --remotes=origin," <<<"$hook_out" ||
 	fail "commit the push destination already holds: the scope did not name the destination's tracking refs"
 
 # git hands the hook the URL when one is pushed to directly, and a
@@ -962,7 +964,7 @@ git commit -qm "historical fixture"
 echo modified >file.txt
 run_hook --changed
 expect_clean "unchanged credential excluded from manual scan"
-printf '%s' "$hook_out" | grep -q 'repository history is NOT scanned' ||
+grep -q 'repository history is NOT scanned' <<<"$hook_out" ||
 	fail "manual scope was not announced"
 
 echo "hook-gitleaks-guards: manual checks detect unstaged and untracked credentials"
@@ -1048,7 +1050,7 @@ git commit -qm "bump binary submodule"
 binary_tip=$(git rev-parse HEAD)
 run_hook_range "$binary_base" "$binary_tip"
 expect_clean "push scan skips binary secret content"
-printf '%s' "$hook_out" | grep -q 'scanning 0 unique changed file versions in secrets without patches' ||
+grep -q 'scanning 0 unique changed file versions in secrets without patches' <<<"$hook_out" ||
 	fail "binary push did not use the changed-file scanner"
 
 echo "hook-gitleaks-guards: submodule push detects text added and deleted before the tip"
@@ -1067,7 +1069,7 @@ git commit -qm "bump past transient text credential"
 transient_tip=$(git rev-parse HEAD)
 run_hook_range "$binary_tip" "$transient_tip"
 expect_finding "transient submodule text credential"
-printf '%s' "$hook_out" | grep -q 'scanning 1 unique changed file versions in secrets without patches' ||
+grep -q 'scanning 1 unique changed file versions in secrets without patches' <<<"$hook_out" ||
 	fail "transient push did not scan exactly its changed text content"
 
 echo "hook-gitleaks-guards: a credential added while resolving a merge is reported"
@@ -1137,7 +1139,31 @@ lost=$(git rev-parse HEAD:lost.txt)
 rm -f ".git/objects/${lost:0:2}/${lost:2}"
 run_hook
 [ "$rc" -eq 1 ] || fail "missing object: expected exit 1, got $rc"
-printf '%s' "$hook_out" | grep -q 'git could not read all of the history of \.;' || fail "missing object: no line about the history"
+grep -q 'git could not read all of the history of \.;' <<<"$hook_out" || fail "missing object: no line about the history"
+
+# Git reads the mailmap before it prints the first commit, so a pipe in its
+# place holds git log until it is killed.
+echo "hook-gitleaks-guards: a history scan that is killed is refused"
+new_repo "$work/killed"
+cd "$work/killed"
+mkfifo "$work/mailmap"
+git config mailmap.file "$work/mailmap"
+(
+	exec 9>"$work/mailmap"
+	for process in /proc/[0-9]*; do
+		if [ "$(readlink "$process/cwd")" = "$work/killed" ] &&
+			tr '\0' ' ' <"$process/cmdline" | grep -q '^[^ ]*/git .*log -p'; then
+			# Bash and gitleaks report other signals, which the hook refuses anyway.
+			kill -PIPE "${process#/proc/}"
+		fi
+	done
+) &
+run_hook
+# Lets the background process go on if git never read the mailmap.
+: <>"$work/mailmap"
+wait "$!"
+[ "$rc" -eq 1 ] || fail "killed scan: expected exit 1, got $rc"
+grep -q 'git could not read all of the history of \.;' <<<"$hook_out" || fail "killed scan: no line about the history"
 
 # A driver that fails makes git log stop, and gitleaks reports what it read
 # until then as clean.
@@ -1173,7 +1199,7 @@ record() {
 }
 expect_recorded() {
 	[ "$rc" -eq 0 ] || fail "$1: expected exit 0, got $rc"
-	printf '%s' "$hook_out" | grep -q "$2" || fail "$1: no line about the recorded findings"
+	grep -q "$2" <<<"$hook_out" || fail "$1: no line about the recorded findings"
 }
 
 echo "hook-gitleaks-guards: changed files keep their recorded findings"
@@ -1284,6 +1310,21 @@ for final in '\n' ''; do
 	run_hook --changed
 	expect_finding "new second line below a recorded first one, then '$final'"
 done
+
+echo "hook-gitleaks-guards: a recorded encoded finding does not depend on the next line"
+new_repo "$work/recorded-encoded"
+cd "$work/recorded-encoded"
+printf 'api_key: %s\nbelow\n' "$(printf %s "$pat_body" | base64 -w0)" >encoded.txt
+git add -A
+git commit -qm "commit an encoded credential"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+jq -e 'any(.EndLine > .StartLine)' .gitleaks/baseline.json >/dev/null ||
+	fail "recorded encoded finding: gitleaks no longer counts the newline after a decoded match"
+git add -A
+git commit -qm "record it"
+sed -i 's/below/changed/' encoded.txt
+run_hook --changed
+expect_recorded "recorded encoded finding above an edited line" "records $(jq length .gitleaks/baseline.json) of the"
 
 echo "hook-gitleaks-guards: a submodule push keeps its recorded findings"
 git init -q --initial-branch=main "$work/recorded-up"
