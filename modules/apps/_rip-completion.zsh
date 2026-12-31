@@ -21,6 +21,33 @@ _rip_files() {
   _files -F tmp_words
 }
 
+# Offers the original paths of what is in the trash, relative below the current directory.
+_rip_trashed() {
+  local -a graveyard trashed typed expl
+  local value="${opt_args[--graveyard]}"
+  if [[ -n $value ]]; then
+    [[ $value != \~(|/*) ]] || value="$HOME${value#\~}"
+    graveyard=( "--graveyard=${(Q)value}" )
+  fi
+  # From /, --seance lists everything. Each line is a date, a time and a path.
+  trashed=( ${(f)"$(builtin cd -q / && command rip --seance $graveyard 2>/dev/null)"} )
+  trashed=( ${${(M)trashed:#????-??-?? ??:??:?? /*}#* * } )
+
+  typed=( "${words[@]}" )
+  typed[CURRENT]=()
+  if compset -P '\~/'; then
+    trashed=( ${${(M)trashed:#${HOME:A}/*}#${HOME:A}/} )
+    typed=( ${(Q)typed#\~/} )
+  elif [[ $PREFIX != /* ]]; then
+    trashed=( ${trashed#${PWD:A}/} )
+    typed=( ${(Q)typed} )
+  else
+    typed=( ${(Q)typed} )
+  fi
+  trashed=( ${(u)trashed:|typed} )
+  _wanted trashed-files expl 'trashed file' compadd -a trashed
+}
+
 _rip() {
   local context state line curcontext="$curcontext"
   typeset -A opt_args
@@ -36,7 +63,7 @@ _rip() {
     '(- *)'{-h,--help}'[print help and exit]' \
     '(--empty-trash --seance -s --unbury -u -i --inspect *)--empty-trash[permanently empty the trash]' \
     '(--empty-trash --seance -s --unbury -u -i --inspect *)'{-s,--seance}'[list files trashed from cwd]' \
-    '(--empty-trash --seance -s --unbury -u -i --inspect *)'{-u,--unbury}'[restore trashed files (interactive picker if no PATH)]:*::path to restore:_rip_files' \
+    '(--empty-trash --seance -s --unbury -u -i --inspect *)'{-u,--unbury}'[restore trashed files (interactive picker if no PATH)]:*::path to restore:_rip_trashed' \
     '(--empty-trash --seance -s --unbury -u)'{-i,--inspect}'[inspect (ls -la) and prompt before trashing]' \
     {-f,--force}'[skip all confirmation prompts]' \
     {-v,--verbose}'[explain what is being moved to trash]' \
