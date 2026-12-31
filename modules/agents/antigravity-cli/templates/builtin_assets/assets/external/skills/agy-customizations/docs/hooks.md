@@ -15,6 +15,12 @@ root directory (e.g., `.agents/hooks.json`).
 The `hooks.json` file is a JSON object where each top-level key is a **hook
 name**, mapping to its event configuration.
 
+Unlike `skills.json` and `plugins.json` (see
+[JSON Configuration Files](./json_configs.md)), `hooks.json` does **not**
+support the path manifest schema (`inherits`, `entries`, or `exclude`). Files
+that include those top-level manifest keys fail to parse and are reported as
+load errors instead of loading hooks.
+
 ```json
 {
   "lint-checker": {
@@ -59,6 +65,21 @@ name**, mapping to its event configuration.
     for the same event type are merged and executed sequentially.
 *   **Disabling**: Set `"enabled": false` at the hook level to temporarily
     disable all its handlers.
+
+### Sharing Hooks Across Repositories
+
+Because `hooks.json` does not support `inherits`, a repository cannot inherit a
+shared `hooks.json` file directly. Use one of the following options instead:
+
+*   **In the repository**: Copy the hook spec directly into the repository's
+    `.agents/hooks.json`, or bundle it in a plugin stored inside the workspace.
+    Workspace `plugins.json` rejects paths outside the workspace, and in
+    Restricted Mode (an untrusted workspace) hooks are stripped from
+    workspace-sourced plugins until the workspace is trusted.
+*   **User global config**: Add the hook to `~/.gemini/config/hooks.json`, or
+    register a shared plugin containing `hooks.json` in
+    `~/.gemini/config/plugins.json` (see
+    [JSON Configuration Files](./json_configs.md)).
 
 --------------------------------------------------------------------------------
 

@@ -7,7 +7,7 @@ description: >-
   independent or staged pieces of agent work (fan out over files, modules,
   bugs, or review angles, then aggregate), or when the user asks for a
   workflow. Don't use for a single delegated task (use a subagent) or for
-  legacy workflow files (see migrate-workflows).
+  legacy workflow files (use skills instead).
 ---
 
 # Dynamic workflows with `run_workflow`

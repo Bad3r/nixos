@@ -58,6 +58,15 @@ if [ "$direction" = "up" ] && [ ! -d "$local_path" ]; then
 fi
 mkdir -p "$state_dir" "$local_path"
 
+# One run at a time. rclone's own lock is checked only after --resync has
+# removed the marker, and it looks expired after a suspend. rclone inherits
+# this lock, so it holds until rclone ends too.
+exec 9>"$state_dir/lock"
+if ! flock -n 9; then
+	echo "proton-drive-sync: another run is still going; try again when it has finished." >&2
+	exit 1
+fi
+
 # rclone reads RCLONE_<FLAG> for every registered flag before
 # command-line parsing (fs/config/flags.go installFlag via
 # fs.OptionToEnv), and the systemd user unit inherits the manager's
@@ -106,7 +115,9 @@ run_bisync() {
 	local rc=0
 	local log
 	log=$(mktemp -t proton-drive-sync-bisync.XXXXXX)
-	rclone bisync "$@" 2>&1 | tee -- "$log" >&2 || rc=$?
+	# Ctrl-C and systemd signal tee too. It has to outlive rclone, which
+	# otherwise dies on the closed pipe before it removes its lock file.
+	rclone bisync "$@" 2>&1 | (trap '' HUP INT TERM && exec tee -- "$log" >&2) || rc=$?
 	# rclone's bisync safety checks (excess deletes, all files changed)
 	# set abort without critical, so no listing is invalidated and no
 	# --resync lockout follows: the next timer fire would recompute the
@@ -123,6 +134,11 @@ run_bisync() {
 	rm -f -- "$log"
 	return "$rc"
 }
+
+# Without --max-lock, a lock that a crash or a power loss leaves behind stops
+# every later run. rclone renews the lock of a run that is still going, and
+# --recover lets the next one continue without a --resync.
+bisync_common=(--workdir "$state_dir/bisync" --create-empty-src-dirs --resilient --recover --max-lock=2m)
 
 case "$direction" in
 up)
@@ -166,9 +182,30 @@ down)
 	rm -f -- "$aborted"
 	;;
 bisync)
+	# Wait for rclone to finish when systemd stops the unit. Without the trap this
+	# script ends first, and systemd then sends the signal that kills rclone.
+	trap : TERM
 	if [ "$resync" -eq 1 ]; then
 		echo "proton-drive-sync: building bisync baseline (--resync; local side wins conflicts)" >&2
-		rclone bisync "$local_path" "$remote" --resync --workdir "$state_dir/bisync" --create-empty-src-dirs --resilient "${bisync_force[@]}" "${common[@]}" "${extra[@]}"
+		# --recover would let the next run continue an interrupted resync from
+		# the listings before it, and delete what it had not restored yet.
+		rm -f -- "$marker"
+		started="$state_dir/resync-started"
+		touch "$started"
+		rclone bisync "$local_path" "$remote" --resync "${bisync_common[@]}" "${bisync_force[@]}" "${common[@]}" "${extra[@]}" || {
+			rc=$?
+			echo "proton-drive-sync: the --resync did not finish; later runs refuse until 'proton-drive-sync --resync' completes." >&2
+			exit "$rc"
+		}
+		# --recover goes back to the -old listings. rclone writes them at the
+		# next sync only, and until then they are missing or older than the resync.
+		# Other folder pairs keep their listings in the same directory: only take
+		# the ones that this resync wrote.
+		for listing in "$state_dir"/bisync/*.lst; do
+			if [ "$listing" -nt "$started" ]; then
+				cp -- "$listing" "$listing-old"
+			fi
+		done
 		touch "$marker"
 		rm -f -- "$aborted"
 	elif [ ! -e "$marker" ]; then
@@ -183,7 +220,7 @@ bisync)
 	else
 		# rclone sync treats --max-delete as an absolute file count,
 		# while bisync treats the same value as a percentage.
-		run_bisync "$local_path" "$remote" --workdir "$state_dir/bisync" --create-empty-src-dirs --resilient --conflict-resolve=newer --max-delete=25 "${bisync_force[@]}" "${common[@]}" "${extra[@]}"
+		run_bisync "$local_path" "$remote" "${bisync_common[@]}" --conflict-resolve=newer --max-delete=25 "${bisync_force[@]}" "${common[@]}" "${extra[@]}"
 		rm -f -- "$aborted"
 	fi
 	;;

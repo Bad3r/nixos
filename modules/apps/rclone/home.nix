@@ -170,7 +170,7 @@ _: {
 
           (lib.mkIf (gdriveSecretExists && !gdriveTokenExists) {
             warnings = [
-              "rclone gdrive credentials were loaded from ${toString gdriveSecretFile}, but no GDRIVE_TOKEN was found. Obtain a Drive token with a temporary rclone config or `rclone authorize drive <client_id> <client_secret>`, then store the resulting JSON as GDRIVE_TOKEN in ${toString gdriveSecretFile}."
+              "rclone gdrive credentials were loaded from ${toString gdriveSecretFile}, but no GDRIVE_TOKEN was found. Obtain a Drive token with a temporary rclone config or `rclone authorize drive <client_id> <client_secret>`, then store the resulting JSON, wrapped in single quotes, as GDRIVE_TOKEN in ${toString gdriveSecretFile}."
             ];
           })
 

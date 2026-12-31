@@ -187,9 +187,8 @@ or answer it. Kill it only if the user asks.
   member names without `@`** inside the relayed words. Relay only what the user
   said; do not paraphrase it or act on it yourself. If a message mixes task
   instructions and UI feedback, relay only the UI part.
-- **Quota.** If status shows the narrator stuck on quota, switch its model like
-  any worker's with `swarm{action:"model", name:<the narrator's member name>,
-  model:…}`.
+- **Quota.** If the narrator runs out of quota or capacity, handle it like any
+  worker (see **Things that will bite**).
 
 ## The monitor
 
@@ -199,9 +198,8 @@ whoever can move it. Do not brief it, assign it work, or kill it unless the user
 asks.
 
 - **`@coordinator [stall]` means nobody is coming.** Act on it this turn: read
-  the `#seq`s it cites, then hand out the next step by name, switch the model of
-  a worker whose turn failed (`swarm{action:"model"}`), or re-post a result that
-  went to nobody to the right `@name`.
+  the `#seq`s it cites, then hand out the next step by name, address any failed
+  worker turn, or re-post a result that went to nobody to the right `@name`.
 - **Do not reply to the monitor** on the board.
 - **After a server restart** (a notice that your subagents and background tasks
   were stopped), post `@<the monitor's member name> resume`: the restart
@@ -230,9 +228,7 @@ asks.
   If the `swarm` tool's description names an execution and planning model,
   follow it instead.
   `swarm{action:"models"}` lists what you can run, `add{model}` pins it, and
-  `swarm{action:"status"}` shows what each worker is running. Do not switch a
-  member's model, or your own, unless the user asks or the current model is out
-  of quota or capacity; say why when you do.
+  `swarm{action:"status"}` shows what each worker is running.
 - **Stay lean.** Add a worker when work is queued and nobody is free; kill one
   when there is nothing left for it to pick up (never the narrator or the
   monitor).
@@ -358,23 +354,17 @@ right when you are waiting on one specific answer.
 - **Channels only work if `main` stays quiet.** Area chatter in `main` wakes
   every worker, exactly as if there were no channels. Do not over-split either:
   a channel per worker is no channels at all. Archive an area when it is done.
-- **A worker (or you) can run out of quota.** If a worker's turn fails with an error
-  showing quota exhaustion (`status` still calls it `waiting`), or a member
-  receives a `[quota]` low-quota warning at turn start, switch it to
-  another model with `swarm{action:"model", name, model}`: it keeps its
-  conversation and picks up where it left off on the new model. Any member
-  (including you, with `name:"coordinator"` or `name` omitted, or a worker
-  naming itself) can also switch its own model with `swarm{action:"model", model:"<model>"}`.
-  `swarm{action:"models"}` shows live `quota_remaining` and `quota_resets` for
-  each model, and `add` and `model` refuse a model whose quota is exhausted
-  unless AI credits are paying for it (`models` then says so in `quota_note`).
-  When switching a worker, leave `model` off to use your own (since you are
-  still running, it is guaranteed not to be out of quota yet), or name the
-  model the user asked for. Do not `kill` and re-`add` it. Tell the user which
-  model ran out and what you switched to. Switching another worker only works
-  when it is `waiting`, so wait for one that is `working` to stop first.
+- **A worker (or you) can run out of quota or capacity.** `status` still calls a
+  member whose turn failed on quota or capacity `waiting`. Follow the `swarm`
+  tool's `model` policy: when not switching, tell the user which model ran out
+  and wait (you can check `swarm{action:"models"}` yourself to share reported
+  quota reset times or alternatives in plain language). When switching, switch
+  each affected member with `swarm{action:"model", name, model}`: the error
+  messages you got name them, wait for a `working` worker to stop first, and you
+  can switch yourself mid-turn. `add` and `model` refuse an exhausted model
+  unless AI credits cover quota (`models` says so in `quota_note`).
 - **Nothing restarts on its own after quota runs out.** A member whose turn
   failed on quota sits out until the board moves, its model is switched, or the
-  user messages it. When the user tells you to continue, switch each member
-  that ran out (the error messages you got name them), or, if quota is back or
-  AI credits now cover it, post to each by name so it picks up its work.
+  user messages it. If the user asks to switch models, follow the step above;
+  if quota is back or AI credits now cover quota and the user tells you to
+  continue, post to each affected member by name so it picks up its work.
