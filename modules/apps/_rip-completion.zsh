@@ -25,7 +25,21 @@ _rip_files() {
 _rip_trashed() {
   setopt localoptions extendedglob
   local -a graveyard trashed typed expl
-  local value="${opt_args[--graveyard]}" base
+  local value="${opt_args[--graveyard]}" directory
+  local -i i
+  # Behind --unbury, _arguments takes every word for a path.
+  for (( i = 1; i < CURRENT; i++ )); do
+    case ${words[i]} in
+      (--graveyard)
+        if (( i + 1 == CURRENT )); then
+          _files -/
+          return
+        fi
+        value="${words[i+1]}"
+        ;;
+      (--graveyard=*) value="${words[i]#*=}" ;;
+    esac
+  done
   if [[ -n $value ]]; then
     [[ $value != \~(|/*) ]] || value="$HOME${value#\~}"
     # Absolute, because the command below runs in /.
@@ -40,17 +54,16 @@ _rip_trashed() {
   typed=( ${${(Q)${typed/#\~\//$HOME/}}:A} )
   trashed=( ${(u)trashed:|typed} )
 
-  if compset -P '\~/'; then
-    base="${HOME:A}"
-  elif compset -P '(.(|.)/)##'; then
-    base="${${:-$PWD/$IPREFIX}:A}"
-  elif [[ $PREFIX != /* ]]; then
+  if [[ $PREFIX == */* ]]; then
+    # The trash records resolved paths; the folder stays in the word as it was typed.
+    directory="${PREFIX%/*}/"
+    [[ $directory != \~/* ]] || directory="$HOME${directory#\~}"
+    directory="${${${(Q)directory}:A}%/}/"
+    compset -P '*/'
+    trashed=( ${${(M)trashed:#${directory}*}#${directory}} )
+  else
     # A name that starts with a dash would be read as an option.
     trashed=( ${${trashed#${PWD:A}/}/#-/./-} )
-  fi
-  if [[ -n $base ]]; then
-    base="${base%/}/"
-    trashed=( ${${(M)trashed:#${(b)base}*}#${(b)base}} )
   fi
   _wanted trashed-files expl 'trashed file' compadd -a trashed
 }

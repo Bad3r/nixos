@@ -24,7 +24,7 @@ writeShellApplication {
       - Respects .gitignore by default
 
       Usage:
-        fdf [INITIAL_QUERY] [DIRECTORY]
+        fdf [INITIAL_QUERY] [PATH]
 
       Keybindings:
         Enter     - Open selected file in $EDITOR at line
