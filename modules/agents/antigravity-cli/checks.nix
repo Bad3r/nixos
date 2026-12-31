@@ -66,56 +66,9 @@ in
         ];
         text = ''
           shim=${shell.rmShim}/bin/rm
-          work="$1"
-          fail() {
-            echo "FAIL: $*" >&2
-            exit 1
-          }
-          # The shim must exit 1 and name the reason; the mounts keep their data either way.
-          refused() {
-            local want="$1" rc=0
-            shift
-            "$shim" "$@" 2>"$work/err" || rc=$?
-            [ "$rc" -eq 1 ] || fail "rm $* exited $rc, expected 1: $(cat "$work/err")"
-            grep -Fq -- "$want" "$work/err" || fail "rm $* stderr lacks '$want': $(cat "$work/err")"
-            [ -f "$work/mp/keep" ] || fail "rm $* lost the data in $work/mp"
-            [ -f "$work/nest/mp/keep" ] || fail "rm $* lost the data in $work/nest/mp"
-          }
 
-          mkdir -p "$work/mp" "$work/nest/mp" "$work/moved/mp" "$work/sub" "$work/elsewhere/x" "$work/elsewhere/mp"
-          for mp in "$work/mp" "$work/nest/mp" "$work/moved/mp"; do
-            mount -t tmpfs mount-guard-fixture "$mp"
-            echo keep >"$mp/keep"
-          done
-          ln -s "$work/elsewhere/x" "$work/link"
-          touch "$work/plain-sibling"
-
-          # (a) A mount point operand is skipped while its plain sibling is trashed.
-          refused "'$work/mp' is a mount point" -rf -- "$work/mp" "$work/plain-sibling"
-          [ ! -e "$work/plain-sibling" ] || fail "plain sibling of a mount point still present"
-          [ -e "$XDG_DATA_HOME/Trash/files/plain-sibling" ] || fail "plain sibling of a mount point not in the trash"
-
-          # (b) --one-file-system keeps a directory that holds a mount.
-          refused "mount point '$work/nest/mp' lies inside '$work/nest' (--one-file-system)" \
-            -rf --one-file-system -- "$work/nest"
-
-          # (c) Spellings that trash-put normalizes to the mount point. For link/../mp the kernel
-          # finds the plain elsewhere/mp, but trash-put moves the normalized path.
-          for op in "$work/sub/../mp" "$work/mp/." "$work/mp/" "$work/link/../mp"; do
-            refused "'$op' is a mount point" -rf -- "$op"
-          done
-
-          # (d) Relative operands resolve against the working directory.
-          cd "$work"
-          refused "'mp' is a mount point" -rf mp
-          refused "'link/../mp' is a mount point" -rf link/../mp
-          refused "mount point '$work/nest/mp' lies inside 'nest' (--one-file-system)" -rf --one-file-system nest
-
-          # (e) Without --one-file-system the directory moves whole, mount included, like rm -r.
-          "$shim" -rf -- moved || fail "rm -rf moved exited $?"
-          [ ! -e "$work/moved" ] || fail "directory holding a mount still present"
-          [ -f "$XDG_DATA_HOME/Trash/files/moved/mp/keep" ] || fail "directory holding a mount not trashed whole"
-        '';
+        ''
+        + builtins.readFile ../../../tests/antigravity-cli/rm-shim-mount-guard.sh;
       };
 
       mcpTemplate = json "mcp-template.json" {
@@ -307,321 +260,32 @@ in
               passthru.runtimeCheck = true;
               nativeBuildInputs = [ pkgs.jq ];
             }
-            ''
-              set -euo pipefail
-              apply() {
-                PATH="/nonexistent" ${lib.getExe applyConfig} \
-                  ${mcpTemplate} \
-                  ${hooksTemplate} \
-                  ${pluginsTemplate} \
-                  ${userSettingsTemplate} \
-                  ${stateTemplate} \
-                  ${cliSettingsTemplate} \
-                  ${hubStorageTemplate}
-              }
-              check_state() {
-                local actual_file=$1 template_file=$2 hub_target=$3 hub_tpl=''${4:-${hubStorageTemplate}} expected_file
-                expected_file=$(mktemp)
-                jq -cS --arg target "$hub_target" --slurpfile hub "$hub_tpl" '
-                  ($hub[0] | keys) as $keys
-                  | . + {
-                      hubStorageByTarget: (
-                        if ($keys | length) > 0 and $target != "" then
-                          { ($target): $keys }
-                        else
-                          {}
-                        end
-                      )
-                    }
-                ' "$template_file" >"$expected_file"
-                cmp "$expected_file" "$actual_file"
-                rm -f -- "$expected_file"
-              }
-              check() {
-                local file=$1 query=$2 expected=$3 actual
-                actual=$(jq -cS "$query" "$file")
-                if [ "$actual" != "$expected" ]; then
-                  echo "FAIL: $file: $query: expected $expected, got $actual" >&2
-                  exit 1
-                fi
-              }
-              seed() {
-                unset XDG_CONFIG_HOME
-                export HOME=$PWD/$1
-                mkdir -p "$HOME"
-              }
-              put() {
-                mkdir -p "$(dirname "$2")"
-                install -m 600 "$1" "$2"
-              }
+            (
+              ''
+                apply_config=${lib.getExe applyConfig}
+                mcp_template=${mcpTemplate}
+                hooks_template=${hooksTemplate}
+                plugins_template=${pluginsTemplate}
+                user_settings_template=${userSettingsTemplate}
+                state_template=${stateTemplate}
+                cli_settings_template=${cliSettingsTemplate}
+                hub_storage_template=${hubStorageTemplate}
+                reduced_mcp_template=${reducedMcpTemplate}
+                reduced_hooks_template=${reducedHooksTemplate}
+                reduced_plugins_template=${reducedPluginsTemplate}
+                reduced_user_settings_template=${reducedUserSettingsTemplate}
+                reduced_state_template=${reducedStateTemplate}
+                reduced_cli_template=${reducedCliTemplate}
+                reduced_hub_template=${reducedHubTemplate}
+                live_mcp=${liveMcp}
+                live_hooks=${liveHooks}
+                live_config=${liveConfig}
+                live_cli_settings=${liveCliSettings}
+                live_hub_storage=${liveHubStorage}
 
-              # 1. First run replaces stale rules, preserves provenance and runtime prefs.
-              seed initial
-              put ${liveMcp} "$HOME/.gemini/config/mcp_config.json"
-              put ${liveHooks} "$HOME/.gemini/config/hooks.json"
-              put ${liveConfig} "$HOME/.gemini/config/config.json"
-              put ${liveCliSettings} "$HOME/.gemini/antigravity-cli/settings.json"
-              put ${liveHubStorage} "$HOME/.config/Antigravity/app_storage.json"
-              apply
-
-              mcp="$HOME/.gemini/config/mcp_config.json"
-              hooks="$HOME/.gemini/config/hooks.json"
-              cfg="$HOME/.gemini/config/config.json"
-              cli="$HOME/.gemini/antigravity-cli/settings.json"
-              hub="$HOME/.config/Antigravity/app_storage.json"
-              state="$HOME/.gemini/config/.nix-managed.json"
-
-              check "$mcp" '.mcpServers["google-developer-knowledge_google-developer-knowledge"].disabled' true
-              check "$mcp" '.mcpServers["custom-local"].command' '"keep-me"'
-              check "$mcp" '.mcpServers.deepwiki.serverUrl' '"https://mcp.deepwiki.com/mcp"'
-
-              check "$hooks" 'has("herdr")' false
-              check "$hooks" 'has("herdr-antigravity-session")' true
-              check "$hooks" 'has("scratch-guard")' true
-              check "$hooks" '.["user-custom"].PreInvocation[0].command' '"echo custom"'
-
-              check "$cfg" '.plugins.cloudflare.installedFrom.marketplace' '"antigravity-plugins-partners"'
-              check "$cfg" '.plugins.cloudflare.enabled' true
-              check "$cfg" '.plugins.egm.enabled' false
-              check "$cfg" '.plugins.swarm.enabled' true
-              check "$cfg" '.sidecars["swarm/swarm_board"].projectId' '"6d5a6539-3b2c-4eee-8a29-dfbef460159a"'
-              check "$cfg" '.userSettings.customThemeSeedsDark' '{"background":"#121314","foregroundOverride":"#bbbebf","primary":"#3994bc"}'
-              check "$cfg" '.userSettings.customThemeSeedsLight.primary' '"#007acc"'
-              check "$cfg" '.userSettings.themeMode' '"THEME_MODE_DARK"'
-              check "$cfg" '.userSettings.globalPermissionGrants.allow' '["command(git)"]'
-
-              check "$cli" '.agentMode' '"auto"'
-              check "$cli" '.toolPermission' '"proceed-in-sandbox"'
-              check "$cli" '.model' '"Orchestrator (Neon)"'
-              check "$cli" '.orchestrator.planner' '"Gemini 4 Carbon (High)"'
-              check "$cli" '.trustedWorkspaces' '["/home/vx/nixos"]'
-              check "$hub" '.autoCheckForUpdates' '"false"'
-              check "$hub" '.["enable-wcv-three-layer-stack"]' '"true"'
-              check "$hub" '.runInBackground' '"false"'
-              check_state "$state" ${stateTemplate} "$hub"
-
-              for f in "$mcp" "$hooks" "$cfg" "$cli" "$hub" "$state"; do
-                [ "$(stat -c %a "$f")" = "600" ]
-              done
-
-              # 2. Second run is byte-for-byte idempotent and preserves inodes when nothing changed.
-              cp "$mcp" mcp.first
-              cp "$hooks" hooks.first
-              cp "$cfg" cfg.first
-              cp "$cli" cli.first
-              cp "$hub" hub.first
-              hub_inode="$(stat -c %i "$hub")"
-              cfg_inode="$(stat -c %i "$cfg")"
-              state_inode="$(stat -c %i "$state")"
-              apply
-              cmp mcp.first "$mcp"
-              cmp hooks.first "$hooks"
-              cmp cfg.first "$cfg"
-              cmp cli.first "$cli"
-              cmp hub.first "$hub"
-              [ "$(stat -c %i "$hub")" = "$hub_inode" ]
-              [ "$(stat -c %i "$cfg")" = "$cfg_inode" ]
-              [ "$(stat -c %i "$state")" = "$state_inode" ]
-
-              # 2b. Mixed .herdr preserves custom entries while stripping the legacy herdr-agent-state.sh hook.
-              jq --arg legacyCmd "bash '/home/vx/.gemini/config/hooks/herdr-agent-state.sh' session" '.herdr = {
-                PreInvocation: [
-                  { type: "command", command: $legacyCmd, timeout: 10 },
-                  { type: "command", command: "echo keep-herdr-custom" }
-                ],
-                PostToolUse: [
-                  { matcher: "run_command", hooks: [ { type: "command", command: "echo keep-post" } ] }
-                ]
-              }' "$hooks" >"$hooks.mixed"
-              mv "$hooks.mixed" "$hooks"
-              chmod 0600 "$hooks"
-              apply
-              check "$hooks" '.herdr.PreInvocation | length' 1
-              check "$hooks" '.herdr.PreInvocation[0].command' '"echo keep-herdr-custom"'
-              check "$hooks" '.herdr.PostToolUse[0].matcher' '"run_command"'
-
-              # 3. Dropping entries removes only Nix-managed keys and keeps installedFrom on plugins.
-              ${lib.getExe applyConfig} \
-                ${reducedMcpTemplate} \
-                ${reducedHooksTemplate} \
-                ${reducedPluginsTemplate} \
-                ${reducedUserSettingsTemplate} \
-                ${reducedStateTemplate} \
-                ${reducedCliTemplate} \
-                ${reducedHubTemplate}
-              check "$mcp" '.mcpServers | has("deepwiki")' false
-              check "$mcp" '.mcpServers | has("custom-local")' true
-              check "$hooks" 'has("herdr-antigravity-session")' false
-              check "$hooks" 'has("user-custom")' true
-              check "$cfg" '.plugins | has("swarm")' false
-              check "$cfg" '.plugins | has("egm")' false
-              check "$cfg" '.plugins.cloudflare.enabled' true
-              check "$cfg" '.userSettings | has("customThemeSeedsDark")' false
-              check "$cfg" '.userSettings | has("themeMode")' false
-              check "$cfg" '.userSettings.customThemeSeedsLight.primary' '"#007acc"'
-              check "$cfg" '.userSettings.globalPermissionGrants.allow' '["command(git)"]'
-              check "$cli" 'has("toolPermission")' false
-              check "$cli" '.model' '"Orchestrator (Neon)"'
-              check "$hub" 'has("autoCheckForUpdates")' false
-              check "$hub" '.["enable-wcv-three-layer-stack"]' '"true"'
-              check "$hub" '.runInBackground' '"false"'
-
-              # 4. Hub-only/CLI-only mode omits disabled app files while retaining ownership across transitions.
-              seed hub-only
-              export XDG_CONFIG_HOME="$HOME/xdg-custom"
-              ${lib.getExe applyConfig} \
-                ${mcpTemplate} \
-                ${hooksTemplate} \
-                ${pluginsTemplate} \
-                ${userSettingsTemplate} \
-                ${stateTemplate} \
-                "" \
-                ${hubStorageTemplate}
-              [ ! -e "$HOME/.gemini/antigravity-cli/settings.json" ]
-              check "$HOME/.gemini/config/config.json" '.plugins.cloudflare.enabled' true
-              check "$XDG_CONFIG_HOME/Antigravity/app_storage.json" '.autoCheckForUpdates' '"false"'
-              [ "$(stat -c %a "$XDG_CONFIG_HOME/Antigravity")" = "700" ]
-              [ "$(stat -c %a "$XDG_CONFIG_HOME/Antigravity/app_storage.json")" = "600" ]
-
-              # Explicit xdgConfigHome argument overrides XDG_CONFIG_HOME (matching HM service behavior).
-              explicit_xdg="$HOME/xdg-explicit"
-              ${lib.getExe applyConfig} \
-                ${mcpTemplate} \
-                ${hooksTemplate} \
-                ${pluginsTemplate} \
-                ${userSettingsTemplate} \
-                ${stateTemplate} \
-                "" \
-                ${hubStorageTemplate} \
-                "$explicit_xdg"
-              check "$explicit_xdg/Antigravity/app_storage.json" '.autoCheckForUpdates' '"false"'
-              [ "$(stat -c %a "$explicit_xdg/Antigravity")" = "700" ]
-
-              seed cli-hub-cli
-              ${lib.getExe applyConfig} \
-                ${mcpTemplate} \
-                ${hooksTemplate} \
-                ${pluginsTemplate} \
-                ${userSettingsTemplate} \
-                ${stateTemplate} \
-                ${cliSettingsTemplate} \
-                ${hubStorageTemplate}
-              ${lib.getExe applyConfig} \
-                ${mcpTemplate} \
-                ${hooksTemplate} \
-                ${pluginsTemplate} \
-                ${userSettingsTemplate} \
-                ${reducedStateTemplate} \
-                "" \
-                ""
-              check "$HOME/.gemini/config/.nix-managed.json" '.cliSettings' '["agentMode","permissions","toolPermission"]'
-              check "$HOME/.gemini/config/.nix-managed.json" '.hubStorageByTarget[$ENV.HOME + "/.config/Antigravity/app_storage.json"]' '["autoCheckForUpdates"]'
-              ${lib.getExe applyConfig} \
-                ${reducedMcpTemplate} \
-                ${reducedHooksTemplate} \
-                ${reducedPluginsTemplate} \
-                ${userSettingsTemplate} \
-                ${reducedStateTemplate} \
-                ${reducedCliTemplate} \
-                ${reducedHubTemplate}
-              check "$HOME/.gemini/antigravity-cli/settings.json" 'has("toolPermission")' false
-              check "$HOME/.gemini/antigravity-cli/settings.json" '.agentMode' '"auto"'
-              check "$HOME/.config/Antigravity/app_storage.json" 'has("autoCheckForUpdates")' false
-
-              # 4c. Switching xdgConfigHome preserves unrelated roots and still prunes keys when returning.
-              seed xdg-switch
-              xdg1="$HOME/xdg1"
-              xdg2="$HOME/xdg2"
-              ${lib.getExe applyConfig} \
-                ${mcpTemplate} \
-                ${hooksTemplate} \
-                ${pluginsTemplate} \
-                ${userSettingsTemplate} \
-                ${stateTemplate} \
-                ${cliSettingsTemplate} \
-                ${hubStorageTemplate} \
-                "$xdg1"
-              put ${liveHubStorage} "$xdg2/Antigravity/app_storage.json"
-              ${lib.getExe applyConfig} \
-                ${reducedMcpTemplate} \
-                ${reducedHooksTemplate} \
-                ${reducedPluginsTemplate} \
-                ${userSettingsTemplate} \
-                ${reducedStateTemplate} \
-                ${reducedCliTemplate} \
-                ${reducedHubTemplate} \
-                "$xdg2"
-              check "$xdg2/Antigravity/app_storage.json" '.autoCheckForUpdates' '"true"'
-              check "$xdg2/Antigravity/app_storage.json" '.runInBackground' '"false"'
-              ${lib.getExe applyConfig} \
-                ${reducedMcpTemplate} \
-                ${reducedHooksTemplate} \
-                ${reducedPluginsTemplate} \
-                ${userSettingsTemplate} \
-                ${reducedStateTemplate} \
-                ${reducedCliTemplate} \
-                ${reducedHubTemplate} \
-                "$xdg1"
-              check "$xdg1/Antigravity/app_storage.json" 'has("autoCheckForUpdates")' false
-              check "$xdg2/Antigravity/app_storage.json" '.autoCheckForUpdates' '"true"'
-              check "$HOME/.gemini/config/.nix-managed.json" '.hubStorageByTarget' '{}'
-
-              # 5. Corrupt .nix-managed.json fails --check and apply before touching live files.
-              seed corrupt-state
-              put ${liveConfig} "$HOME/.gemini/config/config.json"
-              printf 'not json' >"$HOME/.gemini/config/.nix-managed.json"
-              if ${lib.getExe applyConfig} --check "" "" "" "" "" ${cliSettingsTemplate} ${hubStorageTemplate}; then
-                echo "FAIL: --check accepted corrupt .nix-managed.json" >&2
-                exit 1
-              fi
-              if apply; then
-                echo "FAIL: corrupt .nix-managed.json accepted" >&2
-                exit 1
-              fi
-              jq '. + { hubStorageByTarget: 123 }' ${stateTemplate} >"$HOME/.gemini/config/.nix-managed.json"
-              if ${lib.getExe applyConfig} --check "" "" "" "" "" ${cliSettingsTemplate} ${hubStorageTemplate}; then
-                echo "FAIL: --check accepted non-object hubStorageByTarget" >&2
-                exit 1
-              fi
-              jq '. + { hubStorageByTarget: { "/tmp/a": [123] } }' ${stateTemplate} >"$HOME/.gemini/config/.nix-managed.json"
-              if ${lib.getExe applyConfig} --check "" "" "" "" "" ${cliSettingsTemplate} ${hubStorageTemplate}; then
-                echo "FAIL: --check accepted non-string element in hubStorageByTarget" >&2
-                exit 1
-              fi
-              cmp ${liveConfig} "$HOME/.gemini/config/config.json"
-
-              # 6. Non-object live files fail --check and apply before replacing earlier staged files.
-              seed non-object-live
-              put ${liveMcp} "$HOME/.gemini/config/mcp_config.json"
-              printf '[]' >"$HOME/.gemini/config/config.json"
-              if ${lib.getExe applyConfig} --check "" "" "" "" "" ${cliSettingsTemplate} ${hubStorageTemplate}; then
-                echo "FAIL: --check accepted array config.json" >&2
-                exit 1
-              fi
-              if apply; then
-                echo "FAIL: array config.json accepted" >&2
-                exit 1
-              fi
-              cmp ${liveMcp} "$HOME/.gemini/config/mcp_config.json"
-              [ "$(cat "$HOME/.gemini/config/config.json")" = "[]" ]
-
-              seed non-object-hub
-              put ${liveConfig} "$HOME/.gemini/config/config.json"
-              mkdir -p "$HOME/.config/Antigravity"
-              printf '[]' >"$HOME/.config/Antigravity/app_storage.json"
-              if ${lib.getExe applyConfig} --check "" "" "" "" "" "" ${hubStorageTemplate}; then
-                echo "FAIL: --check accepted array app_storage.json" >&2
-                exit 1
-              fi
-              if apply; then
-                echo "FAIL: array app_storage.json accepted" >&2
-                exit 1
-              fi
-              cmp ${liveConfig} "$HOME/.gemini/config/config.json"
-              [ "$(cat "$HOME/.config/Antigravity/app_storage.json")" = "[]" ]
-
-              echo "ok: antigravity-apply-config contract" >$out
-            '';
+              ''
+              + builtins.readFile ../../../tests/antigravity-cli/activation-merge.sh
+            );
 
         "antigravity-cli/binary-patches" =
           let
@@ -1191,250 +855,43 @@ in
 
         "antigravity-cli/agentapi-shims" =
           pkgs.runCommandLocal "antigravity-cli-agentapi-shims" { passthru.runtimeCheck = true; }
-            ''
-              set -euo pipefail
-              shims() { PATH="/nonexistent" ${lib.getExe agentapiShimsScript} "$@"; }
-              target="$TMPDIR/bin/agy"
-              mkdir -p "$TMPDIR/bin" "$TMPDIR/cli/bin" "$TMPDIR/hub"
-              printf '#!/bin/sh\n' >"$target"
-              chmod +x "$target"
-              printf '#!/bin/sh\nexec "/nix/store/old/bin/agy" agentapi "$@"\n' >"$TMPDIR/cli/bin/agentapi"
-              expected=$(printf '#!/bin/sh\nexec "%s" agentapi "$@"' "$target")
+            (
+              ''
+                agentapi_shims=${lib.getExe agentapiShimsScript}
 
-              # 1. A stale shim is rewritten, a missing bin/ is created, a missing app dir is skipped.
-              shims "$TMPDIR/cli" "$target" "$TMPDIR/hub" "$target" "$TMPDIR/ide" "$target" >"$TMPDIR/out1"
-              for dir in cli hub; do
-                [ "$(cat "$TMPDIR/$dir/bin/agentapi")" = "$expected" ] || { echo "FAIL: $dir shim" >&2; exit 1; }
-                [ -x "$TMPDIR/$dir/bin/agentapi" ] || { echo "FAIL: $dir shim not executable" >&2; exit 1; }
-              done
-              [ ! -e "$TMPDIR/ide" ] || { echo "FAIL: created a missing app dir" >&2; exit 1; }
-              [ "$(wc -l <"$TMPDIR/out1")" -eq 2 ] || { echo "FAIL: expected 2 rewrites" >&2; exit 1; }
-
-              # 2. A second run changes nothing and leaves no temp files.
-              shims "$TMPDIR/cli" "$target" "$TMPDIR/hub" "$target" >"$TMPDIR/out2"
-              [ ! -s "$TMPDIR/out2" ] || { echo "FAIL: second run rewrote a shim" >&2; exit 1; }
-              [ -z "$(find "$TMPDIR/cli/bin" "$TMPDIR/hub/bin" -name '.agentapi.*')" ] || { echo "FAIL: temp file left" >&2; exit 1; }
-
-              # 3. A non-executable target leaves the shim alone with a warning.
-              shims "$TMPDIR/cli" "$TMPDIR/missing/agy" 2>"$TMPDIR/err3"
-              grep -q 'not executable' "$TMPDIR/err3" || { echo "FAIL: no warning" >&2; exit 1; }
-              [ "$(cat "$TMPDIR/cli/bin/agentapi")" = "$expected" ] || { echo "FAIL: shim changed" >&2; exit 1; }
-
-              # 4. Targets that would break the double-quoted exec are refused, and odd argument counts fail.
-              if shims "$TMPDIR/cli" '/x/"$(id)"' 2>/dev/null; then echo "FAIL: accepted unsafe target" >&2; exit 1; fi
-              if shims "$TMPDIR/cli" 2>/dev/null; then echo "FAIL: accepted odd argument count" >&2; exit 1; fi
-
-              echo "ok: antigravity-agentapi-shims contract" >$out
-            '';
+              ''
+              + builtins.readFile ../../../tests/antigravity-cli/agentapi-shims.sh
+            );
 
         "antigravity-cli/shell-wrapper" =
           pkgs.runCommandLocal "antigravity-cli-shell-wrapper" { passthru.runtimeCheck = true; }
-            ''
-              set -euo pipefail
-              export HOME="$TMPDIR/home"
-              export XDG_DATA_HOME="$TMPDIR/xdg"
-              mkdir -p "$HOME" "$XDG_DATA_HOME"
+            (
+              ''
+                wrapper_dir=${shell.antigravityBashWrapper}/bin
+                rm_shim_dir=${shell.rmShim}/bin
+                coreutils_dir=${pkgs.coreutils}/bin
+                unshare=${pkgs.util-linux}/bin/unshare
+                mount_guard=${lib.getExe mountGuardFixture}
+                adc_relative_path=${lib.escapeShellArg (import ./_google-developer-knowledge.nix).relativePath}
+                # Keep config.flake.lib.agents.scratchDir forced during eval.
+                [ -n "${scratchDir}" ]
 
-              # 1. Nested PATH strips the wrapper dir (even with trailing slash) while keeping rm shim first,
-              # and empty PATH still runs.
-              got_path="$(PATH="${shell.antigravityBashWrapper}/bin/:${shell.rmShim}/bin:${pkgs.coreutils}/bin" \
-                ${shell.antigravityBashWrapper}/bin/bash -c 'printf "%s" "$PATH"')"
-              empty_path_out="$(PATH="" ${shell.antigravityBashWrapper}/bin/bash -c 'printf ok')"
-              if [ "$empty_path_out" != "ok" ]; then
-                echo "FAIL: empty PATH invocation returned '$empty_path_out'" >&2
-                exit 1
-              fi
-              case ":$got_path:" in
-                *":${shell.antigravityBashWrapper}/bin:"*)
-                  echo "FAIL: wrapper dir remained in nested PATH: $got_path" >&2
-                  exit 1
-                  ;;
-              esac
-              case "$got_path" in
-                "${shell.rmShim}/bin:"* | "${shell.rmShim}/bin") ;;
-                *)
-                  echo "FAIL: rm shim not first on PATH: $got_path" >&2
-                  exit 1
-                  ;;
-              esac
-
-              # 1b. Non--c long/multi-arg options work, -o errexit -c stays wrapped, and wrapper env does not leak.
-              norc_out="$(PATH="${shell.antigravityBashWrapper}/bin:${pkgs.coreutils}/bin" \
-                ${shell.antigravityBashWrapper}/bin/bash -norc /dev/stdin <<<'printf norc-ok')"
-              if [ "$norc_out" != "norc-ok" ]; then
-                echo "FAIL: -norc stdin returned '$norc_out'" >&2
-                exit 1
-              fi
-              errexit_rm="$(PATH="${shell.antigravityBashWrapper}/bin:${shell.rmShim}/bin:${pkgs.coreutils}/bin" \
-                ${shell.antigravityBashWrapper}/bin/bash -o errexit -c 'type -t rm')"
-              if [ "$errexit_rm" != "function" ]; then
-                echo "FAIL: -o errexit -c type -t rm returned '$errexit_rm'" >&2
-                exit 1
-              fi
-              for cluster in "-euo pipefail -c" "-ceuo pipefail" "-Ooc extglob pipefail" "-o pipefail +xo posix -c"; do
-                read -ra cluster_args <<<"$cluster"
-                cluster_rm="$(PATH="${shell.antigravityBashWrapper}/bin:${shell.rmShim}/bin:${pkgs.coreutils}/bin" \
-                  ${shell.antigravityBashWrapper}/bin/bash "''${cluster_args[@]}" 'type -t rm; shopt -qo pipefail')" || cluster_rm="status $?"
-                if [ "$cluster_rm" != "function" ]; then
-                  echo "FAIL: $cluster type -t rm returned '$cluster_rm'" >&2
-                  exit 1
-                fi
-              done
-              dash_arg_out="$(PATH="${shell.antigravityBashWrapper}/bin:${pkgs.coreutils}/bin" \
-                ${shell.antigravityBashWrapper}/bin/bash -c 'printf "%s:%s:%s" "''${ANTIGRAVITY_WRAPPED_COMMAND-clean}" "$0" "$1"' arg0 -foo)"
-              if [ "$dash_arg_out" != "clean:arg0:-foo" ]; then
-                echo "FAIL: env/arg check returned '$dash_arg_out'" >&2
-                exit 1
-              fi
-
-              # 1c. The managed ADC key path stays out of run_command; any other value passes through.
-              managed_adc="$XDG_DATA_HOME/${(import ./_google-developer-knowledge.nix).relativePath}"
-              for adc_case in "$managed_adc:UNSET" "/other/adc.json:/other/adc.json"; do
-                adc_in="''${adc_case%:*}"
-                adc_want="''${adc_case##*:}"
-                adc_got="$(GOOGLE_APPLICATION_CREDENTIALS="$adc_in" \
-                  PATH="${shell.antigravityBashWrapper}/bin:${pkgs.coreutils}/bin" \
-                  ${shell.antigravityBashWrapper}/bin/bash -c 'printf "%s" "''${GOOGLE_APPLICATION_CREDENTIALS-UNSET}"')"
-                if [ "$adc_got" != "$adc_want" ]; then
-                  echo "FAIL: GOOGLE_APPLICATION_CREDENTIALS=$adc_in reached run_command as '$adc_got', want '$adc_want'" >&2
-                  exit 1
-                fi
-              done
-
-              # 2. ANTIGRAVITY_CONVERSATION_ID creates per-session TMPDIR under scratchDir.
-              writable_scratch="$TMPDIR/writable-scratch"
-              mkdir -p "$writable_scratch"
-              fallback_tmp="$(TMPDIR="/nonexistent/scratch" \
-                ANTIGRAVITY_CONVERSATION_ID="conv-123" \
-                PATH="${shell.antigravityBashWrapper}/bin:${pkgs.coreutils}/bin" \
-                ${shell.antigravityBashWrapper}/bin/bash -c 'printf "%s" "$TMPDIR"')"
-              if [ "$fallback_tmp" != "/tmp" ]; then
-                echo "FAIL: expected /tmp fallback, got '$fallback_tmp'" >&2
-                exit 1
-              fi
-
-              wrapper_copy="$TMPDIR/bash-wrapper"
-              sed "s|/nonexistent/agy-shell-check-missing|$writable_scratch|g" \
-                "${shell.antigravityBashWrapper}/bin/bash" >"$wrapper_copy"
-              chmod +x "$wrapper_copy"
-              session_tmp="$(ANTIGRAVITY_CONVERSATION_ID="conv-123" \
-                PATH="$TMPDIR:${pkgs.coreutils}/bin" \
-                "$wrapper_copy" -c 'printf "%s" "$TMPDIR"')"
-              if [ "$session_tmp" != "$writable_scratch/sessions/conv-123" ] || [ ! -d "$session_tmp" ]; then
-                echo "FAIL: expected session TMPDIR under '$writable_scratch/sessions/conv-123', got '$session_tmp'" >&2
-                exit 1
-              fi
-
-              # 3. Bare rm and command rm route through rip to the trash instead of unlinking permanently.
-              work="$TMPDIR/work"
-              mkdir -p "$work"
-              touch "$work/a" "$work/b"
-              mkdir "$work/c"
-              touch "$work/c/f"
-              PATH="${shell.antigravityBashWrapper}/bin:${shell.rmShim}/bin:$PATH" \
-                ${shell.antigravityBashWrapper}/bin/bash -c "rm '$work/a' && command rm -f '$work/b' && rm -rf --one-file-system -- '$work/c'"
-              if [ -e "$work/a" ] || [ -e "$work/b" ] || [ -e "$work/c" ]; then
-                echo "FAIL: removed files still present in $work" >&2
-                exit 1
-              fi
-              if [ ! -e "$XDG_DATA_HOME/Trash/files/a" ] || [ ! -e "$XDG_DATA_HOME/Trash/files/b" ] || [ ! -e "$XDG_DATA_HOME/Trash/files/c/f" ]; then
-                echo "FAIL: trashed files missing in $XDG_DATA_HOME/Trash/files" >&2
-                exit 1
-              fi
-
-              # 3b. rip's own modes stay out of reach: the shim rejects them and keeps the trash.
-              for opt in --empty-trash -u -s --graveyard; do
-                if ${shell.rmShim}/bin/rm "$opt" --force x 2>/dev/null; then
-                  echo "FAIL: rm shim accepted $opt" >&2
-                  exit 1
-                fi
-              done
-              ${shell.rmShim}/bin/rm -f -- --empty-trash
-              if [ ! -e "$XDG_DATA_HOME/Trash/files/a" ]; then
-                echo "FAIL: trash emptied through the rm shim" >&2
-                exit 1
-              fi
-
-              # 3c. rip keeps mount points, and with --one-file-system any operand holding one, on tmpfs fixtures.
-              mkdir "$work/mounts"
-              ${pkgs.util-linux}/bin/unshare --user --map-root-user --mount ${lib.getExe mountGuardFixture} "$work/mounts"
-
-              # Keep config.flake.lib.agents.scratchDir forced during eval.
-              [ -n "${scratchDir}" ]
-
-              echo "ok: antigravity-cli shell wrapper" >$out
-            '';
+              ''
+              + builtins.readFile ../../../tests/antigravity-cli/shell-wrapper.sh
+            );
 
         "antigravity-cli/shell-wrapper-atuin" =
           pkgs.runCommandLocal "antigravity-cli-shell-wrapper-atuin" { passthru.runtimeCheck = true; }
-            ''
-              set -euo pipefail
-              export HOME="$TMPDIR/home"
-              mkdir -p "$HOME"
-              export ATUIN_STUB_LOG="$TMPDIR/atuin.log"
-              plain=${shell.antigravityBashWrapper}/bin/bash
-              recording=${shellAtuin.antigravityBashWrapper}/bin/bash
-              # Each wrapper strips only its own dir from PATH, so each runs with only its own dir on it.
-              base_path="${pkgs.coreutils}/bin:${pkgs.gnugrep}/bin:${pkgs.diffutils}/bin"
-              export PATH="$base_path"
+            (
+              ''
+                plain_dir=${shell.antigravityBashWrapper}/bin
+                recording_dir=${shellAtuin.antigravityBashWrapper}/bin
+                base_path=${pkgs.coreutils}/bin:${pkgs.gnugrep}/bin:${pkgs.diffutils}/bin
+                sh=${pkgs.bash}/bin/sh
 
-              # Runs bash arguments through both wrappers: status, stdout and stderr must match, and the
-              # recording wrapper must log the expected end call ("" for none, "-" skips the comparison).
-              expect() {
-                local name="$1" want_end="$2"
-                shift 2
-                local plain_status=0 rec_status=0 plain_out rec_out
-                plain_out="$(PATH="${shell.antigravityBashWrapper}/bin:$base_path" "$plain" "$@" 2>"$TMPDIR/plain.err")" || plain_status=$?
-                : >"$ATUIN_STUB_LOG"
-                rec_out="$(PATH="${shellAtuin.antigravityBashWrapper}/bin:$base_path" "$recording" "$@" 2>"$TMPDIR/rec.err")" || rec_status=$?
-                if [ "$plain_status:$plain_out" != "$rec_status:$rec_out" ]; then
-                  echo "FAIL: $name: plain $plain_status '$plain_out', recording $rec_status '$rec_out'" >&2
-                  exit 1
-                fi
-                if ! cmp -s "$TMPDIR/plain.err" "$TMPDIR/rec.err"; then
-                  echo "FAIL: $name: stderr differs" >&2
-                  diff "$TMPDIR/plain.err" "$TMPDIR/rec.err" >&2 || true
-                  exit 1
-                fi
-                local ends
-                ends="$(grep '^history end' "$ATUIN_STUB_LOG" || true)"
-                if [ "$want_end" = "-" ]; then return 0; fi
-                if [ "$ends" != "''${want_end:+history end --exit $want_end stub-id}" ]; then
-                  echo "FAIL: $name: end calls '$ends', want exit '$want_end'" >&2
-                  exit 1
-                fi
-              }
-
-              expect success 0 -c 'printf ok'
-              expect exit-code 7 -c 'printf x; exit 7'
-              expect positional 0 -c 'printf "%s:%s:%s" "$0" "$1" "$2"' arg0 a1 b2
-              expect nounset 127 -uc 'printf x; printf "%s" "$zz"'
-              expect unset-error 127 -c 'printf x; : "''${zz:?m}"'
-              expect errexit 1 -e -c 'printf before; false; printf after'
-              expect errexit-combined 1 -ec 'printf before; false; printf after'
-              expect errexit-long 1 -o errexit -c 'printf before; false; printf after'
-              expect option-cluster 1 -euo pipefail -c 'printf before; false | true; printf after'
-              expect no-errexit 0 -c 'printf before; false; printf after'
-              # The EXIT trap cannot see the signal, so its end call carries the last finished status.
-              expect kill-self - -c 'printf a; kill $$; printf b'
-              expect command-not-found 127 -c 'printf x; no-such-command-agy'
-              expect xtrace 0 -c 'set -x; printf hi'
-              expect xtrace-option 0 -xc 'printf hi'
-              expect xtrace-error 2 -xc 'printf hi; exit 2'
-              expect own-exit-trap 0 -c 'trap "printf t" EXIT; printf x'
-              expect own-exit-trap-early-exit "" -c 'trap "printf t" EXIT; exit 3'
-              expect exec "" -c 'exec ${pkgs.bash}/bin/sh -c "printf e; exit 5"'
-              ATUIN_STUB_END_STATUS=73 expect end-fails 0 -e -c 'printf ok'
-              ATUIN_STUB_START_STATUS=1 expect start-fails "" -c 'printf ok; exit 4'
-
-              if ! grep -qx 'history start --author antigravity --author-kind agent -- printf ok; exit 4' "$ATUIN_STUB_LOG"; then
-                echo "FAIL: start call not logged as expected" >&2
-                cat "$ATUIN_STUB_LOG" >&2
-                exit 1
-              fi
-
-              echo "ok: antigravity-cli shell wrapper atuin recording" >$out
-            '';
+              ''
+              + builtins.readFile ../../../tests/antigravity-cli/shell-wrapper-atuin.sh
+            );
 
         "antigravity-cli/proxy-overrides" =
           let
