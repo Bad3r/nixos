@@ -73,6 +73,7 @@ CODEX_CONFIG_INPUTS = (
 RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "agents/hooks/antigravity-notify": (
         "modules/agents/hooks/antigravity-notify.nix",
+        "modules/agents/hooks/_antigravity-notify.sh",
         "tests/antigravity-notify/",
         "modules/agents/_notify.jq",
         "modules/agents/hooks.nix",
