@@ -61,6 +61,8 @@ blank_fenced_blocks() {
         if (depth == fence_depth && stripped ~ ("^" fence_char "{" fence_len ",}[ \t]*$")) { in_fence = 0 }
         next
       }
+      # A fence can open on the line of its list marker.
+      while (sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", stripped)) { }
       # CommonMark forbids backticks in a backtick fence info string,
       # so a line starting with an inline code span like ```foo``` is
       # prose rather than an unclosed fence that blanks the file to EOF.
@@ -119,7 +121,8 @@ strip_inline_code() {
 # or otherwise phrase-matching URL never trips the banned-phrase
 # scan wherever it appears. A reference-style label starting
 # with `^` is a footnote definition, not a link reference, and
-# is left alone.
+# is left alone. An empty label is one that was only a code span,
+# which strip_inline_code has removed.
 strip_link_targets() {
 	awk '
     {
@@ -130,7 +133,7 @@ strip_link_targets() {
         line = substr(line, RSTART + RLENGTH)
       }
       out = out line
-      if (match(out, /^[ ]{0,3}\[[^]^][^]]*\]:[ \t]+/)) {
+      if (match(out, /^[ ]{0,3}\[([^]^][^]]*)?\]:[ \t]+/)) {
         out = substr(out, 1, RLENGTH)
       }
       gsub(/<[A-Za-z][A-Za-z0-9+.-]*:[^ \t<>]*>/, "<>", out)
@@ -154,9 +157,9 @@ extract_link_targets() {
         line = substr(line, RSTART + RLENGTH)
       }
     }
-    $0 ~ /^[ ]{0,3}\[[^]^][^]]*\]:[ \t]+[^ \t]/ {
+    $0 ~ /^[ ]{0,3}\[([^]^][^]]*)?\]:[ \t]+[^ \t]/ {
       rest = $0
-      sub(/^[ ]{0,3}\[[^]^][^]]*\]:[ \t]+/, "", rest)
+      sub(/^[ ]{0,3}\[([^]^][^]]*)?\]:[ \t]+/, "", rest)
       match(rest, /^[^ \t]+/)
       print NR "\t" substr(rest, RSTART, RLENGTH)
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# Covers the docs-style pre-commit hook in modules/meta/hooks/docs-style.nix:
+# Covers the docs-style pre-commit hook in modules/meta/hooks/_docs-style.sh:
 # the line cap, the banned-phrase scan and what it must not see (fences, code
 # spans, link destinations, URLs), link resolution, and the backticked-path
 # check. Most cases here are a false positive or a false negative the hook has
@@ -524,6 +524,48 @@ PAGE
 	pass
 }
 
+# The list marker hid the opening fence, so the closing one opened a fence
+# instead and blanked everything below it.
+test_a_fence_on_a_list_marker_line_is_a_fence() {
+	local repo
+	repo="$(make_repo list-fence)"
+	write_page "${repo}" docs/page.md <<'EOF'
+# Page
+
+- ```sh
+  fixture-phrase in a bullet's fence
+  ```
+1. - ```sh
+     fixture-phrase in a nested item's fence
+     ```
+
+See [gone](gone.md).
+EOF
+	run_hook "${repo}" docs/page.md
+	assert_violations 1 "fences on list marker lines"
+	assert_err_has "docs/page.md:10: relative link target does not resolve: gone.md" "prose after the fences"
+	pass
+}
+
+# Code spans are stripped first, which leaves such a label empty.
+test_a_code_span_label_is_a_link_definition() {
+	local repo
+	repo="$(make_repo code-label)"
+	write_page "${repo}" docs/page.md <<'EOF'
+# Page
+
+See [`gone`] and [`dated`].
+
+[`gone`]: gone.md
+[`dated`]: 2024-03-11.md
+EOF
+	printf '# Dated\n' | write_page "${repo}" docs/2024-03-11.md
+	run_hook "${repo}" docs/page.md
+	assert_violations 1 "code span labels"
+	assert_err_has "docs/page.md:5: relative link target does not resolve: gone.md" "code span label"
+	pass
+}
+
 # CommonMark forbids backticks in a backtick fence info string. Without that
 # rule, a paragraph starting with a triple-backtick inline code span opened an
 # unclosed fence and blanked the rest of the file to EOF, hiding every
@@ -965,6 +1007,8 @@ test_a_banned_phrase_in_prose_fails
 test_a_phrase_inside_a_fence_is_ignored
 test_a_fence_inside_a_blockquote_is_ignored
 test_a_quoted_fence_shown_inside_a_fence_does_not_close_it
+test_a_fence_on_a_list_marker_line_is_a_fence
+test_a_code_span_label_is_a_link_definition
 test_a_triple_backtick_code_span_at_line_start_does_not_open_a_fence
 test_a_phrase_inside_a_code_span_is_ignored
 test_link_destinations_and_urls_are_not_scanned
