@@ -56,16 +56,19 @@ while [ "$#" -gt 0 ]; do
 		options+=("$1")
 		shift
 		;;
-	-*)
+	-* | +*)
 		case "$1" in
 		*c*) haveCommand=1 ;;
 		esac
+		# Each o or O takes one of the arguments that follow, as in `-euo pipefail`.
+		optionNames="${1//[!oO]/}"
 		options+=("$1")
 		shift
-		;;
-	+*)
-		options+=("$1")
-		shift
+		while [ -n "$optionNames" ] && [ "$#" -gt 0 ]; do
+			options+=("$1")
+			shift
+			optionNames="${optionNames#?}"
+		done
 		;;
 	*)
 		break
