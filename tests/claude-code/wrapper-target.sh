@@ -22,12 +22,13 @@ done
 makeWrapper "$hello" "$PWD/probe/bin/interpreter" \
 	--add-flags "$PWD/probe/bin/cli.js"
 cp "$wrapper_test" wrapper-target.mjs
+jq -r 'to_entries[] | "\(.key)\t\(.value)"' <<<"$wrapper_paths" |
+	while IFS=$'\t' read -r name path; do
+		jq -n --arg name "$name" --rawfile text "$path" '{($name): $text}'
+	done >wrappers.json
 jq -n \
 	--rawfile patch "$shell_wrapper_patch" \
-	--slurpfile wrappers <(
-		jq -r 'to_entries[] | "\(.key)\t\(.value)"' <<<"$wrapper_paths" |
-			while IFS=$'\t' read -r name path; do jq -n --arg name "$name" --rawfile text "$path" '{($name): $text}'; done
-	) \
+	--slurpfile wrappers wrappers.json \
 	--rawfile outer "$PROBE_OUTER" \
 	--rawfile inner "$PROBE_INNER" \
 	--rawfile noArgv0 "$PWD/probe/bin/no-argv0" \
