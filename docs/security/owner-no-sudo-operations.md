@@ -61,9 +61,10 @@ Linger is the exception: `loginctl enable-linger` and `disable-linger` fail for 
     - the `tcpdump` wrapper source is an argv filter that refuses `-z` for
       non-root callers. `compress_savefile()` runs the postrotate command through
       `execlp()`, and the wrapper's ambient `CAP_NET_RAW` and `CAP_NET_ADMIN`
-      land in that child. The filter rejects `-z` anywhere, even as the value of another option (`-z cmd`,
+      land in that child. The filter rejects `-z` in any getopt form (`-z cmd`,
       `-nz cmd`, `-zcmd`, and after an operand, since glibc `getopt_long`
-      permutes). Root callers retain the normal rotation and compression
+      permutes). It also rejects a `-z` that is the value of another option, as
+      in `-w -z`. Root callers retain the normal rotation and compression
       workflow; non-root callers should compress rotated files separately or
       reach the unwrapped `/run/current-system/sw/bin/tcpdump` without
       capabilities.
