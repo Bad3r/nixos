@@ -4,7 +4,8 @@
 set -euo pipefail
 
 usage() {
-	cat <<'EOF'
+	local text
+	IFS= read -rd '' text <<'EOF' || true
 spwn - launch a command as a transient per-user systemd unit
 
 Usage:
@@ -29,6 +30,7 @@ Examples:
   spwn -d -v long-task --flag
   spwnd long-task --flag
 EOF
+	printf '%s' "$text"
 }
 
 detached=false

@@ -509,6 +509,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/meta/script-tests.nix",
         "tests/spwn/",
         "modules/apps/_spwn.sh",
+        "modules/apps/spwn.nix",
     ),
     "script-tests-update-gecko-userscripts": (
         "modules/meta/script-tests.nix",

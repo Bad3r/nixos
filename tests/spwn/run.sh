@@ -2,7 +2,6 @@
 set -euo pipefail
 
 # Runs spwn with stand-ins for systemd, because the sandbox has no user manager.
-script=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/modules/apps/_spwn.sh
 test_root=$(mktemp -d)
 trap 'rm -r "$test_root"' EXIT
 mkdir "$test_root/systemd"
@@ -15,10 +14,8 @@ cat >"$test_root/systemd/systemd-escape" <<EOF
 printf '%s\n' "\${2//-/\\\\x2d}"
 EOF
 chmod +x "$test_root/systemd/"*
-{
-	printf 'systemd_bin=%q\n' "$test_root/systemd"
-	cat "$script"
-} >"$test_root/spwn"
+sed "s|^systemd_bin=.*|systemd_bin=$test_root/systemd|" "$(command -v spwn)" >"$test_root/spwn"
+grep -Fxq "systemd_bin=$test_root/systemd" "$test_root/spwn"
 
 fail() {
 	printf 'FAIL: %s\n' "$*" >&2
@@ -39,3 +36,7 @@ unit=$(bash "$test_root/spwn" -d my-tool)
 grep -Fxq "PATH=$PATH" "$test_root/call" || fail 'systemd-run does not look for the command in the PATH of the caller'
 grep -Fxq -- --setenv=PATH "$test_root/call" || fail 'a detached command does not get the PATH of the caller'
 printf 'PASS a detached command gets the PATH of the caller\n'
+
+printf 'PATH=/nowhere\n. %q --help\n' "$test_root/spwn" >"$test_root/help"
+"$BASH" "$test_root/help" | grep -Fq 'Usage:' || fail 'the help needs a command from PATH'
+printf 'PASS the help needs nothing from PATH\n'

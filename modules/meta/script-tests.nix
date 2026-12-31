@@ -555,13 +555,22 @@ let
     };
     spwn = {
       dir = ../../tests/spwn;
-      subjects = [
-        {
-          src = ../../modules/apps/_spwn.sh;
-          dest = "modules/apps/_spwn.sh";
-        }
+      subjects = [ ];
+      # The wrapper itself, because it decides on the PATH of the command.
+      packages =
+        { pkgs, ... }:
+        let
+          module = (import ../apps/spwn.nix { }).flake.nixosModules.apps.spwn {
+            inherit pkgs;
+            inherit (pkgs) lib;
+            config.programs.spwn.extended.enable = true;
+          };
+        in
+        module.config.content.environment.systemPackages;
+      extraInputs = pkgs: [
+        pkgs.gnugrep
+        pkgs.gnused
       ];
-      extraInputs = pkgs: [ pkgs.gnugrep ];
     };
     secrets-guard = {
       dir = ../../tests/secrets-guard;
