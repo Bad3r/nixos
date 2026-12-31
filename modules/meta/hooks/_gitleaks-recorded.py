@@ -1,0 +1,75 @@
+# Copyright (c) 2026 Bad3r
+"""Exit 0 when a baseline records every finding of a file scan, and 1 otherwise.
+
+gitleaks compares a baseline by commit, which a scan of plain files lacks. Git
+blame finds the commit and line that added the text, and with them the
+fingerprint that a scan of the history gives the same finding.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+_, repo, baseline, report, scanned = sys.argv
+env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+
+def origin(finding: dict[str, Any]) -> tuple[str, str, str, int] | None:
+    """Return the finding as commit, file, rule and line of the history."""
+    # The first folder is a commit, or index or worktree for text that is not
+    # committed yet, which blame gives a commit of zeros.
+    found = Path(finding["File"])
+    version, *parts = found.relative_to(scanned).parts
+    source = (
+        ["--contents", str(found.resolve()), "HEAD"]
+        if version in ("index", "worktree")
+        else [version]
+    )
+    line = finding["StartLine"]
+    blame = subprocess.run(
+        [
+            "git",
+            "-C",
+            repo,
+            "blame",
+            "--no-textconv",
+            "--porcelain",
+            f"-L{line},{line}",
+            *source,
+            "--",
+            str(Path(*parts)),
+        ],
+        capture_output=True,
+        check=False,
+        env=env,
+        text=True,
+    )
+    if blame.returncode != 0:
+        # A file that no commit has, so no baseline can record it either.
+        return None
+    commit, original_line = blame.stdout.split()[:2]
+    name = next(
+        text.removeprefix("filename ")
+        for text in blame.stdout.splitlines()
+        if text.startswith("filename ")
+    )
+    return commit, name, finding["RuleID"], int(original_line)
+
+
+recorded = {
+    (entry["Commit"], entry["File"], entry["RuleID"], entry["StartLine"])
+    for entry in json.loads(Path(baseline).read_text(encoding="utf-8"))
+}
+findings = json.loads(Path(report).read_text(encoding="utf-8"))
+new = [finding for finding in findings if origin(finding) not in recorded]
+known = len(findings) - len(new)
+print(
+    f"hook-gitleaks: {baseline} records {known} of the {len(findings)} leaks found above",
+    file=sys.stderr,
+)
+sys.exit(1 if new else 0)

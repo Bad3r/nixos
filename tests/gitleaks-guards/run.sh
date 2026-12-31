@@ -1119,5 +1119,74 @@ printf '%040d\n' 1 >"$(git -C secrets rev-parse --absolute-git-dir)/refs/heads/b
 run_hook
 expect_refusal_after_superproject "unreadable submodule history" 'cannot read the history of secrets/'
 
+# record REPO CONFIG BASELINE : a baseline of the whole history, as the
+# comment in the hook describes.
+record() {
+	mkdir -p "$(dirname "$3")"
+	gitleaks git --no-banner --redact --ignore-gitleaks-allow --config "$2" --report-path "$3" "$1" >/dev/null 2>&1 || :
+	[ -s "$3" ] || fail "recording $3 failed"
+}
+expect_recorded() {
+	[ "$rc" -eq 0 ] || fail "$1: expected exit 0, got $rc"
+	printf '%s' "$hook_out" | grep -q "$2" || fail "$1: no line about the recorded findings"
+}
+
+echo "hook-gitleaks-guards: changed files keep their recorded findings"
+new_repo "$work/recorded"
+cd "$work/recorded"
+printf 'one\ntoken: %s_%s\n' "$pat_prefix" "$pat_body" >"old name.txt"
+git add -A
+git commit -qm "commit a credential"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+git add -A
+git commit -qm "record it"
+echo ordinary >>"old name.txt"
+run_hook --changed
+expect_recorded "recorded finding in the worktree" 'records 1 of the 1 leaks'
+sed -i '1i zero' "old name.txt"
+git add -A
+run_hook --changed
+expect_recorded "recorded finding in the index" 'records 1 of the 1 leaks'
+echo "token: ${pat_prefix}_${pat_body/A1b2/Z9y8}" >>"old name.txt"
+run_hook --changed
+expect_finding "new credential next to a recorded one"
+git checkout -q HEAD -- "old name.txt"
+printf '%s_%s\n' "$pat_prefix" "$pat_body" >copy.txt
+run_hook --changed
+expect_finding "recorded credential in a new file"
+mv copy.txt "$work/"
+echo '*.txt diff=sopsdiffer' >.gitattributes
+git config diff.sopsdiffer.textconv false
+echo ordinary >>"old name.txt"
+run_hook --changed
+expect_recorded "recorded finding with a configured diff driver" 'records 1 of the 1 leaks'
+
+echo "hook-gitleaks-guards: a submodule push keeps its recorded findings"
+git init -q --initial-branch=main "$work/recorded-up"
+printf 'one\ntoken: %s_%s\n' "$pat_prefix" "$pat_body" >"$work/recorded-up/token.txt"
+git -C "$work/recorded-up" add -A
+git -C "$work/recorded-up" commit -qm "commit a credential"
+new_repo "$work/recorded-super"
+cd "$work/recorded-super"
+git -c protocol.file.allow=always submodule add -q "file://$work/recorded-up" secrets
+record ./secrets .gitleaks/secrets.toml "$PWD/secrets/.gitleaks-baseline.json"
+git -C secrets add -A
+git -C secrets commit -qm "record it"
+git commit -qam "add submodule"
+recorded_base=$(git rev-parse HEAD)
+sed -i '1i zero' secrets/token.txt
+run_hook --changed
+expect_recorded "recorded submodule finding in the worktree" 'records 1 of the 1 leaks'
+git -C secrets mv token.txt moved.txt
+git -C secrets commit -qam "change the file"
+git commit -qam "bump"
+run_hook_range "$recorded_base" "$(git rev-parse HEAD)"
+expect_recorded "recorded submodule finding in a push" 'records 1 of the 1 leaks'
+echo "token: ${pat_prefix}_${pat_body/A1b2/Z9y8}" >>secrets/moved.txt
+git -C secrets commit -qam "new credential"
+git commit -qam "bump again"
+run_hook_range "$recorded_base" "$(git rev-parse HEAD)"
+expect_finding "new submodule credential next to a recorded one"
+
 echo "hook-gitleaks-guards: all history, push and changed-file fixtures passed"
 touch "$out"

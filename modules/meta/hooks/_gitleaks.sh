@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# gitleaks.nix sets is_binary_script and managed_configs.
+# gitleaks.nix sets is_binary_script, managed_configs and recorded_script.
 # shellcheck disable=SC2154
 set -euo pipefail
 
@@ -70,6 +70,18 @@ git_in_repo() {
 			GIT_INDEX_FILE
 		git -C "$repo" "$@"
 	)
+}
+# Scans plain files, then drops the findings that the baseline records.
+# scan_files REPO BASELINE FOLDER GITLEAKS-OPTIONS...
+scan_files() {
+	local repo=$1 baseline=$2 folder=$3 found=0
+	shift 3
+	gitleaks dir "$@" --exit-code 9 --report-format json --report-path "$snapshot/report.json" "$folder" || found=$?
+	if [ "$found" -eq 9 ] && [ -f "$baseline" ]; then
+		found=0
+		python3 -I "$recorded_script" "$repo" "$baseline" "$snapshot/report.json" "$folder" || found=1
+	fi
+	[ "$found" -eq 0 ]
 }
 append_submodules() {
 	local repo=$1
@@ -246,7 +258,7 @@ if [ "$changed" -eq 1 ] &&
 	}
 
 	scan_changed . "$snapshot/superproject"
-	gitleaks dir "${common[@]}" --config ".gitleaks/default.toml" "$snapshot/superproject" || status=1
+	scan_files . .gitleaks/baseline.json "$snapshot/superproject" "${common[@]}" --config ".gitleaks/default.toml" || status=1
 	for sm in "${submodules[@]}"; do
 		[ -e "$sm/.git" ] || continue
 		submodule_config=".gitleaks/default.toml"
@@ -257,7 +269,7 @@ if [ "$changed" -eq 1 ] &&
 			fi
 		done
 		scan_changed "$sm" "$snapshot/submodule"
-		gitleaks dir "${common[@]}" --config "$submodule_config" "$snapshot/submodule" || status=1
+		scan_files "$sm" "$sm/.gitleaks-baseline.json" "$snapshot/submodule" "${common[@]}" --config "$submodule_config" || status=1
 		rm -rf -- "$snapshot/submodule"
 	done
 	exit "$status"
@@ -576,8 +588,8 @@ for sm in "${submodules[@]}"; do
 					done 3<"$snapshot/paths"
 				done <"$snapshot/commits"
 				echo "hook-gitleaks: submodule pass scoped to $sub_log_opts; scanning $count unique changed file versions in $sm without patches" >&2
-				gitleaks dir "${sub_args[@]}" "$snapshot/files"
-				exit "$?"
+				scan_files "$sm" "$sm/.gitleaks-baseline.json" "$snapshot/files" "${sub_args[@]}" || exit 1
+				exit 0
 			fi
 			sub_args+=(--log-opts "--full-history --all --no-text $log_flags")
 			# Built after the history guard above rather than before it, for
