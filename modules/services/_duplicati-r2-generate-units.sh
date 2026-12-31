@@ -25,6 +25,8 @@ if [ "$config_source" != "$config_dest" ]; then
 	fi
 fi
 
+# A backup or verification that is running goes on without its unit file. Nothing
+# would start it again before its next date.
 cleanup_units() {
 	local pattern="$1"
 	local unit
@@ -34,9 +36,6 @@ cleanup_units() {
 			local base
 			base="$(basename "$unit")"
 			if [[ "$base" == *.timer ]]; then
-				systemctl stop "$base" 2>/dev/null || true
-				systemctl disable --runtime "$base" 2>/dev/null || true
-			elif [[ "$base" == *.service ]]; then
 				systemctl stop "$base" 2>/dev/null || true
 				systemctl disable --runtime "$base" 2>/dev/null || true
 			fi
@@ -172,7 +171,7 @@ for encoded in "${entries[@]}"; do
 		continue
 	}
 
-	# Match targetSetup/repair/restore/duplicati-r2-tools character-wise gsub so
+	# Match _duplicati-r2-target-setup.sh/repair/restore/duplicati-r2-tools character-wise gsub so
 	# multibyte characters collapse identically and db_slug collisions cannot
 	# slip past the unit-slug collision check.
 	slug_safe=$(jq -nr --arg s "$slug" '$s | gsub("[^A-Za-z0-9_\\-]"; "-")')
@@ -277,24 +276,14 @@ if [ "${#backup_timers[@]}" -eq 0 ]; then
 	exit 1
 fi
 
-for timer in "${backup_timers[@]}"; do
+failed=0
+for timer in "${backup_timers[@]}" "${verify_timers[@]}"; do
 	if ! systemctl enable --runtime "$timer" >/dev/null; then
 		echo "Failed to enable systemd timer $timer" >&2
-		exit 1
-	fi
-	if ! systemctl start "$timer" >/dev/null; then
+		failed=1
+	elif ! systemctl start "$timer" >/dev/null; then
 		echo "Failed to start systemd timer $timer" >&2
-		exit 1
+		failed=1
 	fi
 done
-
-for timer in "${verify_timers[@]}"; do
-	if ! systemctl enable --runtime "$timer" >/dev/null; then
-		echo "Failed to enable systemd timer $timer" >&2
-		exit 1
-	fi
-	if ! systemctl start "$timer" >/dev/null; then
-		echo "Failed to start systemd timer $timer" >&2
-		exit 1
-	fi
-done
+exit "$failed"

@@ -16,6 +16,7 @@ printf '#!%s\n' "$(command -v bash)" >"$test_root/bin/systemctl"
 cat >>"$test_root/bin/systemctl" <<'EOF'
 set -euo pipefail
 printf '%s\n' "$*" >> "${DUPLICATI_R2_TEST_SYSTEMCTL_LOG:?}"
+[[ $* != "${DUPLICATI_R2_TEST_SYSTEMCTL_FAIL:-}" ]]
 EOF
 chmod +x "$test_root/bin/systemctl"
 export PATH="$test_root/bin:$PATH"
@@ -25,6 +26,7 @@ run_case() {
 	local case_dir="$test_root/$name" status=0 timers
 	mkdir -p "$case_dir/units"
 	: >"$case_dir/units/duplicati-r2-backup-stale.timer"
+	: >"$case_dir/units/duplicati-r2-backup-stale.service"
 	: >"$case_dir/systemctl.log"
 	if [[ $manifest != missing ]]; then
 		printf '%s' "$manifest" >"$case_dir/manifest.json"
@@ -47,6 +49,12 @@ run_case() {
 	shopt -u nullglob
 	[[ ${#timers[@]} -eq $expected_timers ]]
 	[[ ! -e $case_dir/units/duplicati-r2-backup-stale.timer ]]
+	[[ ! -e $case_dir/units/duplicati-r2-backup-stale.service ]]
+	grep -Fxq 'stop duplicati-r2-backup-stale.timer' "$case_dir/systemctl.log"
+	if grep -Eq '^stop .*\.service$' "$case_dir/systemctl.log"; then
+		printf '%s: stopped a service that may be running\n' "$name" >&2
+		exit 1
+	fi
 	grep -Fxq 'daemon-reload' "$case_dir/systemctl.log"
 	if [[ -n $diagnostic ]]; then
 		grep -Fq "$diagnostic" "$case_dir/stderr"
@@ -72,6 +80,16 @@ run_case mixed-without-schedule '{"targets":{"paused":{"enable":false},"active":
 run_case enabled '{"targets":{"active":{"enable":true,"onCalendar":"daily"}}}' 0 1 ''
 run_case implicit-enabled '{"targets":{"active":{"onCalendar":"daily"}}}' 0 1 ''
 run_case mixed '{"targets":{"paused":{"enable":false},"active":{"onCalendar":"daily"}}}' 0 1 ''
+
+# systemd refuses a timer with an invalid date. The others still start.
+DUPLICATI_R2_TEST_SYSTEMCTL_FAIL='start duplicati-r2-backup-a-bad.timer' run_case one-bad-timer \
+	'{"targets":{"a-bad":{"onCalendar":"nonsense"},"active":{"onCalendar":"daily"}},"verify":{"onCalendar":"weekly"}}' \
+	1 2 'Failed to start systemd timer duplicati-r2-backup-a-bad.timer'
+for timer in verify-a-bad verify-active; do
+	grep -Fxq "start duplicati-r2-$timer.timer" "$test_root/one-bad-timer/systemctl.log"
+done
+printf 'PASS a refused timer does not keep the others from starting\n'
+
 run_case verified '{"targets":{"active":{"onCalendar":"daily"}},"verify":{"onCalendar":"weekly","samples":50}}' 0 1 ''
 for operation in backup verify; do
 	grep -Fxq "Environment=\"DUPLICATI_R2_DEFAULT_STATE_DIR=$test_root/verified/state\"" \

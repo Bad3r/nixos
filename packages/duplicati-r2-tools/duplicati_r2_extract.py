@@ -384,7 +384,7 @@ class S3Source(Source):
 class BucketLayout:
     """Resolved R2 destination matching the backup script's logic.
 
-    Mirrors ``modules/services/duplicati-r2.nix`` so an extract issued
+    Mirrors ``modules/services/_duplicati-r2-target-setup.sh`` so an extract issued
     against the same target hits the same `<host>/<destSubpath>/` prefix
     the backup wrote to. Hostname and per-target destSubpath both honour
     manifest overrides; without those, hostname falls back to

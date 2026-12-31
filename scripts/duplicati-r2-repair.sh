@@ -288,7 +288,7 @@ if [[ ${#passthrough[@]} -gt 0 ]]; then
 	printf 'CLI passthrough: %s\n' "${passthrough[*]}"
 fi
 
-# modules/services/duplicati-r2.nix takes the same lock for backup and verify units.
+# modules/services/_duplicati-r2-target-setup.sh takes the same lock for backup and verify units.
 lock_dir="${DUPLICATI_R2_LOCK_DIR:-/run/duplicati-r2/locks}"
 install -d -m 0700 "$lock_dir"
 exec 9>>"$lock_dir/$db_slug.lock"
