@@ -26,21 +26,36 @@ for shell in bash zsh; do
 	[ "$rc" -eq 42 ] || fail "expected 42, got $rc"
 	grep -qxF output "$CLIPBOARD_FILE" || fail 'the output is not in the clipboard'
 
-	printf 'source ./init.sh\ncpc sh -c "echo before the interrupt; exec sleep 30"\n' >interrupt.sh
-	: >"$CLIPBOARD_FILE"
-	: >shown
-	set -m
-	"$shell" interrupt.sh >shown &
-	set +m
-	for _ in $(seq 100); do
-		if grep -q 'before the interrupt' shown; then break; fi
-		sleep 0.1
+	printf 'set -e -o pipefail\nsource ./init.sh\ncpc true\necho reached\n' >strict.sh
+	[ "$("$shell" strict.sh)" = reached ] || fail 'cpc fails with errexit and pipefail'
+
+	# The first command prints its last line after Ctrl+C. The second leaves a
+	# process that holds the pipe open, which takes another Ctrl+C.
+	for run in 'trap "echo last line; exit 3" INT; echo before the interrupt; while :; do sleep 0.1; done' \
+		'sleep 30 & echo before the interrupt; echo last line'; do
+		printf '%s\n' "$run" >command.sh
+		printf 'source ./init.sh\ncpc bash ./command.sh\n' >interrupt.sh
+		: >"$CLIPBOARD_FILE"
+		: >shown
+		set -m
+		"$shell" interrupt.sh >shown &
+		set +m
+		for _ in $(seq 100); do
+			if grep -q 'before the interrupt' shown; then break; fi
+			sleep 0.1
+		done
+		SECONDS=0
+		# Ctrl+C reaches the whole process group.
+		while [ -n "$(jobs -r)" ] && [ "$SECONDS" -lt 20 ]; do
+			kill -INT -- "-$!"
+			sleep 1
+		done
+		[ "$SECONDS" -lt 20 ] || fail 'an interrupt did not end cpc'
+		rc=0
+		wait "$!" || rc=$?
+		[ "$rc" -ne 0 ] || fail 'an interrupt returned 0'
+		grep -qxF 'before the interrupt' "$CLIPBOARD_FILE" || fail 'an interrupt left the clipboard as it was'
+		grep -qxF 'last line' "$CLIPBOARD_FILE" || fail 'the output after an interrupt is not in the clipboard'
 	done
-	# Ctrl+C reaches the whole process group.
-	kill -INT -- "-$!"
-	rc=0
-	wait "$!" || rc=$?
-	[ "$rc" -eq 130 ] || fail "expected 130 after an interrupt, got $rc"
-	grep -qxF 'before the interrupt' "$CLIPBOARD_FILE" || fail 'an interrupt left the clipboard as it was'
 	[ -z "$(ls -A "$TMPDIR")" ] || fail 'temporary files are left'
 done

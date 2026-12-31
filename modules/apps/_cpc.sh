@@ -40,9 +40,11 @@ cpc() {
 			"$@" 2>&1
 			printf '%s\n' "$?" >"$tmp_dir/rc"
 		) | (
-			# Ctrl+C ends tee, and the handler keeps this side alive to copy the output.
-			trap 'printf "130\n" >"$tmp_dir/interrupted"' INT
-			tee "$tmp_dir/out"
+			# Ctrl+C ends the first tee, and the handler keeps this side alive. The second
+			# tee takes what the command still prints, until another Ctrl+C.
+			trap ': >"$tmp_dir/interrupted"' INT
+			tee "$tmp_dir/out" || :
+			if [ -e "$tmp_dir/interrupted" ]; then tee -a "$tmp_dir/out" || :; fi
 
 			{
 				printf '<command>%s</command>\n<output>\n' "$cmd_str"
@@ -56,8 +58,12 @@ cpc() {
 			fi
 		)
 
-		local rc
-		rc=$(cat "$tmp_dir/rc" "$tmp_dir/interrupted" 2>/dev/null | head -n 1)
-		exit "${rc:-1}"
+		local rc=1
+		if [ -s "$tmp_dir/rc" ]; then
+			rc=$(cat "$tmp_dir/rc")
+		elif [ -e "$tmp_dir/interrupted" ]; then
+			rc=130
+		fi
+		exit "$rc"
 	)
 }

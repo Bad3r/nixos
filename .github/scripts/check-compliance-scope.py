@@ -148,6 +148,11 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "packages/camoucat/",
         "modules/apps/browser-fetch.nix",
     ),
+    "apps/cpc-interrupt": (
+        "modules/apps/cpc.nix",
+        "modules/apps/_cpc.sh",
+        "modules/apps/_cpc-check.sh",
+    ),
     "apps/build-sh-completion-zsh-parse": (
         "modules/apps/build-sh-completion.nix",
         "modules/apps/_build-sh-completion.zsh",
