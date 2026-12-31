@@ -388,16 +388,24 @@ fi
 # pass, and announcing a filtered scan first would print that line
 # ahead of a refusal saying the pass never ran at all.
 git_args=("${common[@]}" --config ".gitleaks/default.toml")
+# git log prints no diff for a merge by default, so a credential typed
+# while resolving a conflict would go unseen; remerge prints what the
+# merge itself changed. The other two keep a configured diff driver,
+# such as the sops one .gitattributes names, from running: when it fails,
+# git log stops and gitleaks still exits 0.
+log_flags="--diff-merges=remerge --no-textconv --no-ext-diff"
+# --full-history spelled out: supplying --log-opts replaces
+# gitleaks' whole default argument list, `--full-history --all`
+# included, rather than appending to it.
 if [ -n "$range_to" ]; then
-	# --full-history spelled out: supplying --log-opts replaces
-	# gitleaks' whole default argument list, `--full-history --all`
-	# included, rather than appending to it.
 	# Announced for the reason the baseline announcements below are:
 	# a scoped pass prints the same "no leaks found" as one that read
 	# every commit, and here that verdict covers only what this push
 	# adds.
-	git_args+=(--log-opts "--full-history $push_scope")
+	git_args+=(--log-opts "--full-history $log_flags $push_scope")
 	echo "hook-gitleaks: superproject pass scoped to --full-history $push_scope, the commits this push can publish; the full history is swept by check.yml's format-and-gitleaks" >&2
+else
+	git_args+=(--log-opts "--full-history --all $log_flags")
 fi
 if [ -f ".gitleaks/baseline.json" ]; then
 	git_args+=(--baseline-path ".gitleaks/baseline.json")
@@ -514,8 +522,12 @@ for sm in "${submodules[@]}"; do
 			# --shallow-submodules, and submodule.secrets.shallow in
 			# .gitmodules or local config, each leave a one-commit clone
 			# that satisfies any lower bound while hiding the other fifty.
-			sub_commits=$(git -C "$sm" rev-list --all --count)
-			sub_shallow=$(git -C "$sm" rev-parse --is-shallow-repository)
+			# `|| status=1` below turns set -e off in this subshell.
+			if ! sub_commits=$(git -C "$sm" rev-list --all --count) ||
+				! sub_shallow=$(git -C "$sm" rev-parse --is-shallow-repository); then
+				echo "hook-gitleaks: cannot read the history of $sm/; refusing to report it clean (run 'git -C $sm fsck' to see what is damaged)" >&2
+				exit 1
+			fi
 			if [ "$sub_commits" -eq 0 ] || [ "$sub_shallow" != "false" ]; then
 				echo "hook-gitleaks: submodule pass would read an incomplete history (commits=$sub_commits, shallow=$sub_shallow); refusing to report $sm/ clean (run 'git submodule update --init $sm', and 'git -C $sm fetch --unshallow' if it was cloned shallow)" >&2
 				exit 1
@@ -567,7 +579,7 @@ for sm in "${submodules[@]}"; do
 				gitleaks dir "${sub_args[@]}" "$snapshot/files"
 				exit "$?"
 			fi
-			sub_args+=(--log-opts "--full-history --all --no-text --no-textconv --no-ext-diff")
+			sub_args+=(--log-opts "--full-history --all --no-text $log_flags")
 			# Built after the history guard above rather than before it, for
 			# the reason the superproject's announcement moved below its own
 			# guards: a shallow gitlink can still carry a committed

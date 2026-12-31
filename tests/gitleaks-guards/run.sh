@@ -1070,5 +1070,54 @@ expect_finding "transient submodule text credential"
 printf '%s' "$hook_out" | grep -q 'scanning 1 unique changed file versions in secrets without patches' ||
 	fail "transient push did not scan exactly its changed text content"
 
+echo "hook-gitleaks-guards: a credential added while resolving a merge is reported"
+new_repo "$work/merge-leak"
+cd "$work/merge-leak"
+git switch -qc side
+echo side >file.txt
+git commit -qam side
+git switch -q main
+echo main >file.txt
+git commit -qam main
+merge_base=$(git rev-parse HEAD)
+git merge -q side >/dev/null 2>&1 && fail "merge credential: the merge did not conflict"
+printf '%s_%s\n' "$pat_prefix" "$pat_body" >file.txt
+git commit -qam "merge side"
+run_hook
+expect_finding "merge credential, full history"
+run_hook_range "$merge_base" "$(git rev-parse HEAD)"
+expect_finding "merge credential, pushed range"
+new_repo "$work/merge-leak-super"
+cd "$work/merge-leak-super"
+git -c protocol.file.allow=always submodule add -q "file://$work/merge-leak" secrets
+git commit -qm "add submodule"
+run_hook
+expect_finding "merge credential, submodule"
+
+# A driver that fails makes git log stop, and gitleaks reports what it read
+# until then as clean.
+echo "hook-gitleaks-guards: a configured diff driver is not run"
+new_repo "$work/textconv"
+cd "$work/textconv"
+echo '*.yaml diff=sopsdiffer' >.gitattributes
+printf 'token: %s_%s\n' "$pat_prefix" "$pat_body" >token.yaml
+git add -A
+git commit -qm "commit a credential"
+textconv_base=$(git rev-parse HEAD~)
+git config diff.sopsdiffer.textconv false
+run_hook
+expect_finding "diff driver, full history"
+run_hook_range "$textconv_base" "$(git rev-parse HEAD)"
+expect_finding "diff driver, pushed range"
+
+echo "hook-gitleaks-guards: a submodule whose history cannot be read is refused"
+new_repo "$work/broken-sub"
+cd "$work/broken-sub"
+git -c protocol.file.allow=always submodule add -q "file://$work/subup-clean" secrets
+git commit -qm "add submodule"
+printf '%040d\n' 1 >"$(git -C secrets rev-parse --absolute-git-dir)/refs/heads/broken"
+run_hook
+expect_refusal_after_superproject "unreadable submodule history" 'cannot read the history of secrets/'
+
 echo "hook-gitleaks-guards: all history, push and changed-file fixtures passed"
 touch "$out"
