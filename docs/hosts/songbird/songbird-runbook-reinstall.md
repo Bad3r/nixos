@@ -86,7 +86,7 @@ Precondition: disk A boots the installer's stock configuration, with no checkout
    `nix shell nixpkgs#git` supplies `git`, since the stock system ships none and both the Nix git fetcher and the secrets guard shell out to it.
    The stock configuration enables no experimental features, so the flag carries `nix shell` until `modules/base/nix-settings.nix` lands; `build.sh` bootstraps its own Nix commands.
    `-t songbird` is required because `build.sh` defaults the target to `$(hostname)`, still `nixos` under the stock configuration.
-   `--boot` installs the generation for the next reboot instead of switching the running session live, and Home Manager moves any pre-existing `$HOME` file it manages aside rather than failing activation. The files listed in `modules/home/backup-collisions.nix` go to `~/.config/home-manager/backups/<timestamp>/`, and any other one gets the `.hm.bk` extension.
+   `--boot` installs the generation for the next reboot instead of switching the running session live, and Home Manager moves any pre-existing `$HOME` file it manages aside rather than failing activation. The files listed in `modules/home/_backup-collisions.sh` go to `~/.config/home-manager/backups/<timestamp>/`, and any other one gets the `.hm.bk` extension.
    `--bootstrap` replaces the daemon's substituters and keys with the fleet caches, which only root may do, before `modules/hosts/common/nix-substituters.nix` activates, and `--skip-hooks` drops the `pre-commit run --all-files` stage that would build the whole devshell first; `nix flake check` still runs.
    `useradd` and `passwd` give the owner a password before the reboot, because the configuration declares the account without one; activation keeps the password and fills in the rest of the account.
 
