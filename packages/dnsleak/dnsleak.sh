@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Exit codes. A command failing under errexit exits 1, so 1 cannot mean a leak.
 no_leak=0
 unknown=1
@@ -7,20 +8,20 @@ leak=2
 probe=whoami.ipv4.akahelp.net
 
 verdict() {
-  printf '\nVerdict: %s\n' "$2"
-  echo "Covers public names looked up through systemd-resolved. Browser DoH, the qBittorrent"
-  echo "namespace, VMs and programs that read /etc/resolv.conf themselves can differ."
-  exit "$1"
+	printf '\nVerdict: %s\n' "$2"
+	echo "Covers public names looked up through systemd-resolved. Browser DoH, the qBittorrent"
+	echo "namespace, VMs and programs that read /etc/resolv.conf themselves can differ."
+	exit "$1"
 }
 
 # A proxy from the environment or ~/.curlrc would describe its own path, not this host's.
 fetch() {
-  curl -q --noproxy '*' -fsS --max-time 10 "https://www.cloudflare.com/$1"
+	curl -q --noproxy '*' -fsS --max-time 10 "https://www.cloudflare.com/$1"
 }
 
 # Prints "cloudflare" or "other" for a public address, and fails on anything else.
 owner_of() {
-  jq -nre --arg ip "$1" --arg ranges "$2" '
+	jq -nre --arg ip "$1" --arg ranges "$2" '
     def num: split(".") | map(tonumber | if . > 255 then error("bad octet") else . end)
       | reduce .[] as $octet (0; . * 256 + $octet);
     def within($cidr): ($cidr | split("/")) as [$net, $bits]
@@ -53,14 +54,14 @@ route=$(timeout 10 resolvectl status --json=short | jq -re '
     else "no route to the WARP proxy" end
 ') || route="unreadable"
 if [[ $route == warp ]]; then
-  echo "Route:    systemd-resolved sends every name to the WARP proxy"
+	echo "Route:    systemd-resolved sends every name to the WARP proxy"
 else
-  echo "Route:    $route"
+	echo "Route:    $route"
 fi
 
 # Uncached, or a lookup made before a route change could answer.
-resolver=$(timeout 20 resolvectl query --cache=no --type=TXT --json=short "$probe" \
-  | jq -rse 'map(select(.items[0] == "ns").items[1])
+resolver=$(timeout 20 resolvectl query --cache=no --type=TXT --json=short "$probe" |
+	jq -rse 'map(select(.items[0] == "ns").items[1])
       | if length == 1 then .[0] else empty end
       | select(test("^[0-9]{1,3}([.][0-9]{1,3}){3}$"))') || resolver=""
 echo "Resolver: ${resolver:-no usable answer from $probe}"
@@ -71,32 +72,38 @@ gateway=$(sed -n 's/^gateway=//p' <<<"$trace")
 echo "WARP:     warp=${warp:-?} gateway=${gateway:-?}"
 
 case $warp in
-  on | plus) ;;
-  off) verdict "$unknown" "could not tell: WARP is off, so there is no tunnel to judge against." ;;
-  *) verdict "$unknown" "could not tell: the Cloudflare trace did not say whether WARP is on." ;;
+on | plus) ;;
+off) verdict "$unknown" "could not tell: WARP is off, so there is no tunnel to judge against." ;;
+*) verdict "$unknown" "could not tell: the Cloudflare trace did not say whether WARP is on." ;;
 esac
 if [[ -z $resolver ]]; then
-  verdict "$unknown" "could not tell: the resolver probe failed."
+	verdict "$unknown" "could not tell: the resolver probe failed."
 fi
 
 # Gateway resolves through 1.1.1.1, whose queries come from these ranges.
 if ! ranges=$(fetch ips-v4) || ! owner=$(owner_of "$resolver" "$ranges"); then
-  verdict "$unknown" "could not tell whether $resolver belongs to Cloudflare."
+	verdict "$unknown" "could not tell whether $resolver belongs to Cloudflare."
 fi
 
 # Neither half is proof alone: a router forwarding to 1.1.1.1 shows a Cloudflare
 # address too, and the published ranges may miss one of Cloudflare's own.
 case $route/$owner in
-  warp/cloudflare)
-    verdict "$no_leak" "no leak seen: lookups go to the WARP proxy, and a Cloudflare resolver answered the probe." ;;
-  warp/other)
-    verdict "$unknown" "could not tell: lookups go to the WARP proxy, but $resolver is outside Cloudflare's published ranges." ;;
-  only\ */*)
-    verdict "$unknown" "could not tell for every name: $route, and the rest to the WARP proxy." ;;
-  unreadable/*)
-    verdict "$unknown" "could not tell: systemd-resolved did not report where it sends lookups." ;;
-  */cloudflare)
-    verdict "$unknown" "could not tell: a Cloudflare resolver answered, but lookups can bypass the WARP proxy." ;;
-  *)
-    verdict "$leak" "leak: lookups can bypass the WARP proxy, and $resolver, outside Cloudflare's published ranges, answered the probe." ;;
+warp/cloudflare)
+	verdict "$no_leak" "no leak seen: lookups go to the WARP proxy, and a Cloudflare resolver answered the probe."
+	;;
+warp/other)
+	verdict "$unknown" "could not tell: lookups go to the WARP proxy, but $resolver is outside Cloudflare's published ranges."
+	;;
+only\ */*)
+	verdict "$unknown" "could not tell for every name: $route, and the rest to the WARP proxy."
+	;;
+unreadable/*)
+	verdict "$unknown" "could not tell: systemd-resolved did not report where it sends lookups."
+	;;
+*/cloudflare)
+	verdict "$unknown" "could not tell: a Cloudflare resolver answered, but lookups can bypass the WARP proxy."
+	;;
+*)
+	verdict "$leak" "leak: lookups can bypass the WARP proxy, and $resolver, outside Cloudflare's published ranges, answered the probe."
+	;;
 esac
