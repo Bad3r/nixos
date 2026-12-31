@@ -181,6 +181,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "apps/video-cache-tree-order": (
         "modules/apps/video-cache.nix",
+        "tests/video-cache/",
         "packages/video-cache/",
     ),
     "apps/warp-devices": (
