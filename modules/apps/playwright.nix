@@ -81,7 +81,7 @@ let
           default = true;
           description = ''
             Whether `open` and `codegen` keep their data in a profile of their own.
-            It is used when the call names no browser, device or `--user-data-dir`.
+            It is used when the call names no browser, device, `--user-data-dir` or `--load-storage`.
             One session at a time can use it; a second one starts with an empty profile.
           '';
         };

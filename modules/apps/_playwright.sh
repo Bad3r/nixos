@@ -32,7 +32,8 @@ open | codegen)
 		export PWTEST_CLI_EXECUTABLE_PATH="$browser_executable"
 
 		if [ "$use_dedicated_profile" = true ]; then
-			if ! has_flag "--user-data-dir"; then
+			# Playwright ignores --load-storage when it has a profile.
+			if ! has_flag "--user-data-dir" && ! has_flag "--load-storage"; then
 				profile_dir="${XDG_CACHE_HOME:-$HOME/.cache}/$profile_directory"
 				mkdir -p "$profile_dir"
 				# Playwright keeps the lock until it exits.
