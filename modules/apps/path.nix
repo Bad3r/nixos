@@ -21,38 +21,11 @@ let
       xselBin = lib.getExe' cfg.package "xsel";
 
       pathFunction = ''
-        # path: print realpath output and copy a comma-delimited version to
-        # the X CLIPBOARD selection via xsel.
-        path() {
-          if [ "$#" -eq 0 ]; then
-            printf 'path: usage: path <path> [path...]\n' >&2
-            return 64
-          fi
+        _path_realpath=${realpathBin}
+        _path_xsel=${xselBin}
 
-          local resolved_paths
-          resolved_paths=$(${realpathBin} -- "$@")
-          local realpath_rc=$?
-
-          if [ -n "$resolved_paths" ]; then
-            printf '%s\n' "$resolved_paths"
-          fi
-
-          if [ "$realpath_rc" -ne 0 ]; then
-            return "$realpath_rc"
-          fi
-
-          local clipboard_payload
-          clipboard_payload="''${resolved_paths//$'\n'/, }"
-
-          printf '%s' "$clipboard_payload" | ${xselBin} --clipboard --input
-          local xsel_rc=$?
-          if [ "$xsel_rc" -ne 0 ]; then
-            printf 'path: xsel exited %s; clipboard not updated\n' \
-              "$xsel_rc" >&2
-            return "$xsel_rc"
-          fi
-        }
-      '';
+      ''
+      + builtins.readFile ./_path.sh;
 
       # On fpath, so it registers under whichever compinit runs: the global one or a user's own.
       zshCompletion = pkgs.writeTextDir "share/zsh/site-functions/_path" ''
