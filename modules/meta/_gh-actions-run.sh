@@ -4,7 +4,7 @@ JOB=""
 EXTRA=()
 while [ $# -gt 0 ]; do
 	case "$1" in
-	-n | --dry-run)
+	-n | --dry-run | --dryrun)
 		DRY="-n"; shift
 		;;
 	-j | --job)
@@ -61,7 +61,9 @@ fi
 
 # Run all workflows for the push event; include defaults for robustness
 if [ -n "$JOB" ]; then EXTRA=("-j" "$JOB" "${EXTRA[@]}"); fi
-exec act ${DRY} "${EXTRA[@]}" \
+# The caller's options come last, because act takes the last value.
+exec act ${DRY} \
 	-W .github/workflows \
 	-P ubuntu-latest=ghcr.io/catthehacker/ubuntu:act-24.04 \
+	"${EXTRA[@]}" \
 	push "$@"
