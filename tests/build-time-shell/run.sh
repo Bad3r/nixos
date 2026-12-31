@@ -10,10 +10,10 @@ set -o errexit -o nounset -o pipefail
 # quoted in this comment, because the scan below reads this file
 # too and a quoted command position is a hit like any other.
 scan() {
-	local status=0
-	grep -rnE \
-		'^[[:space:]]*!?[[:space:]]*compgen\b|[$<>]\(!?[[:space:]]*compgen\b|["=(|;&]`!?[[:space:]]*compgen\b|(if|elif|while|until|then|else|do|;|&&|\|\|?|\{|\(|\))[[:space:]]+!?[[:space:]]*compgen\b' \
-		"$@" || status=$?
+	local status=0 found
+	found=$(grep -rnE \
+		'^[[:space:]]*!?[[:space:]]*compgen\b|["=(|;&]`!?[[:space:]]*compgen\b|[;&|{()][[:space:]]*!?[[:space:]]*compgen\b|\b(if|elif|while|until|then|else|do)[[:space:]]+!?[[:space:]]*compgen\b' \
+		"$@") || status=$?
 	# 1 is "matched nothing"; 2 and up mean grep could not read a path
 	# it was given, and an empty result from that is indistinguishable
 	# from a clean tree. Reachable without anything being broken:
@@ -23,6 +23,8 @@ scan() {
 	# abort: hits=$(scan ...) fails the assignment under errexit, and
 	# the planted count fails through pipefail.
 	[ "$status" -le 1 ] || return "$status"
+	# A comment line can name compgen after a parenthesis.
+	sed -E '/^[^:]*:[0-9]+:[[:space:]]*#/d; /^$/d' <<<"$found"
 }
 
 planted="$PWD/planted"
@@ -40,12 +42,18 @@ printf 'true | %s -A function\n' compgen >"$planted/pipe.sh"
 printf 'case x in *) %s -A function ;; esac\n' compgen >"$planted/case.sh"
 printf 'if { %s -A function; }; then :; fi\n' compgen >"$planted/group.sh"
 printf '( %s -A function )\n' compgen >"$planted/subshell.sh"
+printf 'true |%s -A function\n' compgen >"$planted/pipe-tight.sh"
+printf 'true &&%s -A function\n' compgen >"$planted/and-tight.sh"
+printf 'true & %s -A function\n' compgen >"$planted/background.sh"
+printf 'case x in *)%s -A function ;; esac\n' compgen >"$planted/case-tight.sh"
+printf '# prose may name it (%s -A function)\n' compgen >"$planted/comment.sh"
+printf 'if (%s -A function); then :; fi\n' compgen >"$planted/subshell-tight.sh"
 printf 'while read -r _; do :; done < <(%s -A function)\n' compgen >"$planted/procsub.sh"
 printf 'x=`%s -A function`\n' compgen >"$planted/backtick.sh"
 printf 'if [ -n "`%s -A function`" ]; then :; fi\n' compgen >"$planted/backtick-quoted.sh"
 planted_hits=$(scan "$planted" | wc -l)
-if [ "$planted_hits" -ne 10 ]; then
-	echo "build-time-shell: the scan reports $planted_hits of 10 planted usages, so the tree scan below would pass regardless" >&2
+if [ "$planted_hits" -ne 15 ]; then
+	echo "build-time-shell: the scan reports $planted_hits of 15 planted usages, so the tree scan below would pass regardless" >&2
 	exit 1
 fi
 

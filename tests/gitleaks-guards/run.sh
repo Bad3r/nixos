@@ -1139,6 +1139,29 @@ run_hook
 [ "$rc" -eq 1 ] || fail "missing object: expected exit 1, got $rc"
 printf '%s' "$hook_out" | grep -q 'git could not read all of the history of \.;' || fail "missing object: no line about the history"
 
+# Git reads the mailmap before it prints the first commit, so a pipe in its
+# place holds git log until it is killed.
+echo "hook-gitleaks-guards: a history scan that is killed is refused"
+new_repo "$work/killed"
+cd "$work/killed"
+mkfifo "$work/mailmap"
+git config mailmap.file "$work/mailmap"
+(
+	exec 9>"$work/mailmap"
+	for process in /proc/[0-9]*; do
+		if [ "$(readlink "$process/cwd")" = "$work/killed" ] &&
+			tr '\0' ' ' <"$process/cmdline" | grep -q '^[^ ]*/git .*log -p'; then
+			kill -KILL "${process#/proc/}"
+		fi
+	done
+) &
+run_hook
+# Lets the background process go on if git never read the mailmap.
+: <>"$work/mailmap"
+wait "$!"
+[ "$rc" -eq 1 ] || fail "killed scan: expected exit 1, got $rc"
+printf '%s' "$hook_out" | grep -q 'git could not read all of the history of \.;' || fail "killed scan: no line about the history"
+
 # A driver that fails makes git log stop, and gitleaks reports what it read
 # until then as clean.
 echo "hook-gitleaks-guards: a configured diff driver is not run"
@@ -1284,6 +1307,21 @@ for final in '\n' ''; do
 	run_hook --changed
 	expect_finding "new second line below a recorded first one, then '$final'"
 done
+
+echo "hook-gitleaks-guards: a recorded encoded finding does not depend on the next line"
+new_repo "$work/recorded-encoded"
+cd "$work/recorded-encoded"
+printf 'api_key: %s\nbelow\n' "$(printf %s "$pat_body" | base64 -w0)" >encoded.txt
+git add -A
+git commit -qm "commit an encoded credential"
+record . .gitleaks/default.toml .gitleaks/baseline.json
+jq -e 'any(.EndLine > .StartLine)' .gitleaks/baseline.json >/dev/null ||
+	fail "recorded encoded finding: gitleaks no longer counts the newline after a decoded match"
+git add -A
+git commit -qm "record it"
+sed -i 's/below/changed/' encoded.txt
+run_hook --changed
+expect_recorded "recorded encoded finding above an edited line" "records $(jq length .gitleaks/baseline.json) of the"
 
 echo "hook-gitleaks-guards: a submodule push keeps its recorded findings"
 git init -q --initial-branch=main "$work/recorded-up"
