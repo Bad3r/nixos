@@ -4,10 +4,10 @@
 # shellcheck disable=SC2154
 
 # Succeeds when the client reads standard input: for `call METHOD -`, and for a
-# send whose text is "-" or missing. Other commands must leave it alone: it may
+# send with a recipient whose text is "-" or missing. Other commands must leave it alone: it may
 # never end, or belong to the loop that calls this script.
 reads_input() {
-	local command text= file=
+	local command text='' file='' to=''
 	while [[ ${1:-} == -?* ]]; do
 		case $1 in
 		--)
@@ -38,6 +38,14 @@ reads_input() {
 				file=${2:-}
 				shift 2 || return 1
 				;;
+			-to=* | --to=*)
+				to=${1#*=}
+				shift
+				;;
+			-to | --to)
+				to=${2:-}
+				shift 2 || return 1
+				;;
 			-text=* | --text=*)
 				text=${1#*=}
 				shift
@@ -51,7 +59,7 @@ reads_input() {
 			esac
 		done
 		text+=$*
-		[[ -z $file && (-z $text || $text == -) ]]
+		[[ $to == *[![:space:]]* && -z $file && (-z $text || $text == -) ]]
 		;;
 	*) return 1 ;;
 	esac
