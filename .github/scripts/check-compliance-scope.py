@@ -77,6 +77,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "agents/hooks/backup-guard": (
         "modules/agents/hooks/",
         "modules/agents/hooks.nix",
+        "tests/agent-hook-cases/",
         "modules/agents/scratch-dir.nix",
     ),
     "agents/hooks/round-report": (
@@ -89,6 +90,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "agents/hooks/scratch-guard": (
         "modules/agents/hooks/",
         "modules/agents/hooks.nix",
+        "tests/agent-hook-cases/",
         "modules/agents/scratch-dir.nix",
     ),
     "agents/hooks/scratch-guard-tmpdir": (
@@ -99,6 +101,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "agents/hooks/shell-wrapper-guard": (
         "modules/agents/hooks/",
         "modules/agents/hooks.nix",
+        "tests/agent-hook-cases/",
     ),
     "antigravity-cli/activation-merge": (
         "modules/agents/antigravity-cli/",
@@ -231,6 +234,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     "codex/config": CODEX_CONFIG_INPUTS,
     "codex/no-openai-telemetry": (
         "modules/agents/codex/",
+        "tests/codex/no-openai-telemetry.sh",
         "modules/agents/_plugin-options.nix",
         "modules/agents/_plugins.nix",
         "modules/agents/mcp.nix",
@@ -238,11 +242,19 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "codex/notify": (
         "modules/agents/codex/",
+        "tests/codex/notify.sh",
         "modules/agents/hooks/",
         "modules/agents/_notify.jq",
     ),
-    "codex/exec-policy-paths": CODEX_EXEC_POLICY_INPUTS,
-    "codex/trash-shims": (*CODEX_EXEC_POLICY_INPUTS, "packages/rip/"),
+    "codex/exec-policy-paths": (
+        *CODEX_EXEC_POLICY_INPUTS,
+        "tests/codex/exec-policy-paths.sh",
+    ),
+    "codex/trash-shims": (
+        *CODEX_EXEC_POLICY_INPUTS,
+        "packages/rip/",
+        "tests/codex/trash-shims.sh",
+    ),
     "codex/web-run-contract": (
         "modules/agents/codex/",
         "packages/kagi-search/",
