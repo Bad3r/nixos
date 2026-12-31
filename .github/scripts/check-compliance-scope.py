@@ -164,7 +164,7 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "modules/apps/qbittorrent-webui.nix",
         "modules/apps/_qbittorrent-webui.sh",
     ),
-    "apps/readpdf": ("modules/apps/readpdf.nix",),
+    "apps/readpdf": ("modules/apps/readpdf.nix", "modules/apps/_readpdf.sh"),
     "apps/rclone-proton-drive-sync": ("modules/apps/rclone/",),
     "apps/rclone-protondrive-otp": ("modules/apps/rclone/",),
     "apps/video-cache-tree-order": (
