@@ -34,7 +34,7 @@ planned() {
 	"$sut" "$@" | sed -n 's/.*Would execute: //p'
 }
 steps() {
-	local unit='--collect --no-ask-password --quiet --pipe --service-type=exec --unit=nixos-rebuild-switch-to-configuration'
+	local unit='--collect --no-ask-password --quiet --wait --verbose --output=cat --service-type=exec --unit=nixos-rebuild-switch-to-configuration'
 	printf '%s\n' "sudo nix-env --switch-generation $1 -p $profile" \
 		"sudo systemd-run $unit $profile/bin/switch-to-configuration switch"
 }

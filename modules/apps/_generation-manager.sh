@@ -140,8 +140,9 @@ rollback)
 	# nixos-rebuild --rollback goes only one back, and first tries to build itself,
 	# which fails without a nixos-config.
 	execute_cmd sudo nix-env --switch-generation "${older[gens - 1]}" -p "$PROFILE"
-	# As nixos-rebuild does, in a unit of its own, so that it survives the terminal.
-	execute_cmd sudo systemd-run --collect --no-ask-password --quiet --pipe \
+	# As nixos-rebuild does, in a unit of its own that writes to the journal, so
+	# that it survives the terminal.
+	execute_cmd sudo systemd-run --collect --no-ask-password --quiet --wait --verbose --output=cat \
 		--service-type=exec --unit=nixos-rebuild-switch-to-configuration \
 		"$PROFILE/bin/switch-to-configuration" switch
 	;;
