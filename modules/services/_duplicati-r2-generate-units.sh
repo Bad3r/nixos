@@ -25,32 +25,47 @@ if [ "$config_source" != "$config_dest" ]; then
 	fi
 fi
 
-cleanup_units() {
-	local pattern="$1"
-	local unit
+# The timers go first and without a reload of systemd. A reload that finds the
+# service file of a running backup missing kills it after 90 seconds.
+remove_timers() {
+	local unit base
 	shopt -s nullglob
-	for unit in "$unit_dir"/$pattern; do
-		if [[ -e "$unit" ]]; then
-			local base
-			base="$(basename "$unit")"
-			if [[ "$base" == *.timer ]]; then
-				systemctl stop "$base" 2>/dev/null || true
-				systemctl disable --runtime "$base" 2>/dev/null || true
-			elif [[ "$base" == *.service ]]; then
-				systemctl stop "$base" 2>/dev/null || true
-				systemctl disable --runtime "$base" 2>/dev/null || true
-			fi
+	for unit in "$unit_dir"/duplicati-r2-{backup,verify}-*.timer; do
+		base="$(basename "$unit")"
+		systemctl stop "$base" 2>/dev/null || true
+		systemctl disable --runtime --no-reload "$base" 2>/dev/null || true
+		rm -f "$unit"
+	done
+	shopt -u nullglob
+}
+
+# Removes the services that this run did not write. A backup or verification that
+# is running keeps its file, so it can finish, and a later run removes the file.
+remove_old_services() {
+	local unit base text
+	shopt -s nullglob
+	for unit in "$unit_dir"/duplicati-r2-{backup,verify}-*.service; do
+		base="$(basename "$unit")"
+		if [ -n "${written_services[$base]+x}" ]; then
+			continue
+		fi
+		if [ "$(systemctl show --property=MainPID --value "$base")" = 0 ]; then
+			# It can be waiting for a retry.
+			systemctl stop "$base" 2>/dev/null || true
 			rm -f "$unit"
+		else
+			text="$(<"$unit")"
+			printf '%s\n' "${text/$'\n'Restart=on-failure/}" >"$unit"
+			echo "duplicati-r2 generator: $base has no target now, but is running and can finish" >&2
 		fi
 	done
 	shopt -u nullglob
 }
 
 fail_generation() {
-	cleanup_units 'duplicati-r2-backup-*.service'
-	cleanup_units 'duplicati-r2-backup-*.timer'
-	cleanup_units 'duplicati-r2-verify-*.service'
-	cleanup_units 'duplicati-r2-verify-*.timer'
+	remove_timers
+	written_services=()
+	remove_old_services
 	systemctl daemon-reload
 	echo "$1" >&2
 	exit 1
@@ -93,12 +108,12 @@ systemd_env_line() {
 	printf 'Environment="%s=%s"\n' "$key" "$value"
 }
 
-cleanup_units 'duplicati-r2-backup-*.service'
-cleanup_units 'duplicati-r2-backup-*.timer'
-cleanup_units 'duplicati-r2-verify-*.service'
-cleanup_units 'duplicati-r2-verify-*.timer'
+declare -A seen_slugs=()
+declare -A written_services=()
+remove_timers
 
 if [ ! -s "$config_dest" ]; then
+	remove_old_services
 	systemctl daemon-reload
 	echo "duplicati-r2 generator: enabled but manifest $config_dest is missing or empty" >&2
 	exit 1
@@ -149,7 +164,6 @@ reject_trailing_backslash "verify.onCalendar" "$verify_oncalendar"
 
 mkdir -p "$state_dir"
 
-declare -A seen_slugs=()
 backup_timers=()
 verify_timers=()
 
@@ -172,7 +186,7 @@ for encoded in "${entries[@]}"; do
 		continue
 	}
 
-	# Match targetSetup/repair/restore/duplicati-r2-tools character-wise gsub so
+	# Match _duplicati-r2-target-setup.sh/repair/restore/duplicati-r2-tools character-wise gsub so
 	# multibyte characters collapse identically and db_slug collisions cannot
 	# slip past the unit-slug collision check.
 	slug_safe=$(jq -nr --arg s "$slug" '$s | gsub("[^A-Za-z0-9_\\-]"; "-")')
@@ -226,6 +240,7 @@ WantedBy=timers.target
 EOF
 
 	backup_timers+=("$timer")
+	written_services[$service]=1
 
 	if [ -n "$verify_oncalendar" ]; then
 		verify_service="duplicati-r2-verify-$slug_safe.service"
@@ -263,9 +278,11 @@ WantedBy=timers.target
 EOF
 
 		verify_timers+=("$verify_timer")
+		written_services[$verify_service]=1
 	fi
 done
 
+remove_old_services
 systemctl daemon-reload
 
 if [ "${#backup_timers[@]}" -eq 0 ]; then
@@ -277,24 +294,14 @@ if [ "${#backup_timers[@]}" -eq 0 ]; then
 	exit 1
 fi
 
-for timer in "${backup_timers[@]}"; do
+failed=0
+for timer in "${backup_timers[@]}" "${verify_timers[@]}"; do
 	if ! systemctl enable --runtime "$timer" >/dev/null; then
 		echo "Failed to enable systemd timer $timer" >&2
-		exit 1
-	fi
-	if ! systemctl start "$timer" >/dev/null; then
+		failed=1
+	elif ! systemctl start "$timer" >/dev/null; then
 		echo "Failed to start systemd timer $timer" >&2
-		exit 1
+		failed=1
 	fi
 done
-
-for timer in "${verify_timers[@]}"; do
-	if ! systemctl enable --runtime "$timer" >/dev/null; then
-		echo "Failed to enable systemd timer $timer" >&2
-		exit 1
-	fi
-	if ! systemctl start "$timer" >/dev/null; then
-		echo "Failed to start systemd timer $timer" >&2
-		exit 1
-	fi
-done
+exit "$failed"

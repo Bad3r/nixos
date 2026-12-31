@@ -120,6 +120,9 @@ if [ -r "$marker" ] &&
 	exit 0
 fi
 
+# Left by a run that was killed. The lock keeps other publishers out.
+find "$output_root/revisions" -mindepth 1 -maxdepth 1 -type d -name '.tmp-*' -exec rm -r -- {} +
+
 if [ -d "$revision_root" ] && ! has_docs_source "$docs_dir"; then
 	log "removing incomplete Python docs revision: $revision_root"
 	find "$revision_root" -depth -mindepth 1 -delete
@@ -136,6 +139,9 @@ if ! has_docs_source "$docs_dir"; then
 	mv -T "$tmp_revision" "$revision_root"
 	tmp_revision=
 fi
+
+# mktemp made it private, but every user of the mirrors reads the docs.
+chmod 0755 "$revision_root"
 
 tmp_link="$output_root/current.tmp"
 ln -sfnT "$docs_dir" "$tmp_link"
