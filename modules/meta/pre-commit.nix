@@ -58,6 +58,8 @@ _: {
                     ps.playwright
                     ps.publicsuffixlist
                     (pkgs.callPackage ../../packages/camoucat { }).python
+                    # private-fonts sets font weights with fontTools.
+                    ps.fonttools
                     ps.pillow
                     # kagi-search renders PDF pages with PDFium.
                     ps.pypdfium2
