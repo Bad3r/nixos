@@ -303,7 +303,7 @@
             # below guards against, on a cheaper trigger. The only thing
             # keeping the CI scan honest is fetch-depth: 0 in
             # .github/workflows/check.yml, which nothing verifies stays set,
-            # and gitleaks-scan is the only credential gate on the merge path.
+            # and format-and-secrets is the only credential gate on the merge path.
             # A --depth working copy does the same to every local pre-push.
             # The commit count as well as the shallow test, matching the
             # submodule assertion below. Clear Git's redirect variables first:
@@ -320,7 +320,7 @@
             # receive.
             #
             # Absent variables mean full history, and that half is the
-            # load-bearing one: check.yml's gitleaks-scan runs
+            # load-bearing one: check.yml's format-and-secrets runs
             # `nix run .#hook-gitleaks` runs the hook without --changed or a
             # range, so the merge-path sweep this hook
             # is the only credential gate for still reads everything.
@@ -431,7 +431,7 @@
               # every commit, and here that verdict covers only what this push
               # adds.
               git_args+=(--log-opts "--full-history $push_scope")
-              echo "hook-gitleaks: superproject pass scoped to --full-history $push_scope, the commits this push can publish; the full history is swept by check.yml's gitleaks-scan" >&2
+              echo "hook-gitleaks: superproject pass scoped to --full-history $push_scope, the commits this push can publish; the full history is swept by check.yml's format-and-secrets" >&2
             fi
             if [ -f ".gitleaks/baseline.json" ]; then
               git_args+=(--baseline-path ".gitleaks/baseline.json")
@@ -519,7 +519,7 @@
               # Said rather than skipped quietly, for the reason the absent
               # checkout below is warned about: the pass produced no verdict,
               # and the push that does move this pointer is what scans the
-              # history in between. CI is no backstop here, since gitleaks-scan
+              # history in between. CI is no backstop here, since format-and-secrets
               # never checks a gitlink out.
               echo "hook-gitleaks: $sm/ keeps gitlink $link_new across this push, so this push publishes no history for it and it was NOT scanned" >&2
               continue
@@ -541,7 +541,7 @@
                 # Assert the pass reads the submodule's history rather than
                 # trusting the enumeration above to be complete: any redirect it
                 # misses, and an initialised-but-empty submodule, both end in
-                # "0 commits scanned" and exit 0. Since gitleaks-scan made this
+                # "0 commits scanned" and exit 0. Since format-and-secrets made this
                 # hook the only credential gate on the merge path, that would be
                 # a green check over an unscanned repository. Shallow too, and
                 # not because a count of zero implies it: clone
@@ -624,7 +624,7 @@
               # Say so rather than let a partial run read as full coverage: the
               # index records a gitlink at secrets/, so an absent checkout means
               # its history was not scanned, not that it is clean. Warned and not
-              # refused because this is the state in CI, where gitleaks-scan
+              # refused because this is the state in CI, where format-and-secrets
               # never checks the submodule out, and in every fresh
               # `git worktree add` tree, which this repo's workflow requires per
               # change.

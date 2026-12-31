@@ -1,6 +1,6 @@
 # The refusal branches in hook-gitleaks are reachable from no other check:
 # pre-commit.check.enable = false keeps the hook out of `checks`, and
-# check.yml's gitleaks-scan exercises exactly one path, a full clone with
+# check.yml's format-and-secrets exercises exactly one path, a full clone with
 # secrets/ absent and no ignore file. Since that job made this hook the only
 # credential gate on the merge path, a branch that stops refusing produces a
 # green check rather than an eval error, which is the failure every guard here
@@ -9,7 +9,7 @@
 # Unlike gitleaks-allowlist-scope this cannot throw at eval: the branches are
 # shell, so proving them needs the built hook run against real repositories.
 # check-compliance forces drvPaths and never builds check outputs, so this
-# derivation is built explicitly by the gitleaks-scan job. Adding it to `checks`
+# derivation is built explicitly by the format-and-secrets job. Adding it to `checks`
 # alone would assert nothing.
 { rootPath, ... }:
 {
@@ -346,7 +346,7 @@
             git -C "$work/leak" commit -qm "commit a credential"
             cd "$work/leak" && run_hook
             expect_finding "committed credential"
-            # gitleaks-scan prints this output into a public job log, so no
+            # format-and-secrets prints this output into a public job log, so no
             # secret may reach it. Measured on 8.30.1: the console carries
             # Finding and Secret only under -v, which this hook does not pass,
             # so dropping --redact alone changes nothing today and this asserts
@@ -363,7 +363,7 @@
             expect_clean "clean repository"
 
             # Warned, not refused: CI never checks secrets/ out, so refusing would
-            # fail gitleaks-scan on every run. The warning is the only thing keeping
+            # fail format-and-secrets on every run. The warning is the only thing keeping
             # a partial run from reading as full coverage.
             echo "hook-gitleaks-guards: 9/39 absent submodule warns and still scans"
             new_repo "$work/absent"
@@ -378,7 +378,7 @@
             # The submodule pass itself, which nothing above reaches: fixtures 4
             # and 6 refuse before `gitleaks git secrets` runs, fixture 9 takes the
             # else arm, and the rest carry no gitlink. secrets/ is absent in
-            # gitleaks-scan too, so this is the only place the sub_args wiring, the
+            # format-and-secrets too, so this is the only place the sub_args wiring, the
             # six unsets and the scan itself are exercised.
             echo "hook-gitleaks-guards: 10/39 credential inside a full-depth submodule"
             printf '%s_%s\n' "$pat_prefix" "$pat_body" > "$work/subup/token.txt"
@@ -462,7 +462,7 @@
             expect_clean "config in effect"
 
             # The sub_args baseline branch, which fixture 10 does not reach: it
-            # carries no secrets/.gitleaks-baseline.json, and gitleaks-scan never
+            # carries no secrets/.gitleaks-baseline.json, and format-and-secrets never
             # checks secrets/ out, so this suite is that branch's only reachable
             # caller. The announcement is asserted alongside it, because a pass
             # that filtered findings otherwise prints the same "no leaks found"
@@ -770,7 +770,7 @@
 
             # Fixtures 1 to 26 all run with no PRE_COMMIT_FROM_REF or
             # PRE_COMMIT_TO_REF in the environment, so they pin the
-            # full-history path that check.yml's gitleaks-scan and the manual
+            # full-history path that check.yml's format-and-secrets and the manual
             # stage take. Nothing above reaches the range path a real pre-push
             # takes, which is every push a person makes.
             echo "hook-gitleaks-guards: 27/39 a credential inside the pushed range is reported"
