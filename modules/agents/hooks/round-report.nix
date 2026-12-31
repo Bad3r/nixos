@@ -97,6 +97,7 @@ in
         pkgs.runCommandLocal "agent-hook-round-report-check"
           {
             passthru.runtimeCheck = true;
+            roundReport = ./round-report.py;
             nativeBuildInputs = [
               pkgs.git
               pkgs.jq
@@ -107,7 +108,7 @@ in
             set -euo pipefail
             export ROUND_REPORT_SCRATCH=$PWD/scratch HOME=$PWD/home
             unset CODEX_HOME
-            hook() { python3 -I ${./round-report.py} "$@"; }
+            hook() { python3 -I "$roundReport" "$@"; }
             repo=$PWD/repo
             commit() { git -C "$repo" -c user.name=t -c user.email=t@t commit -q "$@"; }
             git init -q "$repo"
@@ -382,7 +383,7 @@ in
             ' "$repo"
             payload '{}' | hook round-start
             jq -e '.starts.main.files["zzz-big/"] == "tree:>200"' "$ROUND_REPORT_SCRATCH/sessions/s/hooks/round-report/state.json" > /dev/null
-            for i in $(seq -w 0 9); do echo new > "$repo/a${"$"}{i}new"; done
+            for i in $(seq -w 0 9); do echo new > "$repo/a''${i}new"; done
             got=$(stop 'Created a0new a1new a2new a3new a4new a5new a6new a7new a8new a9new.')
             echo "$got" | jq -e '(has("decision") | not) and (.systemMessage | contains("Files changed this round (10)") and contains("a0new") and (contains("zzz-big") | not))' > /dev/null
             rm -f "$repo"/a*new
@@ -398,7 +399,7 @@ in
             mkdir -p "$stub_bin"
             real_git=$(command -v git)
             cat > "$stub_bin/git" <<EOF
-            #!${pkgs.runtimeShell}
+            #!$(command -v bash)
             for arg in "\$@"; do
               if [ "\$arg" = "ls-files" ]; then
                 exec sleep 30
@@ -410,14 +411,14 @@ in
             PATH="$stub_bin:$PATH" python3 -c '
             import importlib.util, sys, time
             from pathlib import Path
-            spec = importlib.util.spec_from_file_location("round_report", "${./round-report.py}")
+            spec = importlib.util.spec_from_file_location("round_report", sys.argv[2])
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             mod.GIT_TIMEOUT_S = 0.2
             started = time.monotonic()
             assert mod.untracked_members(Path(sys.argv[1]), "slow/") is None
             assert time.monotonic() - started < 2.0
-            ' "$repo"
+            ' "$repo" "$roundReport"
 
             # Staging an already-modified file is detected; interrupted failures do
             # not carry over to the next round; substring paths do not satisfy short names;
@@ -854,7 +855,7 @@ in
             python3 -c '
             import importlib.util, sys
             from pathlib import Path
-            spec = importlib.util.spec_from_file_location("round_report", "${./round-report.py}")
+            spec = importlib.util.spec_from_file_location("round_report", sys.argv[2])
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             top = Path(sys.argv[1])
@@ -875,7 +876,7 @@ in
                     pass
                 else:
                     raise AssertionError(f"root accepted {bad!r}")
-            ' "$repo"
+            ' "$repo" "$roundReport"
             touch "$out"
           '';
     };
