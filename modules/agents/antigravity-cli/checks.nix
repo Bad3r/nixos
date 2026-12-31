@@ -1271,6 +1271,15 @@ in
                 echo "FAIL: -o errexit -c type -t rm returned '$errexit_rm'" >&2
                 exit 1
               fi
+              for cluster in "-euo pipefail -c" "-ceuo pipefail" "-Ooc extglob pipefail"; do
+                read -ra cluster_args <<<"$cluster"
+                cluster_rm="$(PATH="${shell.antigravityBashWrapper}/bin:${shell.rmShim}/bin:${pkgs.coreutils}/bin" \
+                  ${shell.antigravityBashWrapper}/bin/bash "''${cluster_args[@]}" 'type -t rm; shopt -qo pipefail')" || cluster_rm="status $?"
+                if [ "$cluster_rm" != "function" ]; then
+                  echo "FAIL: $cluster type -t rm returned '$cluster_rm'" >&2
+                  exit 1
+                fi
+              done
               dash_arg_out="$(PATH="${shell.antigravityBashWrapper}/bin:${pkgs.coreutils}/bin" \
                 ${shell.antigravityBashWrapper}/bin/bash -c 'printf "%s:%s:%s" "''${ANTIGRAVITY_WRAPPED_COMMAND-clean}" "$0" "$1"' arg0 -foo)"
               if [ "$dash_arg_out" != "clean:arg0:-foo" ]; then
@@ -1404,6 +1413,7 @@ in
               expect errexit 1 -e -c 'printf before; false; printf after'
               expect errexit-combined 1 -ec 'printf before; false; printf after'
               expect errexit-long 1 -o errexit -c 'printf before; false; printf after'
+              expect option-cluster 1 -euo pipefail -c 'printf before; false | true; printf after'
               expect no-errexit 0 -c 'printf before; false; printf after'
               # The EXIT trap cannot see the signal, so its end call carries the last finished status.
               expect kill-self - -c 'printf a; kill $$; printf b'
