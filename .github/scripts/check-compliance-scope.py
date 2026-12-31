@@ -174,10 +174,17 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/qbittorrent-webui/",
     ),
     "apps/readpdf": ("modules/apps/readpdf.nix", "modules/apps/_readpdf.sh"),
-    "apps/rclone-proton-drive-sync": ("modules/apps/rclone/",),
-    "apps/rclone-protondrive-otp": ("modules/apps/rclone/",),
+    "apps/rclone-proton-drive-sync": (
+        "modules/apps/rclone/",
+        "tests/rclone-proton-drive-sync/",
+    ),
+    "apps/rclone-protondrive-otp": (
+        "modules/apps/rclone/",
+        "tests/rclone-protondrive-otp/",
+    ),
     "apps/video-cache-tree-order": (
         "modules/apps/video-cache.nix",
+        "tests/video-cache/",
         "packages/video-cache/",
     ),
     "apps/warp-devices": (
@@ -190,12 +197,14 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/activation-merge": (
         "modules/agents/claude-code/",
+        "tests/claude-code/activation-merge.sh",
         "modules/agents/_plugins.nix",
         "modules/agents/mcp.nix",
         "modules/agents/hooks/",
     ),
     "claude-code/launcher-env": (
         "modules/agents/claude-code/",
+        "tests/claude-code/launcher-env.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
@@ -210,6 +219,8 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
     ),
     "claude-code/wrapper-target-contract": (
         "modules/agents/claude-code/",
+        "tests/claude-code/wrapper-target.mjs",
+        "tests/claude-code/wrapper-target.sh",
         "modules/agents/_harness-tmp.nix",
         "modules/agents/_rm-shim.nix",
         "modules/agents/_session-tmpdir.nix",
