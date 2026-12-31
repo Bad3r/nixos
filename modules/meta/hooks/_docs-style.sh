@@ -77,7 +77,10 @@ blank_fenced_blocks() {
       }
       # A fence can open on the line of its list marker, and a quote can
       # sit between the two.
-      delete item_indents
+      # A list item stays open on later lines that are indented to its text.
+      for (d in item_indents) {
+        if (d > depth || (indents[d] < item_indents[d] && (d < depth || stripped != ""))) { delete item_indents[d] }
+      }
       while (1) {
         if (match(stripped, /^([-*+]|[0-9]+[.)])[ \t]{1,4}/)) {
           # A tab after the marker reaches to the next multiple of 4.

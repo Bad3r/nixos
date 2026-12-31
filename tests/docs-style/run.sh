@@ -580,14 +580,22 @@ test_a_fence_ends_with_its_list_item() {
 	fixture-phrase after a tab
 
   fixture-phrase left of the tab stop
+
+- An item with a fence on a later line:
+
+  ```sh
+  fixture-phrase in the fence
+
+fixture-phrase below the item
 EOF
 	run_hook "${repo}" docs/page.md
-	assert_violations 5 "fences that end with their list item"
+	assert_violations 6 "fences that end with their list item"
 	assert_err_has "docs/page.md:7: - fixture-phrase in the next item" "the next item"
 	assert_err_has "docs/page.md:12: > fixture-phrase after the quoted item" "prose after the quoted item"
 	assert_err_has "docs/page.md:16: > fixture-phrase in a new quote" "a new quote after the item"
 	assert_err_has "docs/page.md:20: > > fixture-phrase in a new inner quote" "a new inner quote after the item"
 	assert_err_has "docs/page.md:25: fixture-phrase left of the tab stop" "prose left of the tab stop"
+	assert_err_has "docs/page.md:32: fixture-phrase below the item" "prose below an item with a later fence"
 	pass
 }
 
