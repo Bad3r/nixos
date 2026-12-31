@@ -25,7 +25,7 @@ writeShellApplication {
     gawk
   ];
 
-  text = /* sh */ builtins.readFile ./sss-nix-repair.sh;
+  text = builtins.readFile ./sss-nix-repair.sh;
 
   meta = {
     description = "Guided Nix store repair workflow with generation triage and optional cleanup";
