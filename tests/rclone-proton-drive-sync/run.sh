@@ -1,3 +1,6 @@
+# shellcheck shell=bash
+# proton-drive-check.nix sets the paths, sync and the lists of flags.
+# shellcheck disable=SC2154
 set -o errexit -o nounset -o pipefail
 
 # Every path below is a fixed /tmp path, so without the sandbox's
@@ -6,24 +9,24 @@ set -o errexit -o nounset -o pipefail
 # fails on an existing directory or symlink, which also catches
 # leftover state from an earlier unsandboxed run.
 if ! mkdir -m 700 -- "$check_root" 2>/dev/null; then
-  echo "apps/rclone-proton-drive-sync: $check_root already exists; this check needs the sandbox's private /tmp" >&2
-  exit 1
+	echo "apps/rclone-proton-drive-sync: $check_root already exists; this check needs the sandbox's private /tmp" >&2
+	exit 1
 fi
 trap 'rm -rf -- "$check_root"' EXIT
 
 export HOME="$check_root/home"
 mkdir -p "$local_path"
-: > "$local_path/seed"
+: >"$local_path/seed"
 PROTON_DRIVE_STUB_CALLS="$TMPDIR/rclone-calls"
 export PROTON_DRIVE_STUB_CALLS
-: > "$PROTON_DRIVE_STUB_CALLS"
+: >"$PROTON_DRIVE_STUB_CALLS"
 
 fail() {
-  echo "apps/rclone-proton-drive-sync: $1" >&2
-  exit 1
+	echo "apps/rclone-proton-drive-sync: $1" >&2
+	exit 1
 }
 marker_count() { find "$state" -maxdepth 1 -name "$1" | wc -l; }
-call_count() { wc -l < "$PROTON_DRIVE_STUB_CALLS"; }
+call_count() { wc -l <"$PROTON_DRIVE_STUB_CALLS"; }
 
 PROTON_DRIVE_STUB_EXIT=0 "$sync" --resync
 [ "$(marker_count 'initialized-*')" -eq 1 ] || fail "--resync must write the baseline marker"
@@ -43,12 +46,12 @@ PROTON_DRIVE_STUB_EXIT=0 "$sync" --resync
 # is a namespace and not a list.
 rc=0
 PROTON_DRIVE_STUB_EXIT=2 \
-RCLONE_LOG_FILE=/dev/null RCLONE_SYSLOG=true RCLONE_USE_JSON_LOG=true \
-RCLONE_LOG_LEVEL=NOTICE RCLONE_LOG_FORMAT=nolevel RCLONE_LOG_SYSTEMD=true \
-RCLONE_FORCE=true RCLONE_RESYNC=true \
-RCLONE_DRY_RUN=true RCLONE_RESYNC_MODE=path2 RCLONE_CONFLICT_LOSER=delete \
-PROTON_DRIVE_STUB_STDERR='ERROR : Safety abort: too many deletes (>25%, 8 of 8) on Path1 "/x". Run with --force if desired.' \
-  "$sync" || rc=$?
+	RCLONE_LOG_FILE=/dev/null RCLONE_SYSLOG=true RCLONE_USE_JSON_LOG=true \
+	RCLONE_LOG_LEVEL=NOTICE RCLONE_LOG_FORMAT=nolevel RCLONE_LOG_SYSTEMD=true \
+	RCLONE_FORCE=true RCLONE_RESYNC=true \
+	RCLONE_DRY_RUN=true RCLONE_RESYNC_MODE=path2 RCLONE_CONFLICT_LOSER=delete \
+	PROTON_DRIVE_STUB_STDERR='ERROR : Safety abort: too many deletes (>25%, 8 of 8) on Path1 "/x". Run with --force if desired.' \
+	"$sync" || rc=$?
 [ "$rc" -ne 0 ] || fail "a bisync safety abort must fail the run"
 [ "$(marker_count 'aborted-*')" -eq 1 ] || fail "a bisync safety abort must latch the tuple"
 [ "$(marker_count 'initialized-*')" -eq 1 ] || fail "a bisync safety abort must keep the baseline marker"
@@ -71,18 +74,18 @@ grep -q -- '--force' "$PROTON_DRIVE_STUB_CALLS" || fail "--force must reach rclo
 # reaches rclone by the normal bisync path.
 last_call=$(tail -n1 "$PROTON_DRIVE_STUB_CALLS")
 for flag in "${owned[@]}"; do
-  case "$last_call" in
-    *"$flag"*) ;;
-    *) fail "a normal bisync run must pass $flag" ;;
-  esac
+	case "$last_call" in
+	*"$flag"*) ;;
+	*) fail "a normal bisync run must pass $flag" ;;
+	esac
 done
 
 # A transient backend failure must keep retrying on the timer;
 # latching it would strand the sync until a human runs --force.
 rc=0
 PROTON_DRIVE_STUB_EXIT=5 \
-PROTON_DRIVE_STUB_STDERR='ERROR : Attempt 1/3 failed: connection reset by peer' \
-  "$sync" || rc=$?
+	PROTON_DRIVE_STUB_STDERR='ERROR : Attempt 1/3 failed: connection reset by peer' \
+	"$sync" || rc=$?
 [ "$rc" -ne 0 ] || fail "a transient rclone failure must fail the run"
 [ "$(marker_count 'aborted-*')" -eq 0 ] || fail "a transient rclone failure must not latch"
 
@@ -90,16 +93,16 @@ PROTON_DRIVE_STUB_STDERR='ERROR : Attempt 1/3 failed: connection reset by peer' 
 # reach the log without either safety check having fired.
 rc=0
 PROTON_DRIVE_STUB_EXIT=5 \
-PROTON_DRIVE_STUB_STDERR='2026/01/01 00:00:00 INFO  : notes/Safety abort: too many deletes.md: Copied (new)' \
-  "$sync" || rc=$?
+	PROTON_DRIVE_STUB_STDERR='2026/01/01 00:00:00 INFO  : notes/Safety abort: too many deletes.md: Copied (new)' \
+	"$sync" || rc=$?
 [ "$rc" -ne 0 ] || fail "the stubbed failure must fail the run"
 [ "$(marker_count 'aborted-*')" -eq 0 ] || fail "a transferred path naming the abort must not latch"
 
 # The second safety check rclone releases with --force.
 rc=0
 PROTON_DRIVE_STUB_EXIT=2 \
-PROTON_DRIVE_STUB_STDERR='2026/01/01 00:00:00 ERROR : Safety abort: all files were changed on Path1 "/x". Run with --force if desired.' \
-  "$sync" || rc=$?
+	PROTON_DRIVE_STUB_STDERR='2026/01/01 00:00:00 ERROR : Safety abort: all files were changed on Path1 "/x". Run with --force if desired.' \
+	"$sync" || rc=$?
 [ "$rc" -ne 0 ] || fail "an all-files-changed abort must fail the run"
 [ "$(marker_count 'aborted-*')" -eq 1 ] || fail "an all-files-changed abort must latch the tuple"
 
@@ -116,13 +119,13 @@ PROTON_DRIVE_STUB_EXIT=0 "$sync" --resync
 # the up tuple's own and the bisync ones stay put.
 PROTON_DRIVE_DIRECTION=up PROTON_DRIVE_STUB_EXIT=0 "$sync" --resync
 [ "$(marker_count 'initialized-*')" -eq 2 ] ||
-  fail "up --resync must write its own baseline marker"
+	fail "up --resync must write its own baseline marker"
 
 rc=0
 PROTON_DRIVE_DIRECTION=up PROTON_DRIVE_STUB_EXIT=7 "$sync" || rc=$?
 [ "$rc" -eq 7 ] || fail "a fatal one-way abort must propagate rclone's exit 7"
 [ "$(marker_count 'initialized-*')" -eq 1 ] ||
-  fail "a fatal one-way abort must clear its own baseline marker"
+	fail "a fatal one-way abort must clear its own baseline marker"
 [ "$(marker_count 'aborted-*')" -eq 1 ] || fail "a fatal one-way abort must latch the tuple"
 
 # The latch withholds the cap-free --resync that would otherwise
@@ -131,8 +134,8 @@ rc=0
 PROTON_DRIVE_DIRECTION=up PROTON_DRIVE_STUB_EXIT=0 "$sync" --resync || rc=$?
 [ "$rc" -eq 0 ] || fail "up --resync after a fatal abort must succeed (exit $rc)"
 case "$(tail -n1 "$PROTON_DRIVE_STUB_CALLS")" in
-  *--max-delete=25*) ;;
-  *) fail "--resync after a fatal one-way abort must retain the deletion cap" ;;
+*--max-delete=25*) ;;
+*) fail "--resync after a fatal one-way abort must retain the deletion cap" ;;
 esac
 
 # That --resync succeeded, so sync_one_way cleared $aborted. The
@@ -147,8 +150,8 @@ PROTON_DRIVE_DIRECTION=up PROTON_DRIVE_STUB_EXIT=7 "$sync" || rc=$?
 
 PROTON_DRIVE_DIRECTION=up PROTON_DRIVE_STUB_EXIT=0 "$sync" --force-resync
 case "$(tail -n1 "$PROTON_DRIVE_STUB_CALLS")" in
-  *--max-delete*) fail "--force-resync must bypass the deletion cap" ;;
-  *) ;;
+*--max-delete*) fail "--force-resync must bypass the deletion cap" ;;
+*) ;;
 esac
 [ "$(marker_count 'aborted-*')" -eq 0 ] || fail "--force-resync must release the latch"
 
@@ -161,14 +164,14 @@ esac
 # reports as empty, which is the refusal.
 PROTON_DRIVE_DIRECTION=down PROTON_DRIVE_STUB_EXIT=0 "$sync" --force-resync
 [ "$(marker_count 'initialized-*')" -eq 3 ] ||
-  fail "down --force-resync must write its own baseline marker"
+	fail "down --force-resync must write its own baseline marker"
 
 rc=0
 PROTON_DRIVE_DIRECTION=down PROTON_DRIVE_STUB_EXIT=0 "$sync" || rc=$?
 [ "$rc" -eq 1 ] ||
-  fail "an empty remote listing must refuse to mirror onto the local tree"
+	fail "an empty remote listing must refuse to mirror onto the local tree"
 [ "$(marker_count 'initialized-*')" -eq 3 ] ||
-  fail "a refused down run must leave every baseline marker in place"
+	fail "a refused down run must leave every baseline marker in place"
 
 # Every flag any invocation above actually passed must be one
 # extraArgs cannot replace, or one deliberately left tunable.
@@ -177,10 +180,10 @@ PROTON_DRIVE_DIRECTION=down PROTON_DRIVE_STUB_EXIT=0 "$sync" || rc=$?
 # --create-empty-src-dirs sat outside them while four rounds
 # patched the flags beside it.
 while read -r flag; do
-  case " $rejected $tunable " in
-    *" $flag "*) ;;
-    *) fail "the script passes $flag, which extraArgs can replace and neither list covers" ;;
-  esac
+	case " $rejected $tunable " in
+	*" $flag "*) ;;
+	*) fail "the script passes $flag, which extraArgs can replace and neither list covers" ;;
+	esac
 done < <(grep -oh -- '--[a-z][a-z0-9-]*' "$PROTON_DRIVE_STUB_CALLS" | sort -u)
 
 touch "$out"

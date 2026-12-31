@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # protondrive-otp-check.nix sets the paths, the seed and the activation scripts.
-# shellcheck disable=SC2154
+# The activation scripts are only known at run time, and they call run.
+# shellcheck disable=SC1090,SC2129,SC2154,SC2329
 set -o errexit -o nounset -o pipefail
 
 # Every path here is fixed at eval time, so without the sandbox's
