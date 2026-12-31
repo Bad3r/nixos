@@ -148,7 +148,7 @@ in
           tool_name = "Bash";
           tool_input = { };
         }
-        (write "/repo/modules/home/backup-collisions.nix")
+        (write "/repo/modules/home-manager/backup-file.nix")
         (write "${tmp}/x.bak")
         (patch "*** Add File: modules/backup.nix\n+x")
       ]
