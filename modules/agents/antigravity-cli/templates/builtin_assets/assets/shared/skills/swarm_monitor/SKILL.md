@@ -70,7 +70,7 @@ When it is stalled, find the cause and post once to the member who can act:
     replying, moves `parked on` past the mention. → re-ping that member
     directly, which rings it: `@verifier [stall] #38 is for you.` If you
     already did that on an earlier tick, tell the coordinator instead: the
-    member may be out of quota, and the fix is to switch its model.
+    member may be out of quota.
 -   **A chain.** Members wait on each other. Find the root and tell the
     coordinator who waits on whom, since when, by `#seq`.
 -   **Anything else.** Everyone is waiting and nothing above matches (e.g. the
