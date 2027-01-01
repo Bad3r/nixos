@@ -14,7 +14,7 @@ The filter covers a session that ignores them.
 ## What goes through it
 
 The proxy settings reach every session through `settings.json`: the terminal launcher, background agents, and the copy that the desktop app runs.
-The filter decrypts traffic to the hosts in `filterService`, model requests and sign-in tokens included, and writes no request log.
+The filter decrypts traffic to the hosts in `_filter-rules.nix`, model requests and sign-in tokens included, and writes no request log.
 Traffic to any other host passes through still encrypted.
 
 Shell commands, MCP servers from the shared registry, and the two web plugins do not trust the filter's certificate, so they start without the proxy settings.

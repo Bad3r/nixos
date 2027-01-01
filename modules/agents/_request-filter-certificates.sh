@@ -8,8 +8,8 @@ if [ -d nssdb ] && [ -e root.pem ] && [ -e hosts ] && [ "$(cat hosts)" = "$hosts
 	exit 0
 fi
 
-# A private temp dir of the unit, removed when the unit stops.
 work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
 openssl ecparam -name prime256v1 -genkey -noout -out "$work/root.key"
 openssl req -x509 -new -key "$work/root.key" -out "$work/root.pem" -days 397 \
 	-subj "/CN=$name local filter" \

@@ -4,7 +4,8 @@
   lib,
   pkgs,
   claude-code,
-  port ? 18094,
+  # Not songbird's port, whose own filter would hold it when `act` runs a job there.
+  port ? 18096,
 }:
 let
   name = "claude-code-filter";
