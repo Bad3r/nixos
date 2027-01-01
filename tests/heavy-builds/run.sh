@@ -34,10 +34,12 @@ case "$1 $2" in
 	;;
 esac
 STUB
-# The closure size of each derivation is the number in front of its name.
+# The closure size of each derivation is the number in front of its name. A
+# requisites-NAME file adds named members to the closure.
 cat >>"${tmpdir}/bin/nix-store" <<'STUB'
 name="${3##*/}"
 seq "${name%%-*}"
+[[ ! -e ${STUB_DIR}/requisites-${name} ]] || cat "${STUB_DIR}/requisites-${name}"
 STUB
 chmod +x "${tmpdir}/bin/nix" "${tmpdir}/bin/nix-store"
 PATH="${tmpdir}/bin:${PATH}"
@@ -126,9 +128,26 @@ test_failure_stops_unless_keep_going() {
 	! grep -q 30-torch "${tmpdir}/builds" || fail "the run went on after a failed heavy build"
 
 	write_plan
-	STUB_FAIL=10-duckdb.drv run --max-jobs 12 --keep-going >/dev/null 2>&1 ||
-		fail "--keep-going stopped at a failed heavy build"
-	grep -q 30-torch "${tmpdir}/builds" || fail "--keep-going skipped the next heavy build"
+	if STUB_FAIL=10-duckdb.drv run --max-jobs 12 --keep-going >/dev/null 2>&1; then
+		fail "--keep-going hid a failed heavy build"
+	fi
+	grep -q 30-torch "${tmpdir}/builds" || fail "--keep-going skipped an independent heavy build"
+	pass
+}
+
+test_keep_going_skips_dependents_of_a_failure() {
+	write_plan
+	printf '/nix/store/10-duckdb.drv\n' >"${tmpdir}/requisites-30-torch.drv"
+	if STUB_FAIL=10-duckdb.drv run --max-jobs 12 --keep-going >/dev/null 2>&1; then
+		fail "--keep-going hid a failed heavy build"
+	fi
+	! grep -qE '20-glue|30-torch' "${tmpdir}/builds" ||
+		fail "a dependent of a failed heavy build was attempted: $(<"${tmpdir}/builds")"
+
+	rm -f "${tmpdir}/builds"
+	run --max-jobs 12 --keep-going >/dev/null 2>&1 || fail "--keep-going failed without a failure"
+	grep -q 30-torch "${tmpdir}/builds" || fail "a dependent was skipped without a failure"
+	rm -f "${tmpdir}/requisites-30-torch.drv"
 	pass
 }
 
@@ -148,6 +167,7 @@ test_builds_each_heavy_alone_after_its_inputs
 test_env_feature_marks_heavy
 test_nothing_heavy_builds_nothing
 test_failure_stops_unless_keep_going
+test_keep_going_skips_dependents_of_a_failure
 test_unreadable_plan_fails
 
 expected="$(declare -F | grep -c ' test_')"

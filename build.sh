@@ -245,6 +245,8 @@ trap_error() {
 }
 
 trap trap_error ERR
+# Nix exits 1 when interrupted, which --keep-going would take for a failed build.
+trap 'exit 130' INT
 NIX_TOKEN_FILE=""
 # Close redirected fds so tee subprocesses see EOF, then wait for them to flush.
 trap '[[ -z ${NIX_TOKEN_FILE} ]] || rm -f -- "${NIX_TOKEN_FILE}"; exec >&- 2>&-; wait' EXIT

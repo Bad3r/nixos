@@ -61,7 +61,9 @@ heavy_builds_order() {
 #
 # Builds the heavy derivations INSTALLABLE needs, each after its light inputs.
 # The links in ROOTS_DIR keep the results from garbage collection until the
-# caller has deployed.
+# caller has deployed. With --keep-going, a failure skips only the derivations
+# that need the failed one, and the function still fails at the end: the caller's
+# parallel build would otherwise retry every failed one at once.
 heavy_builds_first() {
 	local installable="$1" patterns="$2" roots="$3"
 	shift 3
@@ -97,20 +99,31 @@ heavy_builds_first() {
 	mapfile -t heavy <<<"${ordered}"
 	mkdir -p "${roots}" || return
 
-	local index drv name
+	local index drv name requisites blocker
+	local -a failed=()
 	for index in "${!heavy[@]}"; do
 		drv="${heavy[index]%%|*}"
 		name="${drv##*/}"
 		name="${name%.drv}"
 		read -ra light <<<"${heavy[index]#*|}"
+		if ((${#failed[@]} > 0)); then
+			requisites="$(nix-store --query --requisites "${drv}")" || return
+			if blocker="$(grep -m1 -xF -f <(printf '%s\n' "${failed[@]}") <<<"${requisites}")"; then
+				printf 'heavy-builds: skipping %s: it needs %s, which failed\n' "${name}" "${blocker##*/}" >&2
+				continue
+			fi
+		fi
 		printf '==> Heavy build %s/%s: %s\n' "$((index + 1))" "${#heavy[@]}" "${name#*-}"
-		if [[ ${keep_going} == "true" ]]; then
-			heavy_builds_one "${drv}" "${roots}/${name}" "${#light[@]}" "${light[@]}" "$@" ||
-				printf 'heavy-builds: %s failed; continuing\n' "${name}" >&2
-		else
-			heavy_builds_one "${drv}" "${roots}/${name}" "${#light[@]}" "${light[@]}" "$@" || return
+		if ! heavy_builds_one "${drv}" "${roots}/${name}" "${#light[@]}" "${light[@]}" "$@"; then
+			[[ ${keep_going} == "true" ]] || return 1
+			printf 'heavy-builds: %s failed; continuing\n' "${name}" >&2
+			failed+=("${drv}")
 		fi
 	done
+	if ((${#failed[@]} > 0)); then
+		printf 'heavy-builds: %s heavy build(s) failed\n' "${#failed[@]}" >&2
+		return 1
+	fi
 }
 
 # heavy_builds_one DRV LINK LIGHT_COUNT LIGHT... NIX_FLAG...
