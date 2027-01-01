@@ -26,6 +26,7 @@ case "$1 $2" in
 	;;
 "derivation show")
 	cat >"${STUB_DIR}/shown"
+	[[ -z ${STUB_SHOW_FAILS:-} ]] || exit 1
 	cat "${STUB_DIR}/derivations.json"
 	;;
 "build "*)
@@ -171,6 +172,12 @@ test_unreadable_plan_fails() {
 	if run >/dev/null 2>&1; then
 		fail "an unknown dry-run format returned success"
 	fi
+
+	write_plan
+	if STUB_SHOW_FAILS=1 run >/dev/null 2>&1; then
+		fail "a failed nix derivation show returned success"
+	fi
+	[[ ! -e ${tmpdir}/builds ]] || fail "a build started without the derivations"
 	pass
 }
 

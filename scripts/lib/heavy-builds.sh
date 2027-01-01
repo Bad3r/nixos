@@ -85,9 +85,8 @@ heavy_builds_first() {
 		return 0
 	fi
 
-	local derivations selected ordered
-	derivations="$(nix derivation show --stdin <<<"${planned}")" || return
-	selected="$(heavy_builds_select "${patterns}" <<<"${derivations}")" || return
+	local selected ordered
+	selected="$(nix derivation show --stdin <<<"${planned}" | heavy_builds_select "${patterns}")" || return
 	[[ -n ${selected} ]] || return 0
 	ordered="$(heavy_builds_order <<<"${selected}")" || return
 
