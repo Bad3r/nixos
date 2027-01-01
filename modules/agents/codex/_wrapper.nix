@@ -33,6 +33,15 @@ let
       ./codex_trust.py
     ];
   };
+  tomlMergeScript = pkgs.writeText "codex-merge-config.py" ''
+    from pathlib import Path
+    import sys
+
+    sys.path.insert(0, "${mergeLib}")
+    from codex_config import main
+
+    main(Path(sys.argv[1]), sys.argv[2])
+  '';
 
   cacheWarning = "Codex browser cache check failed at activation. Restart ChatGPT desktop while signed in to refresh bundled plugins, then restart Codex.";
   browserCacheChecker =
@@ -59,7 +68,7 @@ let
       coreutils=${lib.getBin pkgs.coreutils}/bin
       findBin=${lib.getExe' pkgs.findutils "find"}
       mergePython=${tomlMergePython}/bin/python
-      mergeScript=${mergeLib}/codex_config.py
+      mergeScript=${tomlMergeScript}
       nssWrapperLib=${pkgs.nss_wrapper}/lib/libnss_wrapper.so
       controlledBash=${codexBashWrapper}/bin/bash
       cacheWarning=${
