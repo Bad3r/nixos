@@ -356,7 +356,7 @@
 ### Claude Code
 
 - [agents/claude-code/request-filter.md](agents/claude-code/request-filter.md)
-  - The device check filter for Claude Code, the traffic it decrypts, what it does not stop, and recovery when requests fail.
+  - The device check and telemetry filter for Claude Code, the traffic it decrypts, what it does not stop, and recovery when requests fail.
 
 ### Codex
 
