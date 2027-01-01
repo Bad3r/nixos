@@ -29,7 +29,14 @@ case "$1 $2" in
 	[[ -z ${STUB_SHOW_FAILS:-} ]] || exit 1
 	cat "${STUB_DIR}/derivations.json"
 	;;
+"build --out-link")
+	if [[ $3 == */plan ]]; then
+		printf '%s\n' "$4" >"${STUB_DIR}/plan"
+		exit
+	fi
+	;;&
 "build "*)
+	[[ -e ${STUB_DIR}/plan ]] || exit 1
 	printf '%s\n' "$*" >>"${STUB_DIR}/builds"
 	[[ $* != *" --stdin "* ]] || cat >>"${STUB_DIR}/builds"
 	[[ -z ${STUB_FAIL:-} || $* != *"${STUB_FAIL}"* ]]
@@ -86,7 +93,7 @@ PLAN
     "inputs": {"drvs": {"30-torch.drv": {"outputs": ["out"]}}}}
 }}
 JSON
-	rm -f "${tmpdir}/builds" "${tmpdir}/shown"
+	rm -f "${tmpdir}/builds" "${tmpdir}/shown" "${tmpdir}/plan"
 	: >"${tmpdir}/referrers"
 }
 
@@ -102,6 +109,7 @@ test_builds_each_heavy_alone_after_its_inputs() {
 	run --max-jobs 12 >/dev/null
 	[[ "$(<"${tmpdir}/builds")" == "${DUCKDB_BUILDS}"$'\n'"${TORCH_BUILDS}" ]] ||
 		fail "build order: $(<"${tmpdir}/builds")"
+	[[ "$(<"${tmpdir}/plan")" == "/nix/store/40-system.drv" ]] || fail "the system derivation was not rooted"
 	! grep -q noise "${tmpdir}/shown" || fail "a warning line was read as a planned build"
 	pass
 }

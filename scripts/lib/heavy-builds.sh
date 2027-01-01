@@ -60,11 +60,11 @@ heavy_builds_order() {
 # heavy_builds_first INSTALLABLE PATTERN_FILE ROOTS_DIR NIX_FLAG...
 #
 # Builds the heavy derivations INSTALLABLE needs, each after its light inputs.
-# The links in ROOTS_DIR keep the results from garbage collection until the
-# caller has deployed. With --keep-going, everything that does not need a failed
-# heavy build is still built, light derivations included, so that one run shows
-# every failure. The function then fails: the caller's parallel build would
-# retry every failed heavy build at once.
+# The links in ROOTS_DIR keep the results and the pending derivations from
+# garbage collection until the caller has deployed. With --keep-going, everything
+# that does not need a failed heavy build is still built, light derivations
+# included, so that one run shows every failure. The function then fails: the
+# caller's parallel build would retry every failed heavy build at once.
 heavy_builds_first() {
 	local installable="$1" patterns="$2" roots="$3"
 	shift 3
@@ -98,6 +98,8 @@ heavy_builds_first() {
 	local -a heavy light
 	mapfile -t heavy <<<"${ordered}"
 	mkdir -p "${roots}" || return
+	# Dependencies are listed first, so the last derivation keeps all the others.
+	nix build --out-link "${roots}/plan" "$(tail -n 1 <<<"${planned}")" || return
 
 	local index drv name blocked=""
 	local -a failed=()
