@@ -27,29 +27,12 @@ let
   mergeLib = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
+      ./codex_config.py
       ./codex_merge.py
       ./codex_saved.py
       ./codex_trust.py
     ];
   };
-  tomlMergeScript = pkgs.writeText "codex-merge-config.py" ''
-    from pathlib import Path
-    import sys
-    import tomlkit
-
-    sys.path.insert(0, "${mergeLib}")
-    from codex_merge import merged_config
-    from codex_saved import keep_saved
-    from codex_trust import record, save_trust
-
-    base = Path(sys.argv[1])
-    merged = merged_config(base, base.parent)
-    if sys.argv[2:] == ["--save-trust"]:
-        save_trust(base.parent, merged)
-    else:
-        comments = record(sys.argv[2], merged) + keep_saved(base.parent, merged)
-        sys.stdout.write(tomlkit.dumps(merged) + comments)
-  '';
 
   cacheWarning = "Codex browser cache check failed at activation. Restart ChatGPT desktop while signed in to refresh bundled plugins, then restart Codex.";
   browserCacheChecker =
@@ -76,7 +59,7 @@ let
       coreutils=${lib.getBin pkgs.coreutils}/bin
       findBin=${lib.getExe' pkgs.findutils "find"}
       mergePython=${tomlMergePython}/bin/python
-      mergeScript=${tomlMergeScript}
+      mergeScript=${mergeLib}/codex_config.py
       nssWrapperLib=${pkgs.nss_wrapper}/lib/libnss_wrapper.so
       controlledBash=${codexBashWrapper}/bin/bash
       cacheWarning=${

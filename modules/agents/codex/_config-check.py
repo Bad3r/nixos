@@ -615,6 +615,14 @@ def check_saved_choices() -> None:
 
     codex_writes(home, {"tui.recap_2026_seen": None})
     switch("an undone choice", second, tomllib.loads(second) | {"notice": wanted["notice"]})
+
+    # A saved shortcut can take a key that an input gives to another action.
+    codex_writes(home, {"tui.keymap.global.open_external_editor": "ctrl-t"})
+    shortcut = {"keymap": {"global": {"open_external_editor": "ctrl-t"}}}
+    notice = {"notice": wanted["notice"]}
+    switch("a saved shortcut", third, tomllib.loads(third) | notice | {"tui": shortcut})
+    fourth = '[tui.keymap.global]\ncopy = "ctrl-t"\n'
+    switch("shortcuts from an input", fourth, tomllib.loads(fourth) | notice)
     print("Choices that Codex saved survive a switch, and the inputs still win.")
 
 

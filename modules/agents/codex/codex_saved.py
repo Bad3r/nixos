@@ -57,7 +57,13 @@ def keep_saved(home: Path, merged: dict[str, Any]) -> str:
         if known is not None:
             config = tomllib.loads(text)
             saved = {table: config[table] for table in TABLES if table in config}
-            _fill(merged, _added(saved, known))
+            added = _added(saved, known)
+            # Codex exits at startup when two actions share a key, so never mix its
+            # saved shortcuts with those of an input.
+            tui = merged.get("tui")
+            if isinstance(tui, dict) and "keymap" in tui:
+                added.get("tui", {}).pop("keymap", None)
+            _fill(merged, added)
     except FileNotFoundError:
         pass
     except (OSError, ValueError) as exc:
