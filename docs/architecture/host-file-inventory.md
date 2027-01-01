@@ -43,4 +43,4 @@ Host-specific modules can disable a storage-dependent baseline when the hardware
 
 General Nix daemon and evaluator settings live in `modules/base/nix-settings.nix`.
 The common `nix-substituters` module owns substitution settings only, and reads cache topology and download retry values from `.github/actions/install-nix/substituters.conf`.
-Per-host `nix-settings.nix` files stay limited to hardware-tuned values such as `max-jobs`, `max-substitution-jobs` (`nproc - 1`), and `min-free`.
+Per-host `nix-settings.nix` files stay limited to hardware-tuned values such as `max-jobs`, `max-substitution-jobs` (`nproc - 1`), `min-free`, and the `nix-daemon` memory limits.
