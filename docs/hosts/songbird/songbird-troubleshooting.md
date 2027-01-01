@@ -88,6 +88,21 @@ nix build '/nix/store/<hash>-<name>.drv^*'
 Retry the exact derivation named in the failure.
 A repeat crash on the identical `.drv` rules out a transient fault and calls for the XMP fallback ladder in [songbird-hardware.md](songbird-hardware.md).
 
+## A build is killed for running out of memory
+
+`modules/hosts/songbird/nix-settings.nix` limits the memory of all builds together, and the kernel kills a build process at that limit.
+
+```sh
+journalctl -k | grep 'Memory cgroup out of memory'
+```
+
+If several large compiles ran at once, add their names to `scripts/heavy-builds.txt`, and `build.sh` builds them one at a time.
+If one compile ran alone, build it with fewer cores.
+
+```sh
+nix build --cores 8 '/nix/store/<hash>-<name>.drv^*'
+```
+
 ## Home Manager activation fails on a stale keyboxd lock
 
 `keyboxd` can leave its dotlock file under `~/.gnupg/public-keys.d/` behind after an unclean stop, so the next Home Manager activation cannot open `pubring.db` and the switch aborts.

@@ -501,6 +501,12 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/fdf/",
         "packages/fdf/",
     ),
+    "script-tests-heavy-builds": (
+        "modules/meta/script-tests.nix",
+        "tests/heavy-builds/",
+        "scripts/lib/heavy-builds.sh",
+        "scripts/heavy-builds.txt",
+    ),
     "script-tests-generation-manager": (
         "modules/meta/script-tests.nix",
         "tests/generation-manager/",

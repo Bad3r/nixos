@@ -21,6 +21,8 @@ set -Eeu -o pipefail
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/scripts/lib/secrets-guard.sh"
 # shellcheck source-path=SCRIPTDIR source=scripts/lib/flake-ref.sh disable=SC1091
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/scripts/lib/flake-ref.sh"
+# shellcheck source-path=SCRIPTDIR source=scripts/lib/heavy-builds.sh disable=SC1091
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/scripts/lib/heavy-builds.sh"
 
 # Initialize variables with defaults
 FLAKE_DIR="${PWD}"
@@ -42,6 +44,7 @@ BUILD_FLAGS=()
 NH_CMD=()
 LOG_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/nixos-build"
 LOG_FILE=""
+HEAVY_ROOTS="${XDG_STATE_HOME:-${HOME}/.local/state}/nixos-build/heavy-roots"
 BOOTSTRAP_EXPERIMENTAL_FEATURES="nix-command flakes pipe-operators"
 # Colors for output (readonly constants)
 readonly RED='\033[0;31m'
@@ -451,7 +454,8 @@ configure_build_flags() {
 	local build_cores="0" # 0 = all cores per build job
 	# Half the cores: a low fixed cap serializes the many small derivations in a
 	# system closure behind long compiles, while cores=0 with one job per core
-	# lets peak RAM stack with every concurrent source build.
+	# lets peak RAM stack with every concurrent source build. heavy_builds_first
+	# takes the largest compiles out of that mix.
 	local build_max_jobs
 	build_max_jobs="$((($(nproc) + 1) / 2))"
 
@@ -816,10 +820,16 @@ main() {
 
 	resolve_nh_command
 
-	# Deploy using nh os which handles build + activation with native elevation
-	status_msg "${YELLOW}" "Deploying '${TARGET_HOST}' via nh os (${ACTION})..."
 	local installable
 	installable="$(resolve_installable)"
+	status_msg "${YELLOW}" "Building heavy derivations one at a time, if any..."
+	heavy_builds_first \
+		"${installable}#nixosConfigurations.${TARGET_HOST}.config.system.build.toplevel" \
+		"$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/scripts/heavy-builds.txt" \
+		"${HEAVY_ROOTS}" "${BUILD_FLAGS[@]}"
+
+	# Deploy using nh os which handles build + activation with native elevation
+	status_msg "${YELLOW}" "Deploying '${TARGET_HOST}' via nh os (${ACTION})..."
 	case "${ACTION}" in
 	switch | boot)
 		nh_os_args=(
@@ -832,6 +842,8 @@ main() {
 			nh_os_args+=(-- "${BUILD_FLAGS[@]}")
 		fi
 		"${NH_CMD[@]}" "${nh_os_args[@]}"
+		# The deployed generation roots what it needs from here on.
+		rm -rf -- "${HEAVY_ROOTS}"
 		if [[ ${ACTION} == "switch" ]]; then
 			status_msg "${GREEN}" "System switched successfully!"
 			if [[ ${SKIP_FIRMWARE} == "false" ]]; then
