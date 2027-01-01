@@ -143,6 +143,13 @@ in
                 criteria.class = "(?i)^pwvucontrol$";
                 command = "floating enable, ${topRight}";
               };
+              whatsappgo = {
+                criteria = {
+                  class = "(?i)^whatsappgo$";
+                  window_type = "normal";
+                };
+                command = "floating enable, ${topRight}";
+              };
             };
 
         xsession.windowManager.i3.config = {
