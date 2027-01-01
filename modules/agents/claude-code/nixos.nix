@@ -31,7 +31,10 @@
     let
       cfg = config.programs.claude-code.extended;
 
-      basePackage = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
+      basePackage = import ./_patched.nix {
+        inherit pkgs;
+        inherit (inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}) claude-code;
+      };
 
       # Baked into the binary so a bare claude that bypasses ~/.local/bin/claude
       # still gets every _env.nix var.

@@ -1,7 +1,12 @@
-{ config, lib, ... }:
+{
+  config,
+  inputs,
+  lib,
+  ...
+}:
 {
   perSystem =
-    { pkgs, ... }:
+    { pkgs, system, ... }:
     let
       renderWrapper =
         { installMethods }:
@@ -234,6 +239,24 @@
             })
           ];
         } (builtins.readFile ../../../tests/claude-code/request-filter.sh);
+
+        # A lock update whose Claude Code no longer takes a patch fails here.
+        "claude-code/patched-package" =
+          let
+            package = import ./_patched.nix {
+              inherit pkgs;
+              inherit (inputs.llm-agents.packages.${system}) claude-code;
+            };
+          in
+          pkgs.runCommandLocal "claude-code-patched-package-check" { passthru.runtimeCheck = true; } ''
+            unpatched=${package}/nix-support/unpatched
+            if [ -e "$unpatched" ]; then
+              echo "FAIL: claude-code ${package.version} no longer takes these patches:" >&2
+              cat "$unpatched" >&2
+              exit 1
+            fi
+            touch "$out"
+          '';
 
         "claude-code/repl-wall-clock" =
           let

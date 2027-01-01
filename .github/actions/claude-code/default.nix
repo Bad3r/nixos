@@ -11,5 +11,8 @@ in
 import ../../../modules/agents/claude-code/_ci.nix {
   inherit (pkgs) lib;
   inherit pkgs;
-  inherit ((input "llm-agents").packages.${system}) claude-code;
+  claude-code = import ../../../modules/agents/claude-code/_patched.nix {
+    inherit pkgs;
+    inherit ((input "llm-agents").packages.${system}) claude-code;
+  };
 }
