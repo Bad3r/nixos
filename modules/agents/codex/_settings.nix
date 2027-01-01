@@ -233,6 +233,7 @@ let
       # status_line_use_colors = false;
       notifications = true;
       screen_reader_detection_done = true;
+      recap_2026_seen = true; # no year-in-review offer
       theme = "base16-stylix";
       vim_mode_default = true;
       # alt-enter submits in terminals that send ctrl-enter as a plain CR.

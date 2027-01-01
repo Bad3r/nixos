@@ -307,6 +307,7 @@
     # collapse_turn_details = false;
     # session_picker_view = "dense"; # dense | comfortable
     # show_server_version_notice = true;
+    # recap_2026_seen = false; # true stops the December and January recap offer
     # question_esc_back = true;
     # sidebar_width_percent = 33; # example; unset uses one third
     # mouse_scroll_speed = 1.0;

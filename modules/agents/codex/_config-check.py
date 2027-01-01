@@ -531,6 +531,94 @@ def check_stale_write() -> None:
     print("A stale write by a running Codex does not restore revoked trust.")
 
 
+def codex_writes(home: Path, edits: dict[str, Any]) -> None:
+    """Save settings through Codex's own config editor."""
+    requests = (
+        {
+            "id": 1,
+            "method": "initialize",
+            "params": {"clientInfo": {"name": "test", "version": "1"}},
+        },
+        {"method": "initialized"},
+        {
+            "id": "write",
+            "method": "config/batchWrite",
+            "params": {
+                "edits": [
+                    {"keyPath": key, "value": value, "mergeStrategy": "replace"}
+                    for key, value in edits.items()
+                ]
+            },
+        },
+    )
+    with subprocess.Popen(
+        ["timeout", "30", wrapper, "app-server", "--stdio"],
+        env=dict(os.environ, CODEX_HOME=str(home)),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as server:
+        server.stdin.write("".join(json.dumps(request) + "\n" for request in requests))
+        server.stdin.flush()
+        reply = next((r for r in map(json.loads, server.stdout) if r.get("id") == "write"), {})
+        server.stdin.close()
+    require(condition="result" in reply, message=f"config/batchWrite: {reply}")
+
+
+def check_saved_choices() -> None:
+    home = Path.cwd() / "saved-choices"
+    home.mkdir()
+    base = home / "config.base.toml"
+    out = home / "config.toml"
+
+    def switch(label: str, settings: str, wanted: dict[str, Any]) -> None:
+        base.write_text(settings)
+        result = launch(home)
+        require(condition=result.returncode == 0, message=f"{label}: {exit_report(result)}")
+        actual = read_config(out)
+        require(condition=actual == wanted, message=f"{label}: {actual!r} is not {wanted!r}")
+
+    # Without a record, nothing tells Codex's keys from those of an older input.
+    out.write_text("[tui]\nshow_tooltips = false\n")
+    first = 'model_verbosity = "low"\n[tui]\nanimations = true\nvim_mode_default = true\n'
+    switch("first launch", first, tomllib.loads(first))
+
+    saved = {
+        "tui.recap_2026_seen": True,
+        "tui.animations": False,
+        "notice.hide_rate_limit_model_nudge": True,
+        "model_verbosity": "high",
+    }
+    codex_writes(home, saved)
+    config = read_config(out)
+    require(
+        condition=config["tui"]["recap_2026_seen"] is True
+        and config["tui"]["animations"] is False
+        and config["model_verbosity"] == "high",
+        message=f"Codex did not save its choices: {config!r}",
+    )
+
+    # The inputs win over Codex, and a key they drop goes away.
+    second = 'model_verbosity = "medium"\n[tui]\nanimations = true\n'
+    wanted = tomllib.loads(second)
+    wanted["tui"]["recap_2026_seen"] = True
+    wanted["notice"] = {"hide_rate_limit_model_nudge": True}
+    switch("saved choices", second, wanted)
+
+    third = 'model_verbosity = "low"\n'
+    wanted = {
+        "model_verbosity": "low",
+        "notice": wanted["notice"],
+        "tui": {"recap_2026_seen": True},
+    }
+    switch("a second switch", third, wanted)
+
+    codex_writes(home, {"tui.recap_2026_seen": None})
+    switch("an undone choice", second, tomllib.loads(second) | {"notice": wanted["notice"]})
+    print("Choices that Codex saved survive a switch, and the inputs still win.")
+
+
+check_saved_choices()
 check_saved_trust()
 check_edited_trust()
 check_stale_write()

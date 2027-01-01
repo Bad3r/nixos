@@ -28,6 +28,7 @@ let
     root = ./.;
     fileset = lib.fileset.unions [
       ./codex_merge.py
+      ./codex_saved.py
       ./codex_trust.py
     ];
   };
@@ -38,6 +39,7 @@ let
 
     sys.path.insert(0, "${mergeLib}")
     from codex_merge import merged_config
+    from codex_saved import keep_saved
     from codex_trust import record, save_trust
 
     base = Path(sys.argv[1])
@@ -45,7 +47,8 @@ let
     if sys.argv[2:] == ["--save-trust"]:
         save_trust(base.parent, merged)
     else:
-        sys.stdout.write(tomlkit.dumps(merged) + record(sys.argv[2], merged))
+        comments = record(sys.argv[2], merged) + keep_saved(base.parent, merged)
+        sys.stdout.write(tomlkit.dumps(merged) + comments)
   '';
 
   cacheWarning = "Codex browser cache check failed at activation. Restart ChatGPT desktop while signed in to refresh bundled plugins, then restart Codex.";
@@ -61,7 +64,8 @@ let
   # base settings < nix-managed projects < user-managed projects < user overrides.
   # Execpolicy is not merged here; Codex loads rules separately from CODEX_HOME/rules/.
   # Re-merges only when the input file hashes change, after codex_trust.py has moved
-  # the trust Codex saved to config.toml into the user-managed projects.
+  # the trust Codex saved to config.toml into the user-managed projects. codex_saved.py
+  # carries Codex's other saved choices over, below every input.
   codexWrapped = pkgs.writeShellScriptBin "codex" (
     ''
       ${envExports}

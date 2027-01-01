@@ -42,6 +42,8 @@
       before a rebuild of config.toml (codex_trust.py). To trust one by hand, add it there:
         [projects."/path/to/project"]
         trust_level = "trusted"
+    * Dismissed notices and preferences that Codex saves to config.toml stay there
+      across rebuilds unless an input sets the same key (codex_saved.py).
 */
 
 { config, inputs, ... }:
