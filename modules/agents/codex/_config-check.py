@@ -623,6 +623,12 @@ def check_saved_choices() -> None:
     switch("a saved shortcut", third, tomllib.loads(third) | notice | {"tui": shortcut})
     fourth = '[tui.keymap.global]\ncopy = "ctrl-t"\n'
     switch("shortcuts from an input", fourth, tomllib.loads(fourth) | notice)
+
+    # Codex cannot read a preset without its input, so no part of one may stay.
+    fifth = '[tui.presets.1]\ninput = "/status"\n'
+    switch("a preset from an input", fifth, tomllib.loads(fifth) | notice)
+    codex_writes(home, {"tui.presets.1.label": "Status"})
+    switch("a dropped preset", third, tomllib.loads(third) | notice)
     print("Choices that Codex saved survive a switch, and the inputs still win.")
 
 

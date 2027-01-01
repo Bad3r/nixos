@@ -87,7 +87,7 @@ Before a rebuild of that file, the launcher copies new entries to `trusted-proje
 To revoke trust, set the folder's `trust_level` to `"untrusted"` in `trusted-projects.toml`, adding the entry if it is missing.
 Changes to that input take effect on the next launch.
 A rebuild also keeps what Codex saved in the `desktop`, `hooks`, `notice`, `tool_suggest` and `tui` tables of `config.toml`, such as a dismissed notice, unless an input sets the same key.
-While an input sets any shortcut in `tui.keymap`, a rebuild resets the ones that Codex saved.
+That applies to whole groups too: while an input sets any shortcut in `tui.keymap`, a rebuild resets the ones that Codex saved.
 To undo a saved choice, remove its key from `config.toml`.
 Configuring the shell tool's environment uses `shell_environment_policy`; launch environment values affect the Codex process itself.
 After a rebuild and switch, launch Codex again to merge the new base settings.
