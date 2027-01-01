@@ -1,0 +1,6 @@
+# Derivations build.sh builds one at a time, next to those nixpkgs marks
+# big-parallel. One jq regex per line, matched against the derivation name.
+^(python3\.[0-9]+-)?duckdb-[0-9]
+^onnxruntime-[0-9]
+^opencv-[0-9]
+^dotnet-(stage0-)?vmr-[0-9]

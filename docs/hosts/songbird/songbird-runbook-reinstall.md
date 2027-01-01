@@ -79,11 +79,11 @@ Precondition: disk A boots the installer's stock configuration, with no checkout
 
    ```sh
    cd ~/nixos
-   NH_BYPASS_ROOT_CHECK=1 nix --extra-experimental-features "nix-command flakes" shell nixpkgs#git nixpkgs#nh -c ./build.sh --bootstrap --skip-hooks --allow-dirty -t songbird --boot
+   NH_BYPASS_ROOT_CHECK=1 nix --extra-experimental-features "nix-command flakes" shell nixpkgs#git nixpkgs#jq nixpkgs#nh -c ./build.sh --bootstrap --skip-hooks --allow-dirty -t songbird --boot
    useradd --uid 1000 vx; passwd vx
    ```
 
-   `nix shell nixpkgs#git` supplies `git`, since the stock system ships none and both the Nix git fetcher and the secrets guard shell out to it.
+   The stock system ships neither `git`, which the Nix git fetcher and the secrets guard shell out to, nor `jq`, which `build.sh` needs for its host check and build plan.
    The stock configuration enables no experimental features, so the flag carries `nix shell` until `modules/base/nix-settings.nix` lands; `build.sh` bootstraps its own Nix commands.
    `-t songbird` is required because `build.sh` defaults the target to `$(hostname)`, still `nixos` under the stock configuration.
    `--boot` installs the generation for the next reboot instead of switching the running session live, and Home Manager moves any pre-existing `$HOME` file it manages to `~/.config/home-manager/backups/<timestamp>/` rather than failing activation; the Firefox and LibreWolf profile folders get the suffix `.<timestamp>.hm.bk` instead.

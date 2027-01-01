@@ -14,7 +14,7 @@ Songbird is the managed-workstation instance of the host directory pattern.
 
 | File                                           | Purpose                                                                                                                                                                                                                            |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `modules/hosts/songbird/nix-settings.nix`      | Hardware-tuned `max-jobs`, `max-substitution-jobs` (`nproc - 1`), and `min-free` overrides                                                                                                                                         |
+| `modules/hosts/songbird/nix-settings.nix`      | Hardware-tuned `max-jobs`, `max-substitution-jobs` (`nproc - 1`), and `min-free` overrides, and the `nix-daemon` memory limits                                                                                                     |
 | `modules/hosts/songbird/ssh.nix`               | Explicit OpenSSH enable choice and host public key, matched against `fleetHostKeys` at evaluation                                                                                                                                  |
 | `modules/hosts/songbird/r2-runtime.nix`        | Host runtime bindings for external `r2-flake` modules, gated on the `r2RuntimeReady` registry flag                                                                                                                                 |
 | `modules/hosts/songbird/hardware-config.nix`   | LUKS root and swap on the SN8100, the `/data` LUKS+XFS volume, firmware, NPU, Thunderbolt (bolt)                                                                                                                                   |
@@ -43,4 +43,4 @@ Host-specific modules can disable a storage-dependent baseline when the hardware
 
 General Nix daemon and evaluator settings live in `modules/base/nix-settings.nix`.
 The common `nix-substituters` module owns substitution settings only, and reads cache topology and download retry values from `.github/actions/install-nix/substituters.conf`.
-Per-host `nix-settings.nix` files stay limited to hardware-tuned values such as `max-jobs`, `max-substitution-jobs` (`nproc - 1`), and `min-free`.
+Per-host `nix-settings.nix` files stay limited to hardware-tuned values such as `max-jobs`, `max-substitution-jobs` (`nproc - 1`), `min-free`, and the `nix-daemon` memory limits.

@@ -96,11 +96,11 @@ Precondition: the host is registered, with a module directory and policy flags i
 3. Commit the host's files and land them on the branch the target checks out, then boot the generation from that checkout on the target machine without switching its running system:
 
    ```sh
-   NH_BYPASS_ROOT_CHECK=1 nix --extra-experimental-features "nix-command flakes" shell nixpkgs#git nixpkgs#nh -c ./build.sh --bootstrap --skip-hooks --allow-dirty --host <host> --boot
+   NH_BYPASS_ROOT_CHECK=1 nix --extra-experimental-features "nix-command flakes" shell nixpkgs#git nixpkgs#jq nixpkgs#nh -c ./build.sh --bootstrap --skip-hooks --allow-dirty --host <host> --boot
    useradd --uid 1000 vx; passwd vx
    ```
 
-   A freshly installed target ships no `git`, which `--allow-dirty` needs for `build.sh`'s secrets guard, and enables no experimental features, so both landing that checkout and running this command need the `nix shell nixpkgs#git nixpkgs#nh` wrapper shown above; [Songbird runbook: reinstall](../hosts/songbird/songbird-runbook-reinstall.md) works through this exact case end to end.
+   A freshly installed target ships no `git`, which `--allow-dirty` needs for `build.sh`'s secrets guard, ships no `jq`, which `build.sh` needs for its host check and build plan, and enables no experimental features, so both landing that checkout and running this command need the `nix shell nixpkgs#git nixpkgs#jq nixpkgs#nh` wrapper shown above; [Songbird runbook: reinstall](../hosts/songbird/songbird-runbook-reinstall.md) works through this exact case end to end.
    `--allow-dirty` returns early from `build.sh`'s clean-tree guard, so the commit is on the reader: `path:` builds the target's working tree, and an uncommitted host module activates here while reaching no other checkout.
    `--allow-dirty` selects `path:` in place of the bare `git+file` reference, which would pull the private submodule the target has no credentials for.
    `path:` copies `secrets/` as it finds it instead of excluding it; `git worktree add` does not initialize submodules on its own, but this repository's `post-checkout` hook (`scripts/hooks/git/post-checkout`) runs `git submodule update --init --recursive` on the checkout `git worktree add` performs.
