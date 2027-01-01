@@ -39,7 +39,8 @@ journalctl --user -u claude-code-filter
 
 ## Requests fail with a certificate error
 
-The filter checks its certificate only when it starts, and replaces one with less than 30 days left.
+The filter checks its certificate only when it starts, and replaces one with less than 30 days left or made for a different list of hosts.
+Sessions that were running during a switch that changed the hosts need a restart.
 Restart the filter in case the certificate expired while it ran, then restart the sessions, which may still trust the old one.
 
 ```bash
