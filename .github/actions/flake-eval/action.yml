@@ -35,8 +35,8 @@ runs:
       env:
         FLAKE: ${{ inputs.flake }}
       # Before the session, so the agent's first evaluation fits the Bash
-      # tool's default timeout. A flake the pull request breaks still gets its
-      # review, and the agent meets the same error through flake-eval.
+      # tool's default timeout. An evaluation error here does not stop the
+      # job: the agent meets it through flake-eval.
       # The private inputs need the Nix token, which the agent must not read, so
       # every input is fetched before the token goes.
       run: |-

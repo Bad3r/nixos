@@ -83,7 +83,7 @@
         package = lib.mkOption {
           type = lib.types.package;
           default = wrappedPackage;
-          defaultText = lib.literalExpression "inputs.llm-agents.packages.\${system}.claude-code";
+          defaultText = lib.literalMD "`claude-code` from the llm-agents input, with the patches in `_patched.nix`";
           description = "Claude Code package used when installMethods.nix.enable is true.";
         };
 
