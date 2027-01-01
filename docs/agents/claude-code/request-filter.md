@@ -25,7 +25,8 @@ Shell commands, registry MCP servers and the web plugins get it back in sessions
 
 ## In CI
 
-[The `claude-code` action](../../../.github/actions/claude-code/action.yml) starts the same filter as a plain process and points only Claude Code at it.
+[The `claude-code` action](../../../.github/actions/claude-code/action.yml) starts the same filter as a plain process and points Claude Code at it.
+Programs that Claude Code starts there inherit the proxy; the action's own requests don't use it.
 CI also filters Datadog's error report hosts, which [songbird blocks for the whole machine](../../networking/blocked-domains.md).
 The job fails if the filter does not start.
 
