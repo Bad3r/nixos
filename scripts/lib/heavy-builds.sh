@@ -61,9 +61,10 @@ heavy_builds_order() {
 #
 # Builds the heavy derivations INSTALLABLE needs, each after its light inputs.
 # The links in ROOTS_DIR keep the results from garbage collection until the
-# caller has deployed. With --keep-going, a failure skips only the derivations
-# that need the failed one, and the function still fails at the end: the caller's
-# parallel build would otherwise retry every failed one at once.
+# caller has deployed. With --keep-going, everything that does not need a failed
+# heavy build is still built, light derivations included, so that one run shows
+# every failure. The function then fails: the caller's parallel build would
+# retry every failed heavy build at once.
 heavy_builds_first() {
 	local installable="$1" patterns="$2" roots="$3"
 	shift 3
@@ -99,31 +100,36 @@ heavy_builds_first() {
 	mapfile -t heavy <<<"${ordered}"
 	mkdir -p "${roots}" || return
 
-	local index drv name requisites blocker
+	local index drv name blocked=""
 	local -a failed=()
 	for index in "${!heavy[@]}"; do
 		drv="${heavy[index]%%|*}"
 		name="${drv##*/}"
 		name="${name%.drv}"
 		read -ra light <<<"${heavy[index]#*|}"
-		if ((${#failed[@]} > 0)); then
-			requisites="$(nix-store --query --requisites "${drv}")" || return
-			if blocker="$(grep -m1 -xF -f <(printf '%s\n' "${failed[@]}") <<<"${requisites}")"; then
-				printf 'heavy-builds: skipping %s: it needs %s, which failed\n' "${name}" "${blocker##*/}" >&2
-				continue
-			fi
+		if grep -qxF -- "${drv}" <<<"${blocked}"; then
+			printf 'heavy-builds: skipping %s: it needs a failed build\n' "${name}" >&2
+			continue
 		fi
 		printf '==> Heavy build %s/%s: %s\n' "$((index + 1))" "${#heavy[@]}" "${name#*-}"
 		if ! heavy_builds_one "${drv}" "${roots}/${name}" "${#light[@]}" "${light[@]}" "$@"; then
 			[[ ${keep_going} == "true" ]] || return 1
 			printf 'heavy-builds: %s failed; continuing\n' "${name}" >&2
 			failed+=("${drv}")
+			blocked="$(nix-store --query --referrers-closure "${failed[@]}")" || return
 		fi
 	done
-	if ((${#failed[@]} > 0)); then
-		printf 'heavy-builds: %s heavy build(s) failed\n' "${#failed[@]}" >&2
-		return 1
+	((${#failed[@]} > 0)) || return 0
+
+	local rest
+	rest="$(comm -23 <(sort <<<"${planned}") <(sort <<<"${blocked}"))" || return
+	if [[ -n ${rest} ]]; then
+		printf '==> Building what does not need a failed heavy build\n'
+		nix build --no-link --stdin "$@" <<<"${rest//.drv/.drv^*}" ||
+			printf 'heavy-builds: some of the remaining builds failed too\n' >&2
 	fi
+	printf 'heavy-builds: failed heavy build: %s\n' "${failed[@]##*/}" >&2
+	return 1
 }
 
 # heavy_builds_one DRV LINK LIGHT_COUNT LIGHT... NIX_FLAG...
