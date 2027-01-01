@@ -647,15 +647,10 @@ RUNTIME_CHECK_RULES: dict[str, tuple[str, ...]] = {
         "tests/updater-lib/",
         "scripts/updater/",
     ),
-    "script-tests-pre-commit-config-sync": (
+    "script-tests-git-hooks": (
         "modules/meta/script-tests.nix",
-        "tests/pre-commit-config-sync/",
-        "modules/meta/hooks/_pre-commit-config-sync.sh",
-    ),
-    "script-tests-sync-pre-commit-hooks": (
-        "modules/meta/script-tests.nix",
-        "tests/sync-pre-commit-hooks/",
-        "scripts/hooks/",
+        "tests/git-hooks/",
+        "scripts/hooks/git/",
     ),
     "script-tests-url-catalog-add": (
         "modules/meta/script-tests.nix",

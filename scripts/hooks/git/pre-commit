@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Runs the repository's hooks; pre-push is a symlink to this file. The tools
+# are the flake package git-hooks, built from the tree being committed or
+# pushed and linked in the Git directory until one of its sources changes.
+set -euo pipefail
+
+stage=${0##*/}
+# What packages.git-hooks is made of, next to the pinned inputs.
+sources=(flake.nix flake.lock modules/meta .gitleaks packages/camoucat stylua.toml)
+
+fail() {
+	printf '%s: %s\n' "$stage" "$1" >&2
+	exit 1
+}
+
+build_tools() (
+	nix=$(command -v nix || true)
+	# A shell that loaded no profile has no nix in PATH.
+	nix=${nix:-/nix/var/nix/profiles/default/bin/nix}
+	[[ -x $nix ]] || fail "the hooks need Nix, which is not installed here; nothing was checked"
+
+	echo "$stage: building the hook tools, which takes longer the first time" >&2
+	source_dir=$(mktemp -d)
+	trap 'rm -rf -- "$source_dir"' EXIT
+	# An export has no secrets/ submodule, which not every clone can fetch.
+	git archive "$tree" | tar -x -C "$source_dir"
+	mkdir -p "$links"
+	find "$links" -type l -mtime +30 -delete
+
+	# Git points these at this repository, and Nix runs git for its inputs.
+	# shellcheck disable=SC2046
+	unset $(git rev-parse --local-env-vars)
+	"$nix" build --extra-experimental-features 'nix-command flakes pipe-operators' \
+		--accept-flake-config --out-link "$tools" "path:$source_dir#git-hooks" >&2 ||
+		fail "the hook tools did not build; nothing was checked"
+)
+
+if [[ $stage == pre-push ]]; then
+	# The credential scan refuses a shallow clone, which cloud sessions get.
+	if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
+		git fetch --quiet --unshallow "$1"
+	fi
+	tree=$(git rev-parse 'HEAD^{tree}')
+else
+	tree=$(git write-tree)
+fi
+links=$(git rev-parse --path-format=absolute --git-common-dir)/hook-tools
+tools=$links/$(git ls-tree -r "$tree" -- "${sources[@]}" | git hash-object --stdin)
+
+[[ -x $tools/bin/git-hooks ]] || build_tools
+exec "$tools/bin/git-hooks" "$stage" "$@"

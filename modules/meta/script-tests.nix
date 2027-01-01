@@ -389,32 +389,18 @@ let
       ];
       extraInputs = pkgs: [ pkgs.python3 ];
     };
-    pre-commit-config-sync = {
-      dir = ../../tests/pre-commit-config-sync;
+    git-hooks = {
+      dir = ../../tests/git-hooks;
       subjects = [
         {
-          src = ./hooks/_pre-commit-config-sync.sh;
-          dest = "modules/meta/hooks/_pre-commit-config-sync.sh";
-        }
-      ];
-      extraInputs = pkgs: [ pkgs.gnugrep ];
-    };
-    sync-pre-commit-hooks = {
-      dir = ../../tests/sync-pre-commit-hooks;
-      subjects = [
-        {
-          src = ../../scripts/hooks/sync-pre-commit-hooks.sh;
-          dest = "scripts/hooks/sync-pre-commit-hooks.sh";
-        }
-        {
-          src = ../../scripts/hooks/install-git-hooks.sh;
-          dest = "scripts/hooks/install-git-hooks.sh";
+          src = ../../scripts/hooks/git/pre-commit;
+          dest = "scripts/hooks/git/pre-commit";
         }
       ];
       extraInputs = pkgs: [
-        pkgs.prek
+        pkgs.findutils
         pkgs.gnugrep
-        pkgs.diffutils
+        pkgs.gnutar
       ];
     };
     update-gecko-userscripts = {

@@ -15,7 +15,7 @@ It composes per-host system and Home Manager configurations with sops-nix secret
 The directories fall into layers, from the flake root outward to documentation.
 
 01. **Flake composition and build plumbing** (`flake.nix`, `modules/configurations`, `build.sh`).
-    The entry point and the wiring that turns auto-discovered modules into systems: the host builder, the devshell and package-checks aggregators, shared `lib` helpers, and the git post-checkout hook.
+    The entry point and the wiring that turns auto-discovered modules into systems: the host builder, the devshell and package-checks aggregators, shared `lib` helpers, and the Git hooks.
 02. **Host definitions and baseline** (`modules/hosts/<host>/`, `modules/hosts/common`).
     Per-host configuration, hardware profiles, the cross-host shared baseline, and the registry that every opted-in host composes.
 03. **Base system and boot** (`modules/base`, `modules/boot`).
@@ -74,7 +74,7 @@ The reading path runs from what the project is to how it ships, each step buildi
     The per-package `update.py` pin updaters share the library in `scripts/updater/`.
 13. The AI agents layer: `modules/agents/system-prompt.nix`, `modules/agents/antigravity-cli/home.nix`, `modules/agents/claude-code/home.nix`, `modules/agents/codex/home.nix`, and `modules/agents/mcp.nix`.
 14. Theming with Stylix: `modules/stylix/stylix.nix`, whose base16 scheme is VS Code Dark 2026 (`modules/stylix/vscode-dark-2026.base16.yaml`).
-15. Validation, tooling, and deployment: `modules/meta/devshell.nix`, `modules/apps/pentesting-devshell/package.nix`, `modules/meta/treefmt.nix`, `modules/meta/pre-commit.nix`, `build.sh`, and `.github/workflows/check.yml`.
+15. Validation, tooling, and deployment: `modules/meta/devshell.nix`, `modules/apps/pentesting-devshell/package.nix`, `modules/meta/treefmt.nix`, `modules/meta/pre-commit.nix`, `scripts/hooks/git/`, `build.sh`, and `.github/workflows/check.yml`.
     `modules/meta/hooks/apps-catalog-sync.nix` keeps `modules/hosts/common/apps-enable.nix` in sync with the registered app and browser modules.
 
 ## Complexity Hotspots

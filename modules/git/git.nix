@@ -162,14 +162,32 @@ in
 
             # Linked worktrees match too.
             includes =
-              [
-                "https://github.com/*/nixpkgs"
-                "https://github.com/*/nixpkgs.git"
-              ]
-              |> map (url: {
-                condition = "hasconfig:remote.*.url:${url}";
-                contents.feature.manyFiles = true;
-              });
+              map
+                (url: {
+                  condition = "hasconfig:remote.*.url:${url}";
+                  contents.feature.manyFiles = true;
+                })
+                [
+                  "https://github.com/*/nixpkgs"
+                  "https://github.com/*/nixpkgs.git"
+                ]
+              # Clones of this repository run its tracked hooks. So does a fork
+              # with this repository as a second remote, such as the upstream
+              # that gh adds: clone one you don't trust with --no-upstream.
+              # A branch runs its own hooks: check out an outside pull request
+              # with git -c core.hooksPath=/dev/null.
+              ++
+                map
+                  (url: {
+                    condition = "hasconfig:remote.*.url:${url}";
+                    contents.core.hooksPath = "scripts/hooks/git";
+                  })
+                  [
+                    "https://github.com/[Bb]ad3r/nixos"
+                    "https://github.com/[Bb]ad3r/nixos.git"
+                    "git@github.com:[Bb]ad3r/nixos"
+                    "git@github.com:[Bb]ad3r/nixos.git"
+                  ];
 
             # LFS configuration
             lfs = {

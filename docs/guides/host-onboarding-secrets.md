@@ -51,7 +51,7 @@ Precondition: the age identity is installed, with `sopsRuntimeReady = true` and 
    ./build.sh --skip-hooks --host <host>
    ```
 
-   `--skip-hooks` keeps the same devshell build off this switch that the boot command in [Host Onboarding Runbook](host-onboarding.md) avoided; the ordinary `./build.sh` a reader runs afterward for routine changes is what exercises those hooks on this host for the first time.
+   `--skip-hooks` keeps the same devshell build off this switch that the boot command in [Host Onboarding Runbook](host-onboarding.md) avoided; the commit in this step already ran the Git hooks on its changes, after building their tools.
    `build.sh` hands the name to `nh os switch -H <host>`, which activates on the machine it runs on; from any other machine this step switches that machine into `<host>`'s configuration.
    Every checkout resolves the bare `git+file` reference and keeps `self.rev`.
    Step 1 already fetched the private submodule through the `gh` credential helper.

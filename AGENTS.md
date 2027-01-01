@@ -66,6 +66,8 @@ a goal: remove legacy support instead of carrying both paths.
   `post-checkout` hook normally does. Otherwise Nix fails with
   `Failed to fetch git repository '…/secrets'`; run
   `git submodule update --init secrets` to recover.
+- Git hooks live in `scripts/hooks/git/`. Unless `git config core.hooksPath`
+  prints that path, run `git config core.hooksPath scripts/hooks/git` first.
 - Hooks run through
   `nix develop -c prek run --all-files --hook-stage manual`.
   Hand-written Markdown follows `docs/technical-writing/style-guide.md`,

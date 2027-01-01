@@ -16,14 +16,22 @@ _: {
       ];
     in
     {
+      # scripts/hooks/git/pre-commit builds this and lists its sources.
+      packages.git-hooks = pkgs.writeShellApplication {
+        name = "git-hooks";
+        text = ''
+          stage=$1
+          shift
+          exec ${lib.getExe config.pre-commit.settings.package} hook-impl \
+            --config=${config.pre-commit.settings.configFile} --hook-type="$stage" -- "$@"
+        '';
+      };
+
       pre-commit = {
         # Custom hooks rely on git metadata; skip sandboxed flake checks.
         check.enable = false;
 
         settings = {
-          # Out of the repository root, where the store-path symlink target crowds listings.
-          configPath = "scripts/hooks/pre-commit-config.yaml";
-
           excludes = [
             "^inputs/"
           ];
@@ -212,27 +220,6 @@ _: {
               stages = [
                 "pre-push"
                 "manual"
-              ];
-            };
-
-            pre-commit-config-sync = {
-              enable = true;
-              name = "pre-commit-config-sync";
-              description = "Refresh generated hook state offline when hook sources change.";
-              # Manual sweeps enter through nix develop, which already syncs
-              # hooks. Keep the commit freshness guard without entering the
-              # same devshell again during those sweeps.
-              stages = [ "pre-commit" ];
-              entry = "${config.packages.hook-pre-commit-config-sync}/bin/hook-pre-commit-config-sync";
-              pass_filenames = false;
-              files = builtins.concatStringsSep "|" [
-                "^(flake\\.nix"
-                "flake\\.lock"
-                "scripts/hooks/"
-                "modules/meta/devshell\\.nix"
-                "modules/meta/pre-commit\\.nix"
-                "modules/meta/treefmt\\.nix"
-                "modules/meta/hooks/)"
               ];
             };
           };

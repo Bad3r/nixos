@@ -119,7 +119,7 @@ Root made the clone above, so it sits at `/root/nixos`; move it first (`sudo mv 
    ./build.sh --skip-hooks
    ```
 
-   `--skip-hooks` keeps the same devshell build off this switch that the first-switch build above avoided; the ordinary `./build.sh` a reader runs afterward for routine changes is what exercises those hooks against the step-3 commit.
+   `--skip-hooks` keeps the same devshell build off this switch that the first-switch build above avoided; the commit in step 3 already ran the Git hooks on its changes, after building their tools.
    Step 2 already fetched the private submodule with this machine's credentials and step 3 leaves the tree clean, so the bare `git+file` reference resolves and keeps `self.rev`, which `path:` unsets along with `system.configurationRevision`.
 
 Verification: `ls /run/secrets` lists the host secrets, and `modules/hosts/songbird/ssh.nix` carries the key `/etc/ssh/ssh_host_ed25519_key.pub` holds.

@@ -6,7 +6,7 @@ Additions to the root `AGENTS.md` for `scripts/`.
 
 - `duplicati/`, `duplicati-r2-repair.sh`: Duplicati R2 restore and repair.
 - `gh-cli/`: GitHub CLI wrappers; output stays parseable and non-interactive.
-- `hooks/`: Git hook installation and pre-commit config sync for the dev shell.
+- `hooks/git/`: the Git hooks, which `core.hooksPath` points to.
 - `lib/`: function libraries sourced by `build.sh` and `cache-coverage.sh`,
   never executed.
 - `windows/`: PowerShell run on Windows hosts, not from the repository root.

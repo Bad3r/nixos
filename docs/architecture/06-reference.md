@@ -8,7 +8,6 @@ Run the following before every push:
 
 ```bash
 nix run .#treefmt -- .
-nix develop -c bash scripts/hooks/sync-pre-commit-hooks.sh
 nix develop -c prek run --all-files --hook-stage manual
 nix flake check --accept-flake-config --no-build --offline
 ```
@@ -51,14 +50,13 @@ review and cannot be turned off.
 
 ### Individual Commands
 
-| Command                                                      | Purpose                                                            |
-| ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `nix run .#treefmt -- .`                                     | Format all Nix files                                               |
-| `nix develop -c bash scripts/hooks/sync-pre-commit-hooks.sh` | Sync shared git hooks and absolute config for all linked worktrees |
-| `nix develop -c prek run --all-files --hook-stage manual`    | Run git hooks (treefmt, deadnix, statix, typos, rumdl, gitleaks)   |
-| `nix run .#hook-gitleaks`                                    | Sweep the full history for credentials, the scan CI runs           |
-| `nix flake check --accept-flake-config`                      | Full flake validation (with builds/checks)                         |
-| `nix flake check --accept-flake-config --no-build --offline` | Fast offline evaluation-only check                                 |
+| Command                                                      | Purpose                                                          |
+| ------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `nix run .#treefmt -- .`                                     | Format all Nix files                                             |
+| `nix develop -c prek run --all-files --hook-stage manual`    | Run git hooks (treefmt, deadnix, statix, typos, rumdl, gitleaks) |
+| `nix run .#hook-gitleaks`                                    | Sweep the full history for credentials, the scan CI runs         |
+| `nix flake check --accept-flake-config`                      | Full flake validation (with builds/checks)                       |
+| `nix flake check --accept-flake-config --no-build --offline` | Fast offline evaluation-only check                               |
 
 ### Build Commands
 
