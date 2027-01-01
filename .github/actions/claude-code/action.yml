@@ -20,8 +20,9 @@ runs:
         sudo ln -sfn "$HOME" /home/vx
         sudo install -d -o "$USER" /data/agents
         export XDG_RUNTIME_DIR="/run/user/$UID"
+        # _env.nix turns the built-in ripgrep off.
+        echo "$claude/bin" >>"$GITHUB_PATH"
         echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >>"$GITHUB_ENV"
-        sudo loginctl enable-linger "$USER"
         systemctl --user link "$(realpath "$claude/claude-code-filter.service")"
         systemctl --user start claude-code-filter.service
         "$claude/claude" --version

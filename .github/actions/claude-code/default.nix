@@ -7,4 +7,5 @@ in
 pkgs.linkFarm "claude-code-songbird" {
   claude = home.home.file.".local/bin/claude".source;
   "claude-code-filter.service" = home.xdg.configFile."systemd/user/claude-code-filter.service".source;
+  "bin/rg" = pkgs.lib.getExe pkgs.ripgrep;
 }
