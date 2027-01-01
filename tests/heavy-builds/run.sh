@@ -106,7 +106,9 @@ build --out-link ${tmpdir}/roots/30-torch /nix/store/30-torch.drv^* --max-jobs 1
 
 test_builds_each_heavy_alone_after_its_inputs() {
 	write_plan
-	run --max-jobs 12 >/dev/null
+	run --max-jobs 12 >/dev/null 2>"${tmpdir}/stderr"
+	[[ "$(<"${tmpdir}/stderr")" == "warning: unrelated /nix/store/1-noise.drv" ]] ||
+		fail "evaluation warnings: $(<"${tmpdir}/stderr")"
 	[[ "$(<"${tmpdir}/builds")" == "${DUCKDB_BUILDS}"$'\n'"${TORCH_BUILDS}" ]] ||
 		fail "build order: $(<"${tmpdir}/builds")"
 	[[ "$(<"${tmpdir}/plan")" == "/nix/store/40-system.drv" ]] || fail "the system derivation was not rooted"

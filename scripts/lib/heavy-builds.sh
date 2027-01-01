@@ -74,6 +74,8 @@ heavy_builds_first() {
 		printf '%s\n' "${dry_run}" >&2
 		return 1
 	fi
+	# The deploy reads this evaluation from the cache, which drops its warnings.
+	awk '/^(these|this) .* will be (built|fetched)/ { exit } NF' <<<"${dry_run}" >&2
 
 	local planned
 	planned="$(heavy_builds_planned <<<"${dry_run}")"
