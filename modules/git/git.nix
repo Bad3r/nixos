@@ -171,8 +171,9 @@ in
                   "https://github.com/*/nixpkgs"
                   "https://github.com/*/nixpkgs.git"
                 ]
-              # Clones of this repository run its tracked hooks. No other
-              # repository may match: this would run hooks that it ships.
+              # Clones of this repository run its tracked hooks. So does a fork
+              # with this repository as a second remote, such as the upstream
+              # that gh adds: clone one you don't trust with --no-upstream.
               ++
                 map
                   (url: {
