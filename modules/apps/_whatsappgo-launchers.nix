@@ -134,22 +134,29 @@ let
     fi
   '';
 
-  # Never grant passwordless access to the account or its RPC socket.
-  runClient = lib.trim ''
-    ${config.security.wrapperDir}/sudo -k -- ${pkgs.systemd}/bin/systemd-run \
-      --quiet --wait --pipe --collect --expand-environment=no --uid=whatsappgo \
-      -p NoNewPrivileges=yes -p PrivateDevices=yes -p ProtectHome=yes \
-      -p ProtectSystem=strict -p RestrictAddressFamilies=AF_UNIX \
-      -p InaccessiblePaths=/var/lib/whatsappgo -p LimitCORE=0 \
-      -p Requires=whatsappgo-transfer.service -p After=whatsappgo-transfer.service \
-      -p Wants=whatsappgo.service -p After=whatsappgo.service
+  askpass = pkgs.writeShellScript "whatsappgo-askpass" ''
+    exec ${lib.getExe pkgs.zenity} --password --title="WhatsAppGo (sudo)"
   '';
+
+  # Never grant passwordless access to the account or its RPC socket.
+  runClient =
+    sudoFlags:
+    lib.trim ''
+      ${config.security.wrapperDir}/sudo -k ${sudoFlags} -- ${pkgs.systemd}/bin/systemd-run \
+        --quiet --wait --pipe --collect --expand-environment=no --uid=whatsappgo \
+        -p NoNewPrivileges=yes -p PrivateDevices=yes -p ProtectHome=yes \
+        -p ProtectSystem=strict -p RestrictAddressFamilies=AF_UNIX \
+        -p InaccessiblePaths=/var/lib/whatsappgo -p LimitCORE=0 \
+        -p Requires=whatsappgo-transfer.service -p After=whatsappgo-transfer.service \
+        -p Wants=whatsappgo.service -p After=whatsappgo.service
+    '';
   desktop = pkgs.writeShellScriptBin "whatsappgo" (
     ''
       set -euo pipefail
 
+      export SUDO_ASKPASS=${askpass}
       run_client=(
-        ${runClient}
+        ${runClient "--askpass"}
       )
       python=${pkgs.python3}/bin/python3
       awk=${pkgs.gawk}/bin/awk
@@ -170,7 +177,7 @@ let
       set -eu
 
       run_client=(
-        ${runClient}
+        ${runClient ""}
       )
       cat=${pkgs.coreutils}/bin/cat
       transfer=${transfer}
@@ -200,7 +207,6 @@ in
       ln -s ${app}/share/icons "$out/share/icons"
       substitute ${app}/share/applications/org.whatsappgo.Desktop.desktop \
         "$out/share/applications/org.whatsappgo.Desktop.desktop" \
-        --replace-fail Terminal=false Terminal=true \
         --replace-fail Exec=whatsappgo "Exec=$out/bin/whatsappgo"
     '';
   };

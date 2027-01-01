@@ -190,9 +190,18 @@ in
         machine.succeed(owner + f"${pkgs.xvfb}/bin/Xvfb :1 -auth {xauthority} -nolisten tcp >/tmp/xvfb.log 2>&1 &")
         machine.wait_for_file("/tmp/.X11-unix/X1")
         machine.fail(f"runuser -u whatsappgo -- env DISPLAY=:1 {xwininfo}")
+        entry = "/run/current-system/sw/share/applications/org.whatsappgo.Desktop.desktop"
+        machine.succeed(f"grep -Fx Terminal=false {entry}")
+        desktop = machine.succeed(f"sed -n 's/^Exec=//p' {entry}").strip()
         for display in [":1", ":1.0"]:
             x11 = f"DISPLAY={display} XAUTHORITY={xauthority} "
-            machine.succeed(x11 + "whatsappgo >/tmp/gui-x11.log 2>&1 &")
+            machine.succeed(owner + f"env {x11}setsid -w {desktop} </dev/null >/tmp/gui-x11.log 2>&1 &")
+            xdotool = x11 + "${pkgs.xdotool}/bin/xdotool "
+            machine.succeed(
+                xdotool + "search --sync --onlyvisible --name '^WhatsAppGo [(]sudo[)]$' windowfocus --sync type vm-only-pass",
+                timeout=timedelta(seconds=15),
+            )
+            machine.succeed(xdotool + "key Return")
             machine.wait_until_succeeds(x11 + f"{xwininfo} | grep -i whatsapp", timeout=timedelta(seconds=15))
             machine.wait_until_succeeds(connected, timeout=timedelta(seconds=10))
             machine.succeed("systemctl stop $(systemctl list-units --plain --no-legend 'run-*.service' | cut -d' ' -f1)")

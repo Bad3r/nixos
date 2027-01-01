@@ -12,7 +12,7 @@
     * Disables previews, bug reports, runtime updates, profile export and MCP.
 
   Usage:
-    * Authenticate with sudo on each launch of whatsappgo or whatsappctl.
+    * Authenticate with sudo on each launch. WhatsAppGo prompts graphically and whatsappctl prompts in the terminal.
     * Exchange attachments through /var/lib/whatsappgo-transfer after logging in again.
     * The daemon starts at boot. Only the open desktop forwards notifications.
     * The isolated profile starts empty. Existing profiles under the owner's home stay untouched.
