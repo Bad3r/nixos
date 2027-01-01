@@ -86,8 +86,10 @@ When you trust a folder in Codex, it saves the entry to the generated `config.to
 Before a rebuild of that file, the launcher copies new entries to `trusted-projects.toml`, so they survive a switch.
 To revoke trust, set the folder's `trust_level` to `"untrusted"` in `trusted-projects.toml`, adding the entry if it is missing.
 Changes to that input take effect on the next launch.
+A rebuild also keeps what Codex saved in the `desktop`, `hooks`, `notice`, `tool_suggest` and `tui` tables of `config.toml`, such as a dismissed notice, unless an input sets the same key.
+That applies to whole groups too: while an input sets any shortcut in `tui.keymap`, a rebuild resets the ones that Codex saved.
+To undo a saved choice, remove its key from `config.toml`.
 Configuring the shell tool's environment uses `shell_environment_policy`; launch environment values affect the Codex process itself.
-
 After a rebuild and switch, launch Codex again to merge the new base settings.
 
 The launcher executes the pinned Codex package directly so daemon startup and code mode use its package manifest and bundled helpers.
@@ -113,7 +115,6 @@ Invalid TOML stops the launcher and reports the input file.
 For one launch, use `codex -c 'approvals_reviewer="user"'`.
 Use `codex --approve-for-me` to explicitly select automatic review for one launch.
 The `/permissions` picker changes the active session without rebuilding.
-Regeneration keeps the project trust that Codex saves to `config.toml` and replaces its other saved choices.
 Use `overrides.toml` for a persistent default.
 
 ## Unrecognized settings

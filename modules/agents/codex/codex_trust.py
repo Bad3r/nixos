@@ -37,24 +37,29 @@ def _levels(config: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def comment(prefix: str, value: dict[str, Any]) -> str:
+    """Return a comment line for config.toml that recorded() can read back."""
+    # TOML allows no DEL in a comment, and JSON leaves it as is.
+    data = json.dumps(value, sort_keys=True).replace("\x7f", "\\u007f")
+    return f"{prefix}{data}\n"
+
+
 def record(input_hash: str, merged: dict[str, Any]) -> str:
     """Return the comments that end config.toml: its input hash and the trust in it.
 
     Codex keeps comments when it edits the file. They belong in the file itself so
     that they always describe the version Codex or a concurrent launch wrote last.
     """
-    # TOML allows no DEL in a comment, and JSON leaves it as is.
-    trust = json.dumps(_levels(merged), sort_keys=True).replace("\x7f", "\\u007f")
-    return f"\n{HASH}{input_hash}\n{TRUST}{trust}\n"
+    return f"\n{HASH}{input_hash}\n{comment(TRUST, _levels(merged))}"
 
 
-def _recorded(text: str) -> dict[str, str]:
+def recorded(text: str, prefix: str) -> dict[str, Any] | None:
+    """Return what the comment with this prefix holds, or None without a usable one."""
     for line in text.splitlines():
-        if line.startswith(TRUST):
-            known = json.loads(line.removeprefix(TRUST))
-            return known if isinstance(known, dict) else {}
-    # A file from before it held the record: every entry the inputs lack is Codex's.
-    return {}
+        if line.startswith(prefix):
+            known = json.loads(line.removeprefix(prefix))
+            return known if isinstance(known, dict) else None
+    return None
 
 
 def _replace(path: Path, text: str) -> None:
@@ -113,7 +118,8 @@ def save_trust(home: Path, merged: dict[str, Any]) -> None:
     try:
         text = (home / "config.toml").read_text(encoding="utf-8")
         saved = _levels(tomllib.loads(text))
-        known = _recorded(text)
+        # Without a record, every entry the inputs lack is Codex's.
+        known = recorded(text, TRUST) or {}
     except FileNotFoundError:
         return
     except (OSError, ValueError) as exc:
