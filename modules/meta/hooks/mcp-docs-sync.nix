@@ -11,6 +11,7 @@ _: {
           pkgs.coreutils
           pkgs.diffutils
           pkgs.gnused
+          pkgs.gnutar
         ];
         text = builtins.readFile ./_mcp-docs-sync.sh;
       };

@@ -80,12 +80,12 @@ jobs:
             "path:.#formatter.x86_64-linux")
           "$formatter/bin/treefmt" --ci
       # The hook run of build.sh, which stops there when a hook fails. Skipped:
-      # hooks that this job or flake-lock-health already runs, and mcp-docs-sync,
-      # which reads secrets/. The first build retries a slow cache.
+      # hooks that this job or flake-lock-health already runs. The first build
+      # retries a slow cache.
       - name: Run the other hooks on every file
         if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
         env:
-          SKIP: flake-checker,gitleaks,mcp-docs-sync,treefmt
+          SKIP: flake-checker,gitleaks,treefmt
         run: |
           .github/scripts/build-tool.sh \
             "path:.#devShells.x86_64-linux.default" > /dev/null

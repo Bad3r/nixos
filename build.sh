@@ -610,20 +610,6 @@ ensure_clean_git_tree() {
 	fi
 }
 
-sync_pre_commit_hooks() {
-	local sync_script="${FLAKE_DIR}/scripts/hooks/sync-pre-commit-hooks.sh"
-	if [[ ! -x ${sync_script} ]]; then
-		error_msg "Hook sync script not found or not executable: ${sync_script}"
-		exit 1
-	fi
-
-	status_msg "${YELLOW}" "Synchronizing pre-commit hooks for worktree compatibility..."
-	(
-		cd "${FLAKE_DIR}"
-		nix develop "$(resolve_installable)" "${BUILD_FLAGS[@]}" -c bash "${sync_script}"
-	)
-}
-
 # Renders the JSON report from scripts/check-kernel-reboot-required.sh. Reading
 # fields by name is what the JSON default buys over scraping the --text form;
 # jq reaches every host through modules/development/json-tools.nix.
@@ -776,7 +762,6 @@ main() {
 	fi
 
 	if [[ ${SKIP_HOOKS} == "false" ]]; then
-		sync_pre_commit_hooks
 		status_msg "${YELLOW}" "Running pre-commit hooks..."
 		(
 			cd "${FLAKE_DIR}"

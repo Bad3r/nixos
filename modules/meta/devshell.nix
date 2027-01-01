@@ -57,7 +57,6 @@
               config.packages."hook-mcp-docs-sync"
               config.packages."hook-gitleaks"
               config.packages."hook-luacheck"
-              config.packages."hook-pre-commit-config-sync"
 
               age
               sops
@@ -78,10 +77,9 @@
         shellHook =
           let
             prekBin = lib.getExe config.pre-commit.settings.package;
-            # prek run reads only ./.pre-commit-config.yaml unless told otherwise.
+            # The config is in the store, and prek run looks for it in the repository.
             prekRun = pkgs.writeShellApplication {
               name = "prek";
-              runtimeInputs = [ pkgs.git ];
               text = ''
                 if [ "''${1-}" = run ]; then
                   for arg in "$@"; do
@@ -90,7 +88,7 @@
                     esac
                   done
                   shift
-                  exec ${prekBin} run --config "$(git rev-parse --show-toplevel)/${config.pre-commit.settings.configPath}" "$@"
+                  exec ${prekBin} run --config ${config.pre-commit.settings.configFile} "$@"
                 fi
                 exec ${prekBin} "$@"
               '';
@@ -104,16 +102,7 @@
             };
           in
           ''
-              ${config.pre-commit.shellHook}
-              export PATH=${prekShims}/bin:$PATH
-
-            repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-            if [ -n "''${repo_root}" ] && [ -x "''${repo_root}/scripts/hooks/sync-pre-commit-hooks.sh" ]; then
-              "''${repo_root}/scripts/hooks/sync-pre-commit-hooks.sh"
-            fi
-            if [ -n "''${repo_root}" ] && [ -x "''${repo_root}/scripts/hooks/install-git-hooks.sh" ]; then
-              "''${repo_root}/scripts/hooks/install-git-hooks.sh"
-            fi
+            export PATH=${prekShims}/bin:$PATH
           '';
       };
     };
