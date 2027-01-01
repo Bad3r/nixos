@@ -15,19 +15,11 @@ git ls-files -z | tar --create --null --no-recursion --ignore-failed-read --file
 	tar --extract --directory="$tmp_source"
 
 features='nix-command flakes pipe-operators'
-print_regenerate_command() {
-	echo "Regenerate with:" >&2
-	# >| (POSIX clobber-override) instead of zsh-only >!: mktemp
-	# pre-creates the file, so plain > breaks under noclobber.
-	echo "  tmp=\$(mktemp) && nix eval --extra-experimental-features '$features' --raw \".#lib.agents.mcp.docs.referenceMarkdown\" >| \"\$tmp\" && mv \"\$tmp\" $doc_file" >&2
-}
-
 # Features are passed explicitly so the hook does not depend on
 # the invoking host's nix.conf feature list.
 if ! nix eval --accept-flake-config --extra-experimental-features "$features" \
 	--raw "path:$tmp_source#lib.agents.mcp.docs.referenceMarkdown" >"$tmp_expected"; then
 	echo "✗ Failed to generate expected MCP docs markdown." >&2
-	print_regenerate_command
 	exit 1
 fi
 
@@ -46,6 +38,9 @@ if diff -u --label "$doc_file(expected)" "$tmp_expected" --label "$doc_file" "$d
 fi
 head -n 40 "$tmp_diff" | sed 's/^/    /' >&2 || true
 echo "" >&2
-print_regenerate_command
+# Left in place for the cp below.
+trap 'rm -rf "$tmp_diff" "$tmp_source"' EXIT
+echo "Update it with:" >&2
+echo "  cp $tmp_expected $doc_file" >&2
 echo "Then stage docs/reference/mcp-tools.md and commit normally." >&2
 exit 1
