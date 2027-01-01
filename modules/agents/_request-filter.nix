@@ -66,6 +66,8 @@ in
       (lib.getExe' pkgs.mitmproxy "mitmdump")
       "--quiet"
       "--set flow_detail=0"
+      # Connects only for a request that passes, so nothing opens a connection for an answered one.
+      "--set connection_strategy=lazy"
       "--set confdir=%S/${name}/mitmproxy"
       "--listen-host 127.0.0.1"
       "--listen-port ${toString port}"

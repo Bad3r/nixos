@@ -31,7 +31,10 @@
     let
       cfg = config.programs.claude-code.extended;
 
-      basePackage = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
+      basePackage = import ./_patched.nix {
+        inherit pkgs;
+        inherit (inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}) claude-code;
+      };
 
       # Baked into the binary so a bare claude that bypasses ~/.local/bin/claude
       # still gets every _env.nix var.
@@ -80,7 +83,7 @@
         package = lib.mkOption {
           type = lib.types.package;
           default = wrappedPackage;
-          defaultText = lib.literalExpression "inputs.llm-agents.packages.\${system}.claude-code";
+          defaultText = lib.literalMD "`claude-code` from the llm-agents input, with the patches in `_patched.nix`";
           description = "Claude Code package used when installMethods.nix.enable is true.";
         };
 
@@ -101,8 +104,8 @@
             type = lib.types.bool;
             default = true;
             description = ''
-              Whether to send Claude Code's traffic through a local mitmproxy that refuses the
-              device check endpoint. The filter sees its Anthropic traffic decrypted.
+              Whether to send Claude Code's traffic through a local mitmproxy that stops
+              device checks and telemetry. The filter sees its Anthropic traffic decrypted.
             '';
           };
 

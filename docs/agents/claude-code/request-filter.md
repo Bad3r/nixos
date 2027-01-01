@@ -1,8 +1,12 @@
 # Claude Code Request Filter
 
 [The Claude Code modules](../../../modules/agents/claude-code/home.nix) send Claude Code's traffic through a local mitmproxy, `claude-code-filter`.
-The filter refuses the device check path and passes every other request through.
-The filter is a precaution: Claude Code may not use that path.
+The filter stops device checks, feature flag requests, usage events, metrics and error reports, and passes every other request through.
+
+The variables in [`_env.nix`](../../../modules/agents/claude-code/_env.nix) already turn telemetry off.
+The filter covers a session that ignores them.
+
+[CI](../../../.github/actions/claude-code/action.yml) runs songbird's launcher and this same unit.
 
 `programs.claude-code.extended.requestFilter.enable = false` turns it off without affecting [the desktop app's filter](../../apps/claude-desktop/README.md).
 
@@ -22,7 +26,7 @@ Shell commands, registry MCP servers and the web plugins get it back in sessions
 
 - The opaque `cch` field and the random device ID in model requests.
 - Trusted-device enrollment for Remote Control.
-- A device check under another path or host.
+- A device check or telemetry under another path or host.
 
 ## Requests fail with a refused connection
 
@@ -35,7 +39,8 @@ journalctl --user -u claude-code-filter
 
 ## Requests fail with a certificate error
 
-The filter checks its certificate only when it starts, and replaces one with less than 30 days left.
+The filter checks its certificate only when it starts, and replaces one with less than 30 days left or made for a different list of hosts.
+Sessions that were running during a switch that changed the hosts need a restart.
 Restart the filter in case the certificate expired while it ran, then restart the sessions, which may still trust the old one.
 
 ```bash

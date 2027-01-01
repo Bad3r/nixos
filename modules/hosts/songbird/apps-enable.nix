@@ -130,7 +130,7 @@ let
         "claude-code"
         "extended"
         "installMethods"
-        "bun"
+        "nix"
         "enable"
       ];
       value = true;

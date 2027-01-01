@@ -40,9 +40,10 @@
         _keybindings.nix       ~/.claude/keybindings.json
         _theme.nix             ~/.claude/themes/<slug>.json, the `theme` in _settings.nix
         _agents.nix            ~/.claude/agents/<name>.md custom agent definitions
-      Plumbing: _activation.nix (jq merge, optional bun install, and the
-      bun binary's patches: the REPL wall clock through repl-wall-clock.py
-      and the gates that refuse without telemetry through telemetry-gates.py),
+      Plumbing: _activation.nix (jq merge, optional bun install),
+      _patched.nix (the pinned package with the REPL wall clock patch of
+      repl-wall-clock.py and the gates of telemetry-gates.py; _activation.nix
+      applies both to a bun install),
       _wrap-flags.nix (wrapper env flags shared by nixos.nix and checks.nix),
       and _launcher.nix (launcher environment and binary selection).
 */
@@ -86,8 +87,23 @@ in
           "claude.ai"
           "claude.com"
           "platform.claude.com"
+          # Error reports.
+          "browser-intake-us5-datadoghq.com"
+          "http-intake.logs.us5.datadoghq.com"
         ];
-        refusedPaths = [ "/device_check_token$" ];
+        # _env.nix already turns telemetry off; the rest stops a session that ignores it.
+        refusedPaths = [
+          "/device_check_token$"
+          # Feature flags, requested with the device and session ids. An accepted empty answer
+          # could replace the saved flags.
+          "^/api/eval(-authed)?(/|$)"
+        ];
+        discardedPaths = [
+          "^/api/event_logging(/|$)"
+          "^/api/claude_code/metrics(/|$)"
+          # Datadog's intake.
+          "^/api/v2/(logs|rum)(/|$)"
+        ];
       };
       filterProxy = "http://127.0.0.1:${toString filter.port}";
       filterBypass = "localhost,127.0.0.1,::1,.local";
