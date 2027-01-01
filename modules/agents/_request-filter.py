@@ -33,7 +33,9 @@ def answer(flow: http.HTTPFlow) -> int | None:
 def running() -> None:
     """Tell systemd that the proxy is ready."""
     # Called only once the port is bound, so `systemctl start` fails when another program holds it.
-    address = os.environ["NOTIFY_SOCKET"]
+    address = os.environ.get("NOTIFY_SOCKET")
+    if address is None:  # CI runs the proxy without systemd
+        return
     if address.startswith("@"):
         address = "\0" + address[1:]
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:

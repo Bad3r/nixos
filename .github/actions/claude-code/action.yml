@@ -1,6 +1,6 @@
 name: Install Claude Code
 description: >-
-  Install the flake.lock-pinned Claude Code, after Nix.
+  Install the flake.lock-pinned Claude Code, behind the request filter.
 outputs:
   executable:
     description: Path for claude-code-action's path_to_claude_code_executable.
@@ -16,7 +16,10 @@ runs:
       id: build
       shell: bash
       run: |-
-        claude=$(nix build --no-link --print-out-paths --inputs-from path:. \
-          'llm-agents#claude-code')
+        claude=$(nix build --no-link --print-out-paths \
+          --file "$GITHUB_ACTION_PATH/default.nix")
         "$claude/bin/claude" --version
+        # Runs until the job ends. Claude Code never connects around it, so a
+        # session fails when the filter is gone.
+        "$claude/bin/claude-code-filter"
         echo "executable=$claude/bin/claude" >>"$GITHUB_OUTPUT"

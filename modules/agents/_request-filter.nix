@@ -1,5 +1,6 @@
 # Local mitmproxy that answers the given paths on the given hosts itself and passes everything else.
-# claude-desktop.nix and claude-code/home.nix each run their own.
+# claude-desktop.nix and claude-code/home.nix each run their own as a user service, and CI runs
+# the Claude Code one as a plain process (claude-code/_ci.nix).
 {
   lib,
   pkgs,
@@ -50,10 +51,35 @@ let
   };
 
   allowHosts = "^(${
-    lib.concatMapStringsSep "|" (lib.replaceStrings [ "." ] [ "\\\\." ]) hosts
-  })(:443)?$$";
+    lib.concatMapStringsSep "|" (lib.replaceStrings [ "." ] [ "\\." ]) hosts
+  })(:443)?$";
+
+  # The proxy and its arguments; `state` is the directory that holds the certificate.
+  proxyArgs = state: [
+    (lib.getExe' pkgs.mitmproxy "mitmdump")
+    "--quiet"
+    "--set"
+    "flow_detail=0"
+    # Connects only for a request that passes, so nothing opens a connection for an answered one.
+    "--set"
+    "connection_strategy=lazy"
+    "--set"
+    "confdir=${state}/mitmproxy"
+    "--listen-host"
+    "127.0.0.1"
+    "--listen-port"
+    (toString port)
+    "--allow-hosts"
+    allowHosts
+    "--certs"
+    "*=${state}/server.pem"
+    "--scripts"
+    "${addon}/request-filter.py"
+  ];
 in
 {
+  inherit certificates proxyArgs;
+
   serviceConfig = {
     Type = "notify";
     StateDirectory = name;
@@ -62,17 +88,10 @@ in
     NoNewPrivileges = true;
     UMask = "0077";
     ExecStartPre = lib.getExe certificates;
-    ExecStart = lib.concatStringsSep " " [
-      (lib.getExe' pkgs.mitmproxy "mitmdump")
-      "--quiet"
-      "--set flow_detail=0"
-      "--set confdir=%S/${name}/mitmproxy"
-      "--listen-host 127.0.0.1"
-      "--listen-port ${toString port}"
-      "--allow-hosts ${allowHosts}"
-      "--certs *=%S/${name}/server.pem"
-      "--scripts ${addon}/request-filter.py"
-    ];
+    # systemd reads a backslash and a dollar sign itself.
+    ExecStart = lib.replaceStrings [ "\\" "$" ] [ "\\\\" "$$" ] (
+      lib.concatStringsSep " " (proxyArgs "%S/${name}")
+    );
     Restart = "on-failure";
     RestartSec = 1;
   };

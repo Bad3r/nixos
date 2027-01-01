@@ -20,6 +20,19 @@
     "CLAUDE_CODE_EXPERIMENTAL_OBSERVER_AGENTS"
   ];
 
+  # Names in `vars` that turn off telemetry, error reports and updates. CI sets these and no
+  # others, because the rest change how a session works (_ci.nix).
+  privacy = [
+    "CLAUDE_CODE_ENABLE_TELEMETRY"
+    "DISABLE_AUTOUPDATER"
+    "DISABLE_BUG_COMMAND"
+    "DISABLE_ERROR_REPORTING"
+    "DISABLE_TELEMETRY"
+    "DISABLE_UPDATES"
+    "OTEL_METRICS_INCLUDE_ACCOUNT_UUID"
+    "OTEL_METRICS_INCLUDE_SESSION_ID"
+  ];
+
   vars = {
     # Authentication and providers
     # API key sent as X-Api-Key header.

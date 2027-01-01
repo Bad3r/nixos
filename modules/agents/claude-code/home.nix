@@ -44,6 +44,8 @@
       bun binary's patches: the REPL wall clock through repl-wall-clock.py
       and the gates that refuse without telemetry through telemetry-gates.py),
       _wrap-flags.nix (wrapper env flags shared by nixos.nix and checks.nix),
+      _filter-rules.nix (what the local filter answers itself), _ci.nix (Claude
+      Code behind that filter for .github/actions/claude-code),
       and _launcher.nix (launcher environment and binary selection).
 */
 
@@ -80,14 +82,7 @@ in
         inherit lib pkgs;
         name = filterUnit;
         inherit (filter) port;
-        hosts = [
-          "api.anthropic.com"
-          "mcp-proxy.anthropic.com"
-          "claude.ai"
-          "claude.com"
-          "platform.claude.com"
-        ];
-        refusedPaths = [ "/device_check_token$" ];
+        inherit (import ./_filter-rules.nix) hosts refusedPaths discardedPaths;
       };
       filterProxy = "http://127.0.0.1:${toString filter.port}";
       filterBypass = "localhost,127.0.0.1,::1,.local";
