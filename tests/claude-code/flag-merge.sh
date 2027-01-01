@@ -66,12 +66,35 @@ mkdir -p "$HOME"
 merge "$first"
 check .cachedGrowthBookFeatures '{"account":false,"config":{"limit":1},"flaky":true,"fresh":true}'
 
-# A native binary that no longer reads the cache switch is refused
-# before any request.
+# A binary that no longer reads the cache switch is refused before any
+# request, also behind stacked wrappers. One that reads it passes this check
+# and fails later, on its version.
+switch=CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF
+wrap() {
+	# shellcheck disable=SC2016
+	printf '#! /bin/sh -e\nexport X=%s\nexec -a "$0" "%s"  "$@" \n' "$switch" "$PWD/$1" >"$2"
+	chmod +x "$2"
+}
 printf '\177ELF' >old-claude
-if "$refresh_flags" ./old-claude 2>refresh.err; then
-	echo "FAIL: refresh accepted a binary without the cache switch" >&2
-	exit 1
-fi
-grep -qF 'no longer reads CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF' refresh.err
+printf '\177ELF%s' "$switch" >new-claude
+chmod +x old-claude new-claude
+for age in old new; do
+	wrap "$age-claude" "$age-inner"
+	wrap "$age-inner" "$age-outer"
+done
+for age in old new; do
+	for file in "$age-claude" "$age-outer"; do
+		if "$refresh_flags" "./$file" 2>refresh.err; then
+			echo "FAIL: refresh accepted $file" >&2
+			exit 1
+		fi
+		refused=new
+		if grep -qF "no longer reads $switch" refresh.err; then refused=old; fi
+		if [ "$refused" != "$age" ]; then
+			echo "FAIL: wrong answer about the cache switch for $file" >&2
+			cat refresh.err >&2
+			exit 1
+		fi
+	done
+done
 touch "$out"

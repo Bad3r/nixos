@@ -3,7 +3,12 @@
 # shellcheck disable=SC2154
 binary=$(readlink -ev -- "$1")
 switch=CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF
-if [[ $(head -c 2 -- "$binary") != '#!' ]] && ! LC_ALL=C grep -qaF -- "$switch" "$binary"; then
+# makeWrapper scripts, which can be stacked, end in an exec of the next file.
+native=$binary
+while [[ $(head -c 2 -- "$native") == '#!' ]] && next=$(grep -oP '^exec .*"\K/[^"]+(?=" +"\$@")' -- "$native"); do
+	native=$next
+done
+if ! LC_ALL=C grep -qaF -- "$switch" "$native"; then
 	echo "claude-code-refresh-flags: this Claude Code no longer reads $switch, so cached flags are ignored" >&2
 	exit 1
 fi
