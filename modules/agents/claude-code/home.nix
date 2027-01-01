@@ -44,8 +44,6 @@
       bun binary's patches: the REPL wall clock through repl-wall-clock.py
       and the gates that refuse without telemetry through telemetry-gates.py),
       _wrap-flags.nix (wrapper env flags shared by nixos.nix and checks.nix),
-      _filter-rules.nix (what the local filter answers itself), _ci.nix (Claude
-      Code behind that filter for .github/actions/claude-code),
       and _launcher.nix (launcher environment and binary selection).
 */
 
@@ -82,7 +80,29 @@ in
         inherit lib pkgs;
         name = filterUnit;
         inherit (filter) port;
-        inherit (import ./_filter-rules.nix) hosts refusedPaths discardedPaths;
+        hosts = [
+          "api.anthropic.com"
+          "mcp-proxy.anthropic.com"
+          "claude.ai"
+          "claude.com"
+          "platform.claude.com"
+          # Error reports.
+          "browser-intake-us5-datadoghq.com"
+          "http-intake.logs.us5.datadoghq.com"
+        ];
+        # _env.nix already turns telemetry off; the rest stops a session that ignores it.
+        refusedPaths = [
+          "/device_check_token$"
+          # Feature flags, requested with the device and session ids. An accepted empty answer
+          # could replace the saved flags.
+          "^/api/eval(-authed)?(/|$)"
+        ];
+        discardedPaths = [
+          "^/api/event_logging(/|$)"
+          "^/api/claude_code/metrics(/|$)"
+          # Datadog's intake.
+          "^/api/v2/(logs|rum)(/|$)"
+        ];
       };
       filterProxy = "http://127.0.0.1:${toString filter.port}";
       filterBypass = "localhost,127.0.0.1,::1,.local";

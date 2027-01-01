@@ -1,5 +1,5 @@
-# The flake.lock-pinned Claude Code with this repository's binary patches, for nixos.nix and
-# .github/actions/claude-code. A patch that no longer fits leaves that part stock and is named in
+# The flake.lock-pinned Claude Code with this repository's binary patches, for nixos.nix.
+# A patch that no longer fits leaves that part stock and is named in
 # nix-support/unpatched, which fails the claude-code/patched-package check.
 { pkgs, claude-code }:
 let

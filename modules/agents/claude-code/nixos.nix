@@ -105,7 +105,7 @@
             default = true;
             description = ''
               Whether to send Claude Code's traffic through a local mitmproxy that stops
-              device check, feature flag, usage event and metrics requests. The filter sees its Anthropic traffic decrypted.
+              device checks and telemetry. The filter sees its Anthropic traffic decrypted.
             '';
           };
 

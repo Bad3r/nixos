@@ -227,19 +227,6 @@
               + builtins.readFile ../../../tests/claude-code/flag-merge.sh
             );
 
-        # Runs the CI filter (.github/actions/claude-code) without a network: what it answers
-        # itself arrives, and what it passes on fails.
-        "claude-code/request-filter" = pkgs.runCommandLocal "claude-code-request-filter-check" {
-          passthru.runtimeCheck = true;
-          nativeBuildInputs = [
-            pkgs.curl
-            (import ./_ci.nix {
-              inherit lib pkgs;
-              claude-code = pkgs.writeShellScriptBin "claude" "env";
-            })
-          ];
-        } (builtins.readFile ../../../tests/claude-code/request-filter.sh);
-
         # A lock update whose Claude Code no longer takes a patch fails here.
         "claude-code/patched-package" =
           let

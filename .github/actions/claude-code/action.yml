@@ -1,6 +1,6 @@
 name: Install Claude Code
 description: >-
-  Install the flake.lock-pinned Claude Code, behind the request filter.
+  Install songbird's Claude Code: its launcher, patched package and request filter, after Nix.
 outputs:
   executable:
     description: Path for claude-code-action's path_to_claude_code_executable.
@@ -8,18 +8,21 @@ outputs:
 runs:
   using: composite
   steps:
-    # Claude Code itself maps a model alias such as `opus` to a model, and
-    # claude-code-action installs the version its own release was cut with, so
-    # the alias stays on an older model until the action moves. Here it follows
-    # `nix flake update llm-agents` instead.
+    # claude-code-action installs the version its own release was cut with. This
+    # one is songbird's, so both move with `nix flake update llm-agents`.
     - name: Build Claude Code
       id: build
       shell: bash
       run: |-
         claude=$(nix build --no-link --print-out-paths \
           --file "$GITHUB_ACTION_PATH/default.nix")
-        "$claude/bin/claude" --version
-        # Runs until the job ends. Claude Code never connects around it, so a
-        # session fails when the filter is gone.
-        "$claude/bin/claude-code-filter"
-        echo "executable=$claude/bin/claude" >>"$GITHUB_OUTPUT"
+        # The launcher names songbird's home and agent directories.
+        sudo ln -sfn "$HOME" /home/vx
+        sudo install -d -o "$USER" /data/agents
+        export XDG_RUNTIME_DIR="/run/user/$UID"
+        echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >>"$GITHUB_ENV"
+        sudo loginctl enable-linger "$USER"
+        systemctl --user link "$claude/claude-code-filter.service"
+        systemctl --user start claude-code-filter.service
+        "$claude/claude" --version
+        echo "executable=$claude/claude" >>"$GITHUB_OUTPUT"

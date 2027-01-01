@@ -1,0 +1,41 @@
+name: Temporary Claude setup test
+on:
+  push:
+    branches: [cc/project-thread-q7j4xi]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Runner facts
+        shell: bash
+        run: |
+          id; ls -la "/run/user/$UID" || true
+          XDG_RUNTIME_DIR=/run/user/$UID systemctl --user is-system-running || true
+          loginctl list-users || true
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          command -v rg gh jq || true
+      - uses: ./.github/actions/install-nix
+        with:
+          github-token: ${{ github.token }}
+      - name: Install Claude Code
+        id: claude
+        uses: ./.github/actions/claude-code
+      - name: Filter log
+        if: always()
+        shell: bash
+        run: |
+          systemctl --user status claude-code-filter --no-pager || true
+          journalctl --user -u claude-code-filter --no-pager | tail -30 || true
+      - name: Requests through the filter
+        shell: bash
+        run: |
+          for u in https://api.anthropic.com/api/event_logging/v2/batch https://api.anthropic.com/api/eval/x https://http-intake.logs.us5.datadoghq.com/api/v2/logs https://api.anthropic.com/v1/messages https://api.github.com/zen; do
+            curl -sS -o /dev/null -w "%{http_code} $u\n" --proxy http://127.0.0.1:18094 --cacert <(cat /home/vx/.local/state/claude-code-filter/root.pem /etc/ssl/certs/ca-certificates.crt) "$u" || true
+          done
+          echo hi | timeout 60 "${{ steps.claude.outputs.executable }}" -p 2>&1 | tail -5 || true
