@@ -1,6 +1,6 @@
 name: Install Claude Code
 description: >-
-  Install songbird's Claude Code: its launcher, patched package and request filter, after Nix.
+  Install songbird's Claude Code: launcher, package and request filter.
 outputs:
   executable:
     description: Path for claude-code-action's path_to_claude_code_executable.
