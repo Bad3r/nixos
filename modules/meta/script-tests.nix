@@ -555,6 +555,24 @@ let
       # Neither the subject nor the suite runs an external.
       extraInputs = _: [ ];
     };
+    heavy-builds = {
+      dir = ../../tests/heavy-builds;
+      subjects = [
+        {
+          src = ../../scripts/lib/heavy-builds.sh;
+          dest = "scripts/lib/heavy-builds.sh";
+        }
+        {
+          src = ../../scripts/heavy-builds.txt;
+          dest = "scripts/heavy-builds.txt";
+        }
+      ];
+      extraInputs = pkgs: [
+        pkgs.gawk
+        pkgs.gnugrep
+        pkgs.jq
+      ];
+    };
     generation-manager = {
       dir = ../../tests/generation-manager;
       subjects = [ ];
