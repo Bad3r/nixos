@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 
 SETTINGS = "# codex-wrapper settings: "
 # Preferences and answers to prompts; in hooks, trust tied to each hook's hash. Tables
-# that set permissions or define servers and
-# plugins stay out: Nix owns them, and a partial entry can stop Codex from starting.
+# that set permissions or define servers and plugins stay out: Nix owns them, and a
+# partial entry can stop Codex from starting.
 TABLES = ("desktop", "hooks", "notice", "tool_suggest", "tui")
 
 
