@@ -4,7 +4,8 @@
   lib,
   pkgs,
   claude-code,
-  port ? 18094,
+  # Not songbird's port, whose own filter would hold it when `act` runs a job there.
+  port ? 18096,
 }:
 let
   name = "claude-code-filter";
@@ -40,7 +41,8 @@ let
     + builtins.readFile ./_ci-filter.sh;
   };
 
-  # Variables of this process alone, so the action and its own requests stay as they are.
+  # Set here and not for the job, so the action's own requests stay as they are. Programs that
+  # Claude Code starts inherit the proxy, which passes every host outside `hosts` on unopened.
   claude = pkgs.writeShellScriptBin "claude" ''
     ${lib.concatMapStringsSep "\n" (
       var: "export ${var}=${lib.escapeShellArg env.vars.${var}}"

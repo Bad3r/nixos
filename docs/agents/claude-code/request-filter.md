@@ -14,7 +14,7 @@ The filter covers a session that ignores them.
 ## What goes through it
 
 The proxy settings reach every session through `settings.json`: the terminal launcher, background agents, and the copy that the desktop app runs.
-The filter decrypts traffic to the hosts in `filterService`, model requests and sign-in tokens included, and writes no request log.
+The filter decrypts traffic to the hosts in `_filter-rules.nix`, model requests and sign-in tokens included, and writes no request log.
 Traffic to any other host passes through still encrypted.
 
 Shell commands, MCP servers from the shared registry, and the two web plugins do not trust the filter's certificate, so they start without the proxy settings.
@@ -25,7 +25,8 @@ Shell commands, registry MCP servers and the web plugins get it back in sessions
 
 ## In CI
 
-[The `claude-code` action](../../../.github/actions/claude-code/action.yml) starts the same filter as a plain process and points only Claude Code at it.
+[The `claude-code` action](../../../.github/actions/claude-code/action.yml) starts the same filter as a plain process and points Claude Code at it.
+Programs that Claude Code starts there inherit the proxy; the action's own requests don't use it.
 CI also filters Datadog's error report hosts, which [songbird blocks for the whole machine](../../networking/blocked-domains.md).
 The job fails if the filter does not start.
 

@@ -5,7 +5,7 @@ export RUNNER_TEMP=$PWD HOME=$PWD
 claude-code-filter
 
 env=$(claude)
-for line in DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 HTTPS_PROXY=http://127.0.0.1:18094 \
+for line in DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 HTTPS_PROXY=http://127.0.0.1:18096 \
 	"NODE_EXTRA_CA_CERTS=$PWD/claude-code-filter/root.pem"; do
 	grep -qxF "$line" <<<"$env" || {
 		echo "FAIL: claude starts without $line" >&2
@@ -17,7 +17,7 @@ done
 answers() {
 	local got
 	got=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 \
-		--proxy http://127.0.0.1:18094 --cacert claude-code-filter/root.pem --data '{}' "$2" || true)
+		--proxy http://127.0.0.1:18096 --cacert claude-code-filter/root.pem --data '{}' "$2" || true)
 	if [ "$got" != "$1" ]; then
 		echo "FAIL: $2 answered $got, expected $1" >&2
 		exit 1
