@@ -174,6 +174,8 @@ in
               # Clones of this repository run its tracked hooks. So does a fork
               # with this repository as a second remote, such as the upstream
               # that gh adds: clone one you don't trust with --no-upstream.
+              # A branch runs its own hooks: check out an outside pull request
+              # with git -c core.hooksPath=/dev/null.
               ++
                 map
                   (url: {
