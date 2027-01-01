@@ -22,7 +22,7 @@ runs:
         export XDG_RUNTIME_DIR="/run/user/$UID"
         echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >>"$GITHUB_ENV"
         sudo loginctl enable-linger "$USER"
-        systemctl --user link "$claude/claude-code-filter.service"
+        systemctl --user link "$(realpath "$claude/claude-code-filter.service")"
         systemctl --user start claude-code-filter.service
         "$claude/claude" --version
         echo "executable=$claude/claude" >>"$GITHUB_OUTPUT"
