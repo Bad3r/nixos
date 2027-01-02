@@ -3,13 +3,8 @@ name: Package Versions
   push:
     branches:
       - main
-    # What sets most versions, and the files of this workflow. A module can
-    # switch to another package, which the list shows after the next run.
     paths:
       - flake.lock
-      - packages/**
-      - .github/package-versions.nix
-      - .github/workflows/package-versions.yml
 # The branch holds one list, so only the newest commit is worth a run.
 concurrency:
   group: package-versions
