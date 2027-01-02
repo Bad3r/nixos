@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full history: the hook scans commits, not the worktree.
+          # Full history: the hook scans commits, and refuses a shallow clone.
           fetch-depth: 0
           persist-credentials: false
       - name: Install Nix
@@ -68,7 +68,18 @@ jobs:
             "path:.#checks.x86_64-linux.hook-gitleaks-guards"
       - name: Scan for credentials
         if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
-        run: nix run --accept-flake-config "path:.#hook-gitleaks"
+        # On a pull request HEAD is the merge commit, so only the commits that
+        # main lacks are read. Not HEAD^1: the base can be another branch, and
+        # changing it to main starts no new run. Other events scan the full history,
+        # and so does a pull request that can change the verdict on old commits.
+        run: |
+          args=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            git diff --quiet origin/main...HEAD -- .gitleaks flake.lock \
+              modules/meta/hooks/_gitleaks.sh modules/meta/hooks/gitleaks.nix; then
+            args=(--range origin/main HEAD)
+          fi
+          nix run --accept-flake-config "path:.#hook-gitleaks" -- "${args[@]}"
       # After the scan, so that a slow formatter build cannot use up its time.
       # nix fmt resolves .#formatter through the git fetcher, which would
       # pull the private secrets submodule; run the formatter from the

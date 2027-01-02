@@ -1,7 +1,7 @@
 # The refusal branches in hook-gitleaks are reachable from no other check:
 # pre-commit.check.enable = false keeps the hook out of `checks`, and
-# check.yml's format-and-gitleaks exercises exactly one path, a full clone with
-# secrets/ absent and no ignore file. Since that job made this hook the only
+# check.yml's format-and-gitleaks exercises only a full clone with secrets/
+# absent and no ignore file, read whole or through --range. Since that job made this hook the only
 # credential gate on the merge path, a branch that stops refusing produces a
 # green check rather than an eval error, which is the failure every guard here
 # was added to prevent.

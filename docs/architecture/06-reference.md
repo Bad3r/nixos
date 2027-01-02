@@ -36,7 +36,9 @@ Submodule push scans inspect unique changed file contents across those commits w
 Manual and push scans skip binary content in `secrets`, detected by a NUL byte in the first 8,000 bytes.
 The full-history audit also disables Git's text conversion and forced text diffs so binary patches are excluded.
 
-The full sweep runs without `--changed` or push variables, as invoked by `.github/workflows/check.yml` and this command:
+On a pull request, `.github/workflows/check.yml` passes `--range origin/main HEAD`, which scans only the commits that `main` lacks.
+A pull request that changes `.gitleaks/`, `flake.lock` or the hook gets the full sweep, since it can change the verdict on old commits.
+The full sweep runs without arguments or push variables, as on each push to `main` and with this command:
 
 ```bash
 nix run .#hook-gitleaks
@@ -54,7 +56,7 @@ review and cannot be turned off.
 | ------------------------------------------------------------ | ---------------------------------------------------------------- |
 | `nix run .#treefmt -- .`                                     | Format all Nix files                                             |
 | `nix develop -c prek run --all-files --hook-stage manual`    | Run git hooks (treefmt, deadnix, statix, typos, rumdl, gitleaks) |
-| `nix run .#hook-gitleaks`                                    | Sweep the full history for credentials, the scan CI runs         |
+| `nix run .#hook-gitleaks`                                    | Sweep the full history for credentials, as CI does on `main`     |
 | `nix flake check --accept-flake-config`                      | Full flake validation (with builds/checks)                       |
 | `nix flake check --accept-flake-config --no-build --offline` | Fast offline evaluation-only check                               |
 
