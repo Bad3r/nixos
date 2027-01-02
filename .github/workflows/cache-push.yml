@@ -24,6 +24,7 @@ permissions:
   contents: read
 jobs:
   build-and-push:
+    name: build-and-push
     runs-on: ubuntu-latest
     # cancel-in-progress: false removes the eviction a later push used to
     # perform, so a stalled build (substituter hang, runner disk exhaustion)

@@ -38,6 +38,7 @@ jobs:
   # Formatting shares the job, so that one runner installs Nix for both. A
   # failed step does not hide the result of the next one.
   format-and-gitleaks:
+    name: format-and-gitleaks
     runs-on: ubuntu-latest
     # Installs Nix and builds the hook from the branch's flake. During a cache
     # outage Nix compiles the tools, which would otherwise hold a runner, and
@@ -112,6 +113,7 @@ jobs:
           nix develop --accept-flake-config "path:." -c \
             zizmor --no-progress --strict-collection --format github .
   flake-lock-health:
+    name: flake-lock-health
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -233,6 +235,7 @@ jobs:
           nix build --accept-flake-config --no-link --keep-going \
             --print-build-logs "${installables[@]}"
   module-validation:
+    name: module-validation
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # No Nix here: every step is plain grep/awk/find over the checkout.

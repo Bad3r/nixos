@@ -22,8 +22,10 @@ concurrency:
   group: >-
     gemini-pr-review-${{ (github.event_name == 'issue_comment' && github.event.issue.pull_request && startsWith(github.event.comment.body, '@gemini-cli /review') && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)) && format('pr-{0}', github.event.pull_request.number || github.event.issue.number) || format('inert-{0}', github.run_id) }}
   cancel-in-progress: true
+permissions: {}
 jobs:
   gemini-pr-review:
+    name: gemini-pr-review
     # Let a trusted maintainer request a review with "@gemini-cli /review" on any PR.
     if: >-
       (
@@ -37,7 +39,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: write # Submits the review.
     # run-gemini-cli hard-codes `gemini --yolo --prompt ...` with no flag passthrough,
     # so trust the runner workspace via the documented headless env var, not --skip-trust.
     # Job-level so it reaches the CLI inside the action's own composite step.
