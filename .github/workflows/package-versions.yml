@@ -3,8 +3,8 @@ name: Package Versions
   push:
     branches:
       - main
-    # What sets a version, and the files of this workflow. Modules only choose
-    # packages, so their changes wait for the next run.
+    # What sets most versions, and the files of this workflow. A module can
+    # switch to another package, which the list shows after the next run.
     paths:
       - flake.lock
       - packages/**
