@@ -84,7 +84,7 @@ stdenv.mkDerivation (finalAttrs: {
     rm -r camoucat/fonts/{M,MW,W}
 
     # Playwright 1.65 and 1.66 send downloadOptions.legacyInterceptor, which this
-    # Juggler rejects (daijro/camoucat#1103). The patch ports Playwright's
+    # Juggler accepts but ignores (daijro/camoucat#1171). The patch ports Playwright's
     # Juggler download manager, so false takes the Downloads API path and true
     # the old interceptor. Older Playwright omits the field and also takes the
     # Downloads API path. Rebase the patch when upstream changes these files, and
