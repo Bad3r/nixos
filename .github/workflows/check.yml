@@ -96,7 +96,7 @@ jobs:
       - name: Run the other hooks on every file
         if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
         env:
-          SKIP: flake-checker,gitleaks,treefmt,zizmor
+          SKIP: flake-checker,gitleaks,treefmt,zizmor-offline
         run: |
           .github/scripts/build-tool.sh \
             "path:.#devShells.x86_64-linux.default" > /dev/null

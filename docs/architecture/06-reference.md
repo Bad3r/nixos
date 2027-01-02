@@ -53,9 +53,10 @@ review and cannot be turned off.
 ### Workflow Security
 
 The `zizmor` hook audits every workflow and composite action under `.github/` when a commit changes one of them or `.github/zizmor.yml`.
-It runs online, which also checks the pinned actions for known vulnerabilities and for commits that exist only in a fork.
+At commit time it runs online, which also checks the pinned actions for known vulnerabilities and for commits that exist only in a fork.
 The hook takes the token from `GH_TOKEN`, `GITHUB_TOKEN`, `ZIZMOR_GITHUB_TOKEN`, or `gh auth token`.
 It fails without a token or without access to GitHub.
+The manual run, which `build.sh` uses, runs `zizmor-offline` instead, so a deploy needs neither.
 `.github/workflows/check.yml` runs the same audits.
 This command reproduces the CI run:
 
@@ -69,13 +70,13 @@ That file also holds the audits that do not fit this repository.
 
 ### Individual Commands
 
-| Command                                                      | Purpose                                                                  |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| `nix run .#treefmt -- .`                                     | Format all Nix files                                                     |
-| `nix develop -c prek run --all-files --hook-stage manual`    | Run git hooks (treefmt, deadnix, statix, typos, rumdl, gitleaks, zizmor) |
-| `nix run .#hook-gitleaks`                                    | Sweep the full history for credentials, as CI does on `main`             |
-| `nix flake check --accept-flake-config`                      | Full flake validation (with builds/checks)                               |
-| `nix flake check --accept-flake-config --no-build --offline` | Fast offline evaluation-only check                                       |
+| Command                                                      | Purpose                                                                          |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `nix run .#treefmt -- .`                                     | Format all Nix files                                                             |
+| `nix develop -c prek run --all-files --hook-stage manual`    | Run git hooks (treefmt, deadnix, statix, typos, rumdl, gitleaks, zizmor-offline) |
+| `nix run .#hook-gitleaks`                                    | Sweep the full history for credentials, as CI does on `main`                     |
+| `nix flake check --accept-flake-config`                      | Full flake validation (with builds/checks)                                       |
+| `nix flake check --accept-flake-config --no-build --offline` | Fast offline evaluation-only check                                               |
 
 ### Build Commands
 
