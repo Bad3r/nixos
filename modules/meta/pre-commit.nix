@@ -59,6 +59,8 @@ _: {
               args = [
                 "--offline"
                 "--no-progress"
+                # Without it, a file that zizmor cannot parse is skipped.
+                "--strict-collection"
                 "."
               ];
               # The built-in filter omits composite actions and the config.

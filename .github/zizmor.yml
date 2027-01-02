@@ -1,4 +1,12 @@
 rules:
+  # Each job behind these `issue_comment` triggers requires a trusted author.
+  # The line numbers keep a trigger that is added later visible: an inline
+  # ignore would cover the whole `on:` block.
+  dangerous-triggers:
+    ignore:
+      - claude-mention-assistant.yml:3
+      - gemini-pr-review.yml:3
+      - ocr-review.yml:8
   # The audit asks for `uses: $/...`, which actionlint 1.7.12 rejects as an
   # action without a ref. The comment-triggered workflows also check out the
   # default branch on purpose, and `./` names the actions of that checkout.

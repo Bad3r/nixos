@@ -5,8 +5,7 @@ name: OCR Delegated Review
 on:
   pull_request:
     types: [opened, ready_for_review, reopened]
-  # The job requires a trusted author and refuses a head from a fork.
-  issue_comment: # zizmor: ignore[dangerous-triggers]
+  issue_comment:
     types: [created]
 # Every comment on a pull request starts a run, so a comment that requests no
 # review gets a group of its own instead of cancelling a running review.

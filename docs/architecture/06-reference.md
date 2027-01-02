@@ -58,11 +58,12 @@ It runs offline.
 This command reproduces the CI run:
 
 ```bash
-GH_TOKEN=$(gh auth token) nix develop -c zizmor .
+GH_TOKEN=$(gh auth token) nix develop -c zizmor --strict-collection .
 ```
 
-Suppress a single finding with a `# zizmor: ignore[<audit>]` comment on its line, and give the reason in a comment above it.
-`.github/zizmor.yml` holds the audits that do not fit this repository.
+Suppress a finding with a `# zizmor: ignore[<audit>]` comment on its line, and give the reason in a comment above it.
+For `dangerous-triggers`, add a `<file>:<line>` rule to `.github/zizmor.yml` instead, because an inline comment covers every trigger of the workflow.
+That file also holds the audits that do not fit this repository.
 
 ### Individual Commands
 

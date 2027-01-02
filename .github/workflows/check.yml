@@ -110,7 +110,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           nix develop --accept-flake-config "path:." -c \
-            zizmor --no-progress --format github .
+            zizmor --no-progress --strict-collection --format github .
   flake-lock-health:
     runs-on: ubuntu-latest
     timeout-minutes: 10
