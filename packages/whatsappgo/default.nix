@@ -53,7 +53,6 @@ let
     inherit (pin) vendorHash;
     patches = [
       ./daemon.patch
-      ./reconnect.patch
       ./transfers.patch
     ];
     env.CGO_ENABLED = "0";

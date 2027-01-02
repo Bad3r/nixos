@@ -1,40 +1,9 @@
---- a/desktop/src/rpcclient.cpp
-+++ b/desktop/src/rpcclient.cpp
-@@ -95,5 +95,5 @@
-         QFile output(QDir(directory).filePath(candidate));
-         if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly,
--                         QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
-+                         QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup)) {
-             const QFileInfo existing(output.fileName());
-             if (existing.exists() || existing.isSymLink())
-@@ -447,4 +447,6 @@
- QString RpcClient::socketPathForProfile(const QString &profile)
- {
-+    if (qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED") && profile == QStringLiteral("default"))
-+        return QStringLiteral("/run/whatsappgo/whatsappd.sock");
- #ifdef Q_OS_WIN
-     // Windows has no filesystem socket here: QLocalSocket is a named pipe, and
-@@ -521,4 +523,6 @@
- void RpcClient::startBackendForProfile(const QString &profile)
- {
-+    if (qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED"))
-+        return;
-     // A removed account must never get its daemon back. Its monitor and socket
-     // both keep reporting the missing server for a moment after removal, and
-@@ -4503,5 +4507,7 @@
-         if (name.isEmpty())
-             name = QFileInfo(path).fileName();
--        const auto directory = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-+        const auto directory = qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED")
-+            ? QStringLiteral("/var/lib/whatsappgo-transfer")
-+            : QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-         // Disk copying must not block scrolling or typing, even for a large
-         // document. The watcher delivers completion safely on our UI thread.
 --- a/desktop/src/main.cpp
 +++ b/desktop/src/main.cpp
-@@ -933,4 +933,13 @@
- 
-     RpcClient backend(initialProfile, parser.value(chatOption));
+@@ -1561,6 +1561,15 @@ int main(int argc, char *argv[])
+     const auto startChat = parser.value(chatOption);
+ #endif
+     RpcClient backend(initialProfile, startChat);
 +    // A one-way pipe keeps the session bus outside the sandbox.
 +    if (qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED")) {
 +        QObject::connect(&backend, &RpcClient::notificationRequested, &app,
@@ -46,3 +15,44 @@
 +    }
      // Destroyed immediately after the engine, which is the only moment the rows
      // the chat list leaves behind can be got rid of safely.
+     //
+--- a/desktop/src/rpcclient.cpp
++++ b/desktop/src/rpcclient.cpp
+@@ -108,7 +108,7 @@ DocumentSaveResult saveDocumentCopy(const QString &sourcePath, QString name, con
+         const auto candidate = n == 0 ? name : stem + QStringLiteral(" (%1)").arg(n) + extension;
+         QFile output(QDir(directory).filePath(candidate));
+         if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly,
+-                         QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
++                         QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup)) {
+             const QFileInfo existing(output.fileName());
+             if (existing.exists() || existing.isSymLink())
+                 continue;
+@@ -514,6 +514,8 @@ RpcClient::~RpcClient()
+ 
+ QString RpcClient::socketPathForProfile(const QString &profile)
+ {
++    if (qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED") && profile == QStringLiteral("default"))
++        return QStringLiteral("/run/whatsappgo/whatsappd.sock");
+ #ifdef Q_OS_WIN
+     // Windows has no filesystem socket here: QLocalSocket is a named pipe, and
+     // QLocalServer builds \\.\pipe\<name> from the bare name below. The
+@@ -588,6 +590,8 @@ void RpcClient::leaveRetiredProfile()
+ 
+ void RpcClient::startBackendForProfile(const QString &profile)
+ {
++    if (qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED"))
++        return;
+     // A removed account must never get its daemon back. Its monitor and socket
+     // both keep reporting the missing server for a moment after removal, and
+     // answering them would recreate the data that was just deleted.
+@@ -4797,7 +4801,9 @@ void RpcClient::downloadAttachment(const QVariantMap &requested, const QString &
+         auto name = message.value(QStringLiteral("media_name")).toString();
+         if (name.isEmpty())
+             name = QFileInfo(path).fileName();
+-        const auto directory = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
++        const auto directory = qEnvironmentVariableIsSet("WHATSAPPGO_MANAGED")
++            ? QStringLiteral("/var/lib/whatsappgo-transfer")
++            : QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+         // Disk copying must not block scrolling or typing, even for a large
+         // document. The watcher delivers completion safely on our UI thread.
+         auto promise = std::make_shared<QPromise<DocumentSaveResult>>();
