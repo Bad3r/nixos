@@ -33,7 +33,7 @@ The rebuilt user environment also installs the same script as `prune-stale-workt
 - `--apply`: perform safe deletions. Default is dry-run.
 - `--force`: additionally prune candidates whose commits are not known to be on
   the remote, or with a dirty worktree. Implies `--apply`. Never used by the timer.
-- `--merged-after-days N`: also prune [merged branches that were never pushed](#merged-branches). Off by default; the timer passes 7.
+- `--merged-after-days N`: also prune [merged branches that were never pushed and merged worktrees with a detached HEAD](#merged-branches). Off by default; the timer passes 7.
 - `--root DIR` (repeatable): worktree roots to scan. Default `$HOME/trees`.
 - `--repo DIR` (repeatable): repositories to scan even without a worktree
   under the roots. Missing paths are reported and skipped.
@@ -51,7 +51,7 @@ only surface in the journal, not as a failed unit.
 ## Safety Model
 
 - Candidates are branches whose configured upstream is `[gone]` after a
-  successful `git fetch --all --prune`, and missing worktrees with a detached HEAD.
+  successful `git fetch --all --prune`, missing worktrees with a detached HEAD, and [merged branches and worktrees](#merged-branches).
   A failed fetch skips the whole repository for that run.
 - `main`, `master`, the repository default branch, and the branch checked out
   in the primary worktree are never touched.
@@ -68,8 +68,9 @@ only surface in the journal, not as a failed unit.
   Run `git worktree repair` in the moved directory.
 - A missing worktree with a detached HEAD is unregistered too, reported as `branch=(detached)`, or `null` in JSON.
   It is skipped as `reason=unsaved`, also with `--force`, when it has such state or its HEAD is or was on a commit that no branch, tag, remote or pull request has.
-- A missing worktree with a detached HEAD in an unfinished rebase, merge, cherry-pick, revert or bisect is skipped as `reason=in-use`.
-- Missing worktrees with a detached HEAD are left alone when they are locked, outside the roots or were moved in the same way, and always with `--include`.
+- A worktree with a detached HEAD in an unfinished rebase, merge, cherry-pick, revert or bisect is skipped as `reason=in-use`.
+- Worktrees with a detached HEAD are left alone when they are locked or outside the roots, and always with `--include`.
+  Missing ones are also left alone when they were moved in the same way.
 - A deleted branch tip is first preserved as `refs/prune-backup/<branch>/<epoch>`, unless it is reported as `pushed=merged`.
 - `pushed=verified` means the remote has the branch tip, or had it when it was last fetched.
   That is the case when the last-seen upstream commit or a remote branch contains it, or when it is the head of a pull request on any remote (`refs/pull/<n>/head`, which GitHub keeps after the branch is deleted).
@@ -99,7 +100,7 @@ With `--merged-after-days N`, a branch is also a candidate when it has no upstre
 Other branches without an upstream stay and count as `no-upstream`.
 
 A worktree with a detached HEAD is removed under the same limit when the default branch contains its `HEAD`.
-It is skipped as `reason=dirty` with local changes and as `reason=unsaved` when its `HEAD` was on a commit that no branch, tag, remote or pull request has, both also with `--force`.
+It is skipped as `reason=dirty` with local changes other than [`flake.lock` drift](#flakelock-exception) and as `reason=unsaved` when its `HEAD` was on a commit that no branch, tag, remote or pull request has, both also with `--force`.
 
 ## flake.lock Exception
 

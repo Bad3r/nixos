@@ -1179,9 +1179,10 @@ test_branches_that_did_not_land_are_kept() {
 test_merged_detached_worktrees() {
 	local out name future
 	make_fixture detachedmerged
-	for name in merged dirty abandoned unmerged active locked; do
+	for name in merged drifted dirty abandoned unmerged active locked; do
 		git -C "${repo}" worktree add -q --detach "${root}/proj/${name}"
 	done
+	printf '%s\n' '{"nodes":{"drift":true}}' >"${root}/proj/drifted/flake.lock"
 	printf '%s\n' wip >"${root}/proj/dirty/wip.txt"
 	git -C "${root}/proj/abandoned" commit -q --allow-empty -m "only copy"
 	git -C "${root}/proj/abandoned" checkout -q --detach main
@@ -1198,15 +1199,18 @@ test_merged_detached_worktrees() {
 	assert_contains "${out}" "summary .*removed=0 .*blocked=0" "detached, too new"
 	run_sut_merged "${out}"
 	assert_contains "${out}" "branch=\(detached\) .*worktree=${root}/proj/merged state=would-remove pushed=merged" "detached, dry run"
+	assert_contains "${out}" "worktree=${root}/proj/drifted state=would-remove pushed=merged flake-lock-drift=present" "detached, dry run"
 	assert_dir_exists "${root}/proj/merged" "detached, dry run"
 
 	run_sut_merged "${out}" --force
 	assert_contains "${out}" "worktree=${root}/proj/merged state=removed pushed=merged" "detached"
+	assert_contains "${out}" "worktree=${root}/proj/drifted state=removed pushed=merged flake-lock-drift=discarded" "detached"
 	assert_contains "${out}" "worktree=${root}/proj/dirty state=skipped reason=dirty" "detached"
 	assert_contains "${out}" "worktree=${root}/proj/abandoned state=skipped reason=unsaved" "detached"
 	assert_contains "${out}" "keeping worktree ${root}/proj/abandoned: .* only copy" "detached"
-	assert_contains "${out}" "summary .*removed=1 .*blocked=2" "detached"
+	assert_contains "${out}" "summary .*removed=2 .*blocked=2" "detached"
 	assert_dir_absent "${root}/proj/merged" "detached"
+	assert_dir_absent "${root}/proj/drifted" "detached"
 	for name in dirty abandoned unmerged active locked; do
 		assert_dir_exists "${root}/proj/${name}" "detached"
 	done

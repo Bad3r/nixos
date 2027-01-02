@@ -978,7 +978,7 @@ is_landed_detached() {
 # A worktree with a detached HEAD belongs to no branch, so the branches never
 # lead to it.
 process_detached() {
-	local repo path registered admin_dir operation reason commits commit history kind landed status_class
+	local repo path registered admin_dir operation reason commits commit history kind landed drift status_class
 	local -a pushed
 	repo="$1"
 	# --include asks for branches.
@@ -998,6 +998,7 @@ process_detached() {
 			landed=""
 		fi
 		reason=""
+		drift=""
 		# An unfinished operation also detaches HEAD, and its state is only there.
 		for operation in rebase-merge rebase-apply BISECT_START sequencer {MERGE,CHERRY_PICK,REVERT}_HEAD; do
 			[[ ! -e ${admin_dir}${operation} ]] || reason=in-use
@@ -1006,7 +1007,10 @@ process_detached() {
 		history=""
 		if [[ -n ${landed} ]]; then
 			classify_worktree_status "${path}"
-			[[ ${status_class} == clean ]] || reason="${reason:-dirty}"
+			case "${status_class}" in
+			flake-lock-only) drift=present ;;
+			dirty) reason="${reason:-dirty}" ;;
+			esac
 		elif ! history="$(missing_worktree_history "${repo}" "${registered}")"; then
 			history+="${history:+$'\n'}unreadable history"
 		fi
@@ -1029,18 +1033,21 @@ process_detached() {
 			reason="${reason:-unsaved}"
 		fi
 		if [[ -n ${reason} ]]; then
-			record_branch "${repo}" "(detached)" "${path}" skipped "${reason}" "${landed}" ""
+			record_branch "${repo}" "(detached)" "${path}" skipped "${reason}" "${landed}" "${drift}"
 			count_blocked=$((count_blocked + 1))
 		elif [[ ${mode} == dry-run ]]; then
-			record_branch "${repo}" "(detached)" "${path}" would-remove "" "${landed}" ""
+			record_branch "${repo}" "(detached)" "${path}" would-remove "" "${landed}" "${drift}"
 			count_would_remove=$((count_would_remove + 1))
+		elif [[ -n ${drift} ]] && ! discard_flake_lock_drift "${path}"; then
+			record_branch "${repo}" "(detached)" "${path}" skipped flake-lock-restore-failed "${landed}" "${drift}"
+			count_blocked=$((count_blocked + 1))
 		elif [[ -n ${landed} ]] && ! remove_worktree_via_helper "${repo}" "${path}"; then
 			error_msg "helper refused ${path}: ${helper_output}"
-			record_branch "${repo}" "(detached)" "${path}" skipped helper-refused "${landed}" ""
+			record_branch "${repo}" "(detached)" "${path}" skipped helper-refused "${landed}" "${drift:+discarded}"
 			count_blocked=$((count_blocked + 1))
 		elif [[ -n ${landed} ]] || git -C "${repo}" worktree remove "${registered}"; then
 			remove_empty_container "${path}"
-			record_branch "${repo}" "(detached)" "${path}" removed "" "${landed}" ""
+			record_branch "${repo}" "(detached)" "${path}" removed "" "${landed}" "${drift:+discarded}"
 			count_removed=$((count_removed + 1))
 		else
 			record_branch "${repo}" "(detached)" "${path}" skipped worktree-remove-failed "" ""
