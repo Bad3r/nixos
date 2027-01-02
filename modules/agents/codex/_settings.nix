@@ -82,7 +82,7 @@ let
 
     # Core settings
     inherit (osConfig.programs.codex.extended) model;
-    review_model = "gpt-6.3-sol";
+    review_model = "gpt-6.3-astra";
     approval_policy = "on-request";
     approvals_reviewer = "auto_review";
     default_permissions = "workspace";
