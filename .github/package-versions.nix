@@ -1,8 +1,8 @@
 # The version of every package in the hosts' programs.<name>.extended rows,
-# system packages and home packages, keyed by the package's own name. <name> is
-# a second key only when nixpkgs gives it to the same package: programs.rip
-# installs trash-cli, for example. A reader closes issues on these versions, so
-# anything ambiguous is left out.
+# system packages, home packages and fonts, and of their kernels. The key is the
+# package's own name. <name> is a second key only when nixpkgs gives it to the
+# same package: programs.rip installs trash-cli, for example. A reader closes
+# issues on these versions, so anything ambiguous is left out.
 configurations:
 let
   inherit (builtins)
@@ -51,7 +51,9 @@ let
         ++ (if name != entry.name && isNixpkgsName then [ (entry // { inherit name; }) ] else [ ]);
     in
     concatMap fromProgram programs
-    ++ map entryOf config.environment.systemPackages
+    ++ map entryOf (
+      config.environment.systemPackages ++ config.fonts.packages ++ [ config.boot.kernelPackages.kernel ]
+    )
     ++ concatMap (user: map entryOf user.home.packages) (attrValues (config.home-manager.users or { }));
   entries = concatMap entriesOf (attrValues configurations);
   isVersioned =

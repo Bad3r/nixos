@@ -1,19 +1,18 @@
 name: Package Versions
 "on":
-  # Without a paths filter, because a reader looks a list up by commit.
   push:
     branches:
       - main
-  # Evaluates only; the publish job runs on pushes alone.
-  pull_request:
+    # What sets a version, and the files of this workflow. Modules only choose
+    # packages, so their changes wait for the next run.
     paths:
+      - flake.lock
+      - packages/**
       - .github/package-versions.nix
-      - .github/scripts/publish-package-versions.sh
       - .github/workflows/package-versions.yml
-# No shared group for pushes: GitHub keeps one waiting run per group, so a
-# burst of pushes would leave commits without a list.
+# The branch holds one list, so only the newest commit is worth a run.
 concurrency:
-  group: package-versions-${{ github.event.pull_request.number || github.run_id }}
+  group: package-versions
   cancel-in-progress: true
 permissions: {}
 defaults:
@@ -59,21 +58,25 @@ jobs:
   # the flake's code or its inputs.
   publish:
     needs: evaluate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # One commit without a parent, because check.yml scans the history of
+      # every branch for credentials.
       - name: Publish the list
         env:
           GH_TOKEN: ${{ github.token }}
           LIST: ${{ needs.evaluate.outputs.list }}
         run: |
-          printf '%s\n' "$LIST" > "$RUNNER_TEMP/list.json"
           gh auth setup-git
-          .github/scripts/publish-package-versions.sh "$RUNNER_TEMP/list.json" \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
+          git init --quiet
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          jq . <<< "$LIST" > versions.json
+          git add versions.json
+          git commit --quiet --message "Package versions of $GITHUB_SHA"
+          git push --quiet --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            HEAD:refs/heads/package-versions
+          echo "published: versions.json for $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
