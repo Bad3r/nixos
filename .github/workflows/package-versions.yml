@@ -1,0 +1,75 @@
+name: Package Versions
+"on":
+  # Without a paths filter, because a reader looks a list up by commit.
+  push:
+    branches:
+      - main
+  # Evaluates only; the publish job runs on pushes alone.
+  pull_request:
+    paths:
+      - .github/package-versions.nix
+      - .github/scripts/publish-package-versions.sh
+      - .github/workflows/package-versions.yml
+# No shared group for pushes: GitHub keeps one waiting run per group, so a
+# burst of pushes would leave commits without a list.
+concurrency:
+  group: package-versions-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+permissions: {}
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Nix
+        uses: ./.github/actions/install-nix
+        with:
+          github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: List the package versions
+        id: list
+        # "path:." avoids fetching the private secrets submodule.
+        run: |
+          nix eval --accept-flake-config --no-eval-cache --json \
+            "path:.#nixosConfigurations" \
+            --apply "$(<.github/package-versions.nix)" \
+            > "$RUNNER_TEMP/versions.json"
+          jq -r --arg commit "$GITHUB_SHA" '
+            "commit: \($commit)",
+            "packages: \(.packages | length)",
+            "without a version: \(.withoutVersion)",
+            "left out for conflicting versions: \(.conflicting | join(" "))"
+          ' "$RUNNER_TEMP/versions.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          list=$(jq -ce --arg commit "$GITHUB_SHA" '
+            select(.packages | length > 0)
+            | { schema_version: 1, commit: $commit, packages }
+          ' "$RUNNER_TEMP/versions.json")
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+  # Apart from the evaluation, so that the token that can write never meets
+  # the flake's code or its inputs.
+  publish:
+    needs: evaluate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIST: ${{ needs.evaluate.outputs.list }}
+        run: |
+          printf '%s\n' "$LIST" > "$RUNNER_TEMP/list.json"
+          gh auth setup-git
+          .github/scripts/publish-package-versions.sh "$RUNNER_TEMP/list.json" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
