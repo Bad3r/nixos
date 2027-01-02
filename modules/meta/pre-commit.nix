@@ -54,10 +54,9 @@ _: {
 
             zizmor = {
               enable = true;
-              # Offline, so that a commit needs no network or token. check.yml
-              # runs the online audits.
+              # Online, so a commit that triggers it needs the network and a token.
+              entry = "${config.packages.hook-zizmor}/bin/hook-zizmor";
               args = [
-                "--offline"
                 "--no-progress"
                 # Without it, a file that zizmor cannot parse is skipped.
                 "--strict-collection"

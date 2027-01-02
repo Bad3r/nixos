@@ -102,8 +102,8 @@ jobs:
             "path:.#devShells.x86_64-linux.default" > /dev/null
           nix develop --accept-flake-config "path:." -c \
             prek run --all-files --hook-stage manual --show-diff-on-failure
-      # The hook runs offline. The token adds the audits that ask GitHub about
-      # the pinned actions, such as known-vulnerable-actions and impostor-commit.
+      # The token enables the audits that ask GitHub about the pinned actions,
+      # such as known-vulnerable-actions and impostor-commit.
       - name: Audit workflows and actions
         if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
         env:

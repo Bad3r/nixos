@@ -53,8 +53,10 @@ review and cannot be turned off.
 ### Workflow Security
 
 The `zizmor` hook audits every workflow and composite action under `.github/` when a commit changes one of them or `.github/zizmor.yml`.
-It runs offline.
-`.github/workflows/check.yml` runs the same audits online, which also checks the pinned actions for known vulnerabilities and for commits that exist only in a fork.
+It runs online, which also checks the pinned actions for known vulnerabilities and for commits that exist only in a fork.
+The hook takes the token from `GH_TOKEN`, `GITHUB_TOKEN`, `ZIZMOR_GITHUB_TOKEN`, or `gh auth token`.
+It fails without a token or without access to GitHub.
+`.github/workflows/check.yml` runs the same audits.
 This command reproduces the CI run:
 
 ```bash
