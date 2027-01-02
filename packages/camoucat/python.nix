@@ -1,10 +1,8 @@
-# camoucat, the launcher paired with the browser build, on the camoucore it pins, with fpgen and its pinned model, never downloading.
+# camoucat, the launcher paired with the browser build, on the camoucore, browserforge and myuri it pins.
 {
   lib,
   buildPythonPackage,
   fetchPypi,
-  fetchurl,
-  unzip,
   hatchling,
   jq,
   poetry-core,
@@ -13,13 +11,9 @@
   camoucat,
   pin,
   python,
-  click,
-  httpx,
-  indexed-zstd,
   inquirer,
   language-tags,
   numpy,
-  orjson,
   platformdirs,
   playwright,
   pysocks,
@@ -30,52 +24,27 @@
   screeninfo,
   typing-extensions,
   ua-parser,
-  zstandard,
 }:
 
 let
-  model = fetchurl {
-    url = pin.modelUrl;
-    hash = pin.modelHash;
-  };
-
-  fpgen = buildPythonPackage {
-    pname = "fpgen";
-    version = pin.fpgenVersion;
+  browserforge = buildPythonPackage {
+    pname = "browserforge";
+    version = pin.browserforgeVersion;
     pyproject = true;
 
     src = fetchPypi {
-      pname = "fpgen";
-      version = pin.fpgenVersion;
-      hash = pin.fpgenHash;
+      pname = "browserforge";
+      version = pin.browserforgeVersion;
+      hash = pin.browserforgeHash;
     };
 
-    build-system = [ poetry-core ];
-    nativeBuildInputs = [ unzip ];
-    dependencies = [
-      click
-      httpx
-      indexed-zstd
-      numpy
-      orjson
-      zstandard
-    ];
+    build-system = [ hatchling ];
 
-    # The model is the store's: fpgen never refreshes it on import.
-    postPatch = ''
-      substituteInPlace fpgen/pkgman.py \
-        --replace-fail "files_are_recent(FILE_PAIRS.values())" "True"
-    '';
-
-    postInstall = ''
-      unzip -q ${model} -d $out/${python.sitePackages}/fpgen/data
-    '';
-
-    pythonImportsCheck = [ "fpgen" ];
+    pythonImportsCheck = [ "browserforge" ];
 
     meta = {
-      description = "Browser fingerprint generator from a Bayesian network of real traffic";
-      homepage = "https://github.com/scrapfly/fingerprint-generator";
+      description = "Browser fingerprint and header generator with its model bundled";
+      homepage = "https://github.com/daijro/browserforge";
       license = lib.licenses.asl20;
     };
   };
@@ -147,7 +116,7 @@ let
     pythonRelaxDeps = [ "playwright" ];
 
     dependencies = [
-      fpgen
+      browserforge
       inquirer
       language-tags
       myuri
@@ -164,13 +133,8 @@ let
       ua-parser
     ];
 
-    # The model is the store's and read-only: check it against the pin, never fetch or re-date it.
-    # Anti-bot telemetry, on upstream, posts to api.camoufox.com from every launch; it is off.
+    # Anti-bot telemetry, on upstream, posts to api.camoubrowser.com from every launch; it is off.
     postPatch = ''
-      substituteInPlace core/src/fpgen_model.py \
-        --replace-fail "            _stamp(data_dir)" "            pass" \
-        --replace-fail "    print(f\"Downloading fpgen model {PIN['tag']}: {PIN['url']}\", file=sys.stderr)" \
-                       "    raise FpgenModelError(f\"fpgen's model in {data_dir} is not the pinned {PIN['tag']}\")"
       for defaults in */src/*.defaults.json; do
         jq -e '.telemetry.default == true' "$defaults" >/dev/null
         jq --indent 1 '.telemetry.default = false' "$defaults" >"$defaults.new"
@@ -180,17 +144,16 @@ let
 
     pythonImportsCheck = [
       "camoucore.camoucat.utils"
-      "camoucore.fpgen_model"
+      "camoucore.browserforge_model"
     ];
 
-    # The launcher's model pin and the one fpgen carries must agree, or the
-    # first fingerprint fails at run time.
+    # Drawing an identity loads browserforge's bundled model.
     postInstallCheck = ''
       ${python.interpreter} -c '
       from camoucore.camoucat.defaults import DEFAULTS_FILE
-      from camoucore.fpgen_model import is_pinned
+      from camoucore.camoucat.fingerprints import generate_fingerprint
       import json
-      assert is_pinned()
+      assert "Linux" in generate_fingerprint(os="linux")["navigator"]["userAgent"]
       assert json.loads(DEFAULTS_FILE.read_text())["telemetry"]["default"] is False
       '
     '';
@@ -229,10 +192,9 @@ buildPythonPackage {
 
   passthru = {
     inherit
+      browserforge
       camoucore
       cursory
-      fpgen
-      model
       myuri
       ;
   };

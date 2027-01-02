@@ -25,7 +25,6 @@ FILES = [
     "scripts/updater_bootstrap.py",
 ]
 DIGEST = "ab" * 32
-MODEL_URL = "https://github.com/scrapfly/fingerprint-generator/releases/download/m/x.zip"
 PINNED = {
     "version": "158.0.1-beta.41",
     "srcHash": "sha256-old",
@@ -37,10 +36,8 @@ PINNED = {
     "myuriHash": "sha256-old",
     "cursoryVersion": "2.0.0",
     "cursoryHash": "sha256-old",
-    "fpgenVersion": "1.3.0",
-    "fpgenHash": "sha256-old",
-    "modelUrl": MODEL_URL,
-    "modelHash": "sha256-old",
+    "browserforgeVersion": "2.0.0",
+    "browserforgeHash": "sha256-old",
 }
 
 
@@ -110,13 +107,6 @@ class UpdateTest(unittest.TestCase):
             )
             for v, (browser, _) in launchers.items()
         }
-        tarballs |= {
-            f"https://pypi.invalid/camoucore/{core}": tarball(
-                f"camoucore-{core}/core/src/fpgen-model.json",
-                {"url": MODEL_URL, "sha256": DIGEST},
-            )
-            for _, core in launchers.values()
-        }
 
         def fetch_json(url: str) -> Any:  # noqa: ANN401
             if url.startswith("https://api.github.com/"):
@@ -131,12 +121,12 @@ class UpdateTest(unittest.TestCase):
                 return {"info": {"requires_dist": [f"camoucore (=={core})"]}}
             if name == "camoucore":
                 return {
-                    "info": {"requires_dist": ["requests", "myuri==5.1.1"]},
+                    "info": {"requires_dist": ["requests", "browserforge==2.0.1", "myuri==5.1.1"]},
                     "urls": [sdist_entry(name, version)],
                 }
-            if name == "myuri":
+            if name in {"browserforge", "myuri"}:
                 return {"urls": [sdist_entry(name, version)]}
-            if name in {"cursory", "fpgen"}:
+            if name == "cursory":
                 return {
                     "releases": {
                         v: [sdist_entry(name, v)] for v in ("1.4.0", "2.1.0", "3.0.0", "2.2.0rc1")
@@ -200,7 +190,7 @@ class UpdateTest(unittest.TestCase):
             (pins["version"], pins["srcHash"], pins["libraryVersion"], pins["coreVersion"]),
             ("158.0.1-beta.41", "sha256-old", "0.5.11", "0.8.1"),
         )
-        self.assertEqual(self.downloads, ["camoucat/0.5.11", "camoucat/0.5.10", "camoucore/0.8.1"])
+        self.assertEqual(self.downloads, ["camoucat/0.5.11", "camoucat/0.5.10"])
 
     def test_paired_launcher_moves_every_pin(self) -> None:
         """The newest camoucat naming the browser is taken with the camoucore it pins."""
@@ -217,11 +207,11 @@ class UpdateTest(unittest.TestCase):
                 pins["coreVersion"],
                 pins["myuriVersion"],
                 pins["cursoryVersion"],
-                pins["fpgenVersion"],
+                pins["browserforgeVersion"],
             ),
-            ("159.0-beta.1", "0.6.0", "0.9.0", "5.1.1", "2.1.0", "1.4.0"),
+            ("159.0-beta.1", "0.6.0", "0.9.0", "5.1.1", "2.1.0", "2.0.1"),
         )
-        self.assertEqual(self.downloads, ["camoucat/0.6.0", "camoucore/0.9.0"])
+        self.assertEqual(self.downloads, ["camoucat/0.6.0"])
 
     def test_launcher_release_for_the_same_browser_moves_the_launcher_pins(self) -> None:
         """A camoucat release for the pinned browser moves camoucat and camoucore."""
@@ -235,7 +225,7 @@ class UpdateTest(unittest.TestCase):
             (pins["version"], pins["libraryVersion"], pins["coreVersion"]),
             ("158.0.1-beta.41", "0.5.10", "0.8.1"),
         )
-        self.assertEqual(self.downloads, ["camoucat/0.5.10", "camoucore/0.8.1"])
+        self.assertEqual(self.downloads, ["camoucat/0.5.10"])
 
     def test_skips_deleted_wheel_only_and_yanked_releases(self) -> None:
         """Deleted, wheel-only, and yanked PyPI releases are skipped without downloading them."""
@@ -255,16 +245,10 @@ class UpdateTest(unittest.TestCase):
             if name == "cursory":
                 return {
                     "releases": {
-                        "2.3.0": [],
+                        "2.4.0": [],
+                        "2.3.0": [{"packagetype": "bdist_wheel", "url": "https://pypi.invalid/w"}],
                         "2.2.0": [{**sdist_entry(name, "2.2.0"), "yanked": True}],
                         "2.1.0": [{**sdist_entry(name, "2.1.0"), "yanked": False}],
-                    }
-                }
-            if name == "fpgen":
-                return {
-                    "releases": {
-                        "1.5.0": [{"packagetype": "bdist_wheel", "url": "https://pypi.invalid/w"}],
-                        "1.4.0": [{**sdist_entry(name, "1.4.0"), "yanked": False}],
                     }
                 }
             raise AssertionError(name)
@@ -282,7 +266,6 @@ class UpdateTest(unittest.TestCase):
                 ("159.0-beta.1", "0.6.0", DIGEST),
             )
             self.assertEqual(module.newest_below("cursory", (3,)), ("2.1.0", DIGEST))
-            self.assertEqual(module.newest_below("fpgen", (2,)), ("1.4.0", DIGEST))
         self.assertEqual(downloads, ["https://pypi.invalid/camoucat/0.6.0"])
 
     def test_pinned_release_still_pairs_after_a_yank(self) -> None:
@@ -310,14 +293,14 @@ class UpdateTest(unittest.TestCase):
         fake_data = {
             "releases": {
                 "1.1.0": [],
-                "1.0.0": [{**sdist_entry("fpgen", "1.0.0"), "yanked": True}],
+                "1.0.0": [{**sdist_entry("cursory", "1.0.0"), "yanked": True}],
             }
         }
         with (
             unittest.mock.patch.object(module, "pypi", return_value=fake_data),
-            self.assertRaisesRegex(RuntimeError, "No stable fpgen release"),
+            self.assertRaisesRegex(RuntimeError, "No stable cursory release"),
         ):
-            module.newest_below("fpgen", (2,))
+            module.newest_below("cursory", (3,))
 
 
 class VersionCompareTest(unittest.TestCase):

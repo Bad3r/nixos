@@ -2,7 +2,7 @@
 #! nix-shell -i python3 --packages python3
 # Copyright (c) 2026 Bad3r
 
-"""Update script for camoucat: the browser release, its paired launcher, fpgen and the model."""
+"""Update script for camoucat: the browser release, its paired launcher and the packages it pins."""
 
 from __future__ import annotations
 
@@ -21,8 +21,6 @@ PACKAGE_NAME = "camoucat"
 REPO = "daijro/camoucat"
 ASSET = "camoucat-{version}-lin.x86_64.zip"
 TAG = re.compile(r"v(\d+(?:\.\d+)*-beta\.\d+)")
-MODEL_URL = re.compile(r"https://github\.com/scrapfly/fingerprint-generator/releases/download/.+")
-FPGEN_CEILING = (2,)
 CURSORY_CEILING = (3,)
 
 
@@ -205,7 +203,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    """Update the browser, camoucat, the camoucore it pins, fpgen and its model pin."""
+    """Update the browser, camoucat, the camoucore it pins and that one's own pins."""
     parse_args()
     data = load_hashes(HASHES_FILE)
     current = str(data["version"])
@@ -221,15 +219,11 @@ def main() -> None:
         print(f"No camoucat launcher on PyPI pairs with browser {latest} yet; keeping {current}")
     core = _exact_pin(pypi("camoucat", library), "camoucore")
     core_release, core_sdist = pinned_release("camoucore", core)
-    model = _member_json(str(core_sdist["url"]), f"camoucore-{core}/core/src/fpgen-model.json")
-    model_url = str(model["url"])
-    if not MODEL_URL.fullmatch(model_url):
-        msg = f"Unexpected fpgen model URL: {model_url}"
-        raise RuntimeError(msg)
+    browserforge = _exact_pin(core_release, "browserforge")
+    _, browserforge_sdist = pinned_release("browserforge", browserforge)
     myuri = _exact_pin(core_release, "myuri")
     _, myuri_sdist = pinned_release("myuri", myuri)
     cursory, cursory_digest = newest_below("cursory", CURSORY_CEILING)
-    fpgen, fpgen_digest = newest_below("fpgen", FPGEN_CEILING)
     updated = {
         "version": browser,
         "srcHash": sri(digest) if browser == latest else data["srcHash"],
@@ -241,10 +235,8 @@ def main() -> None:
         "myuriHash": sri(str(myuri_sdist["digests"]["sha256"])),
         "cursoryVersion": cursory,
         "cursoryHash": sri(cursory_digest),
-        "fpgenVersion": fpgen,
-        "fpgenHash": sri(fpgen_digest),
-        "modelUrl": model_url,
-        "modelHash": sri(str(model["sha256"])),
+        "browserforgeVersion": browserforge,
+        "browserforgeHash": sri(str(browserforge_sdist["digests"]["sha256"])),
     }
     if updated == data:
         print(f"{HASHES_FILE.relative_to(FLAKE_ROOT)} already matches {browser}")
