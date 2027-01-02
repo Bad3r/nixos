@@ -3,13 +3,18 @@ name: Update LibreWolf uBO Lists
   schedule:
     - cron: "15 0 * * 1"
   workflow_dispatch:
-permissions:
-  contents: write
-  pull-requests: write
+concurrency:
+  group: update-librewolf-ubo-lists
+  cancel-in-progress: false
+permissions: {}
 jobs:
   update-librewolf-ubo-lists:
+    name: update-librewolf-ubo-lists
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write # Pushes the update branch and enables auto-merge.
+      pull-requests: write # Opens the pull request and enables auto-merge.
     env:
       LISTS_FILE: modules/browsers/_librewolf-ubo-default-lists.json
     steps:
@@ -39,7 +44,9 @@ jobs:
         run: >-
           nix eval --accept-flake-config --no-write-lock-file --raw
           "path:.#nixosConfigurations.songbird.config.system.build.toplevel.drvPath"
-      - name: Create Pull Request
+      # `gh pr create` would not replace it: the action also commits, updates an
+      # open pull request, and closes one that has no changes left.
+      - name: Create Pull Request # zizmor: ignore[superfluous-actions]
         id: cpr
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:

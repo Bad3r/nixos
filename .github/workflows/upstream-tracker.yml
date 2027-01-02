@@ -11,12 +11,14 @@ name: Upstream Tracker
         description: "Do not post comments or edit labels"
         type: boolean
         default: false
-permissions:
-  issues: write
-  contents: read
+permissions: {}
 jobs:
   track:
+    name: track
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # Posts comments and swaps the status labels.
     concurrency:
       group: upstream-tracker
       cancel-in-progress: false
