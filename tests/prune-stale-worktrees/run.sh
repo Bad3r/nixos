@@ -1078,6 +1078,101 @@ test_include_pattern_limits_candidates() {
 	pass
 }
 
+# Prunes merged branches as of 8 days from now, so that the fixture is idle.
+run_sut_merged() {
+	local out fake
+	out="$1"
+	shift
+	fake="${tmpdir}/later-bin"
+	mkdir -p "${fake}"
+	printf '#!/bin/sh\nif [ "$*" = +%%s ]; then echo %s; else exec %s "$@"; fi\n' \
+		"$(($(date +%s) + 8 * 86400))" "$(command -v date)" >"${fake}/date"
+	chmod +x "${fake}/date"
+	PATH="${fake}:${PATH}" run_sut "${out}" --repo "${repo}" --root "${root}" --merged-after-days 7 "$@"
+}
+
+test_merged_branches_without_upstream_are_removed() {
+	local out equivalent
+	make_fixture landed
+	add_worktree_branch cc/merged "${root}/proj/merged" nopush
+	git -C "${repo}" branch -q --track cc/tracks-main origin/main
+	git -C "${repo}" branch -q cc/no-worktree
+	add_worktree_branch cc/equivalent "${root}/proj/equivalent" nopush
+	printf '%s\n' fix >"${root}/proj/equivalent/fix.txt"
+	git -C "${root}/proj/equivalent" add fix.txt
+	git -C "${root}/proj/equivalent" commit -q -m "fix"
+	equivalent="$(git -C "${repo}" rev-parse cc/equivalent)"
+	git -C "${repo}" commit -q --allow-empty -m "other work"
+	git -C "${repo}" cherry-pick cc/equivalent >/dev/null
+	git -C "${repo}" push -q origin main
+
+	out="${tmpdir}/landed.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}" --apply
+	assert_contains "${out}" "summary .*removed=0 .*no-upstream=3" "merged, option off"
+	run_sut "${out}" --repo "${repo}" --root "${root}" --apply --merged-after-days 7
+	assert_contains "${out}" "summary .*removed=0 .*no-upstream=3" "merged, too new"
+
+	run_sut_merged "${out}"
+	assert_contains "${out}" "branch=cc/merged .*state=would-remove pushed=merged" "merged, dry run"
+	assert_branch_exists cc/merged "merged, dry run"
+
+	run_sut_merged "${out}" --apply
+	[[ ${sut_status} -eq 0 ]] || fail "merged: expected exit 0, got ${sut_status}" "${out}"
+	assert_contains "${out}" "branch=cc/equivalent .*state=removed pushed=equivalent" "merged"
+	assert_branch_absent cc/merged "merged"
+	assert_branch_absent cc/tracks-main "merged"
+	assert_branch_absent cc/no-worktree "merged"
+	assert_branch_absent cc/equivalent "merged"
+	assert_dir_absent "${root}/proj/merged" "merged"
+	assert_dir_absent "${root}/proj/equivalent" "merged"
+	assert_branch_exists main "merged"
+	assert_backup_ref cc/equivalent "${equivalent}" "merged"
+	[[ -z $(git -C "${repo}" for-each-ref refs/prune-backup/cc/merged) ]] ||
+		fail "merged: backup ref for a tip that main contains" "${out}"
+	pass
+}
+
+test_branches_that_did_not_land_are_kept() {
+	local out branch
+	make_fixture notlanded
+	add_worktree_branch cc/unmerged "${root}/proj/unmerged" nopush
+	printf '%s\n' only-copy >"${root}/proj/unmerged/work.txt"
+	git -C "${root}/proj/unmerged" add work.txt
+	git -C "${root}/proj/unmerged" commit -q -m "only copy"
+	add_worktree_branch cc/dirty "${root}/proj/dirty" nopush
+	printf '%s\n' wip >"${root}/proj/dirty/wip.txt"
+	git -C "${repo}" branch -q cc/no-reflog
+	rm "${repo}/.git/logs/refs/heads/cc/no-reflog"
+	add_worktree_branch feat/pushed "${root}/proj/pushed"
+
+	# Its only patch lands, but the merge commit adds a change of its own.
+	add_worktree_branch cc/merge "${root}/proj/merge" nopush
+	printf '%s\n' fix >"${root}/proj/merge/fix.txt"
+	git -C "${root}/proj/merge" add fix.txt
+	git -C "${root}/proj/merge" commit -q -m "fix"
+	git -C "${repo}" commit -q --allow-empty -m "other work"
+	git -C "${repo}" cherry-pick cc/merge >/dev/null
+	git -C "${root}/proj/merge" merge -q --no-commit main
+	printf '%s\n' extra >"${root}/proj/merge/extra.txt"
+	git -C "${root}/proj/merge" add extra.txt
+	git -C "${root}/proj/merge" commit -q -m "merge main"
+	git -C "${repo}" push -q origin main
+
+	# The branch is idle, but its worktree is not.
+	add_worktree_branch cc/active "${root}/proj/active" nopush
+	GIT_COMMITTER_DATE="$(($(date +%s) + 7 * 86400)) +0000" git -C "${root}/proj/active" checkout -q --detach
+	GIT_COMMITTER_DATE="$(($(date +%s) + 7 * 86400)) +0000" git -C "${root}/proj/active" checkout -q cc/active
+
+	out="${tmpdir}/notlanded.out"
+	run_sut_merged "${out}" --apply
+	assert_contains "${out}" "branch=cc/dirty .*state=skipped reason=dirty" "not landed"
+	for branch in cc/unmerged cc/dirty cc/no-reflog cc/merge cc/active feat/pushed; do
+		assert_branch_exists "${branch}" "not landed"
+	done
+	assert_contains "${out}" "summary .*removed=0 " "not landed"
+	pass
+}
+
 test_json_output_is_valid() {
 	local out wt
 	make_fixture json
@@ -1132,6 +1227,8 @@ test_backup_failure_blocks_branch_deletion
 test_fetch_failure_skips_repo
 test_exclude_pattern_limits_candidates
 test_include_pattern_limits_candidates
+test_merged_branches_without_upstream_are_removed
+test_branches_that_did_not_land_are_kept
 test_json_output_is_valid
 
 printf '%d passed\n' "${tests_passed}"

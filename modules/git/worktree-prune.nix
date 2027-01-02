@@ -1,6 +1,6 @@
 /*
-  Scheduled cleanup of local branches whose upstream is gone on the remote,
-  together with the worktrees backing them under the configured roots, and of
+  Scheduled cleanup of local branches whose upstream is gone on the remote or
+  that were never pushed and are merged into the default branch, together with the worktrees backing them under the configured roots, and of
   missing worktrees with a detached HEAD.
   Wraps scripts/prune-stale-worktrees.sh; the timer only ever runs the safe
   --apply mode, never --force. Deleted tips stay recoverable under
@@ -22,6 +22,7 @@
         runtimeInputs = with pkgs; [
           git
           coreutils
+          diffutils
           gnused
         ];
         text = builtins.readFile ../../scripts/git-worktree-remove-safe.sh;
@@ -45,6 +46,10 @@
         "--apply"
         "--backup-retention-days"
         (toString cfg.backupRetentionDays)
+      ]
+      ++ lib.optionals (cfg.mergedAfterDays != null) [
+        "--merged-after-days"
+        (toString cfg.mergedAfterDays)
       ]
       ++ lib.concatMap (root: [
         "--root"
@@ -82,6 +87,16 @@
             Systemd calendar expression for the cleanup timer. systemd has no
             "biweekly" shorthand; the default runs on the 1st and 15th of each
             month for an approximately two-week cadence.
+          '';
+        };
+
+        mergedAfterDays = lib.mkOption {
+          type = lib.types.nullOr lib.types.ints.unsigned;
+          default = 7;
+          description = ''
+            Days without activity after which a branch that has no remote branch
+            of its own is pruned, if the default branch of origin has its
+            commits or the same patches. null keeps such branches.
           '';
         };
 
