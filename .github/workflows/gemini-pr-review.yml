@@ -1,6 +1,7 @@
 name: Gemini PR Review
 on:
-  issue_comment:
+  # The job requires a trusted author and checks out nothing.
+  issue_comment: # zizmor: ignore[dangerous-triggers]
     types: [created]
 concurrency:
   # issue_comment fires this workflow for every comment on every PR, and the

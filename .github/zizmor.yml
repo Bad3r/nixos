@@ -1,0 +1,6 @@
+rules:
+  # The audit asks for `uses: $/...`, which actionlint 1.7.12 rejects as an
+  # action without a ref. The comment-triggered workflows also check out the
+  # default branch on purpose, and `./` names the actions of that checkout.
+  self-repository:
+    disable: true

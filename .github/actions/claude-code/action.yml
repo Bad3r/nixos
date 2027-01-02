@@ -13,7 +13,9 @@ runs:
     - name: Build Claude Code
       id: build
       shell: bash
-      run: |-
+      # Both values come from the Nix build and the runner's UID, not from the
+      # event.
+      run: |- # zizmor: ignore[github-env]
         claude=$(nix build --no-link --print-out-paths \
           --file "$GITHUB_ACTION_PATH/default.nix")
         # The launcher names songbird's home and agent directories.
