@@ -1,0 +1,83 @@
+name: Package Versions
+"on":
+  push:
+    branches:
+      - main
+    paths:
+      - flake.lock
+# The branch holds one list, so only the newest commit is worth a run.
+concurrency:
+  group: package-versions
+  cancel-in-progress: true
+permissions: {}
+defaults:
+  run:
+    # Named, because only then does a pipe into tee keep a failure.
+    shell: bash
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tip, so that a re-run of an old run lists current versions.
+          ref: main
+          persist-credentials: false
+      - name: Install Nix
+        uses: ./.github/actions/install-nix
+        with:
+          github-token: ${{ secrets.PRIVATE_INPUTS_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: List the package versions
+        id: list
+        # "path:." avoids fetching the private secrets submodule.
+        run: |
+          commit=$(git rev-parse HEAD)
+          nix eval --accept-flake-config --no-eval-cache --json \
+            "path:.#nixosConfigurations" \
+            --apply "$(<.github/package-versions.nix)" \
+            > "$RUNNER_TEMP/versions.json"
+          jq -r --arg commit "$commit" '
+            "commit: \($commit)",
+            "packages: \(.packages | length), without a version: \(.withoutVersion)",
+            "left out for conflicting versions: \(.conflicting | join(" "))"
+          ' "$RUNNER_TEMP/versions.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          list=$(jq -ce --arg commit "$commit" '
+            select(.packages | length > 0)
+            | { schema_version: 1, commit: $commit, packages }
+          ' "$RUNNER_TEMP/versions.json")
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+  # Apart from the evaluation, so that the token that can write never meets
+  # the flake's code or its inputs.
+  publish:
+    needs: evaluate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # One commit without a parent, because check.yml scans the history of
+      # every branch for credentials.
+      - name: Publish the list
+        # act would push to the real branch with the caller's own token.
+        if: env.ACT == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIST: ${{ needs.evaluate.outputs.list }}
+        run: |
+          gh auth setup-git
+          git init --quiet
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # -e fails on an empty job output, before the push.
+          commit=$(jq -er .commit <<< "$LIST")
+          jq . <<< "$LIST" > versions.json
+          git add versions.json
+          git commit --quiet --message "Package versions of $commit"
+          git push --quiet --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            HEAD:refs/heads/package-versions
+          echo "published: versions.json for $commit" | tee -a "$GITHUB_STEP_SUMMARY"
