@@ -43,8 +43,7 @@ jobs:
             > "$RUNNER_TEMP/versions.json"
           jq -r --arg commit "$commit" '
             "commit: \($commit)",
-            "packages: \(.packages | length)",
-            "without a version: \(.withoutVersion)",
+            "packages: \(.packages | length), without a version: \(.withoutVersion)",
             "left out for conflicting versions: \(.conflicting | join(" "))"
           ' "$RUNNER_TEMP/versions.json" | tee -a "$GITHUB_STEP_SUMMARY"
           list=$(jq -ce --arg commit "$commit" '
@@ -64,6 +63,8 @@ jobs:
       # One commit without a parent, because check.yml scans the history of
       # every branch for credentials.
       - name: Publish the list
+        # act would push to the real branch with the caller's own token.
+        if: env.ACT == ''
         env:
           GH_TOKEN: ${{ github.token }}
           LIST: ${{ needs.evaluate.outputs.list }}
