@@ -58,6 +58,12 @@ let
         pkgs.gnugrep
       ];
     };
+    tweakcc = {
+      dir = ../../tests/tweakcc;
+      subjects = [ ];
+      packages = { pkgs, ... }: [ (pkgs.callPackage ../../packages/tweakcc { }) ];
+      extraInputs = pkgs: [ pkgs.gnugrep ];
+    };
     cp-progress = {
       dir = ../../tests/cp-progress;
       subjects = [ ];

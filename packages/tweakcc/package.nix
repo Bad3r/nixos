@@ -90,7 +90,6 @@ stdenv.mkDerivation (finalAttrs: {
 
     # Create wrapper with XDG-compliant config dir (--run for runtime expansion)
     makeWrapper ${nodejs_22}/bin/node $out/bin/tweakcc \
-      --chdir "$out/lib/tweakcc" \
       --add-flags "$out/lib/tweakcc/dist/index.mjs" \
       --run 'export TWEAKCC_CONFIG_DIR="''${XDG_CONFIG_HOME:-$HOME/.config}/tweakcc"'
 

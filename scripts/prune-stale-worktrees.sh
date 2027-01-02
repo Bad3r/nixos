@@ -3,10 +3,11 @@
 # the worktrees backing them. Dry-run by default; --apply performs safe
 # deletions; --force additionally handles unpushed commits and dirty
 # worktrees after preserving their state (backup ref, stash).
+# --merged-after-days also prunes branches that were never pushed, once the
+# default branch has their commits.
 #
-# Deleted branch tips are always preserved under refs/prune-backup/<branch>/<epoch>
-# because this repository squash-merges PRs, so `git branch -d` can never
-# confirm merged-ness and recoverability must come from backups instead.
+# Deleted branch tips are preserved under refs/prune-backup/<branch>/<epoch>,
+# unless the default branch contains them.
 set -Eeuo pipefail
 export LC_ALL=C
 
@@ -31,6 +32,10 @@ options:
                               to be on the remote, or with a dirty worktree;
                               tips are kept as backup refs and dirty state is
                               stashed first (implies --apply)
+  --merged-after-days N       also prune branches without a remote branch of their
+                              own when the default branch of origin has all their
+                              commits, or the same patches, and neither they nor
+                              their worktree moved for N days (default: off)
   --root DIR                  worktree root to scan (repeatable,
                               default: \$HOME/trees)
   --repo DIR                  repository to scan even when it has no worktree
@@ -65,6 +70,7 @@ declare -a extra_repos=()
 declare -a include_globs=()
 declare -a exclude_globs=()
 backup_retention_days=90
+merged_after_days=""
 json_output=false
 
 while [[ $# -gt 0 ]]; do
@@ -100,6 +106,11 @@ while [[ $# -gt 0 ]]; do
 	--backup-retention-days)
 		[[ $# -ge 2 && $2 =~ ^[0-9]+$ ]] || die "--backup-retention-days requires a non-negative integer"
 		backup_retention_days="$2"
+		shift 2
+		;;
+	--merged-after-days)
+		[[ $# -ge 2 && $2 =~ ^[0-9]+$ ]] || die "--merged-after-days requires a non-negative integer"
+		merged_after_days="$2"
 		shift 2
 		;;
 	--json)
@@ -642,6 +653,57 @@ default_branch_of() {
 	fi
 }
 
+# is_idle <git -C directory> <ref>
+# True when the ref did not move for merged_after_days days. Commit dates cannot
+# tell: a new branch starts at an old commit.
+is_idle() {
+	local entry
+	# Without a reflog the age is unknown. An empty one has only expired entries.
+	git -C "$1" reflog exists "$2" || return 1
+	entry="$(git -C "$1" reflog show --date=unix --format=%gd --max-count=1 "$2" --)" || return 1
+	[[ -n ${entry} ]] || return 0
+	entry="${entry##*@\{}"
+	entry="${entry%\}}"
+	[[ ${entry} =~ ^[0-9]+$ ]] || return 1
+	((now_epoch - entry >= 10#${merged_after_days} * 86400))
+}
+
+# find_landed <repo> <branch> <upstream> <tip>
+# Sets landed to "merged" when the default branch of origin contains the tip, to
+# "equivalent" when it has the same patches in other commits, and else to "".
+# Only for idle branches that have no remote branch of their own.
+find_landed() {
+	local repo branch upstream tip default_ref default_tip worktree merges patches
+	repo="$1"
+	branch="$2"
+	upstream="$3"
+	tip="$4"
+	landed=""
+	[[ -n ${merged_after_days} && -n ${repo_default_branch} ]] || return 0
+	[[ ${branch} != main && ${branch} != master ]] || return 0
+	[[ ${branch} != "${repo_default_branch}" && ${branch} != "${main_branch}" ]] || return 0
+	default_ref="refs/remotes/origin/${repo_default_branch}"
+	[[ -z ${upstream} || ${upstream} == "${default_ref}" ]] || return 0
+	# A push without -u sets no upstream.
+	[[ -z ${remote_tips["refs/remotes/origin/${branch}"]:-} ]] || return 0
+	default_tip="${remote_tips["${default_ref}"]:-}"
+	[[ -n ${default_tip} ]] || return 0
+
+	is_idle "${repo}" "refs/heads/${branch}" || return 0
+	worktree="${branch_worktree[${branch}]:-}"
+	[[ -z ${worktree} || ! -d ${worktree} ]] || is_idle "${worktree}" HEAD || return 0
+
+	if git -C "${repo}" merge-base --is-ancestor "${tip}" "${default_tip}"; then
+		landed=merged
+		return 0
+	fi
+	# git cherry ignores merge commits, which can hold changes of their own.
+	merges="$(git -C "${repo}" rev-list --merges --max-count=1 "${tip}" "^${default_tip}")" || return 0
+	[[ -z ${merges} ]] || return 0
+	patches="$(git -C "${repo}" cherry "${default_tip}" "${tip}")" || return 0
+	[[ -z ${patches} || $'\n'${patches} == *$'\n+'* ]] || landed=equivalent
+}
+
 create_backup_ref() {
 	local repo branch tip
 	repo="$1"
@@ -724,22 +786,25 @@ remove_empty_container() {
 }
 
 delete_branch() {
-	local repo branch tip
+	local repo branch tip pushed
 	repo="$1"
 	branch="$2"
 	tip="$3"
+	pushed="$4"
 	# The explicit return keeps the backup mandatory even when this function
 	# runs in an if-condition context where errexit is suspended.
-	create_backup_ref "${repo}" "${branch}" "${tip}" || return 1
+	[[ ${pushed} == merged ]] || create_backup_ref "${repo}" "${branch}" "${tip}" || return 1
 	git -C "${repo}" branch -q -D "${branch}" || return 1
 	git -C "${repo}" update-ref -d "refs/prune-upstream/${branch}"
 }
 
+# process_branch <repo> <branch> <tip> [<merged|equivalent>]
 process_branch() {
-	local repo branch tip worktree admin_dir missing_path missing_history pushed drift reason status_class
+	local repo branch tip landed worktree admin_dir missing_path missing_history pushed drift reason status_class
 	repo="$1"
 	branch="$2"
 	tip="$3"
+	landed="${4:-}"
 
 	worktree="${branch_worktree[${branch}]:-none}"
 	drift=""
@@ -759,7 +824,9 @@ process_branch() {
 		return
 	fi
 
-	if [[ -n ${last_upstream[${branch}]:-} ]]; then
+	if [[ -n ${landed} ]]; then
+		pushed="${landed}"
+	elif [[ -n ${last_upstream[${branch}]:-} ]]; then
 		# A branch behind its upstream has nothing of its own.
 		if git -C "${repo}" merge-base --is-ancestor "${tip}" "${last_upstream[${branch}]}" 2>/dev/null; then
 			pushed=verified
@@ -769,7 +836,7 @@ process_branch() {
 	else
 		pushed=unverified
 	fi
-	if [[ ${pushed} != verified ]] && is_on_remote "${repo}" "${tip}"; then
+	if [[ -z ${landed} && ${pushed} != verified ]] && is_on_remote "${repo}" "${tip}"; then
 		pushed=verified
 	fi
 
@@ -786,7 +853,7 @@ process_branch() {
 		return
 	fi
 
-	if [[ ${pushed} != verified && ${mode} != force ]]; then
+	if [[ -z ${landed} && ${pushed} != verified && ${mode} != force ]]; then
 		record_branch "${repo}" "${branch}" "${worktree}" skipped "${pushed}" "${pushed}" ""
 		count_blocked=$((count_blocked + 1))
 		return
@@ -882,7 +949,7 @@ process_branch() {
 		remove_empty_container "${missing_path}"
 	fi
 
-	if ! delete_branch "${repo}" "${branch}" "${tip}"; then
+	if ! delete_branch "${repo}" "${branch}" "${tip}" "${pushed}"; then
 		record_branch "${repo}" "${branch}" "${worktree}" skipped branch-delete-failed "${pushed}" "${drift}"
 		count_blocked=$((count_blocked + 1))
 		return
@@ -951,7 +1018,7 @@ process_detached() {
 }
 
 process_repo() {
-	local repo branch upstream track tip
+	local repo branch upstream track tip landed
 	repo="$1"
 	pull_heads=()
 	pull_heads_loaded=false
@@ -983,6 +1050,11 @@ process_repo() {
 		[[ -n ${branch} ]] || continue
 		[[ -z ${upstream} ]] || track="${dry_changes[${upstream}]:-${track}}"
 		if [[ ${track} != "[gone]" ]]; then
+			find_landed "${repo}" "${branch}" "${upstream}" "${tip}"
+			if [[ -n ${landed} ]]; then
+				process_branch "${repo}" "${branch}" "${tip}" "${landed}"
+				continue
+			fi
 			if [[ -n ${upstream} ]]; then
 				count_still_remote=$((count_still_remote + 1))
 			else

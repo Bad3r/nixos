@@ -33,6 +33,7 @@ The rebuilt user environment also installs the same script as `prune-stale-workt
 - `--apply`: perform safe deletions. Default is dry-run.
 - `--force`: additionally prune candidates whose commits are not known to be on
   the remote, or with a dirty worktree. Implies `--apply`. Never used by the timer.
+- `--merged-after-days N`: also prune [merged branches that were never pushed](#merged-branches). Off by default; the timer passes 7.
 - `--root DIR` (repeatable): worktree roots to scan. Default `$HOME/trees`.
 - `--repo DIR` (repeatable): repositories to scan even without a worktree
   under the roots. Missing paths are reported and skipped.
@@ -57,6 +58,7 @@ only surface in the journal, not as a failed unit.
 - A branch that a worktree is rebasing or bisecting is skipped as `reason=in-use`, also with `--force`, because Git refuses to delete it.
   Finish or abort the operation in the reported worktree, or see [Missing worktree](worktree-recovery.md#missing-worktree) when its directory is gone.
 - Worktree removal goes through `scripts/git-worktree-remove-safe.sh`, which refuses dirty, untracked, non-disposable-ignored, locked and dirty-submodule state.
+  Ignored files that are identical in the primary worktree do not block it.
   It also refuses commits of a detached HEAD that are on no branch, tag or remote, submodule commits or stashes that are on no remote, and uncommitted changes that a rebase or merge set aside.
 - The helper is the final arbiter: a worktree the dry-run lists as removable can still be refused at apply time, reported as `reason=helper-refused`.
   Run by hand, the helper takes `--force` to discard that state after listing it.
@@ -68,10 +70,7 @@ only surface in the journal, not as a failed unit.
   It is skipped as `reason=unsaved`, also with `--force`, when it has such state or its HEAD is or was on a commit that no branch, tag, remote or pull request has.
 - A missing worktree with a detached HEAD in an unfinished rebase, merge, cherry-pick, revert or bisect is skipped as `reason=in-use`.
 - Missing worktrees with a detached HEAD are left alone when they are locked, outside the roots or were moved in the same way, and always with `--include`.
-- Every deleted branch tip is first preserved as
-  `refs/prune-backup/<branch>/<epoch>`. This repository squash-merges PRs, so
-  `git branch -d` cannot confirm merged-ness; recoverability comes from the
-  backup ref instead, and deletion uses `-D` after the backup exists.
+- A deleted branch tip is first preserved as `refs/prune-backup/<branch>/<epoch>`, unless the default branch contains it.
 - `pushed=verified` means the remote has the branch tip, or had it when it was last fetched.
   That is the case when the last-seen upstream commit or a remote branch contains it, or when it is the head of a pull request on any remote (`refs/pull/<n>/head`, which GitHub keeps after the branch is deleted).
 - An apply run fetches with `--prune`, which deletes the tracking refs of the
@@ -91,6 +90,13 @@ only surface in the journal, not as a failed unit.
   never deleted.
 - Empty container directories left behind under a root are removed with
   `rmdir`, which cannot delete content.
+
+## Merged Branches
+
+With `--merged-after-days N`, a branch is also a candidate when it has no upstream, or tracks the default branch of `origin`, and `N` days passed since the branch and the `HEAD` of its worktree last moved.
+`pushed=merged` means the default branch contains its tip.
+`pushed=equivalent` means the default branch has every patch in other commits; a branch with merge commits of its own never qualifies.
+Other branches without an upstream stay and count as `no-upstream`.
 
 ## flake.lock Exception
 
@@ -114,7 +120,7 @@ skipped without `--force`.
 - Shared hosts enable it for the primary user with the `~/nixos` checkout as
   an explicit `--repo`. Disable per host or per user by setting
   `programs.worktreePrune.enable = false;` at a higher priority, or adjust
-  `roots`, `repos`, `schedule`, and `backupRetentionDays`.
+  `roots`, `repos`, `schedule`, `mergedAfterDays`, and `backupRetentionDays`.
 
 Inspect scheduled runs:
 

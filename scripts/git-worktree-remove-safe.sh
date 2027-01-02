@@ -23,6 +23,7 @@ rebase or merge set aside: a linked worktree has its own HEAD, rebase state and
 submodule repositories, which go with it. Commits that a detached
 HEAD has already moved away from are not checked.
 Git itself refuses a locked worktree.
+Ignored files that the primary worktree has with the same content do not count.
 
 Options:
   -f, --force  Skip the dirty-state checks and discard that state, printing it
@@ -150,9 +151,33 @@ submodule_history() {
 	done
 }
 
+# drop_primary_copies <worktree> <primary worktree>
+# Drops the ignored paths whose content the primary worktree also has: tools copy
+# ignored files into new worktrees. Git quotes unusual names, and those stay listed.
+drop_primary_copies() {
+	local line path
+	while IFS= read -r line; do
+		path="${line#'!! '}"
+		if [[ ${line} != '!! '* || ${path} == '"'* ]] || ! is_primary_copy "$1/${path%/}" "$2/${path%/}"; then
+			printf '%s\n' "${line}"
+		fi
+	done
+}
+
+# is_primary_copy <path> <path in the primary worktree>
+is_primary_copy() {
+	local differences line status=0
+	differences="$(diff -rq --no-dereference -- "$1" "$2" 2>&1)" || status=$?
+	[[ ${status} -le 1 ]] || return 1
+	while IFS= read -r line; do
+		# The primary worktree can have more files.
+		[[ -z ${line} || (${line} != "Only in $1"[:/]* && ${line} == "Only in $2"[:/]*) ]] || return 1
+	done <<<"${differences}"
+}
+
 require_clean_worktree() {
 	local state
-	state="$(worktree_state "$1" "${disposable_status_sed_script}")"
+	state="$(worktree_state "$1" "${disposable_status_sed_script}" | drop_primary_copies "$1" "$2")"
 	if [[ -n ${state} ]]; then
 		error_msg "refusing to remove worktree with dirty, untracked, ignored, or unpushed local state: $1"
 		printf '%s\n' "${state}" >&2
@@ -219,7 +244,7 @@ main() {
 	if [[ ${force} == true ]]; then
 		report_discarded_state "${worktree_path}"
 	else
-		require_clean_worktree "${worktree_path}"
+		require_clean_worktree "${worktree_path}" "${repo_root}"
 	fi
 
 	git -C "${repo_root}" worktree remove --force "${worktree_path}"
