@@ -293,6 +293,13 @@ fi
 # a valid alternate repository gives a large non-zero count with
 # shallow=false, so the count alone cannot prove which history the
 # pass will scan.
+super_commits=$(git_in_repo . rev-list --all --count)
+super_shallow=$(git_in_repo . rev-parse --is-shallow-repository)
+if [ "$super_commits" -eq 0 ] || [ "$super_shallow" != "false" ]; then
+	echo "hook-gitleaks: superproject pass would read an incomplete history (commits=$super_commits, shallow=$super_shallow); refusing to report the repository clean (run 'git fetch --unshallow' locally, or set fetch-depth: 0 on the checkout step in CI)" >&2
+	exit 1
+fi
+
 # A push publishes a range, not a history, but gitleaks with no
 # --log-opts runs `git log -p -U0 --full-history --all`, so every
 # pre-push re-read every already-published commit. On this
@@ -373,13 +380,6 @@ if [ -n "$range_to" ]; then
 	if [ -n "$range_commits_raw" ]; then
 		mapfile -t range_commits <<<"$range_commits_raw"
 	fi
-fi
-
-super_commits=$(git_in_repo . rev-list --all --count)
-super_shallow=$(git_in_repo . rev-parse --is-shallow-repository)
-if [ "$super_commits" -eq 0 ] || [ "$super_shallow" != "false" ]; then
-	echo "hook-gitleaks: superproject pass would read an incomplete history (commits=$super_commits, shallow=$super_shallow); refusing to report the repository clean (run 'git fetch --unshallow' locally, or set fetch-depth: 0 on the checkout step in CI)" >&2
-	exit 1
 fi
 
 # One baseline per pass, because fingerprints carry the shas of the

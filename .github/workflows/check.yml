@@ -68,12 +68,16 @@ jobs:
             "path:.#checks.x86_64-linux.hook-gitleaks-guards"
       - name: Scan for credentials
         if: ${{ !cancelled() && steps.nix.outcome == 'success' }}
-        # On a pull request HEAD is the merge commit and HEAD^1 its base, so
-        # only the added commits are read. Other events scan the full history.
+        # On a pull request HEAD is the merge commit, so only the commits that
+        # main lacks are read. Not HEAD^1: the base can be another branch, and
+        # changing it to main starts no new run. Other events scan the full history,
+        # and so does a pull request that can change the verdict on old commits.
         run: |
           args=()
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            args=(--range HEAD^1 HEAD)
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            git diff --quiet origin/main...HEAD -- .gitleaks flake.lock \
+              modules/meta/hooks/_gitleaks.sh modules/meta/hooks/gitleaks.nix; then
+            args=(--range origin/main HEAD)
           fi
           nix run --accept-flake-config "path:.#hook-gitleaks" -- "${args[@]}"
       # After the scan, so that a slow formatter build cannot use up its time.

@@ -980,7 +980,7 @@ merge_topic() {
 	git update-ref refs/remotes/origin/topic topic
 }
 merge_topic
-run_hook --range HEAD^1 HEAD
+run_hook --range main HEAD
 expect_clean "pull request next to a branch with a credential"
 run_hook
 expect_finding "full history with a credential on another branch"
@@ -991,12 +991,16 @@ git commit -qm "topic: a credential"
 git rm -q token.txt
 git commit -qm "topic: remove it"
 merge_topic
-run_hook --range HEAD^1 HEAD
+run_hook --range main HEAD
 expect_finding "credential added and removed inside a pull request"
 run_hook --range HEAD HEAD
 expect_refusal "empty --range" 'selects no commits'
 run_hook --range no-such-commit HEAD
 expect_refusal "unknown --range" 'selects no commits'
+git clone -q --depth=1 "file://$work/pull" "$work/pull-shallow"
+cd "$work/pull-shallow"
+run_hook --range HEAD^1 HEAD
+expect_refusal "--range in a shallow clone" 'fetch-depth: 0'
 
 echo "hook-gitleaks-guards: manual checks exclude unchanged files and history"
 new_repo "$work/changed"

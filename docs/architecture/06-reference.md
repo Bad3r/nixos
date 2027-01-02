@@ -36,7 +36,8 @@ Submodule push scans inspect unique changed file contents across those commits w
 Manual and push scans skip binary content in `secrets`, detected by a NUL byte in the first 8,000 bytes.
 The full-history audit also disables Git's text conversion and forced text diffs so binary patches are excluded.
 
-On a pull request, `.github/workflows/check.yml` passes `--range HEAD^1 HEAD`, which scans only the commits the pull request adds.
+On a pull request, `.github/workflows/check.yml` passes `--range origin/main HEAD`, which scans only the commits that `main` lacks.
+A pull request that changes `.gitleaks/`, `flake.lock` or the hook gets the full sweep, since it can change the verdict on old commits.
 The full sweep runs without arguments or push variables, as on each push to `main` and with this command:
 
 ```bash
