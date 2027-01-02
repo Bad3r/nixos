@@ -1,6 +1,6 @@
-# The version of every package that the hosts install or name in a
-# programs.<name>.extended row, keyed by the package's own name. <name> is a
-# second key only when nixpkgs gives it to the same package: programs.rip
+# The version of every package in the hosts' programs.<name>.extended rows,
+# system packages and home packages, keyed by the package's own name. <name> is
+# a second key only when nixpkgs gives it to the same package: programs.rip
 # installs trash-cli, for example. A reader closes issues on these versions, so
 # anything ambiguous is left out.
 configurations:
