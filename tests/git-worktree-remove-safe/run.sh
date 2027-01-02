@@ -446,7 +446,39 @@ test_refuses_the_worktree_containing_the_current_directory() {
 	assert_worktree_kept "${repo}" "${worktree}"
 }
 
+test_ignored_copies_of_primary_files_allow_removal() {
+	local repo worktree change
+	repo="${tmpdir}/copies"
+	worktree="${tmpdir}/copies-worktree"
+
+	mkdir -p "${repo}"
+	init_repo "${repo}"
+	printf '%s\n' '.tool/' local.json >"${repo}/.gitignore"
+	commit_all "${repo}" "initial root"
+	mkdir -p "${repo}/.tool/sub"
+	printf '%s\n' shared | tee "${repo}/.tool/sub/a" >"${repo}/local.json"
+
+	for change in "local.json" ".tool/sub/a" ".tool/sub/new" none; do
+		git -C "${repo}" worktree add -q -B copies-test "${worktree}"
+		cp -r "${repo}/.tool" "${repo}/local.json" "${worktree}"
+		printf '%s\n' later >"${repo}/.tool/only-in-primary"
+		if [[ ${change} == none ]]; then
+			(cd "${repo}" && "${SUT}" "${worktree}")
+			assert_worktree_removed "${repo}" "${worktree}"
+			continue
+		fi
+		printf '%s\n' local >"${worktree}/${change}"
+		if (cd "${repo}" && "${SUT}" "${worktree}") 2>/dev/null; then
+			printf 'FAIL: local content in %s did not block removal\n' "${change}" >&2
+			exit 1
+		fi
+		assert_worktree_kept "${repo}" "${worktree}"
+		(cd "${repo}" && "${SUT}" --force "${worktree}") 2>/dev/null
+	done
+}
+
 test_ignored_root_precommit_config_allows_removal
+test_ignored_copies_of_primary_files_allow_removal
 test_tracked_root_precommit_config_refuses_removal_with_submodules
 test_ignored_submodule_precommit_config_allows_removal
 test_force_removes_dirty_worktree_with_submodules
@@ -458,4 +490,4 @@ test_force_still_refuses_the_primary_worktree
 test_removes_from_outside_the_owning_repository
 test_refuses_the_worktree_containing_the_current_directory
 
-printf '11 passed\n'
+printf '12 passed\n'
