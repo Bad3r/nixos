@@ -684,6 +684,8 @@ find_landed() {
 	[[ ${branch} != "${repo_default_branch}" && ${branch} != "${main_branch}" ]] || return 0
 	default_ref="refs/remotes/origin/${repo_default_branch}"
 	[[ -z ${upstream} || ${upstream} == "${default_ref}" ]] || return 0
+	# A push without -u sets no upstream.
+	[[ -z ${remote_tips["refs/remotes/origin/${branch}"]:-} ]] || return 0
 	default_tip="${remote_tips["${default_ref}"]:-}"
 	[[ -n ${default_tip} ]] || return 0
 

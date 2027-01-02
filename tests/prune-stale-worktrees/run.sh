@@ -1144,6 +1144,8 @@ test_branches_that_did_not_land_are_kept() {
 	git -C "${repo}" branch -q cc/no-reflog
 	rm "${repo}/.git/logs/refs/heads/cc/no-reflog"
 	add_worktree_branch feat/pushed "${root}/proj/pushed"
+	git -C "${repo}" branch -q cc/pushed-without-upstream
+	git -C "${repo}" push -q origin cc/pushed-without-upstream
 
 	# Its only patch lands, but the merge commit adds a change of its own.
 	add_worktree_branch cc/merge "${root}/proj/merge" nopush
@@ -1166,7 +1168,8 @@ test_branches_that_did_not_land_are_kept() {
 	out="${tmpdir}/notlanded.out"
 	run_sut_merged "${out}" --apply
 	assert_contains "${out}" "branch=cc/dirty .*state=skipped reason=dirty" "not landed"
-	for branch in cc/unmerged cc/dirty cc/no-reflog cc/merge cc/active feat/pushed; do
+	for branch in cc/unmerged cc/dirty cc/no-reflog cc/merge cc/active feat/pushed \
+		cc/pushed-without-upstream; do
 		assert_branch_exists "${branch}" "not landed"
 	done
 	assert_contains "${out}" "summary .*removed=0 " "not landed"
