@@ -15,9 +15,9 @@
 		"hash": "sha256-FJY3SmBPzl/RR14PfyWBZU8Br/wx/WrlbGxbE2LUohQ="
 	},
 	"ai-edge-litert-sdk-nvidia": {
-		"version": "2.5.0",
-		"url": "https://files.pythonhosted.org/packages/4d/cd/5a2ce343bca903cb628ba9296470176c3d81c6d8fc09758aee4765a78d0e/ai_edge_litert_sdk_nvidia-2.5.0.tar.gz",
-		"hash": "sha256-c9Rv17kjShUWMKkDIAWHreYHVfWa/yuWOeDlLd+Y/Q0="
+		"version": "2.5.1",
+		"url": "https://files.pythonhosted.org/packages/0b/df/b0941a060e1d7ed5d37659a41bf8f07f32c041f8293cfcfdf5970cfe57b8/ai_edge_litert_sdk_nvidia-2.5.1.tar.gz",
+		"hash": "sha256-SD+l11XdH6RCG9gq+DaACTyCKiK+Dp2TodZSdFiV6ZY="
 	},
 	"nvidia-cuda-runtime-cu12": {
 		"version": "12.9.79",
