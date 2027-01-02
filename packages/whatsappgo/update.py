@@ -23,13 +23,16 @@ from updater_bootstrap import bootstrap  # noqa: E402
 
 FLAKE_ROOT, PACKAGE_DIR = bootstrap(__file__, PACKAGE_NAME)
 HASHES_FILE = PACKAGE_DIR / "hashes.json"
-PACKAGE_ATTR = f"{FLAKE_ROOT}#whatsappgo.tools.goModules"
+DESKTOP_SOURCE_ATTR = f"{FLAKE_ROOT}#whatsappgo.desktopSrc"
+GO_MODULES_ATTR = f"{FLAKE_ROOT}#whatsappgo.tools.goModules"
 
 from updater import (  # noqa: E402
     calculate_dependency_hash,
     calculate_url_hash,
     fetch_github_latest_release,
     load_hashes,
+    nix_build,
+    restored_on_error,
     save_hashes,
 )
 
@@ -80,13 +83,18 @@ def main() -> None:
         "vendorHash": data.get("vendorHash", ""),
     }
 
-    new_data["vendorHash"] = calculate_dependency_hash(
-        PACKAGE_ATTR,
-        "vendorHash",
-        HASHES_FILE,
-        new_data,
-    )
-    save_hashes(HASHES_FILE, new_data)
+    with restored_on_error(HASHES_FILE):
+        save_hashes(HASHES_FILE, new_data)
+        print("Checking the desktop patches...")
+        nix_build(DESKTOP_SOURCE_ATTR, no_link=True)
+        # The module fetch applies the daemon patches.
+        new_data["vendorHash"] = calculate_dependency_hash(
+            GO_MODULES_ATTR,
+            "vendorHash",
+            HASHES_FILE,
+            new_data,
+        )
+        save_hashes(HASHES_FILE, new_data)
     print(f"Updated {HASHES_FILE.relative_to(FLAKE_ROOT)} to {latest}")
 
 

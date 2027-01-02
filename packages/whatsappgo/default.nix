@@ -1,6 +1,7 @@
 {
   lib,
   stdenv,
+  applyPatches,
   buildGoModule,
   fetchFromGitHub,
   cmake,
@@ -22,6 +23,23 @@ let
     repo = "whatsappgo";
     tag = "v${version}";
     hash = pin.srcHash;
+  };
+
+  # A hunk applied with fuzz can land in unrelated code.
+  patchFlags = [
+    "-p1"
+    "-F0"
+  ];
+
+  # update.py builds this to check the desktop patches without compiling Qt.
+  desktopSrc = applyPatches {
+    name = "whatsappgo-desktop-source-${version}";
+    inherit src patchFlags;
+    patches = [
+      ./desktop.patch
+      ./managed-desktop.patch
+      ./icons.patch
+    ];
   };
 
   readOcticon =
@@ -49,7 +67,7 @@ let
 
   tools = buildGoModule {
     pname = "whatsappgo-tools";
-    inherit version src;
+    inherit version src patchFlags;
     inherit (pin) vendorHash;
     patches = [
       ./daemon.patch
@@ -69,13 +87,8 @@ let
 in
 stdenv.mkDerivation {
   pname = "whatsappgo";
-  inherit version src;
-
-  patches = [
-    ./desktop.patch
-    ./managed-desktop.patch
-    ./icons.patch
-  ];
+  inherit version;
+  src = desktopSrc;
 
   nativeBuildInputs = [
     cmake
@@ -150,7 +163,7 @@ stdenv.mkDerivation {
   '';
 
   passthru = {
-    inherit tools;
+    inherit desktopSrc tools;
     updateScript = ./update.py;
   };
 
