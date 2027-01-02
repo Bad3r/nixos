@@ -245,11 +245,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798889475,
-        "narHash": "sha256-1EEYLbxeXqrSdwMwzsBULMkz0UFY8A/srzITAvR6w18=",
+        "lastModified": 1798893143,
+        "narHash": "sha256-S/YjJBuQyVWWLUqpIU4iEXfLg4hdu9pE2EvF0R6kMEY=",
         "owner": "nix-community",
         "repo": "NUR",
-        "rev": "02dc91bf5f7ea48263ffc0a0745b8d5aba876b94",
+        "rev": "6519249964a829be155b852368c05307b1823b06",
         "type": "github"
       },
       "original": {
@@ -817,11 +817,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1798889504,
-        "narHash": "sha256-kOZbIMp4hDRef+KyMHCGr9flIUIzaJoB/uX9IiRuquM=",
+        "lastModified": 1798892080,
+        "narHash": "sha256-vbIg5AMgSxtGRrq2TBbuoYlPG1E0uwepFceXR0UsjwA=",
         "owner": "Bad3r",
         "repo": "llm-agents.nix",
-        "rev": "3aaf2bb3a7de796b202830538ab110b798a00ca9",
+        "rev": "061ba8367c79a4f07cff26625cb5bceeec97a054",
         "type": "github"
       },
       "original": {
@@ -1459,11 +1459,11 @@
         "tinted-zed": "tinted-zed"
       },
       "locked": {
-        "lastModified": 1798871065,
-        "narHash": "sha256-StyQ66VAqps2rRuDA0LhkaxjT6AQxQ3/kH0PruB9IUA=",
+        "lastModified": 1798893792,
+        "narHash": "sha256-9iS0cvcDnjLOBBVD/P+SFzG6WD4CoXbvlsc3GEim4DM=",
         "owner": "Bad3r",
         "repo": "stylix",
-        "rev": "c6e7b57daaf2189ee8ea3c6cc0d184134327bf27",
+        "rev": "3d122d10e049a6a7490f59a952f948fe5676b5fd",
         "type": "github"
       },
       "original": {
