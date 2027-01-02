@@ -1176,6 +1176,47 @@ test_branches_that_did_not_land_are_kept() {
 	pass
 }
 
+test_merged_detached_worktrees() {
+	local out name future
+	make_fixture detachedmerged
+	for name in merged drifted dirty abandoned unmerged active locked; do
+		git -C "${repo}" worktree add -q --detach "${root}/proj/${name}"
+	done
+	printf '%s\n' '{"nodes":{"drift":true}}' >"${root}/proj/drifted/flake.lock"
+	printf '%s\n' wip >"${root}/proj/dirty/wip.txt"
+	git -C "${root}/proj/abandoned" commit -q --allow-empty -m "only copy"
+	git -C "${root}/proj/abandoned" checkout -q --detach main
+	git -C "${root}/proj/unmerged" commit -q --allow-empty -m "not in main"
+	future="$(($(date +%s) + 7 * 86400)) +0000"
+	GIT_COMMITTER_DATE="${future}" git -C "${root}/proj/active" commit -q --allow-empty -m "moves on"
+	GIT_COMMITTER_DATE="${future}" git -C "${root}/proj/active" push -q origin HEAD:main
+	git -C "${repo}" worktree lock "${root}/proj/locked"
+
+	out="${tmpdir}/detachedmerged.out"
+	run_sut "${out}" --repo "${repo}" --root "${root}" --apply
+	assert_contains "${out}" "summary .*removed=0 .*blocked=0" "detached, option off"
+	run_sut "${out}" --repo "${repo}" --root "${root}" --apply --merged-after-days 7
+	assert_contains "${out}" "summary .*removed=0 .*blocked=0" "detached, too new"
+	run_sut_merged "${out}"
+	assert_contains "${out}" "branch=\(detached\) .*worktree=${root}/proj/merged state=would-remove pushed=merged" "detached, dry run"
+	assert_contains "${out}" "worktree=${root}/proj/drifted state=would-remove pushed=merged flake-lock-drift=present" "detached, dry run"
+	assert_dir_exists "${root}/proj/merged" "detached, dry run"
+
+	run_sut_merged "${out}" --force
+	assert_contains "${out}" "worktree=${root}/proj/merged state=removed pushed=merged" "detached"
+	assert_contains "${out}" "worktree=${root}/proj/drifted state=removed pushed=merged flake-lock-drift=discarded" "detached"
+	assert_contains "${out}" "worktree=${root}/proj/dirty state=skipped reason=dirty" "detached"
+	assert_contains "${out}" "worktree=${root}/proj/abandoned state=skipped reason=unsaved" "detached"
+	assert_contains "${out}" "keeping worktree ${root}/proj/abandoned: .* only copy" "detached"
+	assert_contains "${out}" "summary .*removed=2 .*blocked=2" "detached"
+	assert_dir_absent "${root}/proj/merged" "detached"
+	assert_dir_absent "${root}/proj/drifted" "detached"
+	for name in dirty abandoned unmerged active locked; do
+		assert_dir_exists "${root}/proj/${name}" "detached"
+	done
+	pass
+}
+
 test_json_output_is_valid() {
 	local out wt
 	make_fixture json
@@ -1232,6 +1273,7 @@ test_exclude_pattern_limits_candidates
 test_include_pattern_limits_candidates
 test_merged_branches_without_upstream_are_removed
 test_branches_that_did_not_land_are_kept
+test_merged_detached_worktrees
 test_json_output_is_valid
 
 printf '%d passed\n' "${tests_passed}"

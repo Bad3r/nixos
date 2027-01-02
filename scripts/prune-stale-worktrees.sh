@@ -3,11 +3,11 @@
 # the worktrees backing them. Dry-run by default; --apply performs safe
 # deletions; --force additionally handles unpushed commits and dirty
 # worktrees after preserving their state (backup ref, stash).
-# --merged-after-days also prunes branches that were never pushed, once the
-# default branch has their commits.
+# --merged-after-days also prunes branches that were never pushed and worktrees
+# with a detached HEAD, once the default branch has their commits.
 #
 # Deleted branch tips are preserved under refs/prune-backup/<branch>/<epoch>,
-# unless the default branch contains them.
+# except those reported as pushed=merged: the default branch contains them.
 set -Eeuo pipefail
 export LC_ALL=C
 
@@ -35,7 +35,9 @@ options:
   --merged-after-days N       also prune branches without a remote branch of their
                               own when the default branch of origin has all their
                               commits, or the same patches, and neither they nor
-                              their worktree moved for N days (default: off)
+                              their worktree moved for N days; also remove
+                              worktrees with a detached HEAD that the default
+                              branch contains, after as long (default: off)
   --root DIR                  worktree root to scan (repeatable,
                               default: \$HOME/trees)
   --repo DIR                  repository to scan even when it has no worktree
@@ -958,28 +960,58 @@ process_branch() {
 	count_removed=$((count_removed + 1))
 }
 
+# is_landed_detached <path> <admin dir>
+# True when the worktree is idle and the default branch of origin contains its HEAD.
+is_landed_detached() {
+	local git_dir default_tip
+	[[ -n ${merged_after_days} && -n ${repo_default_branch} ]] || return 1
+	default_tip="${remote_tips["refs/remotes/origin/${repo_default_branch}"]:-}"
+	[[ -n ${default_tip} ]] || return 1
+	# Another repository can be at the path now.
+	git_dir="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 1
+	[[ "$(canonical "${git_dir}")" == "$(canonical "$2")" ]] || return 1
+	is_idle "$1" HEAD || return 1
+	git -C "$1" merge-base --is-ancestor HEAD "${default_tip}"
+}
+
 # process_detached <repo>
-# A missing worktree with a detached HEAD belongs to no branch, so the branches
-# never lead to it.
+# A worktree with a detached HEAD belongs to no branch, so the branches never
+# lead to it.
 process_detached() {
-	local repo path registered admin_dir operation reason commits commit history
+	local repo path registered admin_dir operation reason commits commit history kind landed drift status_class
 	local -a pushed
 	repo="$1"
 	# --include asks for branches.
 	[[ ${#include_globs[@]} -eq 0 ]] || return 0
 	for path in "${!worktree_detached[@]}"; do
-		[[ ! -d ${path} && ${path} != "${main_worktree}" && -z ${worktree_locked[${path}]:-} ]] || continue
+		[[ ${path} != "${main_worktree}" && -z ${worktree_locked[${path}]:-} ]] || continue
 		is_under_roots "${path}" || continue
 		registered="${worktree_registered[${path}]}"
 		admin_dir="$(worktree_admin_dir "${repo}" "${registered}")" || continue
-		! was_moved "${admin_dir}" || continue
+		if [[ -d ${path} ]]; then
+			is_landed_detached "${path}" "${admin_dir}" || continue
+			kind=worktree
+			landed=merged
+		else
+			! was_moved "${admin_dir}" || continue
+			kind="missing worktree"
+			landed=""
+		fi
 		reason=""
+		drift=""
 		# An unfinished operation also detaches HEAD, and its state is only there.
 		for operation in rebase-merge rebase-apply BISECT_START sequencer {MERGE,CHERRY_PICK,REVERT}_HEAD; do
 			[[ ! -e ${admin_dir}${operation} ]] || reason=in-use
 		done
 
-		if ! history="$(missing_worktree_history "${repo}" "${registered}")"; then
+		history=""
+		if [[ -n ${landed} ]]; then
+			classify_worktree_status "${path}"
+			case "${status_class}" in
+			flake-lock-only) drift=present ;;
+			dirty) reason="${reason:-dirty}" ;;
+			esac
+		elif ! history="$(missing_worktree_history "${repo}" "${registered}")"; then
 			history+="${history:+$'\n'}unreadable history"
 		fi
 		if commits="$(detached_history "${repo}" "${registered}")"; then
@@ -997,18 +1029,25 @@ process_detached() {
 		fi
 		[[ -z ${commits} ]] || history+="${history:+$'\n'}commits on no branch: ${commits}"
 		if [[ -n ${history} ]]; then
-			error_msg "keeping missing worktree ${path}: ${history}"
+			error_msg "keeping ${kind} ${path}: ${history}"
 			reason="${reason:-unsaved}"
 		fi
 		if [[ -n ${reason} ]]; then
-			record_branch "${repo}" "(detached)" "${path}" skipped "${reason}" "" ""
+			record_branch "${repo}" "(detached)" "${path}" skipped "${reason}" "${landed}" "${drift}"
 			count_blocked=$((count_blocked + 1))
 		elif [[ ${mode} == dry-run ]]; then
-			record_branch "${repo}" "(detached)" "${path}" would-remove "" "" ""
+			record_branch "${repo}" "(detached)" "${path}" would-remove "" "${landed}" "${drift}"
 			count_would_remove=$((count_would_remove + 1))
-		elif git -C "${repo}" worktree remove "${registered}"; then
+		elif [[ -n ${drift} ]] && ! discard_flake_lock_drift "${path}"; then
+			record_branch "${repo}" "(detached)" "${path}" skipped flake-lock-restore-failed "${landed}" "${drift}"
+			count_blocked=$((count_blocked + 1))
+		elif [[ -n ${landed} ]] && ! remove_worktree_via_helper "${repo}" "${path}"; then
+			error_msg "helper refused ${path}: ${helper_output}"
+			record_branch "${repo}" "(detached)" "${path}" skipped helper-refused "${landed}" "${drift:+discarded}"
+			count_blocked=$((count_blocked + 1))
+		elif [[ -n ${landed} ]] || git -C "${repo}" worktree remove "${registered}"; then
 			remove_empty_container "${path}"
-			record_branch "${repo}" "(detached)" "${path}" removed "" "" ""
+			record_branch "${repo}" "(detached)" "${path}" removed "" "${landed}" "${drift:+discarded}"
 			count_removed=$((count_removed + 1))
 		else
 			record_branch "${repo}" "(detached)" "${path}" skipped worktree-remove-failed "" ""

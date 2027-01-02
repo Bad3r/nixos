@@ -1,10 +1,12 @@
 /*
   Scheduled cleanup of local branches whose upstream is gone on the remote or
-  that were never pushed and are merged into the default branch, together with the worktrees backing them under the configured roots, and of
-  missing worktrees with a detached HEAD.
+  that were never pushed and are merged into the default branch, together with
+  the worktrees backing them under the configured roots, and of worktrees with a
+  detached HEAD that are missing or merged.
   Wraps scripts/prune-stale-worktrees.sh; the timer only ever runs the safe
   --apply mode, never --force. Deleted tips stay recoverable under
-  refs/prune-backup/ for backupRetentionDays.
+  refs/prune-backup/ for backupRetentionDays, except merged ones, whose commits
+  are in the default branch.
 */
 {
   flake.homeManagerModules.apps."worktree-prune" =
@@ -96,7 +98,8 @@
           description = ''
             Days without activity after which a branch that has no remote branch
             of its own is pruned, if the default branch of origin has its
-            commits or the same patches. null keeps such branches.
+            commits or the same patches. Worktrees with a detached HEAD that the
+            default branch contains are removed after as long. null keeps both.
           '';
         };
 
