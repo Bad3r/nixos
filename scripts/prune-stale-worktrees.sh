@@ -665,7 +665,7 @@ is_idle() {
 	entry="${entry##*@\{}"
 	entry="${entry%\}}"
 	[[ ${entry} =~ ^[0-9]+$ ]] || return 1
-	((now_epoch - entry >= merged_after_days * 86400))
+	((now_epoch - entry >= 10#${merged_after_days} * 86400))
 }
 
 # find_landed <repo> <branch> <upstream> <tip>

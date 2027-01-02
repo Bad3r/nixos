@@ -171,7 +171,7 @@ is_primary_copy() {
 	[[ ${status} -le 1 ]] || return 1
 	while IFS= read -r line; do
 		# The primary worktree can have more files.
-		[[ -z ${line} || ${line} == "Only in $2: "* || ${line} == "Only in $2/"* ]] || return 1
+		[[ -z ${line} || (${line} != "Only in $1"[:/]* && ${line} == "Only in $2"[:/]*) ]] || return 1
 	done <<<"${differences}"
 }
 
