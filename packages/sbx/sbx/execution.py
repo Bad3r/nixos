@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from sbx import journal, windows
 from sbx.agent import GUEST_KILL_AFTER, GuestExec, returned
 from sbx.context import Context
+from sbx.entry import entry
 from sbx.errors import SbxError
 from sbx.model import DOMAIN_PREFIX, TIMEOUT_EXIT, TRANSPORT_EXIT, ExecOptions, ExecResult
 from sbx.proc import capture
@@ -152,6 +153,11 @@ def ssh_result(  # noqa: PLR0913
 class Execution(Context):
     """Commands run in a sandbox, captured or attached."""
 
+    def _entry(self, pid: int) -> list[str]:
+        if pid not in self._entries:
+            self._entries[pid] = entry(self.settings.tools, pid)
+        return self._entries[pid]
+
     def _ssh_options(self, name: str, domain: DomainInfo) -> list[str]:
         if domain.cid is None or domain.pid is None:
             msg = f"sandbox '{name}' has no vsock CID; is it running?"
@@ -159,9 +165,8 @@ class Execution(Context):
         directory = self.paths.sandbox(name)
         tools = self.settings.tools
         # The guest's CID exists only in the namespace its QEMU runs in.
-        proxy = (
-            f"{tools.nsenter} --target {domain.pid} --user --net --preserve-credentials -- "
-            f"{tools.socat} - VSOCK-CONNECT:{domain.cid}:22"
+        proxy = shlex.join(
+            [*self._entry(domain.pid), tools.socat, "-", f"VSOCK-CONNECT:{domain.cid}:22"]
         )
         options = {
             "IdentitiesOnly": "yes",

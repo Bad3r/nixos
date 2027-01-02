@@ -108,6 +108,11 @@ STUBS = {
         'echo "$SBX_TEST_TOPLEVEL"'
     ),
     "other": "exit 0",
+    "nsenter": '[ -z "${SBX_TEST_NSENTER:-}" ] || { echo "$SBX_TEST_NSENTER" >&2; exit 1; }',
+    "systemd-run": (
+        'echo "$@" >> "$SBX_TEST_RELAY_LOG"; echo "${SBX_TEST_RELAY:-}" >&2; '
+        '[ -z "${SBX_TEST_RELAY:-}" ]'
+    ),
     "timedatectl": 'echo "${SBX_TEST_NTP:-yes}"',
 }
 
@@ -365,9 +370,10 @@ class Fixture(unittest.TestCase):
             ssh_keygen=str(stubs / "ssh-keygen"),
             socat=other,
             tesseract=other,
-            nsenter="/nix/store/util-linux/bin/nsenter",
+            nsenter=str(stubs / "nsenter"),
             git=str(stubs / "git"),
             systemctl=other,
+            systemd_run=str(stubs / "systemd-run"),
             nix=str(stubs / "nix"),
             nix_store=str(stubs / "nix-store"),
             timedatectl=str(stubs / "timedatectl"),
@@ -410,6 +416,7 @@ class Fixture(unittest.TestCase):
             {
                 "TMPDIR": str(self.scratch / "tmp"),
                 "SBX_TEST_LOG": str(self.scratch / "scp.log"),
+                "SBX_TEST_RELAY_LOG": str(self.scratch / "relay.log"),
                 "SBX_TEST_DONE": str(self.scratch / "scp.done"),
                 "SBX_TEST_SEED": str(self.scratch / "seed"),
                 "SBX_TEST_POWEROFF": str(self.scratch / "poweroff"),
@@ -533,7 +540,7 @@ class SandboxesTest(Fixture):
         proxy = next(arg for arg in log.read_text().splitlines() if arg.startswith("ProxyCommand="))
         self.assertEqual(
             proxy,
-            "ProxyCommand=/nix/store/util-linux/bin/nsenter --target 4242 --user --net "
+            f"ProxyCommand={self.settings.tools.nsenter} --target 4242 --user --net "
             f"--preserve-credentials -- {self.settings.tools.socat} - VSOCK-CONNECT:3:22",
         )
         self.backend.domains_by_name["sbx-v"] = dataclasses.replace(
@@ -542,6 +549,50 @@ class SandboxesTest(Fixture):
         with self.assertRaises(SbxError) as refused:
             sandboxes.exec_attached("v", ["true"], ExecOptions())
         self.assertEqual(refused.exception.code, "not-running")
+
+    def test_ssh_relays_through_the_user_manager(self) -> None:
+        """Only a caller the kernel refuses goes through systemd-run, whose failure raises."""
+        self.add_running("v")
+        log = self.scratch / "ssh.log"
+        relay_log = self.scratch / "relay.log"
+        denied = "nsenter: reassociate to namespaces failed: Operation not permitted"
+        other = "nsenter: reassociate to namespaces failed: Invalid argument"
+
+        def proxy(refusal: str) -> str:
+            log.unlink(missing_ok=True)
+            environment = {"SBX_TEST_SSH_LOG": str(log), "SBX_TEST_NSENTER": refusal}
+            with mock.patch.dict(os.environ, environment):
+                self.sandboxes().exec_attached("v", ["true"], ExecOptions())
+            lines = log.read_text().splitlines()
+            return next(line for line in lines if line.startswith("ProxyCommand="))
+
+        direct = f"ProxyCommand={self.settings.tools.nsenter} "
+        self.assertTrue(proxy("").startswith(direct))
+        self.assertTrue(proxy(other).startswith(direct))
+        self.assertFalse(relay_log.exists())
+        relayed = proxy(denied)
+        self.assertTrue(relayed.startswith(f"ProxyCommand={self.settings.tools.systemd_run} "))
+        self.assertIn(f"-- {self.settings.tools.nsenter} --target 4242 ", relayed)
+        log.unlink()
+        environment = {"SBX_TEST_NSENTER": denied, "SBX_TEST_RELAY": "no bus"}
+        with mock.patch.dict(os.environ, environment), self.assertRaises(SbxError) as refused:
+            self.sandboxes().exec_attached("v", ["true"], ExecOptions())
+        self.assertEqual(refused.exception.code, "namespace-denied")
+        self.assertIn("no bus", str(refused.exception))
+        self.assertFalse(log.exists())
+
+    def test_create_without_a_way_in_fails_at_once(self) -> None:
+        """A caller no relay helps learns so before the boot wait, and the sandbox goes."""
+        environment = {"SBX_TEST_NSENTER": "Operation not permitted", "SBX_TEST_RELAY": "no bus"}
+        with (
+            mock.patch.dict(os.environ, environment),
+            mock.patch.object(self.backend, "agent", side_effect=AssertionError),
+            self.assertRaises(SbxError) as refused,
+        ):
+            self.sandboxes().create(self.request())
+        self.assertEqual(refused.exception.code, "namespace-denied")
+        self.assertEqual(self.backend.domains_by_name, {})
+        self.assertFalse(self.paths.sandbox("t1").exists())
 
     def test_gc(self) -> None:
         """Expired, stopped, and directory-less sandboxes go; saves, prepares, live ones stay."""

@@ -45,6 +45,17 @@ sbx info <name>
 
 Fix: `sbx destroy <name>` and create the sandbox again.
 
+## create, exec, or cp fails with namespace-denied
+
+Cause: `sbx` runs in a user namespace of its own, such as the `bwrap` of the Claude desktop app, from which the kernel refuses entry to a sandbox's namespace.
+`sbx` then lets the user manager open the SSH connection with `systemd-run --user`, and that failed too.
+
+```sh
+systemd-run --user --wait --pipe true
+```
+
+Fix: give the caller the user bus at `$XDG_RUNTIME_DIR/bus`, or run `sbx` outside that namespace.
+
 ## create fails with over-limit or wait-timeout
 
 Cause: sandboxes that run or sit in a managed save use up the running count or the declared memory, or earlier creates queue for it; the error lists them under `holders`.

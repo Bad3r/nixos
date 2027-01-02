@@ -226,6 +226,10 @@ class Lifecycle(Admission, Bases, DomainXml, Execution, Cleanup):
         # Monotonic, so a host sleep during the boot wait does not count against it.
         deadline = time.monotonic() + self.settings.boot_timeout
         domain = DOMAIN_PREFIX + name
+        pid = self.created(name, token).domain.pid
+        if pid is not None and not self.agent_only(name, token=token):
+            # Without a way in, fail now rather than at the deadline.
+            self._entry(pid)
         while agent:
             self.created(name, token)
             try:

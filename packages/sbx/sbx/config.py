@@ -43,6 +43,7 @@ class Tools:
     nsenter: str
     git: str
     systemctl: str
+    systemd_run: str
     nix: str
     nix_store: str
     timedatectl: str

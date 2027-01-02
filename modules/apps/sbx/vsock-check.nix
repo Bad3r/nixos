@@ -201,6 +201,15 @@ in
                 assert (result["exit_code"], result["stdout"], result["stderr"]) == (0, "sbx\n", ""), result
                 assert not (result["timed_out"] or result["killed"] or result["signal"] or result["transport_error"]), result
 
+            with subtest("a caller in its own user namespace, as in the Claude desktop app, reaches the guest"):
+                app = "${pkgs.bubblewrap}/bin/bwrap --dev-bind / / --"
+                machine.fail(as_owner(f"{app} {enter('v')} true"))
+                status, output = machine.execute(as_owner(f"{app} sbx exec v -- sh -c 'cat /etc/hostname; exit 7'"))
+                assert (status, output) == (7, "sbx\n"), (status, output)
+                machine.succeed(as_owner(f"{app} sbx cp ${home}/tmp/probe.py v:/root/app.py"))
+                # Each relay ends with its connection.
+                machine.wait_until_fails(as_owner("systemctl --user list-units --type=service --all --plain --no-legend 'run-*' | grep ."), timeout=timedelta(seconds=10))
+
             with subtest("timed_out follows the host deadline, and SIGKILL follows an ignored SIGTERM"):
                 status, result = sbx_status("exec v --timeout 30s -- sh -c 'exit 124'")
                 assert status == 124 and result["exit_code"] == 124 and not result["timed_out"], result
