@@ -48,7 +48,9 @@ for attempt in 1 2 3 4 5; do
 
 	# After the branch, so that main holds every commit that has a list.
 	git fetch --quiet --depth="$kept_depth" "$remote" refs/heads/main
-	comm -23 <(git ls-files | sort) <(git rev-list FETCH_HEAD | sed 's/$/.json/' | sort) |
+	# A variable, because a failure inside <(...) would go unseen and remove every list.
+	recent=$(git rev-list FETCH_HEAD | sed 's/$/.json/' | sort)
+	comm -23 <(git ls-files | sort) <(printf '%s\n' "$recent") |
 		git update-index --force-remove --stdin
 	git update-index --add --cacheinfo "100644,$blob,$commit.json"
 	new=$(git commit-tree -m "Package versions up to $commit" "$(git write-tree)")
