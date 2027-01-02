@@ -6,7 +6,7 @@ backing each branch under the scanned roots, and deletes the local branch. A
 Home Manager timer (`modules/git/worktree-prune.nix`, enabled for shared
 hosts by `modules/hosts/common/worktree-prune.nix`) runs the safe apply mode
 twice a month.
-The script also unregisters missing worktrees with a detached HEAD.
+The script also unregisters missing worktrees with a detached HEAD, and can remove [merged ones](#merged-branches).
 Issue tracking: `https://github.com/Bad3r/nixos/issues/201`.
 
 ## Manual Use
@@ -70,7 +70,7 @@ only surface in the journal, not as a failed unit.
   It is skipped as `reason=unsaved`, also with `--force`, when it has such state or its HEAD is or was on a commit that no branch, tag, remote or pull request has.
 - A missing worktree with a detached HEAD in an unfinished rebase, merge, cherry-pick, revert or bisect is skipped as `reason=in-use`.
 - Missing worktrees with a detached HEAD are left alone when they are locked, outside the roots or were moved in the same way, and always with `--include`.
-- A deleted branch tip is first preserved as `refs/prune-backup/<branch>/<epoch>`, unless the default branch contains it.
+- A deleted branch tip is first preserved as `refs/prune-backup/<branch>/<epoch>`, unless it is reported as `pushed=merged`.
 - `pushed=verified` means the remote has the branch tip, or had it when it was last fetched.
   That is the case when the last-seen upstream commit or a remote branch contains it, or when it is the head of a pull request on any remote (`refs/pull/<n>/head`, which GitHub keeps after the branch is deleted).
 - An apply run fetches with `--prune`, which deletes the tracking refs of the
@@ -97,6 +97,9 @@ With `--merged-after-days N`, a branch is also a candidate when it has no upstre
 `pushed=merged` means the default branch contains its tip.
 `pushed=equivalent` means the default branch has every patch in other commits; a branch with merge commits of its own never qualifies.
 Other branches without an upstream stay and count as `no-upstream`.
+
+A worktree with a detached HEAD is removed under the same limit when the default branch contains its `HEAD`.
+It is skipped as `reason=dirty` with local changes and as `reason=unsaved` when its `HEAD` was on a commit that no branch, tag, remote or pull request has, both also with `--force`.
 
 ## flake.lock Exception
 

@@ -1,6 +1,7 @@
 # Worktree cleanup recovery
 
-[prune-stale-worktrees](worktree-prune.md) backs up a branch before it deletes it, stashes changes that `--force` removes, and keeps a missing worktree that still holds unsaved work.
+[prune-stale-worktrees](worktree-prune.md) backs up a branch before it deletes it, except one reported as `pushed=merged`, whose commits are in the default branch.
+It stashes changes that `--force` removes, and keeps a missing worktree that still holds unsaved work.
 
 ## Deleted branch
 
