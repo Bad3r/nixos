@@ -8,8 +8,12 @@ on:
     types: [submitted]
   issues:
     types: [opened]
+permissions: {}
 jobs:
+  # Each mention is its own request. A concurrency group keeps one waiting run
+  # and cancels the others, and actionlint 1.7.12 and act reject `queue: max`.
   claude-mention-assistant:
+    name: claude-mention-assistant # zizmor: ignore[concurrency-limits]
     # @claude alone must not let an arbitrary commenter run the assistant; require a
     # trusted author. author_association sits on a different payload per event type.
     if: |
@@ -35,12 +39,12 @@ jobs:
       )
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Comments and pushes use the Claude app's token, so the job token only reads.
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-      id-token: write
-      actions: read
+      contents: read
+      pull-requests: read # The CI tools look up the head commit.
+      id-token: write # The action trades it for the Claude app's token.
+      actions: read # The CI tools read workflow runs and logs.
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

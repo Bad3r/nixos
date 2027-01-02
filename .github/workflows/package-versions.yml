@@ -16,6 +16,7 @@ defaults:
     shell: bash
 jobs:
   evaluate:
+    name: evaluate
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -54,11 +55,12 @@ jobs:
   # Apart from the evaluation, so that the token that can write never meets
   # the flake's code or its inputs.
   publish:
+    name: publish
     needs: evaluate
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: write # Pushes the package-versions branch.
     steps:
       # One commit without a parent, because check.yml scans the history of
       # every branch for credentials.
