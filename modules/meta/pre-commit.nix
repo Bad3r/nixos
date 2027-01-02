@@ -14,6 +14,15 @@ _: {
         "&& numDaysOld < 30"
         "&& owner == 'Bad3r'"
       ];
+
+      zizmorArgs = [
+        "--no-progress"
+        # Without it, a file that zizmor cannot parse is skipped.
+        "--strict-collection"
+        "."
+      ];
+      # The built-in filter omits composite actions and the config.
+      zizmorFiles = "^\\.github/((workflows|actions)/.*|zizmor)\\.ya?ml$";
     in
     {
       # scripts/hooks/git/pre-commit builds this and lists its sources.
@@ -54,17 +63,22 @@ _: {
 
             zizmor = {
               enable = true;
-              # Offline, so that a commit needs no network or token. check.yml
-              # runs the online audits.
-              args = [
-                "--offline"
-                "--no-progress"
-                # Without it, a file that zizmor cannot parse is skipped.
-                "--strict-collection"
-                "."
-              ];
-              # The built-in filter omits composite actions and the config.
-              files = "^\\.github/((workflows|actions)/.*|zizmor)\\.ya?ml$";
+              # Online, so a commit that triggers it needs the network and a token.
+              stages = [ "pre-commit" ];
+              entry = "${config.packages.hook-zizmor}/bin/hook-zizmor";
+              args = zizmorArgs;
+              files = zizmorFiles;
+              pass_filenames = false;
+            };
+
+            # build.sh runs the manual sweep on every deploy, also offline.
+            zizmor-offline = {
+              enable = true;
+              name = "zizmor-offline";
+              stages = [ "manual" ];
+              entry = lib.getExe pkgs.zizmor;
+              args = [ "--offline" ] ++ zizmorArgs;
+              files = zizmorFiles;
               pass_filenames = false;
             };
 
