@@ -5,11 +5,13 @@
 set -euo pipefail
 
 changed=0
-case "$#:$*" in
+range_args=()
+case "$#:${1:-}" in
 0:) ;;
 1:--changed) changed=1 ;;
+3:--range) range_args=("$2" "$3") ;;
 *)
-	echo "usage: hook-gitleaks [--changed]" >&2; exit 2
+	echo "usage: hook-gitleaks [--changed | --range FROM TO]" >&2; exit 2
 	;;
 esac
 
@@ -301,10 +303,9 @@ fi
 # receive.
 #
 # Absent variables mean full history, and that half is the
-# load-bearing one: check.yml's format-and-gitleaks runs
-# `nix run .#hook-gitleaks` runs the hook without --changed or a
-# range, so the merge-path sweep this hook
-# is the only credential gate for still reads everything.
+# load-bearing one: on a push to main, check.yml's format-and-gitleaks
+# runs the hook without arguments, which reads everything. On a pull
+# request it passes --range, so the scan does not grow with the history.
 # hook_impl.py also omits both variables when the push carries a
 # root commit, which is that same full-history case, and resolves
 # them from the first pushed ref only, so the scope below reads
@@ -317,7 +318,16 @@ fi
 # while gitleaks still printed "no leaks found" and exited 0.
 range_from=""
 range_to=""
-if [ -n "${PRE_COMMIT_FROM_REF:-}" ] && [ -n "${PRE_COMMIT_TO_REF:-}" ]; then
+if [ "${#range_args[@]}" -gt 0 ]; then
+	# Refused rather than widened: CI names commits of its own checkout, so
+	# an unknown or empty range means the job is broken.
+	if ! range_from=$(git_in_repo . rev-parse --verify --quiet "${range_args[0]}^{commit}") ||
+		! range_to=$(git_in_repo . rev-parse --verify --quiet "${range_args[1]}^{commit}") ||
+		[ "$(git_in_repo . rev-list --count "$range_to" --not "$range_from")" -eq 0 ]; then
+		echo "hook-gitleaks: --range ${range_args[*]} selects no commits here; refusing to report it clean" >&2
+		exit 1
+	fi
+elif [ -n "${PRE_COMMIT_FROM_REF:-}" ] && [ -n "${PRE_COMMIT_TO_REF:-}" ]; then
 	if resolved_from=$(git_in_repo . rev-parse --verify --quiet "${PRE_COMMIT_FROM_REF}^{commit}") &&
 		resolved_to=$(git_in_repo . rev-parse --verify --quiet "${PRE_COMMIT_TO_REF}^{commit}"); then
 		range_from="$resolved_from"
@@ -351,8 +361,15 @@ esac
 push_scope=""
 range_commits=()
 if [ -n "$range_to" ]; then
-	push_scope="$range_to --branches --tags --not $range_from${remotes_arg:+ $remotes_arg}"
-	range_commits_raw=$(git_in_repo . rev-list "$range_to" --branches --tags --not "$range_from" ${remotes_arg:+"$remotes_arg"})
+	if [ "${#range_args[@]}" -gt 0 ]; then
+		# No refs: a pull request's commits are already on the remote, so
+		# --not --remotes would exclude all of them.
+		push_scope="$range_to --not $range_from"
+	else
+		push_scope="$range_to --branches --tags --not $range_from${remotes_arg:+ $remotes_arg}"
+	fi
+	read -r -a scope_revisions <<<"$push_scope"
+	range_commits_raw=$(git_in_repo . rev-list "${scope_revisions[@]}")
 	if [ -n "$range_commits_raw" ]; then
 		mapfile -t range_commits <<<"$range_commits_raw"
 	fi
@@ -479,7 +496,7 @@ if [ -n "$range_to" ]; then
 	# every commit, and here that verdict covers only what this push
 	# adds.
 	super_scope="--full-history $push_scope"
-	echo "hook-gitleaks: superproject pass scoped to --full-history $push_scope, the commits this push can publish; the full history is swept by check.yml's format-and-gitleaks" >&2
+	echo "hook-gitleaks: superproject pass scoped to --full-history $push_scope, the commits this push or pull request adds; check.yml's format-and-gitleaks sweeps the full history on pushes to main" >&2
 else
 	super_scope="--full-history --all"
 fi

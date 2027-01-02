@@ -735,8 +735,8 @@ fi
 
 # Fixtures 1 to 26 all run with no PRE_COMMIT_FROM_REF or
 # PRE_COMMIT_TO_REF in the environment, so they pin the
-# full-history path that check.yml's format-and-gitleaks and the manual
-# stage take. Nothing above reaches the range path a real pre-push
+# full-history path that check.yml's format-and-gitleaks takes on a push
+# to main. Nothing above reaches the range path a real pre-push
 # takes, which is every push a person makes.
 echo "hook-gitleaks-guards: 27/39 a credential inside the pushed range is reported"
 new_repo "$work/range"
@@ -954,6 +954,49 @@ grep -q "superproject pass scoped to --full-history $remotes_later --branches --
 echo "hook-gitleaks-guards: 39/39 a push destination carrying a space still reads the range"
 cd "$work/remotes" && run_hook_range "$remotes_base" "$remotes_leak" "$work/my repo.git"
 expect_finding "push destination carrying a space"
+
+# The merge checkout of a pull request, whose commits all sit under
+# refs/remotes, next to another branch that carries a credential.
+echo "hook-gitleaks-guards: --range reads the commits of a pull request and no other branch"
+new_repo "$work/pull"
+cd "$work/pull"
+git checkout -qb other
+printf '%s_%s\n' "$pat_prefix" "$pat_body" >other.txt
+git add -A
+git commit -qm "other branch: a credential"
+git checkout -q main
+git checkout -qb topic
+echo clean >clean.txt
+git add -A
+git commit -qm "topic: a clean commit"
+git checkout -q main
+echo base >base.txt
+git add -A
+git commit -qm "main moves on"
+merge_topic() {
+	git checkout -q --detach main
+	git merge -q --no-ff --no-edit topic
+	git update-ref refs/remotes/pull/1/merge HEAD
+	git update-ref refs/remotes/origin/topic topic
+}
+merge_topic
+run_hook --range HEAD^1 HEAD
+expect_clean "pull request next to a branch with a credential"
+run_hook
+expect_finding "full history with a credential on another branch"
+git checkout -q topic
+printf '%s_%s\n' "$pat_prefix" "$pat_body" >token.txt
+git add -A
+git commit -qm "topic: a credential"
+git rm -q token.txt
+git commit -qm "topic: remove it"
+merge_topic
+run_hook --range HEAD^1 HEAD
+expect_finding "credential added and removed inside a pull request"
+run_hook --range HEAD HEAD
+expect_refusal "empty --range" 'selects no commits'
+run_hook --range no-such-commit HEAD
+expect_refusal "unknown --range" 'selects no commits'
 
 echo "hook-gitleaks-guards: manual checks exclude unchanged files and history"
 new_repo "$work/changed"
