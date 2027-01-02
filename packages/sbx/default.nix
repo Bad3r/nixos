@@ -75,6 +75,7 @@ let
     nsenter = "${util-linux}/bin/nsenter";
     git = lib.getExe git;
     systemctl = "${systemd}/bin/systemctl";
+    systemd_run = "${systemd}/bin/systemd-run";
     nix = "${nix}/bin/nix";
     nix_store = "${nix}/bin/nix-store";
     timedatectl = "${systemd}/bin/timedatectl";

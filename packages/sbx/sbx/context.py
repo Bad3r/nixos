@@ -44,6 +44,8 @@ class Context:
         self._connect = connect
         self._clock = clock
         self._backend: Backend | None = None
+        # How this process enters each QEMU's namespaces, by pid.
+        self._entries: dict[int, list[str]] = {}
         # Command deadlines; a host sleep does not count against them.
         self.monotonic: Callable[[], float] = time.monotonic
         self.pause: Callable[[float], None] = time.sleep

@@ -18,6 +18,7 @@ Every sandbox is an untrusted guest.
   It sees the store, a few character devices, and its own sandbox's files, which [confinement.md](confinement.md) lists with the limits.
 - The guest's vhost-vsock device belongs to that namespace, so for the sandbox's whole lifetime it reaches no host vsock listener, whenever that listener starts.
 - Attached `exec` and `cp` enter the namespace with `nsenter` to reach the guest's SSH; the module sets `net.vsock.child_ns_mode` to `local` for every new namespace.
+  A caller the kernel refuses entry has the user manager run `nsenter` (`packages/sbx/sbx/entry.py`).
 - A [vsock grant](vsock-grants.md) adds listeners inside that namespace for a granted host service, for the grant's lifetime only.
 - The guest sees no nested virtualization and no VMware backdoor port.
 - An expired sandbox refuses `exec`, `cp`, and `screenshot` until `gc` removes it.
