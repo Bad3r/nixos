@@ -30,6 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The tip, so that a re-run of an old run lists current versions.
+          ref: main
           persist-credentials: false
       - name: Install Nix
         uses: ./.github/actions/install-nix
@@ -39,17 +41,18 @@ jobs:
         id: list
         # "path:." avoids fetching the private secrets submodule.
         run: |
+          commit=$(git rev-parse HEAD)
           nix eval --accept-flake-config --no-eval-cache --json \
             "path:.#nixosConfigurations" \
             --apply "$(<.github/package-versions.nix)" \
             > "$RUNNER_TEMP/versions.json"
-          jq -r --arg commit "$GITHUB_SHA" '
+          jq -r --arg commit "$commit" '
             "commit: \($commit)",
             "packages: \(.packages | length)",
             "without a version: \(.withoutVersion)",
             "left out for conflicting versions: \(.conflicting | join(" "))"
           ' "$RUNNER_TEMP/versions.json" | tee -a "$GITHUB_STEP_SUMMARY"
-          list=$(jq -ce --arg commit "$GITHUB_SHA" '
+          list=$(jq -ce --arg commit "$commit" '
             select(.packages | length > 0)
             | { schema_version: 1, commit: $commit, packages }
           ' "$RUNNER_TEMP/versions.json")
@@ -74,9 +77,11 @@ jobs:
           git init --quiet
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # -e fails on an empty job output, before the push.
+          commit=$(jq -er .commit <<< "$LIST")
           jq . <<< "$LIST" > versions.json
           git add versions.json
-          git commit --quiet --message "Package versions of $GITHUB_SHA"
+          git commit --quiet --message "Package versions of $commit"
           git push --quiet --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             HEAD:refs/heads/package-versions
-          echo "published: versions.json for $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "published: versions.json for $commit" | tee -a "$GITHUB_STEP_SUMMARY"
