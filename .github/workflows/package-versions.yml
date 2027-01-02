@@ -16,6 +16,10 @@ concurrency:
   group: package-versions-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 permissions: {}
+defaults:
+  run:
+    # Named, because only then does a pipe into tee keep a failure.
+    shell: bash
 jobs:
   evaluate:
     runs-on: ubuntu-latest
