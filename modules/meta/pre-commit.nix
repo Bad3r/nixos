@@ -52,6 +52,22 @@ _: {
 
             actionlint.enable = true;
 
+            zizmor = {
+              enable = true;
+              # Offline, so that a commit needs no network or token. check.yml
+              # runs the online audits.
+              args = [
+                "--offline"
+                "--no-progress"
+                # Without it, a file that zizmor cannot parse is skipped.
+                "--strict-collection"
+                "."
+              ];
+              # The built-in filter omits composite actions and the config.
+              files = "^\\.github/((workflows|actions)/.*|zizmor)\\.ya?ml$";
+              pass_filenames = false;
+            };
+
             ruff.enable = true;
 
             pyright = {
