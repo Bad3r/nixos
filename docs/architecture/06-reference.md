@@ -57,11 +57,12 @@ At commit time it runs online, which also checks the pinned actions for known vu
 The hook takes the token from `GH_TOKEN`, `GITHUB_TOKEN`, `ZIZMOR_GITHUB_TOKEN`, or `gh auth token`.
 It fails without a token or without access to GitHub.
 The manual run, which `build.sh` uses, runs `zizmor-offline` instead, so a deploy needs neither.
-`.github/workflows/check.yml` runs the same audits.
+The commit hook and `.github/workflows/check.yml` use the `pedantic` persona.
+`zizmor-offline` keeps the default one, because a pedantic finding must not stop a deploy.
 This command reproduces the CI run:
 
 ```bash
-GH_TOKEN=$(gh auth token) nix develop -c zizmor --strict-collection .
+GH_TOKEN=$(gh auth token) nix develop -c zizmor --persona=pedantic --strict-collection .
 ```
 
 Suppress a finding with a `# zizmor: ignore[<audit>]` comment on its line, and give the reason in a comment above it.

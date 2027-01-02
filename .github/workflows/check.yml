@@ -111,7 +111,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           nix develop --accept-flake-config "path:." -c \
-            zizmor --no-progress --strict-collection --format github .
+            zizmor --no-progress --persona=pedantic --strict-collection --format github .
   flake-lock-health:
     name: flake-lock-health
     runs-on: ubuntu-latest

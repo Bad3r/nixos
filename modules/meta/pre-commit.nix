@@ -66,12 +66,13 @@ _: {
               # Online, so a commit that triggers it needs the network and a token.
               stages = [ "pre-commit" ];
               entry = "${config.packages.hook-zizmor}/bin/hook-zizmor";
-              args = zizmorArgs;
+              args = [ "--persona=pedantic" ] ++ zizmorArgs;
               files = zizmorFiles;
               pass_filenames = false;
             };
 
-            # build.sh runs the manual sweep on every deploy, also offline.
+            # build.sh runs the manual sweep on every deploy, also offline. The
+            # default persona keeps a new pedantic audit from blocking a deploy.
             zizmor-offline = {
               enable = true;
               name = "zizmor-offline";
